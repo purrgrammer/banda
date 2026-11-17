@@ -28,7 +28,7 @@ import {
 	type WakeData,
 } from "../../src/core/routines.ts";
 import { RunStats } from "../../src/core/run-stats.ts";
-import { status } from "../../src/core/status.ts";
+import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
 import type { Workspace } from "../../src/server/agents.ts";
@@ -208,7 +208,7 @@ console.log(
 		turns,
 		requests,
 		sent: readFileSync(join(home, "sent.jsonl"), { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean),
-		parked: (await status(harness)).parked,
+		parked: await stuck(harness),
 		commits: faults.hits("commit:after"),
 		models: faults.hits("model"),
 	}),
