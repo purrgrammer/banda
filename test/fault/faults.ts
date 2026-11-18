@@ -218,6 +218,9 @@ export class Faults {
 	readonly #schedule: readonly Fault[];
 	readonly #hits = new Map<FaultPoint, number>();
 	readonly #commits: string[] = [];
+	/** Storage commit calls under way, and commits handed to the store whose receipt has not gone back. */
+	#calls = 0;
+	#unreceipted = 0;
 
 	constructor(schedule: readonly Fault[] = []) {
 		this.#schedule = schedule;
@@ -230,6 +233,11 @@ export class Faults {
 		const fault = this.#schedule.find((f) => f.point === point && f.hit === hits);
 		if (fault?.kind === "kill") process.kill(process.pid, "SIGKILL");
 		if (fault?.kind === "error") throw new InjectedFault(`${point} #${hits}`);
+	}
+
+	/** What the fault storage is in the middle of, for a hung worker's diagnostics. */
+	inFlight(): { readonly calls: number; readonly unreceipted: number } {
+		return { calls: this.#calls, unreceipted: this.#unreceipted };
 	}
 
 	hits(point: FaultPoint): number {
@@ -259,13 +267,23 @@ export class Faults {
 		const commit: Storage["commit"] = async (batches, receive, context) => {
 			const receipts: [number, Seq][] = [];
 			const settle = () => {
+				this.#unreceipted -= receipts.length;
 				for (const [index, seq] of receipts) receive(index, seq);
+				receipts.length = 0;
 			};
+			this.#calls++;
 			try {
 				for (const [index, writes] of batches.entries()) {
 					this.#commits.push(writes.map(writeWords).sort().join("; "));
 					this.hit("commit:before");
-					const result = await inner.commit([writes], (_, seq) => receipts.push([index, seq]), context);
+					const result = await inner.commit(
+						[writes],
+						(_, seq) => {
+							receipts.push([index, seq]);
+							this.#unreceipted++;
+						},
+						context,
+					);
 					if (result.kind === "refused") {
 						settle();
 						return { kind: "refused", stored: index, refused: result.refused };
@@ -275,6 +293,8 @@ export class Faults {
 			} catch (error) {
 				settle();
 				throw error;
+			} finally {
+				this.#calls--;
 			}
 			settle();
 			return { kind: "stored", stored: batches.length };
