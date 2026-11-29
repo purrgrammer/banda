@@ -287,7 +287,7 @@ function Choose({
 							<span className="flex min-w-0 flex-1 flex-col">
 								<span className="break-words">A server of your own</span>
 								<span className="break-words text-meta text-ink-2">
-									Ollama, LM Studio, llama.cpp, vLLM, or an OpenAI-, Anthropic- or Mistral-compatible API.
+									Ollama, LM Studio, llama.cpp, vLLM, Atomic Chat, or an OpenAI-, Anthropic- or Mistral-compatible API.
 								</span>
 							</span>
 						</CommandItem>
