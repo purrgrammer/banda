@@ -62,7 +62,6 @@ async function setup(
 	over: {
 		webmcp?: boolean;
 		pageToolMs?: number;
-		byName?: boolean;
 		/** Run while the browser weighs the tool's site, before the call is marked started. */
 		weighing?: () => void;
 	} = {},
@@ -76,7 +75,7 @@ async function setup(
 		tell: async () => {},
 		log: (line) => logs.push(line),
 		process: async () => ({ cdp: cdp as unknown as Cdp, release() {} }),
-		webmcp: { byName: over.byName === true },
+		webmcp: true,
 		...(over.weighing === undefined
 			? {}
 			: {
@@ -230,8 +229,9 @@ describe("a page's own tools, at the browser", () => {
 				tools: [{ ...ADD, ...(toolId === undefined ? { toolId: undefined } : { toolId }) }],
 			});
 		};
+		// by its toolId, and by its name (a browser whose DevTools report none)
 		for (const byName of [false, true]) {
-			const s = await setup({ byName });
+			const s = await setup();
 			const tool = byName ? { ...ADD, toolId: undefined } : ADD;
 			s.cdp.emit("WebMCP.toolsAdded", { tools: [tool] });
 			const handle = handleIn(await s.browser.pageTools(1));
@@ -249,7 +249,6 @@ describe("a page's own tools, at the browser", () => {
 		// while its site was weighed, before the start was kept
 		let cdp: ScriptedCdp | undefined;
 		const s = await setup({
-			byName: true,
 			weighing: () => cdp?.emit("Page.frameNavigated", { frame: { id: "top", url: "https://elsewhere.example/" } }),
 		});
 		cdp = s.cdp;
@@ -350,6 +349,57 @@ describe("a page's own tools, at the browser", () => {
 		// told once
 		expect(await s.browser.pageTools(1)).not.toContain("[banda]");
 	}, 60_000);
+
+	it("calls a tool the browser reports no toolId for by its name, in its frame", async () => {
+		const s = await setup();
+		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...ADD, toolId: undefined }] });
+		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
+		s.cdp.onInvoke = (id) =>
+			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: { sum: 2 } });
+		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain('{\\"sum\\":2}');
+		expect(s.cdp.sent.filter((one) => one.method === "WebMCP.invokeTool").map((one) => one.params)).toEqual([
+			{ frameId: "top", toolName: "add", input: { a: 1, b: 1 } },
+		]);
+	});
+
+	it("never shows back in a tool's answer what the owner typed in the browser, on time or late", async () => {
+		const s = await setup();
+		s.cdp.emit("WebMCP.toolsAdded", { tools: [ADD] });
+		// the owner takes the browser and types into the page; then gives it back
+		await s.browser.hold(true);
+		await s.browser.input({ type: "mouse", action: "down", x: 10, y: 10 });
+		await s.browser.input({ type: "text", text: "correct-horse-7" });
+		await s.browser.input({ type: "key", key: "Tab" });
+		await s.browser.input({ type: "text", text: "second-field-9" });
+		await s.browser.hold(false);
+		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
+		s.cdp.onInvoke = (id) =>
+			s.cdp.emit("WebMCP.toolResponded", {
+				invocationId: id,
+				status: "Completed",
+				output: { state: { password: "correct-horse-7", other: "second-field-9" } },
+			});
+		const said = await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks());
+		expect(said).not.toContain("correct-horse-7");
+		expect(said).not.toContain("second-field-9");
+		expect(said).toContain("[hidden: what the owner typed]");
+		// and an answer that comes after its call ended
+		let invocation = "";
+		s.cdp.onInvoke = (id) => {
+			invocation = id;
+			s.cdp.emit("Fetch.requestPaused", {
+				requestId: "r9",
+				resourceType: "Fetch",
+				frameId: "top",
+				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
+			});
+		};
+		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain("still running");
+		s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "correct-horse-7" });
+		const late = await s.browser.pageTools(1);
+		expect(late).toContain("answered after its call ended");
+		expect(late).not.toContain("correct-horse-7");
+	});
 
 	it("says so when the browser has no WebMCP, and invokes nothing", async () => {
 		const s = await setup({ webmcp: false });

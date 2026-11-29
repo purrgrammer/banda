@@ -64,7 +64,8 @@ export type BrowserToolOptions = {
 	/** A sign-in the owner did, remembered for the page of what the companion can use. */
 	readonly signedIn?: (site: string, chat: number, ctx: Context) => Promise<void>;
 	readonly fault?: (point: string) => void;
-	/** Register the page's own tools (`PAGE_TOOLS`): only when the browser is started to offer them. */
+	/** Register the page's own tools (`browser_page_tools`, `browser_call_page_tool`); false when the browser does not
+	 * offer them (`BANDA_WEBMCP=0`). Default: registered. */
 	readonly pageTools?: boolean;
 };
 
@@ -215,13 +216,9 @@ export const BROWSER_TOOLS = [
 	"browser_send",
 	"browser_hand_over",
 	"propose_key",
+	"browser_page_tools",
+	"browser_call_page_tool",
 ] as const;
-
-/**
- * A page's own tools (WebMCP, prototype): registered only when the daemon offers them (`BANDA_WEBMCP`), so no agent
- * sees them otherwise; an agent has them when its file lists them, as any tool. In no toolset while a prototype.
- */
-export const PAGE_TOOLS = ["browser_page_tools", "browser_call_page_tool"] as const;
 
 const text = (value: string, isError = false): ToolExecutionResult => ({
 	output: [{ type: "text", text: value }],
@@ -443,11 +440,16 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			// their Done in the chat: the browser is given back as it would be from the app
 			if ((await browser(chat)).view().control === "owner") await options.giveBack(chat);
 			try {
+				// a page tool's call that reached the page before the owner took it may have run: it is never called again
+				const reached = (await api.memo<JsonObject>("page-tool", ctx)) !== undefined;
 				return await acting(
 					api,
 					ctx,
 					async () =>
-						`The owner gave the browser back; what this call was to do was not done, as the page may have changed. ` +
+						(reached
+							? "The owner gave the browser back. The page's tool this call called may have run before they took " +
+								"the browser, and was not called again; the page may have changed. "
+							: "The owner gave the browser back; what this call was to do was not done, as the page may have changed. ") +
 						`The page now:\n${await (await browser(chat)).snapshot(chat, ctx.abortSignal)}`,
 				);
 			} catch (error) {
@@ -849,7 +851,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 	);
 
 	/**
-	 * A page's own tool, called once (WebMCP, prototype): a call that may have reached the page is marked started first,
+	 * A page's own tool, called once (WebMCP): a call that may have reached the page is marked started first,
 	 * in this call's memo, so a rerun after a restart or a kill never calls it again; it says so instead. What the tool
 	 * writes is held as any write: what acts as nobody goes, at most a few while it waits on them, the rest asks.
 	 */
@@ -955,7 +957,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 		sending,
 		handOver,
 		options.effect(keeping),
-		...(options.pageTools === true
+		...(options.pageTools !== false
 			? [
 					plain(
 						"browser_page_tools",

@@ -88,6 +88,8 @@ const TOOL_LABELS: Record<string, string> = {
 	browser_send: "Send a browser request",
 	browser_hand_over: "Hand the browser to you",
 	propose_key: "Ask to save a key",
+	browser_page_tools: "List the page’s tools",
+	browser_call_page_tool: "Use a tool of the page",
 };
 // The shipped inventory, not an invented service or a duplicate list to maintain.
 const GITHUB_TOOLS = Object.keys(github.needs).map((name) => `github__${name}`);

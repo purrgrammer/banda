@@ -12,17 +12,12 @@ const PREFERENCES = JSON.stringify({
 });
 
 /**
- * Whether the browser offers a page's own tools (WebMCP, a prototype, off unless the daemon's environment says
- * `BANDA_WEBMCP=1`): Chromium started with its experimental `WebMCP` feature, the declarative (form) half kept off.
- * Without `toolId` in the browser's DevTools (no binary at hand has it), `1` only lists them. `unsafe-by-name`, for a
- * developer's spike alone, also calls by name: whatever is registered under it when the browser gets the command runs,
- * which may not be the registration listed.
+ * Whether the browser offers a page's own tools (WebMCP, DESIGN.md "The browser"): Chromium started with its
+ * `WebMCP` feature, the declarative (form) half kept off. On unless the daemon's environment says `BANDA_WEBMCP=0`,
+ * the kill switch: then the browser starts without the feature and no agent has the two tools.
  */
-export function webmcpSetting(env: NodeJS.ProcessEnv = process.env): { readonly byName: boolean } | undefined {
-	const value = env.BANDA_WEBMCP;
-	if (value === "1") return { byName: false };
-	if (value === "unsafe-by-name") return { byName: true };
-	return undefined;
+export function webmcpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+	return env.BANDA_WEBMCP !== "0";
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
@@ -32,7 +27,7 @@ export function browserStart({
 	agent,
 	proxy,
 	trust,
-	webmcp = webmcpSetting() !== undefined,
+	webmcp = webmcpEnabled(),
 }: {
 	readonly agent: string;
 	readonly proxy: string;
