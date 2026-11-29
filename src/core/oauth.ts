@@ -74,6 +74,12 @@ export function googleOAuthClient(id: string | undefined, secret: string | undef
 /** Banda's public Slack app; with PKCE on, Slack trades its codes and refreshes its tokens without a secret. */
 export const DEFAULT_SLACK_CLIENT_ID = "3393283510.12540783162114";
 
+/**
+ * Banda's public X app (a Native App: PKCE, no secret). X offers no client registration, so its hosted MCP server is
+ * signed in to as this client; `BANDA_X_CLIENT_ID` names a developer's own app instead.
+ */
+export const DEFAULT_X_CLIENT_ID = "Q2NuRTdJTmhaeGtPeWRtTmduekU6MTpjaQ";
+
 export type Tokens = {
 	readonly access: string;
 	readonly refresh?: string;
@@ -327,7 +333,7 @@ function slackTokensOf(body: Record<string, unknown>, now: number, previous?: To
 	return tokensOf(held, now, previous);
 }
 
-export type ClientName = "google" | "slack";
+export type ClientName = "google" | "slack" | "x";
 
 /**
  * An OAuth client banda ships, by the name a connection file gives as its `client`: who the daemon is at that server,
@@ -390,6 +396,24 @@ export const CLIENTS: { readonly [name in ClientName]: ClientRow } = {
 		redirectAsOrigin: false,
 		ports: [7787, 7788],
 		shipped: () => !process.env.BANDA_SLACK_CLIENT_ID,
+	},
+	// X's hosted MCP server: discovery finds this issuer, so its sign-in is this row's. X matches a redirect exactly and
+	// keeps one live grant per (app, user); renewal is its own `offline.access` scope, which the file asks for.
+	x: {
+		client: () => ({ id: process.env.BANDA_X_CLIENT_ID || DEFAULT_X_CLIENT_ID }),
+		server: {
+			issuer: "https://api.x.com",
+			authorize: "https://x.com/i/oauth2/authorize",
+			token: "https://api.x.com/2/oauth2/token",
+		},
+		scopeParam: "scope",
+		scopeSeparator: " ",
+		responseType: true,
+		authorizeParams: () => ({}),
+		tokens: tokensOf,
+		redirectAsOrigin: false,
+		ports: [7787, 7788],
+		shipped: () => !process.env.BANDA_X_CLIENT_ID,
 	},
 };
 

@@ -26,13 +26,17 @@ import {
 	GitMergeIcon,
 	GitPullRequestDraftIcon,
 	GitPullRequestIcon,
+	HeartIcon,
 	ImageIcon,
 	MailIcon,
 	MailsIcon,
+	MessageCircleIcon,
 	MessagesSquareIcon,
 	Music2Icon,
 	PhoneIcon,
 	PresentationIcon,
+	QuoteIcon,
+	Repeat2Icon,
 	SearchIcon,
 	SheetIcon,
 	TagIcon,
@@ -88,6 +92,15 @@ export function GitHubMark({ className }: { className?: string }) {
 	return (
 		<svg viewBox="0 0 16 16" aria-hidden="true" className={cn("size-4 fill-ink", className)}>
 			<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
+		</svg>
+	);
+}
+
+/** X's mark, in the ink of either theme. */
+export function XMark({ className }: { className?: string }) {
+	return (
+		<svg viewBox="0 0 24 24" aria-hidden="true" className={cn("size-4 fill-ink", className)}>
+			<path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
 		</svg>
 	);
 }
@@ -535,9 +548,58 @@ export function ObjectLink({
 		| (Messages & { card: "messages" })
 		| (CalendarEvent & { card: "event" })
 		| (Person & { card: "contact" })
-		| (DriveFile & { card: "file" });
+		| (DriveFile & { card: "file" })
+		| (XPost & { card: "post" })
+		| (XPosts & { card: "posts" });
 	href: string;
 }) {
+	if (object.card === "posts") {
+		const url = xUrl(object.url);
+		const label = object.place === "search" ? `Search on X: ${object.title}` : "Mentions on X";
+		return (
+			<span data-object-inline="" className="inline-flex max-w-full items-baseline gap-1 align-baseline">
+				<XMark className="size-3.5 shrink-0 self-center fill-current" />
+				{url === undefined ? (
+					<span className={INLINE_TEXT} title={label}>
+						{label}
+					</span>
+				) : (
+					<a href={url} target="_blank" rel="noopener noreferrer" className={INLINE_LINK} title={label}>
+						{label}
+					</a>
+				)}
+			</span>
+		);
+	}
+	if (object.card === "post") {
+		const url = xUrl(href) ?? xUrl(object.url);
+		const label = object.handle === "" ? "A post on X" : `${object.handle}: ${object.text || object.quoted || ""}`;
+		const words = (
+			<>
+				<XMark className="size-3.5 shrink-0 self-center fill-current" />
+				<span className={url === undefined ? INLINE_TEXT : INLINE_LINK} title={label}>
+					{label}
+				</span>
+			</>
+		);
+		return (
+			<span data-object-inline="" className="inline-flex max-w-full items-baseline gap-1 align-baseline">
+				{url === undefined ? (
+					words
+				) : (
+					<a
+						href={url}
+						target="_blank"
+						rel="noopener noreferrer"
+						className="inline-flex min-w-0 max-w-full items-baseline gap-1"
+						aria-label={`${label} on X`}
+					>
+						{words}
+					</a>
+				)}
+			</span>
+		);
+	}
 	if (object.card === "messages") {
 		const slack = object.service === "slack";
 		// a link to a reply names its thread (one object, one card), but the reference says the reply, in its own words
@@ -1445,8 +1507,8 @@ export type Person = {
 	readonly photo?: string | undefined;
 	readonly url?: string | undefined;
 	readonly asOf?: string | undefined;
-	/** A person in Slack: their handle, status and time zone, and whether they are of another team. */
-	readonly service?: "slack" | undefined;
+	/** A person in Slack or on X: their handle; in Slack, status and time zone, and whether they are of another team. */
+	readonly service?: "slack" | "x" | undefined;
 	readonly handle?: string | undefined;
 	readonly status?: string | undefined;
 	readonly timezone?: string | undefined;
@@ -1486,8 +1548,11 @@ const listOf = (value: string) =>
 /** A read-only person card: who, where they work, and their addresses and numbers as links that start an email or call. */
 export function ContactCard({ person, actions }: { person: Person; actions?: ReactNode }) {
 	const slack = person.service === "slack";
-	const open = slack ? slackUrl(person.url) : contactsUrl(person.url);
-	const work = [slack ? person.handle : undefined, person.title, person.organization].filter(Boolean).join(" · ");
+	const x = person.service === "x";
+	const open = slack ? slackUrl(person.url) : x ? xUrl(person.url) : contactsUrl(person.url);
+	const work = [slack || x ? person.handle : undefined, x ? undefined : person.title, person.organization]
+		.filter(Boolean)
+		.join(" · ");
 	const about = slack ? [person.status, person.timezone].filter(Boolean).join(" · ") : "";
 	const initials = initialsOf(person.name);
 	return (
@@ -1499,9 +1564,9 @@ export function ContactCard({ person, actions }: { person: Person; actions?: Rea
 				</Avatar>
 				<div className="flex min-w-0 flex-1 flex-col">
 					<h3 className="text-body font-semibold text-ink [overflow-wrap:anywhere]">
-						{person.service === "slack" && slackUrl(person.url) !== undefined ? (
+						{(slack || x) && open !== undefined ? (
 							<a
-								href={slackUrl(person.url)}
+								href={open}
 								target="_blank"
 								rel="noopener noreferrer"
 								className="decoration-line underline-offset-2 hover:underline"
@@ -1515,8 +1580,14 @@ export function ContactCard({ person, actions }: { person: Person; actions?: Rea
 					{work === "" ? null : <span className="text-meta text-ink-2 [overflow-wrap:anywhere]">{work}</span>}
 				</div>
 				{person.asOf === undefined ? null : <span className="text-meta text-ink-2">as of {person.asOf}</span>}
+				{x ? <XMark className="size-4 shrink-0 self-start" /> : null}
 				<span className="shrink-0 self-start">{actions}</span>
 			</div>
+			{x && person.title !== "" ? (
+				<p data-x-bio="" className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">
+					{person.title}
+				</p>
+			) : null}
 			{person.emails || person.phones ? (
 				<ul className="flex flex-col gap-1 text-meta">
 					{listOf(person.emails).map((email) => (
@@ -1560,7 +1631,7 @@ export function ContactCard({ person, actions }: { person: Person; actions?: Rea
 					<Button asChild size="sm" variant="ghost" className="-ml-2">
 						<a href={open} target="_blank" rel="noopener noreferrer">
 							<ExternalLinkIcon />
-							{slack ? "Open in Slack" : "Open in Google Contacts"}
+							{slack ? "Open in Slack" : x ? "Open in X" : "Open in Google Contacts"}
 						</a>
 					</Button>
 				</span>
@@ -1959,6 +2030,226 @@ export function FileCard({ file, actions }: { file: DriveFile; actions?: ReactNo
 						<a href={open} target="_blank" rel="noopener noreferrer">
 							<ExternalLinkIcon />
 							Open in {kind.app}
+						</a>
+					</Button>
+				</span>
+			)}
+		</Tile>
+	);
+}
+
+export type XPost = {
+	readonly text: string;
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string | undefined;
+	readonly created: string;
+	readonly replies: number | null;
+	readonly reposts: number | null;
+	readonly likes: number | null;
+	readonly quotes: number | null;
+	readonly views: number | null;
+	readonly replyTo?: string | undefined;
+	readonly quotedHandle?: string | undefined;
+	readonly quoted?: string | undefined;
+	readonly media: number;
+	readonly url?: string | undefined;
+	readonly asOf?: string | undefined;
+};
+
+/** Only X's own page for a post opens from it; the daemon already kept it https. */
+export function xUrl(value: string | undefined): string | undefined {
+	try {
+		const url = new URL(value ?? "");
+		return url.protocol === "https:" &&
+			url.port === "" &&
+			url.username === "" &&
+			url.password === "" &&
+			/^(www\.)?(x|twitter)\.com$/.test(url.hostname)
+			? url.href
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** A face only from X's own image host. */
+const xAvatar = (value: string | undefined) => {
+	try {
+		const url = new URL(value ?? "");
+		return url.protocol === "https:" && url.hostname === "pbs.twimg.com" ? url.href : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
+/** A count as X shows it: 950, 1.2K, 3.4M. */
+export function xCount(value: number): string {
+	return new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+/**
+ * A read-only post on X: who wrote it, its words, what it quotes, and how people answered it. The words are plain text
+ * the daemon bounded; nothing of it is rendered as markup.
+ */
+export function PostCard({ post, actions }: { post: XPost; actions?: ReactNode }) {
+	const open = xUrl(post.url);
+	const face = xAvatar(post.avatar);
+	const when = post.created === "" ? "" : fileModified(post.created);
+	const counts = [
+		{ icon: MessageCircleIcon, value: post.replies, word: "replies" },
+		{ icon: Repeat2Icon, value: post.reposts, word: "reposts" },
+		{ icon: QuoteIcon, value: post.quotes, word: "quotes" },
+		{ icon: HeartIcon, value: post.likes, word: "likes" },
+	].filter((each): each is typeof each & { value: number } => each.value !== null);
+	return (
+		<Tile className="flex flex-col gap-2.5 p-3.5">
+			<div className="flex min-w-0 items-start gap-2.5">
+				<Avatar className="size-8 shrink-0">
+					{face === undefined ? null : <AvatarImage src={face} alt="" referrerPolicy="no-referrer" />}
+					<AvatarFallback>{(post.author || "X").slice(0, 1).toUpperCase()}</AvatarFallback>
+				</Avatar>
+				<div className="flex min-w-0 flex-1 flex-col">
+					<span className="text-body font-semibold text-ink [overflow-wrap:anywhere]">{post.author}</span>
+					<span className="text-meta text-ink-2 [overflow-wrap:anywhere]">
+						{[post.handle, when].filter((each) => each !== "").join(" · ")}
+					</span>
+				</div>
+				{post.asOf === undefined ? null : <span className="shrink-0 text-meta text-ink-2">as of {post.asOf}</span>}
+				<XMark className="mt-0.5 size-4 shrink-0" />
+				<span className="shrink-0">{actions}</span>
+			</div>
+			{post.replyTo === undefined ? null : (
+				<span data-post-reply="" className="inline-flex items-center gap-1 text-meta text-ink-2">
+					<CornerDownRightIcon aria-hidden="true" className="size-3.5" />
+					Replying to {post.replyTo}
+				</span>
+			)}
+			{post.text === "" ? null : (
+				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{post.text}</p>
+			)}
+			{post.quoted === undefined ? null : (
+				<blockquote
+					data-post-quoted=""
+					className="rounded-md border border-line px-3 py-2 text-meta text-ink [overflow-wrap:anywhere]"
+				>
+					{post.quotedHandle === undefined ? null : <span className="font-semibold">{post.quotedHandle} </span>}
+					{post.quoted}
+				</blockquote>
+			)}
+			{post.media === 0 ? null : (
+				<span className="inline-flex items-center gap-1 text-meta text-ink-2">
+					<ImageIcon aria-hidden="true" className="size-3.5" />
+					{post.media === 1 ? "1 image or video" : `${post.media} images or videos`}
+				</span>
+			)}
+			{counts.length === 0 && post.views === null ? null : (
+				<span data-post-counts="" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-meta text-ink-2">
+					{counts.map((each) => (
+						<span key={each.word} className="inline-flex items-center gap-1" title={`${each.value} ${each.word}`}>
+							<each.icon aria-hidden="true" className="size-3.5" />
+							<span className="sr-only">{each.word}: </span>
+							{xCount(each.value)}
+						</span>
+					))}
+					{post.views === null ? null : <span>{xCount(post.views)} views</span>}
+				</span>
+			)}
+			{open === undefined ? null : (
+				<span className="flex flex-wrap items-center gap-2">
+					<Button asChild size="sm" variant="ghost" className="-ml-2">
+						<a href={open} target="_blank" rel="noopener noreferrer">
+							<ExternalLinkIcon />
+							Open in X
+						</a>
+					</Button>
+				</span>
+			)}
+		</Tile>
+	);
+}
+
+export type XPostLine = {
+	readonly id: string;
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string | undefined;
+	readonly text: string;
+	readonly created: string;
+	readonly url?: string | undefined;
+};
+
+export type XPosts = {
+	readonly title: string;
+	readonly place: "mentions" | "search";
+	readonly posts: readonly XPostLine[];
+	readonly total: number | null;
+	readonly url?: string | undefined;
+	readonly asOf?: string | undefined;
+};
+
+/** Posts on X together, the newest few: the owner's mentions or a search's. Each opens on X. */
+export function PostsCard({ list, actions }: { list: XPosts; actions?: ReactNode }) {
+	const open = xUrl(list.url);
+	const Icon = list.place === "search" ? SearchIcon : MessageCircleIcon;
+	return (
+		<Tile className="flex flex-col gap-2.5 p-3.5">
+			<div className="flex min-w-0 items-start gap-2.5">
+				<Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-ink-2" />
+				<div className="flex min-w-0 flex-1 flex-col">
+					<h3 className="text-body font-semibold text-ink [overflow-wrap:anywhere]">{list.title}</h3>
+					<span className="text-meta text-ink-2">
+						{list.place === "search" ? "Search on X" : "Mentions on X"}
+						{list.total === null || list.total === 0 ? "" : ` · ${list.total} recent`}
+					</span>
+				</div>
+				{list.asOf === undefined ? null : <span className="shrink-0 text-meta text-ink-2">as of {list.asOf}</span>}
+				<XMark className="mt-0.5 size-4 shrink-0" />
+				<span className="shrink-0">{actions}</span>
+			</div>
+			{list.posts.length === 0 ? (
+				<p className="text-meta text-ink-2">{list.place === "search" ? "No posts match yet" : "No mentions yet"}</p>
+			) : (
+				<ul className="flex flex-col gap-2 border-t border-line-soft pt-2.5">
+					{list.posts.map((post) => {
+						const face = xAvatar(post.avatar);
+						const url = xUrl(post.url);
+						return (
+							<li key={post.id} data-x-post="" className="flex min-w-0 items-start gap-2">
+								<Avatar className="size-6 shrink-0">
+									{face === undefined ? null : <AvatarImage src={face} alt="" referrerPolicy="no-referrer" />}
+									<AvatarFallback>{(post.author || "X").slice(0, 1).toUpperCase()}</AvatarFallback>
+								</Avatar>
+								<div className="flex min-w-0 flex-1 flex-col">
+									<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-meta">
+										<span className="font-semibold text-ink [overflow-wrap:anywhere]">{post.author}</span>
+										<span className="text-ink-2">{post.handle}</span>
+										{post.created === "" ? null : (
+											<span className="text-ink-2">
+												·{" "}
+												{url === undefined ? (
+													fileModified(post.created)
+												) : (
+													<a href={url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+														{fileModified(post.created)}
+													</a>
+												)}
+											</span>
+										)}
+									</span>
+									<p className="line-clamp-3 text-meta text-ink [overflow-wrap:anywhere]">{post.text}</p>
+								</div>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			{open === undefined ? null : (
+				<span className="flex flex-wrap items-center gap-2">
+					<Button asChild size="sm" variant="ghost" className="-ml-2">
+						<a href={open} target="_blank" rel="noopener noreferrer">
+							<ExternalLinkIcon />
+							Open in X
 						</a>
 					</Button>
 				</span>

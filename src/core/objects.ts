@@ -31,6 +31,8 @@ export const CARDS = [
 	"event",
 	"contact",
 	"file",
+	"post",
+	"posts",
 ] as const;
 export type CardKind = (typeof CARDS)[number];
 
@@ -377,7 +379,8 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 						each.every((word) => typeof word === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(word));
 					if (
 						reserved(arg) ||
-						!/^[A-Za-z0-9_]{1,64}$/.test(arg) ||
+						// X names its field lists `post.fields`: a dot inside a name, never first
+						!/^[A-Za-z0-9_][A-Za-z0-9_.]{0,63}$/.test(arg) ||
 						(each !== null && !words && !["string", "number", "boolean"].includes(typeof each)) ||
 						(typeof each === "string" && each.length > 500)
 					)
@@ -1101,12 +1104,59 @@ export type ContactCard = {
 	readonly other: boolean;
 	readonly photo?: string;
 	readonly url?: string;
-	/** A Slack person's: their handle, status and time zone, and whether they are of another team. */
-	readonly service?: "slack";
+	/** A Slack or X person's: their handle; a Slack person's status and time zone, and whether they are of another team. */
+	readonly service?: "slack" | "x";
 	readonly handle?: string;
 	readonly status?: string;
 	readonly timezone?: string;
 	readonly outside?: boolean;
+};
+
+/** A post on X, as its read answered it, every value scalar so the store's bounded JSON shape holds. */
+export type PostCard = {
+	readonly card: "post";
+	readonly text: string;
+	/** Its author's name and handle (`@name`), and their face, a `pbs.twimg.com` image. */
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string;
+	readonly created: string;
+	readonly replies: number | null;
+	readonly reposts: number | null;
+	readonly likes: number | null;
+	readonly quotes: number | null;
+	readonly views: number | null;
+	/** Whom it answers, by handle, when it is a reply. */
+	readonly replyTo?: string;
+	/** The post it quotes: its author's handle and its words. */
+	readonly quotedHandle?: string;
+	readonly quoted?: string;
+	/** How many images or videos it carries. */
+	readonly media: number;
+	/** Only X's own page for it. */
+	readonly url?: string;
+};
+
+/** One post of a list on X, as the list says it. */
+export type PostLine = {
+	readonly id: string;
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string;
+	readonly text: string;
+	readonly created: string;
+	readonly url?: string;
+};
+
+/** Posts on X together: the owner's mentions, a search's, a post's replies; the newest few. */
+export type PostsCard = {
+	readonly card: "posts";
+	readonly title: string;
+	readonly place: "mentions" | "search";
+	readonly posts: PostLine[];
+	/** How many the read answered, as X says it. */
+	readonly total: number | null;
+	readonly url?: string;
 };
 
 /** A file in a drive, every value scalar so the store's bounded JSON shape holds. */
@@ -1136,7 +1186,9 @@ export type ObjectCard =
 	| MessagesCard
 	| EventCard
 	| ContactCard
-	| FileCard;
+	| FileCard
+	| PostCard
+	| PostsCard;
 
 /** Words of several lines: each a plain line, blank ones dropped, bounded as a whole. */
 function plainLines(value: unknown, max: number): string {
@@ -1415,6 +1467,157 @@ const REASONS: { readonly [reason: string]: Reason } = {
 	comment: "comment",
 };
 
+/** X's own page for something: x.com or twitter.com, over https, on its default port. */
+const xUrl = (value: unknown) => {
+	const url = webUrl(value);
+	return url !== undefined && new URL(url).port === "" && /^(www\.)?(x|twitter)\.com$/.test(new URL(url).hostname)
+		? url
+		: undefined;
+};
+/** A face X serves, from its own image host and nowhere else. */
+const xAvatar = (value: unknown) => {
+	const url = webUrl(value);
+	return url !== undefined && new URL(url).hostname === "pbs.twimg.com" ? url : undefined;
+};
+const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+
+/**
+ * A post's words as X gives them (a long post's in its `note_tweet`): each `t.co` link said as where it goes, a link
+ * to the post's own media dropped, since the card counts the media.
+ */
+function xText(post: { readonly [key: string]: unknown }): string {
+	const note = plain(post.note_tweet) ? post.note_tweet : undefined;
+	let words = typeof note?.text === "string" ? note.text : typeof post.text === "string" ? post.text : "";
+	const entities = plain(note?.entities) ? note.entities : plain(post.entities) ? post.entities : undefined;
+	const urls = Array.isArray(entities?.urls) ? entities.urls.filter(plain) : [];
+	for (const each of urls) {
+		if (typeof each.url !== "string" || !each.url.startsWith("https://t.co/")) continue;
+		const said = typeof each.media_key === "string" ? "" : plainLine(each.display_url ?? each.expanded_url, 120);
+		words = words.split(each.url).join(said);
+	}
+	return plainBody(words.trim(), 1000);
+}
+
+/**
+ * A post on X from what its read answered as the X API says it: `post` its `data`, `users` and `posts` its
+ * `includes`, from which the author and any quoted post are found by id, never by their place in the list.
+ */
+function xPostCard(field: (name: string) => unknown): PostCard {
+	const post = field("post");
+	if (!plain(post) || typeof post.id !== "string" || !/^\d{1,25}$/.test(post.id)) throw new Error("Incomplete object");
+	const users = (Array.isArray(field("users")) ? (field("users") as unknown[]) : []).filter(plain);
+	const posts = (Array.isArray(field("posts")) ? (field("posts") as unknown[]) : []).filter(plain);
+	const userOf = (id: unknown) => users.find((each) => typeof id === "string" && each.id === id);
+	const handleOf = (user: { readonly [key: string]: unknown } | undefined) =>
+		typeof user?.username === "string" && X_HANDLE.test(user.username) ? `@${user.username}` : "";
+	const author = userOf(post.author_id);
+	const handle = handleOf(author);
+	const metrics = plain(post.public_metrics) ? post.public_metrics : {};
+	const referenced = (Array.isArray(post.referenced_tweets) ? post.referenced_tweets : []).filter(plain);
+	const quotedId = referenced.find((each) => each.type === "quoted")?.id;
+	const quotedPost = posts.find((each) => typeof quotedId === "string" && each.id === quotedId);
+	const quotedHandle = quotedPost === undefined ? "" : handleOf(userOf(quotedPost.author_id));
+	const replyTo = handleOf(userOf(post.in_reply_to_user_id));
+	const attachments = plain(post.attachments) ? post.attachments : {};
+	const avatar = xAvatar(author?.profile_image_url);
+	const url = xUrl(handle === "" ? undefined : `https://x.com/${handle.slice(1)}/status/${post.id}`);
+	const text = xText(post);
+	if (text === "" && quotedPost === undefined) throw new Error("Incomplete object");
+	return {
+		card: "post",
+		text,
+		author: plainLine(author?.name, 100) || handle || "Someone on X",
+		handle,
+		...(avatar === undefined ? {} : { avatar }),
+		created: plainLine(post.created_at, 40),
+		replies: count(metrics.reply_count),
+		reposts: count(metrics.retweet_count),
+		likes: count(metrics.like_count),
+		quotes: count(metrics.quote_count),
+		views: count(metrics.impression_count),
+		...(replyTo === "" || referenced.every((each) => each.type !== "replied_to") ? {} : { replyTo }),
+		...(quotedPost === undefined
+			? {}
+			: { ...(quotedHandle === "" ? {} : { quotedHandle }), quoted: plainLine(xText(quotedPost), 300) }),
+		media: Array.isArray(attachments.media_keys) ? Math.min(attachments.media_keys.length, 10) : 0,
+		...(url === undefined ? {} : { url }),
+	};
+}
+
+/** How many posts a list's card shows. */
+export const POSTS_SHOWN = 5;
+
+/** Posts on X from a list read's answer: `posts` its `data`, `users` its `includes.users`, newest first. */
+function xPostsCard(ref: ObjectRef, field: (name: string) => unknown): PostsCard {
+	const list = field("posts");
+	// X leaves `data` out of an answer that found nothing
+	if (list !== undefined && !Array.isArray(list)) throw new Error("Incomplete object");
+	const users = (Array.isArray(field("users")) ? (field("users") as unknown[]) : []).filter(plain);
+	const search = ref.kind === "search";
+	const when = (date: string) => {
+		const ms = Date.parse(date);
+		return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+	};
+	const posts = (list ?? [])
+		.filter(plain)
+		.flatMap((post): PostLine[] => {
+			if (typeof post.id !== "string" || !/^\d{1,25}$/.test(post.id)) return [];
+			const author = users.find((each) => each.id === post.author_id);
+			const handle =
+				typeof author?.username === "string" && X_HANDLE.test(author.username) ? `@${author.username}` : "";
+			const avatar = xAvatar(author?.profile_image_url);
+			const url = handle === "" ? undefined : xUrl(`https://x.com/${handle.slice(1)}/status/${post.id}`);
+			return [
+				{
+					id: post.id,
+					author: plainLine(author?.name, 100) || handle || "Someone on X",
+					handle,
+					...(avatar === undefined ? {} : { avatar }),
+					text: plainLine(xText(post), 300),
+					created: plainLine(post.created_at, 40),
+					...(url === undefined ? {} : { url }),
+				},
+			];
+		})
+		.sort((a, b) => when(b.created) - when(a.created))
+		.slice(0, POSTS_SHOWN);
+	const query = plainLine(ref.values.query ?? "", 300);
+	const url = search
+		? xUrl(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`)
+		: xUrl("https://x.com/notifications/mentions");
+	return {
+		card: "posts",
+		title: search ? query || "Search" : "Mentions",
+		place: search ? "search" : "mentions",
+		posts,
+		total: count(field("total")),
+		...(url === undefined ? {} : { url }),
+	};
+}
+
+/** A person on X as the contact card says them: name, handle, bio, place, face and their page. */
+function xPersonCard(field: (name: string) => unknown): ContactCard {
+	const user = field("user");
+	if (!plain(user) || typeof user.username !== "string" || !X_HANDLE.test(user.username))
+		throw new Error("Incomplete object");
+	const handle = `@${user.username}`;
+	const photo = xAvatar(user.profile_image_url);
+	const url = xUrl(`https://x.com/${user.username}`);
+	return {
+		card: "contact",
+		name: plainLine(user.name, 100) || handle,
+		emails: "",
+		phones: "",
+		organization: plainLine(user.location, 100),
+		title: plainLine(user.description, 200),
+		other: false,
+		...(photo === undefined ? {} : { photo }),
+		...(url === undefined ? {} : { url }),
+		service: "x",
+		handle,
+	};
+}
+
 /**
  * The card a kind draws from what its reads answered (each read's answer parsed as JSON, by its name): the daemon's
  * own rendering, every string a plain line. The repo and number come from the ref when the answer does not say them.
@@ -1430,6 +1633,9 @@ export function cardOf(
 	if (kind.card === "messages")
 		return api === "slack" ? slackMessagesCard(kind, ref, field) : messagesCard(kind, ref, field);
 	if (kind.card === "contact" && api === "slack") return slackPersonCard(field);
+	if (kind.card === "post") return xPostCard(field);
+	if (kind.card === "posts") return xPostsCard(ref, field);
+	if (kind.card === "contact" && ref.connection === "x") return xPersonCard(field);
 	const titleField =
 		kind.card === "check-run" || kind.card === "contact" || kind.card === "file"
 			? "name"

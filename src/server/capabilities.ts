@@ -50,6 +50,7 @@ import {
 	acceptedConnection,
 	acceptedNames,
 	accountArg,
+	accountField,
 	accountKey,
 	accountLabel,
 	accountNamed,
@@ -2093,8 +2094,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			const answer = await builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher);
 			let id = "";
 			try {
-				const parsed = JSON.parse(answer.text) as { [field: string]: unknown };
-				id = plainId(parsed[field]);
+				id = plainId(accountField(JSON.parse(answer.text), field));
 			} catch {}
 			// a built-in adapter's error words hold no URL, body or token, and say why Google refused
 			if (answer.isError) throw new Error(`${connection.service} did not say who you are: ${plainLine(answer.text)}`);
@@ -2132,7 +2132,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		);
 		let id = "";
 		try {
-			id = plainId((JSON.parse(answer.text) as { [field: string]: unknown })[read.field]);
+			id = plainId(accountField(JSON.parse(answer.text), read.field));
 		} catch {}
 		if (answer.isError || id === "") throw new Error(`${connection.service} did not say who you are`);
 		return { id };

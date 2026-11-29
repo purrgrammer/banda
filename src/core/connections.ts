@@ -255,7 +255,11 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (!/^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(scope)) errors.push(`"${scope}" is not a scope`);
 	const accountRead = fields.account;
 	const accountParts =
-		accountRead === undefined ? undefined : /^([A-Za-z0-9_.-]{1,64})\.([A-Za-z0-9_]{1,64})$/.exec(accountRead);
+		accountRead === undefined
+			? undefined
+			: // a tool without dots, then the field naming the account, a dotted path into its answer (X's `data.username`)
+				(/^([A-Za-z0-9_-]{1,64})\.([A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,3})$/.exec(accountRead) ??
+				/^([A-Za-z0-9_.-]{1,64})\.([A-Za-z0-9_]{1,64})$/.exec(accountRead));
 	if (accountRead !== undefined && (accountParts === null || accountParts === undefined))
 		errors.push(
 			`"account: ${accountRead}" is a read tool and the field naming you in its answer, such as get_me.login`,
@@ -901,6 +905,17 @@ async function readPrivate<T>(path: string): Promise<T | undefined> {
 	} catch {
 		return undefined;
 	}
+}
+
+/** The value at `field`, a dotted path, of a read's answer: what names the account. */
+export function accountField(answer: unknown, field: string): unknown {
+	let value = answer;
+	for (const part of field.split(".")) {
+		if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.hasOwn(value, part))
+			return undefined;
+		value = (value as { [key: string]: unknown })[part];
+	}
+	return value;
 }
 
 /**

@@ -15,7 +15,7 @@ import { REST_APIS } from "../src/core/rest.ts";
 import { SHIPPED } from "../src/server/capabilities.ts";
 import { pbtRuns } from "./pbt.ts";
 
-const NAMES = ["calendar", "contacts", "drive", "github", "gmail", "slack"];
+const NAMES = ["calendar", "contacts", "drive", "github", "gmail", "slack", "x"];
 const text = (name: string) => readFileSync(join(SHIPPED, `${name}.json`), "utf8");
 const definition = (name: string) => JSON.parse(text(name)) as Definition;
 const errorsOf = (name: string, value: unknown) => {
@@ -24,7 +24,7 @@ const errorsOf = (name: string, value: unknown) => {
 };
 
 describe("the definitions banda ships", () => {
-	it("are the six, each passing its schema and its checks, with the line and the access the app shows", () => {
+	it("are the seven, each passing its schema and its checks, with the line and the access the app shows", () => {
 		expect(
 			readdirSync(SHIPPED)
 				.filter((file) => file.endsWith(".json"))

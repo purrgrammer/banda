@@ -23,6 +23,8 @@ import {
 	ObjectLink,
 	ObjectMenu,
 	ObjectReference,
+	PostCard,
+	PostsCard,
 	PullRequestCard,
 	RepositoryCard,
 	type SlackFile,
@@ -667,6 +669,9 @@ function readingDetails(shown: Extract<ObjectShown, { shown: "card" }>): [string
 	if (card.card === "contact") rows.push(["Name", card.name], ["Email", card.emails], ["Company", card.organization]);
 	if (card.card === "file")
 		rows.push(["Owner", card.owner], ["Modified", fileModified(card.modified)], ["Type", fileType(card)]);
+	if (card.card === "posts") rows.push([card.place === "search" ? "Search" : "Place", card.title]);
+	if (card.card === "post")
+		rows.push(["Author", `${card.author} ${card.handle}`.trim()], ["Posted", fileModified(card.created)]);
 	return rows;
 }
 
@@ -796,9 +801,22 @@ function ReadingCard({
 			) : card.card === "event" ? (
 				<EventCard event={{ ...card, asOf }} actions={actions} />
 			) : card.card === "contact" ? (
-				<ContactCard person={{ ...card, asOf }} actions={actions} />
+				<>
+					<ContactCard person={{ ...card, asOf }} actions={actions} />
+					{following}
+				</>
 			) : card.card === "file" ? (
 				<FileCard file={{ ...card, asOf }} actions={actions} />
+			) : card.card === "post" ? (
+				<>
+					<PostCard post={{ ...card, asOf }} actions={actions} />
+					{following}
+				</>
+			) : card.card === "posts" ? (
+				<>
+					<PostsCard list={{ ...card, asOf }} actions={actions} />
+					{following}
+				</>
 			) : (
 				<NotificationCard
 					actions={actions}

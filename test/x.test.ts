@@ -1,0 +1,233 @@
+/**
+ * X as a first-class connection: its definition (X's hosted MCP server, signed in to as banda's shipped client), the
+ * links and ids that name its objects, and the cards drawn from what X's tools answer, in the X API's own shapes
+ * (`{data, includes}`), as a spike against api.x.com/mcp recorded them.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import { accountField, ceilingOf } from "../src/core/connections.ts";
+import { begin, CLIENTS, clientNamed, DEFAULT_X_CLIENT_ID } from "../src/core/oauth.ts";
+import { cardOf, readArgs, recognise } from "../src/core/objects.ts";
+import { definition } from "./fixtures/shipped.ts";
+
+const x = () => definition("x");
+const kinds = () => x().objects ?? {};
+const refOf = (text: string) => recognise(text, [{ name: "x", objects: kinds() }])[0];
+
+const ana = {
+	id: "11",
+	username: "ana_dev",
+	name: "Ana",
+	profile_image_url: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
+};
+const bo = { id: "12", username: "bo", name: "Bo", profile_image_url: "https://evil.example/face.jpg" };
+
+afterEach(() => {
+	delete process.env.BANDA_X_CLIENT_ID;
+});
+
+describe("the X definition", () => {
+	it("signs in to X's hosted MCP server as banda's public client, on the ports its app registered", () => {
+		const connection = x();
+		expect(connection).toMatchObject({ service: "X", url: "https://api.x.com/mcp", auth: "oauth", client: "x" });
+		expect(connection.api).toBeUndefined();
+		expect(connection.scopes).toEqual(["tweet.read", "users.read", "offline.access"]);
+		// every choice's scope is one an account may ask for
+		for (const choice of connection.access?.choices ?? [])
+			for (const scope of choice.scopes) expect(ceilingOf(connection)).toContain(scope);
+		expect(connection.account).toEqual({ tool: "get_users_me", field: "data.username" });
+		expect(clientNamed("x")).toBe("x");
+		expect(CLIENTS.x.client()).toEqual({ id: DEFAULT_X_CLIENT_ID });
+		expect(CLIENTS.x.ports).toEqual([7787, 7788]);
+		expect(CLIENTS.x.shipped()).toBe(true);
+		process.env.BANDA_X_CLIENT_ID = "dev-app";
+		expect(CLIENTS.x.client()).toEqual({ id: "dev-app" });
+		expect(CLIENTS.x.shipped()).toBe(false);
+	});
+
+	it("asks for the file's scopes as X spells them, renewal included, with PKCE", () => {
+		const server = { ...CLIENTS.x.server, scopes: x().scopes ?? [] };
+		const { url } = begin(
+			"x",
+			"https://api.x.com/mcp",
+			server,
+			CLIENTS.x.client(),
+			"http://127.0.0.1:7788/oauth/callback",
+			0,
+		);
+		const asked = new URL(url);
+		expect(asked.origin + asked.pathname).toBe("https://x.com/i/oauth2/authorize");
+		expect(asked.searchParams.get("scope")).toBe("tweet.read users.read offline.access");
+		expect(asked.searchParams.get("code_challenge_method")).toBe("S256");
+		expect(asked.searchParams.get("client_id")).toBe(DEFAULT_X_CLIENT_ID);
+	});
+
+	it("names the account by the username in get_users_me's data", () => {
+		const answer = { data: { id: "2", username: "banda_rocks", name: "Banda" } };
+		expect(accountField(answer, "data.username")).toBe("banda_rocks");
+		expect(accountField(answer, "data.missing")).toBeUndefined();
+		expect(accountField({ data: [] }, "data.username")).toBeUndefined();
+	});
+
+	it("posts, sends a chat message and blocks only on the floor; reads are listed, never guessed", () => {
+		const connection = x();
+		expect(connection.floors).toMatchObject({ create_posts: "private", users_id_block: "account" });
+		expect(connection.reads).toContain("get_posts_by_id");
+		expect(connection.reads).not.toContain("create_posts");
+		expect(connection.reads).not.toContain("users_id_block");
+	});
+});
+
+describe("X's objects", () => {
+	it("knows a post by its link on x.com or twitter.com, and by x/post/<id>", () => {
+		for (const text of [
+			"https://x.com/ana_dev/status/1890000000000000001",
+			"https://twitter.com/ana_dev/status/1890000000000000001",
+			"https://x.com/ana_dev/status/1890000000000000001/photo/1",
+			"https://x.com/ana_dev/status/1890000000000000001?s=20",
+			"x/post/1890000000000000001",
+		])
+			expect(refOf(text), text).toMatchObject({ kind: "post", values: { id: "1890000000000000001" } });
+		expect(refOf("https://x.com/ana_dev")).toBeUndefined();
+		expect(refOf("https://evil.example/ana_dev/status/1")).toBeUndefined();
+	});
+
+	it("reads a post by its id, with its author, what it answers and quotes, and its replies only when followed", () => {
+		const ref = refOf("x/post/1890000000000000001");
+		const post = kinds().post;
+		if (ref === undefined || post === undefined) throw new Error("no post kind");
+		expect(readArgs(post.reads.post!, ref, undefined)).toMatchObject({
+			id: "1890000000000000001",
+			expansions: expect.arrayContaining(["author_id", "referenced_tweets.id.author_id"]),
+			"post.fields": expect.arrayContaining(["public_metrics", "note_tweet"]),
+		});
+		expect(post.reads.replies).toMatchObject({ follow: true, tool: "search_posts_all" });
+		expect(readArgs(post.reads.replies!, ref, undefined)).toMatchObject({
+			query: "conversation_id:1890000000000000001",
+		});
+	});
+
+	it("knows mentions, a search and a person by their ids", () => {
+		expect(refOf("x/mentions/2126960269783859200")).toMatchObject({ kind: "mentions" });
+		expect(refOf("x/search/banda%20agents")).toMatchObject({ kind: "search", values: { query: "banda agents" } });
+		expect(refOf("x/user/ana_dev")).toMatchObject({ kind: "person", values: { username: "ana_dev" } });
+	});
+});
+
+describe("X's cards", () => {
+	const postRef = { connection: "x", kind: "post", values: { id: "30" } };
+
+	it("draws a post: its author by id, links said as where they go, what it quotes, its counts", () => {
+		const card = cardOf(kinds().post!, postRef, {
+			post: {
+				data: {
+					id: "30",
+					author_id: "11",
+					text: "Shipping it https://t.co/abc https://t.co/pic",
+					created_at: "2026-11-28T10:00:00.000Z",
+					entities: {
+						urls: [
+							{ url: "https://t.co/abc", display_url: "banda.rocks", expanded_url: "https://banda.rocks" },
+							{ url: "https://t.co/pic", media_key: "3_1", display_url: "pic.x.com/1" },
+						],
+					},
+					public_metrics: {
+						reply_count: 2,
+						retweet_count: 3,
+						like_count: 1200,
+						quote_count: 1,
+						impression_count: 9000,
+					},
+					referenced_tweets: [
+						{ type: "quoted", id: "29" },
+						{ type: "replied_to", id: "28" },
+					],
+					in_reply_to_user_id: "12",
+					attachments: { media_keys: ["3_1"] },
+				},
+				includes: {
+					// the author is found by id, whatever its place
+					users: [bo, ana],
+					tweets: [{ id: "29", author_id: "12", text: "What do you think?" }],
+				},
+			},
+		});
+		expect(card).toEqual({
+			card: "post",
+			text: "Shipping it banda.rocks",
+			author: "Ana",
+			handle: "@ana_dev",
+			avatar: "https://pbs.twimg.com/profile_images/1/a_normal.jpg",
+			created: "2026-11-28T10:00:00.000Z",
+			replies: 2,
+			reposts: 3,
+			likes: 1200,
+			quotes: 1,
+			views: 9000,
+			replyTo: "@bo",
+			quotedHandle: "@bo",
+			quoted: "What do you think?",
+			media: 1,
+			url: "https://x.com/ana_dev/status/30",
+		});
+	});
+
+	it("says a long post whole, from its note, and keeps a face only from X's image host", () => {
+		const card = cardOf(kinds().post!, postRef, {
+			post: {
+				data: { id: "30", author_id: "12", text: "Short…", note_tweet: { text: "The whole long post" } },
+				includes: { users: [bo] },
+			},
+		});
+		expect(card).toMatchObject({ text: "The whole long post", handle: "@bo" });
+		expect(card).not.toHaveProperty("avatar");
+		expect(() => cardOf(kinds().post!, postRef, { post: { title: "credits depleted", status: 402 } })).toThrow();
+	});
+
+	it("draws mentions and a search as the newest few posts, each with its author", () => {
+		const posts = Array.from({ length: 7 }, (_, n) => ({
+			id: String(100 + n),
+			author_id: n % 2 === 0 ? "11" : "12",
+			text: `post ${n}`,
+			created_at: `2026-11-2${n}T10:00:00.000Z`,
+		}));
+		const mentions = cardOf(
+			kinds().mentions!,
+			{ connection: "x", kind: "mentions", values: { user: "2" } },
+			{ mentions: { data: posts, includes: { users: [ana, bo] }, meta: { result_count: 7 } } },
+		);
+		expect(mentions).toMatchObject({ card: "posts", place: "mentions", title: "Mentions", total: 7 });
+		if (mentions.card !== "posts") throw new Error("not posts");
+		expect(mentions.posts.map((each) => each.id)).toEqual(["106", "105", "104", "103", "102"]);
+		expect(mentions.posts[0]).toMatchObject({ handle: "@ana_dev", url: "https://x.com/ana_dev/status/106" });
+		const search = cardOf(
+			kinds().search!,
+			{ connection: "x", kind: "search", values: { query: "banda agents" } },
+			{ search: { meta: { result_count: 0 } } },
+		);
+		expect(search).toMatchObject({
+			card: "posts",
+			place: "search",
+			title: "banda agents",
+			posts: [],
+			url: "https://x.com/search?q=banda%20agents&f=live",
+		});
+	});
+
+	it("draws a person on the contact card, as X's", () => {
+		const card = cardOf(
+			kinds().person!,
+			{ connection: "x", kind: "person", values: { username: "ana_dev" } },
+			{ user: { data: { ...ana, description: "Builds things", location: "Lisbon" } } },
+		);
+		expect(card).toMatchObject({
+			card: "contact",
+			service: "x",
+			name: "Ana",
+			handle: "@ana_dev",
+			title: "Builds things",
+			organization: "Lisbon",
+			photo: ana.profile_image_url,
+			url: "https://x.com/ana_dev",
+		});
+	});
+});

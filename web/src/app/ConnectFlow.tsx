@@ -38,9 +38,11 @@ function useConnection(connection: string, agent: Who | undefined, why: string |
 	const shipped = capabilities?.shipped?.find((each) => each.name === connection);
 	const service = serviceOf(connection, capabilities);
 	const currentScopes = view?.accepted?.connection?.scopes ?? shipped?.connection.scopes ?? [];
-	// Google and Slack sign in through the computer banda runs on: their redirect is that computer's loopback address.
+	// Google, Slack and X sign in through the computer banda runs on: their redirect is that computer's loopback address.
 	const loopback =
-		connection === "slack" || currentScopes.some((scope) => scope.startsWith("https://www.googleapis.com/auth/"));
+		connection === "slack" ||
+		connection === "x" ||
+		currentScopes.some((scope) => scope.startsWith("https://www.googleapis.com/auth/"));
 	const reason = [
 		why ??
 			(agent === undefined
