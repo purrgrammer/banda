@@ -13,7 +13,7 @@ import { MINTED, Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { BadRequest } from "../src/server/http.ts";
-import { accept, changeRoutine, control, createRoutine, decline, routines } from "../src/server/routines.ts";
+import { accept, changeRoutine, control, createRoutine, decline, remove, routines } from "../src/server/routines.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { echoModels, tempHome } from "./helpers.ts";
 
@@ -126,17 +126,21 @@ describe("a routine's id", () => {
 		const again = await openStore(s.home, { models: echoModels().models, registry: createRegistry() });
 		harness = again;
 		expect((await routines(again, s.workspace, 0)).map((view) => view.id)).toEqual([own, shared]);
-		// removed from the box and written again at its path, it is the same routine
+		// removed from the box before the owner allowed it, its record goes with it; written again at its path, it is a
+		// new file, with an id of its own
 		await rm(join(s.box.workspace, "routines/tea.md"));
 		expect((await routines(again, s.workspace, 0)).map((view) => view.id)).toEqual([own]);
+		expect(Object.keys(await records(again))).toEqual([own]);
 		await writeFile(join(s.box.workspace, "routines/tea.md"), TEA);
-		expect((await routines(again, s.workspace, 0)).map((view) => view.id)).toEqual([own, shared]);
+		const back = (await routines(again, s.workspace, 0)).map((view) => view.id);
+		expect(back).toHaveLength(2);
+		expect(back).not.toContain(shared);
 		// moved by hand, it is a new one
 		await mkdir(join(s.box.workspace, "agents/sancho/routines"), { recursive: true });
 		await writeFile(join(s.box.workspace, "agents/sancho/routines/tea.md"), TEA);
 		const ids = (await routines(again, s.workspace, 0)).map((view) => view.id);
 		expect(ids).toHaveLength(3);
-		expect(new Set([...ids, own, shared]).size).toBe(3);
+		expect(new Set([...ids, ...back]).size).toBe(3);
 	});
 
 	it("is one, whoever finds a new file first: readers at once mint it once", async () => {
@@ -182,4 +186,64 @@ describe("a routine's id", () => {
 		expect(after.removed).toEqual({ "routines/tea.md": 3 });
 		expect(after.routinesRemoved).toEqual({ [id]: 3 });
 	});
+
+	it("is held only while its file is: files the box writes and removes leave no record behind", async () => {
+		const s = await opened();
+		await mkdir(join(s.box.workspace, "routines"), { recursive: true });
+		for (let i = 0; i < 12; i++) {
+			const path = `routines/x${i}.md`;
+			// one that does not parse is shown too, with what is wrong with it, so the owner can decline it
+			await writeFile(join(s.box.workspace, path), i % 2 === 0 ? TEA : "no routine at all");
+			const [view] = await routines(s.store, s.workspace, 0);
+			expect(view?.change).toMatchObject(
+				i % 2 === 0 ? { kind: "added" } : { kind: "added", errors: expect.any(Array) },
+			);
+			await rm(join(s.box.workspace, path));
+		}
+		expect(await routines(s.store, s.workspace, 0)).toEqual([]);
+		expect(await records(s.store)).toEqual({});
+		// a record holding more than its file's place stays: an agent's write says whose it is, whatever the box does
+		await s.store.commit(async (tx) => {
+			(await tx.doc(Routines)).routines.written = { path: "routines/brief.md", agent: "curro" };
+		}, context);
+		await routines(s.store, s.workspace, 0);
+		expect(Object.keys(await records(s.store))).toEqual(["written"]);
+	});
+
+	for (const how of ["removed by the owner", "its removal allowed"] as const)
+		it(`is never a later file's once ${how}: the file written again at its place starts with nothing of it`, async () => {
+			const s = await opened({ "routines/tea.md": TEA });
+			const [first] = await routines(s.store, s.workspace, 0);
+			const old = first?.id ?? "";
+			await accept(s.store, s.workspace, reconcile, old, shaOf(TEA), 1);
+			// what the removed one held: whose it was, a pause, its runs
+			await s.store.commit(async (tx) => {
+				Object.assign((await tx.doc(Routines)).routines[old] ?? {}, {
+					agent: "curro",
+					paused: "owner",
+					runs: [{ at: 1 }],
+				});
+			}, context);
+			expect((await routines(s.store, s.workspace, 1))[0]).toMatchObject({ id: old, agent: "curro", paused: "owner" });
+			if (how === "removed by the owner") await remove(s.store, s.workspace, reconcile, old, 2);
+			else {
+				await rm(join(s.box.workspace, "routines/tea.md"));
+				await accept(s.store, s.workspace, reconcile, old, null, 2);
+			}
+			// its record stays, for what is under its id, marked removed
+			expect((await records(s.store))[old]).toMatchObject({ path: "routines/tea.md", gone: 2, runs: [{ at: 1 }] });
+			expect(await routines(s.store, s.workspace, 3)).toEqual([]);
+			await writeFile(join(s.box.workspace, "routines/tea.md"), TEA);
+			const [again] = await routines(s.store, s.workspace, 3);
+			expect(again?.id).toMatch(MINTED);
+			expect(again?.id).not.toBe(old);
+			expect(again).toMatchObject({ state: "allow", change: { kind: "added" } });
+			expect(again?.agent).not.toBe("curro");
+			expect(again?.paused).toBeUndefined();
+			expect((await records(s.store))[again?.id ?? ""]).toEqual({ path: "routines/tea.md" });
+			// the removed id is no routine to act on: nothing done under it reaches the new file
+			expect(await refusal(() => accept(s.store, s.workspace, reconcile, old, shaOf(TEA), 4))).toMatch(/^404 /);
+			expect(await refusal(() => decline(s.store, s.workspace, old))).toMatch(/^404 /);
+			expect(await readFile(join(s.box.workspace, "routines/tea.md"), "utf8")).toBe(TEA);
+		});
 });

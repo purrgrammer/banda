@@ -679,9 +679,13 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   routine (a `schedule` call, the owner making one, a file found in the box), and its record alone joins it to a
   file. The id names the routine everywhere: the store, its task, its wakes, its card, the API, its history. It is
   opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app, so
-  where routine files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
-  shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no routine for is a
-  new routine; one removed and written again at its path is the routine it was. A file renamed or moved by hand is a
+  where routine files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a routine's is never
+  another's, as an agent's is not: a file at a path the store knows no routine for is a new routine, and so is one
+  written at the path of a routine the owner removed, which takes nothing of the removed one's (its pause, its runs,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. A file renamed or moved by hand is a
   new routine unless the owner allows it as a move: while a routine's file is gone from the box and exactly one new
   file there, which the store knows nothing of yet, would run as the same agent, its card asks to move that routine,
   and allowed, the routine keeps its id, and with it its runs, allowed versions and pause; what runs is the moved file,
@@ -753,9 +757,13 @@ or not the model remembers it.
   watch (a `watch` call, the owner following an object, a file found in the box), and its record alone joins it to a
   file. The id names the watch everywhere: the store, its task, its wakes, its cursor, its card, the API, its history.
   It is opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app,
-  so where watch files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
-  shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no watch for is a new
-  watch; one removed and written again at its path is the watch it was. Nothing resolves a bare name to whichever
+  so where watch files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a watch's is never
+  another's, as an agent's is not: a file at a path the store knows no watch for is a new watch, and so is one
+  written at the path of a watch the owner removed, which takes nothing of the removed one's (its pause, its cursor,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. Nothing resolves a bare name to whichever
   watch exists: an action names its watch by id in its path, and a bare name from a client below API 1 ("Clients") is
   an older app's, refused with what to do. An action on a watch the store does not know is an error, never a quiet
   success.

@@ -38,6 +38,7 @@ import {
 	type Looked,
 	MAX_WATCH_BYTES,
 	MINTED_WATCH,
+	onlyFoundWatch,
 	parseWatch,
 	targetOf,
 	type Watch,
@@ -93,13 +94,20 @@ async function realFolder(workspace: Workspace, folder: string, ctx: Context): P
 }
 
 /**
- * Every watch file in the box, by its watch's id: the shared ones in `watches/`, and each agent's own in its folder,
- * `agents/<agent>/watches/`; each folder a real one, never one reached through a link. A file the store knows no watch
- * for gets its record, and so its id, here, in one commit that checks and writes: this is the one reader of all the
- * box's watch folders, so no file is named to anyone before the store holds its id, and two readers finding one file
- * mint one.
+ * Every watch file in the box, by its watch's id: the shared ones in `watches/`, and each
+ * agent's own in its folder, `agents/<agent>/watches/`; each folder a real one, never one reached through a link. A
+ * file the store knows no watch for gets its record, and so its id, here, in one commit that checks and writes: this is
+ * the one reader of all the box's watch folders, so no file is named to anyone before the store holds its id, and two
+ * readers finding one file mint one. One that does not parse gets one too, so the owner sees what is wrong with it and
+ * can decline it.
+ *
+ * The same commit drops each record a box file made whose file is gone (`onlyFoundWatch`, in effect nowhere): what the
+ * store holds of what the box wrote is bounded by what the box holds now, however many files it wrote and removed.
+ * Only a record the store held before the box was read goes: one minted since was minted for a file another reader
+ * found.
  */
 async function watchFiles(harness: Harness, workspace: Workspace, ctx: Context): Promise<Map<string, BoxFile>> {
+	const held = (await harness.snapshot(Watches, ctx))?.watches ?? {};
 	const found = new Map<string, BoxFile>();
 	if (await realFolder(workspace, "watches", ctx))
 		for (const [name, file] of (await boxFiles(workspace, ctx, "watches", MAX_WATCH_BYTES)).files)
@@ -110,14 +118,28 @@ async function watchFiles(harness: Harness, workspace: Workspace, ctx: Context):
 		for (const [name, file] of (await boxFiles(workspace, ctx, folder, MAX_WATCH_BYTES)).files)
 			found.set(watchPath({ agent, name }), file);
 	}
+	const unheld = (watches: { readonly [id: string]: WatchRecord }, accepted: { readonly [path: string]: unknown }) =>
+		Object.keys(held).filter((id) => {
+			const record = watches[id];
+			return (
+				record !== undefined &&
+				record.path === held[id]?.path &&
+				onlyFoundWatch(record) &&
+				!found.has(record.path) &&
+				accepted[record.path] === undefined
+			);
+		});
 	const paths = [...found.keys()];
 	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
-	const ids = paths.some((path) => watchAt(records, path) === undefined)
-		? await harness.commit(async (tx) => {
-				const { watches } = await tx.doc(Watches);
-				return paths.map((path) => identifyWatch(watches, path));
-			}, ctx)
-		: paths.map((path) => watchAt(records, path) as string);
+	const ids =
+		paths.some((path) => watchAt(records, path) === undefined) ||
+		unheld(records, (await harness.snapshot(Accepted, ctx))?.files ?? {}).length > 0
+			? await harness.commit(async (tx) => {
+					const { watches } = await tx.doc(Watches);
+					for (const id of unheld(watches, (await tx.doc(Accepted)).files)) delete watches[id];
+					return paths.map((path) => identifyWatch(watches, path));
+				}, ctx)
+			: paths.map((path) => watchAt(records, path) as string);
 	return new Map(paths.map((path, i) => [ids[i] as string, found.get(path) as BoxFile]));
 }
 
@@ -143,7 +165,8 @@ async function watchFile(workspace: Workspace, ref: WatchRef, ctx: Context): Pro
 /** Watch `id`'s record, as a request names it; refused, 404, when the store has no such watch. */
 async function known(harness: Harness, id: string, ctx: Context): Promise<WatchRecord> {
 	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
-	if (record === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+	// one the owner removed is no watch to act on: a file at its path since is another watch's
+	if (record === undefined || record.gone !== undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
 	return record;
 }
 
@@ -196,7 +219,10 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 	}
 	// read after the box: a file found there has its record by now
 	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
-	const ids = Object.keys(records).filter((id) => accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id));
+	const ids = Object.keys(records).filter(
+		(id) =>
+			records[id]?.gone === undefined && (accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id) === true),
+	);
 	// the live watches each agent follows each object with, as the store resolved them: two of one, and the owner is told
 	const following = new Map<string, string[]>();
 	for (const id of ids) {
@@ -399,6 +425,7 @@ export async function accept(
 		if (box !== undefined) throw new BadRequest(`${path} is back in the box: look again`, 409);
 		await harness.commit(async (tx) => {
 			await unaccept(tx, path, now);
+			retire((await tx.doc(Watches)).watches[id], now);
 			await log(tx, { at: now, watch: id, what: "You removed it" });
 		}, ctx);
 	} else {
@@ -440,6 +467,11 @@ export async function accept(
 	await reconcile(harness, ctx);
 }
 
+/** Mark `record` removed by the owner, `at`: its id is done (`WatchRecord.gone`). */
+function retire(record: WatchRecord | undefined, at: number): void {
+	if (record !== undefined) record.gone ??= at;
+}
+
 /** Decline the box's change to watch `id`: the accepted file is written back, or a new one removed. */
 export async function decline(harness: Harness, workspace: Workspace, id: string, ctx: Context = context) {
 	const { path } = await known(harness, id, ctx);
@@ -474,6 +506,8 @@ export async function remove(
 	}
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
+		// whatever was in effect, the id is done: a file written at its path again is a watch of its own
+		retire((await tx.doc(Watches)).watches[id], now);
 		if (files[path] === undefined) return;
 		delete files[path];
 		await log(tx, { at: now, watch: id, what: "You removed it" });

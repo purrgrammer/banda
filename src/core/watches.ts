@@ -118,14 +118,21 @@ export function watchOfPath(path: string): WatchRef | undefined {
 /** A minted id: `w` and ten characters of a Wait's key. Only a request's check reads it (`requested`). */
 export const MINTED_WATCH = /^w[2-9a-hjkmnp-z]{10}$/;
 
-/** The id of the watch whose file is `path`; undefined when the store knows none there. */
+/** The id of the watch whose file is `path`; undefined when the store knows none there. One removed is none. */
 export const watchAt = (watches: { readonly [id: string]: WatchRecord }, path: string): string | undefined =>
-	Object.keys(watches).find((id) => watches[id]?.path === path);
+	Object.keys(watches).find((id) => watches[id]?.path === path && watches[id]?.gone === undefined);
+
+/**
+ * Whether `record` is one only a box file made: the store knows nothing of it beyond its path, and no owner's choice,
+ * look or agent's write is under its id. Such a record goes once its file is gone from the box.
+ */
+export const onlyFoundWatch = (record: WatchRecord): boolean => Object.keys(record).every((key) => key === "path");
 
 /**
  * The id of the watch whose file is `path`, minted with its record when the store knows none there. `watches` is the
  * doc's value inside a commit, so the check and the write are one transaction: two finders of one file mint one id. A
- * watch removed and written again at its path is found, never minted again.
+ * watch the owner removed is not found: a file written again at its path mints a new id, and takes nothing of the
+ * removed one's (its pause, its cursor, whose it was), as an agent's id is never another's.
  */
 export function identifyWatch(watches: { [id: string]: WatchRecord }, path: string): string {
 	const known = watchAt(watches, path);
@@ -373,6 +380,11 @@ export type WatchRecord = {
 	done?: { at: number; why: string; authority?: true };
 	/** The hashes of the box's versions the owner allowed, newest last (at most `ALLOWED_KEPT`). */
 	allowed?: string[];
+	/**
+	 * When the owner removed it. Its id names the watch it was, whose wakes and log stay under it, and never a later file
+	 * at its path: that is another watch, with an id of its own.
+	 */
+	gone?: number;
 	/**
 	 * The hashes of the versions its own agent's `watch` tool wrote, newest last (at most `ALLOWED_KEPT`): a change in
 	 * the box whose hash is not here was written some other way (a command, another agent's write into this folder), and

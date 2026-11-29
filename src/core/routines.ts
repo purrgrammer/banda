@@ -278,6 +278,11 @@ export type RoutineRecord = {
 	allowed?: string[];
 	/** Of those, the ones the owner edited before allowing them (at most `ALLOWED_KEPT`): what runs is their version. */
 	edited?: string[];
+	/**
+	 * When the owner removed it. Its id names the routine it was, whose runs and log stay under it, and never a later
+	 * file at its path: that is another routine, with an id of its own.
+	 */
+	gone?: number;
 };
 
 /**
@@ -343,14 +348,15 @@ export const Control = defineDoc<{ paused?: number; chat?: number }>({
 /** A minted id: `r` and ten characters of a Wait's key. Only a request's check reads it (`requested`). */
 export const MINTED = /^r[2-9a-hjkmnp-z]{10}$/;
 
-/** The id of the routine whose file is `path`; undefined when the store knows none there. */
+/** The id of the routine whose file is `path`; undefined when the store knows none there. One removed is none. */
 export const routineAt = (routines: { readonly [id: string]: RoutineRecord }, path: string): string | undefined =>
-	Object.keys(routines).find((id) => routines[id]?.path === path);
+	Object.keys(routines).find((id) => routines[id]?.path === path && routines[id]?.gone === undefined);
 
 /**
  * The id of the routine whose file is `path`, minted with its record when the store knows none there. `routines` is
  * the doc's value inside a commit, so the check and the write are one transaction: two finders of one file mint one
- * id. A routine removed and written again at its path is found, never minted again.
+ * id. A routine the owner removed is not found: a file written again at its path mints a new id, and takes nothing of
+ * the removed one's (its pause, its runs, whose it was), as an agent's id is never another's.
  */
 export function identify(routines: { [id: string]: RoutineRecord }, path: string): string {
 	const known = routineAt(routines, path);
@@ -360,6 +366,12 @@ export function identify(routines: { [id: string]: RoutineRecord }, path: string
 	routines[id] = { path };
 	return id;
 }
+
+/**
+ * Whether `record` is one only a box file made: the store knows nothing of it beyond its path, and no owner's choice,
+ * run or agent's write is under its id. Such a record goes once its file is gone from the box (`unheld`).
+ */
+export const onlyFound = (record: RoutineRecord): boolean => Object.keys(record).every((key) => key === "path");
 
 /** Where `record`'s file puts its routine; its path must hold one. */
 export function routineRef(record: Pick<RoutineRecord, "path">): RoutineRef {

@@ -626,10 +626,11 @@ export type RoutineView = {
 	/**
 	 * Which routine: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
 	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
-	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, and its wakes, name it by this,
-	 * never by its name alone; an action's body may carry it again as `id`, which must agree with the path's. A bare
-	 * name in the path with no `id` in the body is an older app's, refused, 400, rather than guessed at. An action on a
-	 * routine that is in neither the store nor the box is refused, 404, and does nothing.
+	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, and its wakes, name it by this
+	 * in the path, never by its name alone; no body carries it. From a client below API 1 (`x-banda-api` absent or 0),
+	 * a path naming a bare name (no `/`, and no minted id) is that older app's name for it, refused, 400, rather than
+	 * guessed at. An action on a routine that is in neither the store nor the box, or that the owner removed, is
+	 * refused, 404, and does nothing.
 	 */
 	readonly id: string;
 	/** Its file's name, which two agents' routines, or an agent's and a shared one, may share. */
@@ -741,8 +742,9 @@ export type WatchView = {
 	 * Which watch: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
 	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
 	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, its wakes and its history name
-	 * it by this, never by its name alone; an action's body carries it again as `id`, which must agree with the path's.
-	 * A bare name in the path with no `id` in the body is an older app's, refused, 400, rather than guessed at.
+	 * it by this in the path, never by its name alone; no body carries it. From a client below API 1 (`x-banda-api`
+	 * absent or 0), a path naming a bare name (no `/`, and no minted id) is that older app's name for it, refused, 400,
+	 * rather than guessed at. An action on a watch the store does not hold, or that the owner removed, is refused, 404.
 	 */
 	readonly id: string;
 	/** Its file's name, which two agents' watches, or an agent's and a shared one, may share. */

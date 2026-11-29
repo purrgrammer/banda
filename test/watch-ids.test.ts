@@ -138,17 +138,20 @@ describe("a watch's id", () => {
 		const again = await openStore(s.home, { models: echoModels().models, registry: createRegistry() });
 		harness = again;
 		expect(await ids(again)).toEqual([own, shared]);
-		// removed from the box and written again at its path, it is the same watch
+		// removed from the box before the owner allowed it, its record goes with it; written again at its path, it is a
+		// new file, with an id of its own
 		await rm(join(s.box.workspace, "watches/tea.md"));
 		expect(await ids(again)).toEqual([own]);
 		await writeFile(join(s.box.workspace, "watches/tea.md"), PR);
-		expect(await ids(again)).toEqual([own, shared]);
+		const back = await ids(again);
+		expect(back).toHaveLength(2);
+		expect(back).not.toContain(shared);
 		// moved by hand, it is a new one
 		await mkdir(join(s.box.workspace, "agents/sancho/watches"), { recursive: true });
 		await writeFile(join(s.box.workspace, "agents/sancho/watches/tea.md"), PR);
 		const moved = await ids(again);
 		expect(moved).toHaveLength(3);
-		expect(new Set([...moved, own, shared]).size).toBe(3);
+		expect(new Set([...moved, ...back]).size).toBe(3);
 	});
 
 	it("is one, whoever finds a new file first: readers at once mint it once", async () => {
@@ -210,4 +213,56 @@ describe("which watch a request means", () => {
 		expect(bare?.status).toBe(400);
 		expect(bare?.message).toMatch(/names a watch by its name alone, tea.*update the app/);
 	});
+
+	it("is held only while its file is: files the box writes and removes leave no record behind", async () => {
+		const s = await opened();
+		await mkdir(join(s.box.workspace, "watches"), { recursive: true });
+		for (let i = 0; i < 12; i++) {
+			const path = `watches/x${i}.md`;
+			// one that does not parse is shown too, with what is wrong with it, so the owner can decline it
+			await writeFile(join(s.box.workspace, path), i % 2 === 0 ? PR : "no watch at all");
+			expect(await watches(s.store, s.workspace, context)).toHaveLength(1);
+			await rm(join(s.box.workspace, path));
+		}
+		expect(await watches(s.store, s.workspace, context)).toEqual([]);
+		expect(await records(s.store)).toEqual({});
+		// a record holding more than its file's place stays: an agent's write says whose it is, whatever the box does
+		await s.store.commit(async (tx) => {
+			(await tx.doc(Watches)).watches.written = { path: "watches/pr.md", agent: "curro" };
+		}, context);
+		await watches(s.store, s.workspace, context);
+		expect(Object.keys(await records(s.store))).toEqual(["written"]);
+	});
+
+	for (const how of ["removed by the owner", "its removal allowed"] as const)
+		it(`is never a later file's once ${how}: the file written again at its place starts with nothing of it`, async () => {
+			const s = await opened({ "watches/tea.md": PR });
+			const [first] = await watches(s.store, s.workspace, context);
+			const old = first?.id ?? "";
+			await accept(s.store, s.workspace, reconcile, baseline, old, shaOf(PR), 1);
+			// what the removed one held: whose it was, a pause
+			await s.store.commit(async (tx) => {
+				Object.assign((await tx.doc(Watches)).watches[old] ?? {}, { agent: "curro", paused: "owner" });
+			}, context);
+			expect((await watches(s.store, s.workspace, context))[0]).toMatchObject({ id: old, agent: "curro" });
+			if (how === "removed by the owner") await remove(s.store, s.workspace, reconcile, old, 2);
+			else {
+				await rm(join(s.box.workspace, "watches/tea.md"));
+				await accept(s.store, s.workspace, reconcile, baseline, old, null, 2);
+			}
+			expect((await records(s.store))[old]).toMatchObject({ path: "watches/tea.md", gone: 2, paused: "owner" });
+			expect(await watches(s.store, s.workspace, context)).toEqual([]);
+			await writeFile(join(s.box.workspace, "watches/tea.md"), PR);
+			const [again] = await watches(s.store, s.workspace, context);
+			expect(again?.id).toMatch(MINTED_WATCH);
+			expect(again?.id).not.toBe(old);
+			expect(again?.agent).not.toBe("curro");
+			expect((await records(s.store))[again?.id ?? ""]).toEqual({ path: "watches/tea.md" });
+			// the removed id is no watch to act on: nothing done under it reaches the new file
+			expect(await refusal(() => accept(s.store, s.workspace, reconcile, baseline, old, shaOf(PR), 3))).toMatch(
+				/^404 /,
+			);
+			expect(await refusal(() => decline(s.store, s.workspace, old))).toMatch(/^404 /);
+			expect(await readFile(join(s.box.workspace, "watches/tea.md"), "utf8")).toBe(PR);
+		});
 });

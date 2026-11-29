@@ -29,6 +29,7 @@ import {
 	identify,
 	MAX_ROUTINE_BYTES,
 	MINTED,
+	onlyFound,
 	parseRoutine,
 	type Routine,
 	type RoutineRecord,
@@ -82,12 +83,17 @@ type BoxFile = { readonly text: string } | { readonly unreadable: string };
 
 /**
  * Every routine file in the box, by its routine's id: the shared ones in `routines/`, and each agent's own in its
- * folder, `agents/<agent>/routines/`; each folder a real one, never one reached through a link. A file the store knows
- * no routine for gets its record, and so its id, here, in one commit that checks and writes: this is the one reader of
- * the box's routine folders, so no file is named to anyone before the store holds its id, and two readers finding one
- * file mint one.
+ * folder, `agents/<agent>/routines/`; each folder a real one, never one reached through a link. A file the store knows no routine for gets its record, and so its id, here, in one commit that checks and writes:
+ * this is the one reader of the box's routine folders, so no file is named to anyone before the store holds its id,
+ * and two readers finding one file mint one. One that does not parse gets one too, so the owner sees what is wrong
+ * with it and can decline it.
+ *
+ * The same commit drops each record a box file made whose file is gone (`onlyFound`, in effect nowhere): what the store
+ * holds of what the box wrote is bounded by what the box holds now, however many files it wrote and removed. Only a
+ * record the store held before the box was read goes: one minted since was minted for a file another reader found.
  */
 async function routineFiles(harness: Harness, workspace: Workspace, ctx: Context): Promise<Map<string, BoxFile>> {
+	const held = (await harness.snapshot(Routines, ctx))?.routines ?? {};
 	const found = new Map<string, BoxFile>();
 	if (await realFolder(workspace, "routines", ctx))
 		for (const [name, file] of (await boxFiles(workspace, ctx, "routines", MAX_ROUTINE_BYTES)).files)
@@ -98,14 +104,28 @@ async function routineFiles(harness: Harness, workspace: Workspace, ctx: Context
 		for (const [name, file] of (await boxFiles(workspace, ctx, folder, MAX_ROUTINE_BYTES)).files)
 			found.set(routinePath({ agent, name }), file);
 	}
+	const unheld = (routines: { readonly [id: string]: RoutineRecord }, accepted: { readonly [path: string]: unknown }) =>
+		Object.keys(held).filter((id) => {
+			const record = routines[id];
+			return (
+				record !== undefined &&
+				record.path === held[id]?.path &&
+				onlyFound(record) &&
+				!found.has(record.path) &&
+				accepted[record.path] === undefined
+			);
+		});
 	const paths = [...found.keys()];
 	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
-	const ids = paths.some((path) => routineAt(records, path) === undefined)
-		? await harness.commit(async (tx) => {
-				const { routines } = await tx.doc(Routines);
-				return paths.map((path) => identify(routines, path));
-			}, ctx)
-		: paths.map((path) => routineAt(records, path) as string);
+	const ids =
+		paths.some((path) => routineAt(records, path) === undefined) ||
+		unheld(records, (await harness.snapshot(Accepted, ctx))?.files ?? {}).length > 0
+			? await harness.commit(async (tx) => {
+					const { routines } = await tx.doc(Routines);
+					for (const id of unheld(routines, (await tx.doc(Accepted)).files)) delete routines[id];
+					return paths.map((path) => identify(routines, path));
+				}, ctx)
+			: paths.map((path) => routineAt(records, path) as string);
 	return new Map(paths.map((path, i) => [ids[i] as string, found.get(path) as BoxFile]));
 }
 
@@ -141,10 +161,13 @@ async function routineFile(workspace: Workspace, ref: RoutineRef, ctx: Context):
 	return (await boxFiles(workspace, ctx, routineFolder(ref), MAX_ROUTINE_BYTES)).files.get(ref.name);
 }
 
-/** Routine `id`'s record, as a request names it; refused, 404, when the store has no such routine. */
+/**
+ * Routine `id`'s record, as a request names it; refused, 404, when the store has no such routine, or the owner removed
+ * it: a file at its path since is another routine's, never acted on under this id.
+ */
 async function known(harness: Harness, id: string, ctx: Context): Promise<RoutineRecord> {
 	const record = (await harness.snapshot(Routines, ctx))?.routines[id];
-	if (record === undefined) throw none(id);
+	if (record === undefined || record.gone !== undefined) throw none(id);
 	return record;
 }
 
@@ -188,7 +211,10 @@ export async function routines(
 	}
 	// read after the box: a file found there has its record by now
 	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
-	const ids = Object.keys(records).filter((id) => accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id));
+	const ids = Object.keys(records).filter(
+		(id) =>
+			records[id]?.gone === undefined && (accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id) === true),
+	);
 	const views = await Promise.all(
 		ids.map(async (id): Promise<RoutineView> => {
 			const record = records[id] as RoutineRecord;
@@ -287,7 +313,7 @@ function movable(
 	if (was === undefined || record === undefined || from.change?.kind !== "removed") return false;
 	if (to.accepted !== undefined || to.change?.kind !== "added" || to.change.routine === undefined) return false;
 	// a record `routineFiles` just minted: no run, wake, allowed version, pause or edit moves over anything of its own
-	if (Object.keys(record).some((key) => key !== "path")) return false;
+	if (!onlyFound(record)) return false;
 	// the agent it would run as at the new place, keeping its record: none of its chat or permissions changes hands
 	return routineAgent({ ...was, path: record.path }) === routineAgent(was);
 }
@@ -304,6 +330,11 @@ export function requested(id: string, api: number): string {
 	throw new BadRequest(
 		`this app names a routine by its name alone, ${id}, which may be a shared routine or an agent's own: update the app, then try again`,
 	);
+}
+
+/** Mark `record` removed by the owner, `at`: its id is done (`RoutineRecord.gone`). */
+function retire(record: RoutineRecord | undefined, at: number): void {
+	if (record !== undefined) record.gone ??= at;
 }
 
 /** Refused, 404: routine `id` is in neither the store nor the box, so nothing is done to anything. */
@@ -340,6 +371,7 @@ export async function accept(
 		if (box !== undefined) throw new BadRequest(`${path} is back in the box: look again`, 409);
 		await harness.commit(async (tx) => {
 			await unaccept(tx, path, now);
+			retire((await tx.doc(Routines)).routines[id], now);
 			await log(tx, { at: now, routine: id, what: "You removed it" });
 		}, ctx);
 	} else {
@@ -512,6 +544,8 @@ export async function remove(
 	if (!removed.ok) throw removed.error;
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
+		// whatever was in effect, the id is done: a file written at its path again is a routine of its own
+		retire((await tx.doc(Routines)).routines[id], now);
 		if (files[path] === undefined) return;
 		delete files[path];
 		await log(tx, { at: now, routine: id, what: "You removed it" });
@@ -693,8 +727,8 @@ export async function createRoutine(
 		if (files[path] !== undefined) throw new BadRequest(`${name} was just made: look again`, 409);
 		files[path] = { sha, text, at: now };
 		const { routines } = await tx.doc(Routines);
+		// a routine removed from here is not found: this one is new, under an id of its own
 		const minted = identify(routines, path);
-		// one removed and made again here starts over, under the id it had
 		routines[minted] = { path, agent, edit: { sha, base: null } };
 		await log(tx, { at: now, routine: minted, what: "You made it" });
 		return minted;
