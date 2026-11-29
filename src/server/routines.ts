@@ -241,17 +241,54 @@ export async function routines(
 			return { ...view, state: stateOf(view, record) };
 		}),
 	);
+	const moved = movesOf(views, records);
 	// routines of one name that wake the same agent: each says the others, so neither runs beside the other unseen
 	const twinned = views.map((view) => {
 		const twins = views
 			.filter((each) => each.id !== view.id && each.name === view.name && each.agent === view.agent)
 			.map((each) => each.id);
-		return twins.length === 0 ? view : { ...view, twins };
+		const moves = moved.get(view.id);
+		return { ...view, ...(twins.length === 0 ? {} : { twins }), ...(moves === undefined ? {} : { moves }) };
 	});
 	// an id says nothing to order by: among routines of one name, by whose they are
 	return twinned.sort(
 		(a, b) => a.name.localeCompare(b.name) || a.agent.localeCompare(b.agent) || a.id.localeCompare(b.id),
 	);
+}
+
+/**
+ * The moves the box shows, by the moved file's routine: the id of the routine whose file it is. A routine whose accepted
+ * file is gone from the box is the routine of a new file there that parses, that the store knows nothing of beyond its
+ * path, and that would run as the same agent, when each is the other's one match: a move that could be either of two
+ * is no move, and both show as they are.
+ */
+function movesOf(
+	views: readonly RoutineView[],
+	records: { readonly [id: string]: RoutineRecord },
+): Map<string, string> {
+	const pairs = views.flatMap((from) =>
+		from.change?.kind !== "removed"
+			? []
+			: views.flatMap((to) => (movable(from, to, records) ? [[from.id, to.id] as const] : [])),
+	);
+	const once = (id: string, side: 0 | 1) => pairs.filter((pair) => pair[side] === id).length === 1;
+	return new Map(pairs.filter(([from, to]) => once(from, 0) && once(to, 1)).map(([from, to]) => [to, from]));
+}
+
+/** Whether routine `to`'s box file could be routine `from`'s, moved. */
+function movable(
+	from: Pick<RoutineView, "id" | "change">,
+	to: Pick<RoutineView, "id" | "accepted" | "change">,
+	records: { readonly [id: string]: RoutineRecord },
+): boolean {
+	const was = records[from.id];
+	const record = records[to.id];
+	if (was === undefined || record === undefined || from.change?.kind !== "removed") return false;
+	if (to.accepted !== undefined || to.change?.kind !== "added" || to.change.routine === undefined) return false;
+	// a record `routineFiles` just minted: no run, wake, allowed version, pause or edit moves over anything of its own
+	if (Object.keys(record).some((key) => key !== "path")) return false;
+	// the agent it would run as at the new place, keeping its record: none of its chat or permissions changes hands
+	return routineAgent({ ...was, path: record.path }) === routineAgent(was);
 }
 
 /**
@@ -340,6 +377,67 @@ export async function accept(
 		}, ctx);
 		if (runs !== sha) await finishEdit(harness, workspace, id, ctx);
 	}
+	await reconcile(harness, ctx);
+}
+
+/**
+ * Allow the box's routine `to` as routine `id`'s file moved, as the owner saw it (`sha`, the hash of `to`'s box file):
+ * `id` keeps its task, runs, allowed versions and pause, its record names the new place, and what runs is the box's file
+ * there, so an edit made with the move is allowed as any change is; the old place is a removal, and `to`'s record, which
+ * held nothing but that place, goes. One commit does it all, so a kill leaves both as they were or the move done.
+ * Refused, 409, unless the views show `to` as `id` moved (`RoutineView.moves`) and the box still holds what was shown.
+ */
+export async function move(
+	harness: Harness,
+	workspace: Workspace,
+	reconcile: Reconcile,
+	id: string,
+	to: string,
+	sha: string,
+	now: number,
+	ctx: Context = context,
+): Promise<void> {
+	const was = await known(harness, id, ctx);
+	const target = (await routines(harness, workspace, now, ctx)).find((view) => view.id === to);
+	if (target?.moves !== id) throw new BadRequest("it is no longer a move of this routine: look again", 409);
+	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
+	const from = was.path;
+	const path = records[to]?.path ?? "";
+	const ref = routineRef({ path });
+	const box = await routineFile(workspace, ref, ctx);
+	if (box === undefined || "unreadable" in box || shaOf(box.text) !== sha)
+		throw new BadRequest(`${path} changed since you saw it: look again`, 409);
+	const parsed = parseRoutine(ref.name, box.text);
+	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
+	const { text } = box;
+	await harness.commit(async (tx) => {
+		const owner = ref.agent;
+		if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
+			throw new BadRequest(`${agentPath(owner)} is no agent: a routine in its folder has no one to run as`, 409);
+		if (owner !== undefined && (await isArchived(tx, owner)))
+			throw new BadRequest(`${await agentWords(tx, owner)} is archived: restore it first`, 409);
+		const files = (await tx.doc(Accepted)).files;
+		const { routines } = await tx.doc(Routines);
+		const record = routines[id];
+		const moved = routines[to];
+		// what the views showed, as the store holds it still: the routine where it was, the new file known only by its place
+		if (
+			record?.path !== from ||
+			moved?.path !== path ||
+			Object.keys(moved).length !== 1 ||
+			files[from] === undefined ||
+			files[path] !== undefined
+		)
+			throw new BadRequest("it is no longer a move of this routine: look again", 409);
+		await unaccept(tx, from, now);
+		files[path] = { sha, text, at: now };
+		record.path = path;
+		record.allowed = [...(record.allowed ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
+		// an owner's edit not in the box yet was of the old place's file: what runs now is the box's at the new one
+		delete record.edit;
+		delete routines[to];
+		await log(tx, { at: now, routine: id, what: "You moved it" });
+	}, ctx);
 	await reconcile(harness, ctx);
 }
 

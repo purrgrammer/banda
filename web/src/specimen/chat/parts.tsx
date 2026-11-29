@@ -749,6 +749,20 @@ export function Parts() {
 					<RoutineProposal
 						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
 					/>
+					{/* its file renamed by hand: allowed as a move, it is the routine it was, its runs and history kept */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Weekday brief",
+							kind: "moved",
+							was: "Morning brief",
+							when: "Weekdays at 08:00",
+							next: [],
+							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
+						}}
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
 					{/* written in one agent's chat into another's folder: it runs as that other agent, and says so */}
 					<RoutineProposal
 						routine={{

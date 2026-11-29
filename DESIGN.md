@@ -681,7 +681,11 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app, so
   where routine files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
   shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no routine for is a
-  new routine; one removed and written again at its path is the routine it was. Nothing resolves a bare name to
+  new routine; one removed and written again at its path is the routine it was. A file renamed or moved by hand is a
+  new routine unless the owner allows it as a move: while a routine's file is gone from the box and exactly one new
+  file there, which the store knows nothing of yet, would run as the same agent, its card asks to move that routine,
+  and allowed, the routine keeps its id, and with it its runs, allowed versions and pause; what runs is the moved file,
+  as any change. Nothing resolves a bare name to
   whichever routine exists: an action names its routine by id in its path, a body that names it again must agree,
   and a bare name the body does not repeat is an older app's, refused with what to do (the daemon decides from the
   request, never from anything the app would have to read). An action on a routine that is nowhere is an error,

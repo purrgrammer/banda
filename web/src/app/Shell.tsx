@@ -13,6 +13,7 @@ import { DEFAULT_FACE } from "../../../src/core/choices.ts";
 import type { CompanionView, FactView } from "../../../src/server/api.ts";
 import { centreBand, pinRow, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
+import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
@@ -235,8 +236,9 @@ function Main() {
 	const waiting = useMemo(() => {
 		const words = (name: string, description?: string) => routineTitle(name, description);
 		return [
-			...(shell.control?.routines ?? []).flatMap((routine) =>
-				routine.change === undefined
+			...(shell.control?.routines ?? []).flatMap((routine, _, all) =>
+				// a routine whose file moved is asked once, as the moved file
+				routine.change === undefined || movedAway(all, routine)
 					? []
 					: [
 							{
@@ -244,9 +246,11 @@ function Main() {
 								words:
 									routine.change.kind === "removed"
 										? `stop ${words(routine.name, routine.accepted?.routine?.description)}?`
-										: routine.change.kind === "changed"
-											? `change ${words(routine.name, routine.change.routine?.description)}?`
-											: `set up ${words(routine.name, routine.change.routine?.description)}?`,
+										: routine.moves !== undefined
+											? `move ${words(routine.name, routine.change.routine?.description)}?`
+											: routine.change.kind === "changed"
+												? `change ${words(routine.name, routine.change.routine?.description)}?`
+												: `set up ${words(routine.name, routine.change.routine?.description)}?`,
 							},
 						],
 			),

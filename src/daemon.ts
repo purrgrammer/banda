@@ -93,6 +93,7 @@ import {
 	accept as acceptRoutine,
 	control,
 	decline as declineRoutine,
+	move as moveRoutine,
 	remove as removeRoutine,
 	requested as requestedRoutine,
 } from "./server/routines.ts";
@@ -961,6 +962,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									act.change,
 									(tx, agent, fields) => core.routineEdited(tx, agent, name, fields),
 								);
+							else if (act.action === "move")
+								await moveRoutine(open, workspace, core.reconcile, name, act.to, act.sha, now);
 							else if (act.action === "decline") await declineRoutine(open, workspace, name);
 							else if (act.action === "remove") await removeRoutine(open, workspace, core.reconcile, name, now);
 							else {

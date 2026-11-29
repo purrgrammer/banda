@@ -31,7 +31,9 @@ by asking and from the panel, leave, return to its event and reply, inspect its 
 ## Open work
 
 - [ ] Routine files stay an input anything in the box may write, and a file renamed or moved by hand is a new
-  routine: routines made by tools alone, and a move that keeps the id, are later work
+  routine unless the owner allows it as a move (`POST /api/routines/<id>/move`), which keeps its id: routines made by
+  tools alone are later work. After a move, the chat line of the old file's write reads "Removed since"; a line that
+  says it moved waits for the chat's change lines to know routines by id
 - [ ] Agents' own routines (`agents/<agent>/routines/`) through the app against a daemon at desktop and phone width:
   two agents' routines of one name, each card allowed or declined alone, the panel's rows and a shared twin marked
 - [ ] A shared routine an agent owns stays in `routines/`: moving one into its agent's folder is the owner's decision,

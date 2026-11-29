@@ -1,8 +1,8 @@
 /**
- * Routines in the app: what the owner does to a routine, as one call each: allow or decline the box's change, pause,
- * resume, remove, change when it runs, and run it now. Each answers with the control view, as it is after.
+ * Routines in the app: what the owner does to a routine, as one call each: allow or decline the box's change, allow a
+ * file moved as the routine it was, pause, resume, remove, change when it runs, and run it now. Each answers with the control view, as it is after.
  */
-import type { RoutineRunsPage } from "../../../src/server/api.ts";
+import type { RoutineRunsPage, RoutineView } from "../../../src/server/api.ts";
 import { api, type ControlView, Refused } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
@@ -19,6 +19,8 @@ export type RoutineAct =
 			readonly ask?: string;
 	  }
 	| { readonly action: "decline" | "pause" | "resume" | "remove" }
+	/** Allow routine `to`, the box's new file, as this one's moved (`RoutineView.moves`); `sha`, its file as seen. */
+	| { readonly action: "move"; readonly to: string; readonly sha: string }
 	/** Change when it runs: one schedule line, and the hash of the version they saw. */
 	| { readonly action: "when"; readonly when: string; readonly sha: string }
 	/** Change it from its editor: what it is for, when it runs, what it does, bound to the version they saw. */
@@ -62,6 +64,14 @@ export const makeRoutine = (made: {
 	readonly zone?: string;
 }) =>
 	api<{ id: string; name: string; control: ControlView }>("/routines", { method: "POST", body: JSON.stringify(made) });
+
+/** The routine whose file `routine`'s is, moved (`RoutineView.moves`), as the same views say it; none when it is no move. */
+export const movedFrom = (all: readonly RoutineView[], routine: RoutineView): RoutineView | undefined =>
+	routine.moves === undefined ? undefined : all.find((each) => each.id === routine.moves);
+
+/** Whether `routine`'s file is gone from the box as another's, moved: its own removal is that one's card. */
+export const movedAway = (all: readonly RoutineView[], routine: RoutineView): boolean =>
+	all.some((each) => each.moves === routine.id);
 
 /** A new click's key. */
 export const clickKey = (): string =>

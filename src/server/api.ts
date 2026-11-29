@@ -625,6 +625,13 @@ export type RoutineView = {
 	readonly twins?: readonly string[];
 	readonly accepted?: RoutineFileView;
 	readonly change?: ({ readonly kind: "added" | "changed" } & Partial<RoutineFileView>) | { readonly kind: "removed" };
+	/**
+	 * The id of the routine this one's file is that one's moved (renamed, or into another folder): its file is gone from
+	 * the box, this one's is new there, nothing is known of this one yet, and it runs as the same agent. While the owner
+	 * has not answered, `change` stays `added` here and `removed` there; `POST /api/routines/<that id>/move` with
+	 * `{ id: <that id>, to: <this id>, sha }` allows it as a move, and the routine keeps that id and its history.
+	 */
+	readonly moves?: string;
 	/** How it stands. */
 	readonly state: RoutineState;
 	/** When it next runs, while it is scheduled. */

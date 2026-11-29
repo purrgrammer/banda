@@ -138,7 +138,8 @@ export type Routes = {
 	readonly pause: (paused: boolean) => Promise<ControlView>;
 	/**
 	 * The owner acts on routine `name`: allows the change shown (`sha`, null for a removal), declines it, pauses or resumes
-	 * it, removes it, or sets how often it speaks up (null: as the companion does). Throws `BadRequest` with why not.
+	 * it, removes it, allows a new file in the box as its file moved, or sets how often it speaks up (null: as the
+	 * companion does). Throws `BadRequest` with why not.
 	 */
 	readonly routine: (name: string, action: RoutineAction) => Promise<ControlView>;
 	/** What the companion knows, and the core's changes waiting for the owner. */
@@ -252,6 +253,8 @@ export type RoutineAction = { readonly id?: string } & (
 			readonly change?: { readonly when?: string; readonly description?: string; readonly ask?: string };
 	  }
 	| { readonly action: "decline" | "pause" | "resume" | "remove" }
+	/** Allow routine `to`, the box's new file, as this one's file moved; `sha` is the hash of `to`'s file shown. */
+	| { readonly action: "move"; readonly to: string; readonly sha: string }
 );
 
 /** The built web UI (`npm run build:web`); the same path from `src/server` and `dist/server`. */
@@ -685,7 +688,7 @@ export function handler(
 		}
 		if (route === "POST /control/pause") return reply(res, 200, await routes.pause(true));
 		if (route === "POST /control/resume") return reply(res, 200, await routes.pause(false));
-		const routine = /^\/routines\/((?:[a-z0-9-]+\/)?[a-z0-9-]+)\/(accept|decline|pause|resume|remove)$/.exec(path);
+		const routine = /^\/routines\/((?:[a-z0-9-]+\/)?[a-z0-9-]+)\/(accept|decline|pause|resume|remove|move)$/.exec(path);
 		if (routine !== null && req.method === "POST") {
 			const [, name = "", action] = routine;
 			const body = await json(req, JSON_BODY, action !== "accept");
@@ -711,6 +714,14 @@ export function handler(
 					...(ask === undefined ? {} : { ask }),
 				};
 				return reply(res, 200, await routes.routine(name, { ...named, action, sha, change }));
+			}
+			if (action === "move") {
+				const { to, sha } = body;
+				if (typeof to !== "string" || to === "" || to.length > 64)
+					return reply(res, 400, { error: "to is the id of the routine its file moved to" });
+				if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha))
+					return reply(res, 400, { error: "sha is the hash of the moved file shown" });
+				return reply(res, 200, await routes.routine(name, { ...named, action, to, sha }));
 			}
 
 			return reply(
