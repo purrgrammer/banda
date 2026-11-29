@@ -14,13 +14,22 @@ their secret confidential, and the flow still uses PKCE. The first sign-in asks 
 choices and always use account-bound approval drafts. Email cards render sanitized plain text and retrieve attachments
 through the daemon into the chat's blob store.
 
-Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-remote.ts, ../src/core/oauth.ts,
+Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-remote.ts, ../src/core/mcp-local.ts,
+../src/core/mcp-command.ts, ../src/core/oauth.ts,
 ../src/core/gmail-rest.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
 ../scripts/shipped-github.ts. Harnesses:
 ../src/core/acp.ts, ../src/core/harness.ts, ../src/core/harness-files.ts, ../src/server/routes/harnesses.ts,
 ../shipped/harnesses/, ../web/src/chat/Harness.tsx and ../web/src/app/HarnessSession.tsx.
 
 ## Work and acceptance
+
+**Servers run by their command.** The owner adds one by its command line and environment, or pastes one server's
+`mcpServers` configuration; the daemon starts it once to see it answer, keeps the environment's values in
+`auth/servers/<connection>/env.json` and its record in the store, and keeps one process per connection (started at
+the first call, closed idle, started again after it stopped, closed when its record changes or goes). Its process group
+is recorded under `run/mcp/` and killed at the next start when a daemon died without closing it. A fake stdio server
+(test/fixtures/stdio-mcp-server.ts) stands in for real ones; test/local-servers.faults.test.ts kills the add at every
+boundary.
 
 **Accounts.** Credentials per account under `auth/connections/<connection>/<account>/`, the id read once after sign-in
 (the definition's `account: tool.field`). Settings lists every account (sign in another, sign out, which agents use
@@ -80,7 +89,11 @@ in a throwaway home, at desktop and phone width.
 - [ ] Approved recipients: the "private" floor class is declared per tool; no list of recipients the owner approved yet
 - [ ] Permissions for a task that ended are hidden, not pruned
 - [ ] "Don't ask again today" ends at the browser's midnight; the daemon checks only that the end is within a week
-- [ ] Each call is a session of its own; no server notifications, resources or prompts
+- [ ] A remote server's call is a session of its own (a server run by its command keeps one process); no server
+  notifications, resources or prompts
+- [ ] A server run by its command: no edit of its command or environment (remove it and add it again); no Windows
+  process supervision; its tools' answers are scrubbed of environment values of 8 characters or more, so a value
+  that is not secret is hidden too; owner acceptance with `npx -y @getalby/mcp` at desktop and phone width
 - [ ] A server's notes reach the model as first listed; a disconnect forgets the listing
 - [ ] Reads by argument are exact values only; a prefix waits for a spike of how a real server routes it
 - [ ] A feed with a cursor and a service's own subscription with its renewal, declared as data; GitHub has neither,

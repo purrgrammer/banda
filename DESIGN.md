@@ -431,7 +431,10 @@ banda ships, so nothing is ever updated: a new release takes effect at its first
 owner updated banda themselves. Its version is the hash of what was read, and what binds to a connection binds to
 that. A server the owner adds by its address is a record in the store, every tool asking first until they say it
 reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or
-over one banda ships, kept by name across versions, never on a floor or a write the definition names. It is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the hierarchy: it
+over one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the
+owner gives by its command (`command`, `args`, `env`, as every MCP client takes it) runs on the daemon's computer with
+the owner's access, one process per connection shared by its calls; the values of its environment are kept as
+credentials, never in the store, and only their names are shown. It is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the hierarchy: it
 lives inside agents' settings and the app's Settings, never as a screen of its own.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
   the URL they were given for, so a changed URL never carries them along. Its id is what the service calls the owner,
