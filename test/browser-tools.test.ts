@@ -46,6 +46,8 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 	let form: Form | undefined;
 	const typed: string[] = [];
 	const released: PageWrite[] = [];
+	/** Each page tool the browser was told to call, after its call was marked started. */
+	const invoked: string[] = [];
 	/** Each address opened, and the signed-in site it was let open as the owner allowed once. */
 	const opened: { readonly url: string; readonly as?: string }[] = [];
 	const host = () => {
@@ -120,12 +122,19 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 		hold: async () => ({ running: true, preparing: false, chat: 1, control: "agent" }),
 		input: async () => {},
 		forget: async () => {},
+		pageTools: async () => 'This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "p1t1"}]\n</page-tools>',
+		callPageTool: async (_chat, handle, _input, hooks) => {
+			await hooks.started();
+			invoked.push(handle);
+			return `The page's tool answered.\n\n${page()}`;
+		},
 		close: () => {},
 	};
 	return {
 		browser,
 		typed,
 		released,
+		invoked,
 		opened,
 		/** What the button makes the page write from now on. */
 		form: (next: Form) => {
@@ -242,6 +251,48 @@ async function setup(
 
 const SITE = "https://shop.example";
 const web = { gateway: "web", peer: OWNER };
+
+describe("a page's own tool (WebMCP, prototype)", () => {
+	it("is called once, marked started in its call's memo first; a rerun of a call so marked never calls it again", async () => {
+		const s = await setup();
+		try {
+			const run = await s.say([
+				["browser_page_tools", {}],
+				["browser_call_page_tool", { tool: "p1t1", input: { a: 1 } }],
+			]);
+			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
+			expect(s.page.invoked).toEqual(["p1t1"]);
+			const said = await s.results(run.chat);
+			expect(said[0]).toContain("<page-tools>");
+			expect(said[1]).toContain("The page's tool answered.");
+		} finally {
+			await s.close();
+		}
+		// the same call run again (a restart): its memo says it may have reached the page, so the browser is not told
+		const page = scriptedBrowser({});
+		const tool = browserTools({
+			browser: async () => page.browser,
+			effect: ((tool: { name: string }) => ({ name: tool.name })) as never,
+			ask: async () => ({ ended: undefined }),
+			keep: async () => {},
+			giveBack: async () => {},
+		}).find((one) => one.name === "browser_call_page_tool");
+		const memos = new Map<string, unknown>([["page-tool", { tool: "p1t1", at: 1 }]]);
+		const api = {
+			conversationId: "1",
+			taskId: "t1",
+			now: () => 2,
+			commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => ({ pauses: 0 }) }),
+			memo: async (name: string, candidate?: unknown) => {
+				if (!memos.has(name) && candidate !== undefined) memos.set(name, candidate);
+				return memos.get(name);
+			},
+		};
+		const result = await tool?.execute({ tool: "p1t1", input: {} } as never, api as never, context as never);
+		expect(JSON.stringify(result)).toContain("it was not called again");
+		expect(page.invoked).toEqual([]);
+	});
+});
 
 describe("the browser, as nobody", () => {
 	it("opens any address unasked, in a chat that read the web before", async () => {
