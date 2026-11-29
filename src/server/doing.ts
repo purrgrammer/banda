@@ -96,6 +96,8 @@ export function doing(tool: string, args: unknown): string | undefined {
 		case "browser_scroll":
 		case "browser_wait":
 		case "browser_screenshot":
+		case "browser_page_tools":
+		case "browser_call_page_tool":
 			return "using its browser";
 		case "browser_type":
 			return "typing in its browser";

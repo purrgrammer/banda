@@ -11,6 +11,18 @@ const PREFERENCES = JSON.stringify({
 	search: { suggest_enabled: false },
 });
 
+/**
+ * Whether the browser offers a page's own tools (WebMCP, a prototype, off unless the daemon's environment says
+ * `BANDA_WEBMCP=1`): Chromium started with its experimental `WebMCP` feature, the declarative (form) half kept off.
+ * `BANDA_WEBMCP=by-name` also lets a browser whose DevTools have no `toolId` call a tool by its name.
+ */
+export function webmcpSetting(env: NodeJS.ProcessEnv = process.env): { readonly byName: boolean } | undefined {
+	const value = env.BANDA_WEBMCP;
+	if (value === "1") return { byName: false };
+	if (value === "by-name") return { byName: true };
+	return undefined;
+}
+
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** Chromium's private UID imports the proxy CA and exposes CDP only on its inherited pipe. */
@@ -18,10 +30,12 @@ export function browserStart({
 	agent,
 	proxy,
 	trust,
+	webmcp = webmcpSetting() !== undefined,
 }: {
 	readonly agent: string;
 	readonly proxy: string;
 	readonly trust: string;
+	readonly webmcp?: boolean;
 }): string {
 	if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(agent)) throw new Error("Invalid browser agent id");
 	const root = `/browser/agents/${agent}`;
@@ -46,7 +60,8 @@ export function browserStart({
 			"exec chromium --headless=new --remote-debugging-pipe --no-sandbox --disable-dev-shm-usage",
 			`--user-data-dir=${profile} --proxy-server=${quote(`http://${proxy}`)} --no-first-run --no-default-browser-check`,
 			"--disable-background-networking --disable-component-update --disable-sync --disable-breakpad",
-			"--disable-features=IsolateOrigins,site-per-process,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AccountConsistency",
+			// one --disable-features only: Chromium keeps the last of a switch given twice
+			`--disable-features=IsolateOrigins,site-per-process,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AccountConsistency${webmcp ? ",DeclarativeWebMCP --enable-features=WebMCP" : ""}`,
 			"--disable-site-isolation-trials --password-store=basic --use-mock-keychain --window-size=1280,800",
 			"--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
 			"--hide-scrollbars --mute-audio about:blank",
