@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { keepServerEnv } from "../src/core/connections.ts";
-import { localEnv, openLocalServers, sweepLocalServers } from "../src/core/mcp-local.ts";
+import { localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
 import { remoteCall, remoteListing } from "../src/core/mcp-remote.ts";
 import { tempHome, until } from "./helpers.ts";
 
@@ -98,7 +98,7 @@ it("says what the server said when it would not start, its environment's values 
 			() => "started",
 			(error: Error) => error.message,
 		);
-	expect(failed).toMatch(/did not start as an MCP server/);
+	expect(failed).toMatch(/ said: /);
 	expect(failed).toContain("cannot start");
 	expect(failed).not.toContain(TOKEN);
 	const missing = await pool
@@ -137,3 +137,17 @@ it("closes a server that ignores its stdin closing, and forgets its record", asy
 	expect(alive(started[0])).toBe(false);
 	expect(readdirSync(join(home, "run", "mcp"))).toEqual([]);
 }, 15_000);
+
+it("tells the owner a server's last error, not its stack or the paths in it", () => {
+	const stderr = [
+		"McpError: MCP error -32603: Failed to connect to the wallet: Invalid URL",
+		"    at Server.run (file:///home/someone/.npm/_npx/abc/index.js:31:19)",
+		"    at async run (node:internal/modules/run_main:101:5) {",
+		"  code: -32603,",
+		"  data: undefined",
+		"}",
+	].join("\n");
+	expect(saidOf(stderr)).toBe("Failed to connect to the wallet: Invalid URL");
+	expect(saidOf("listening on stdio\n")).toBe("listening on stdio");
+	expect(saidOf("")).toBe("");
+});

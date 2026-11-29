@@ -154,7 +154,7 @@ export function openLocalServers(options: LocalServersOptions) {
 	let closing = false;
 
 	const tailOf = (transport: StdioTransport, secrets: readonly string[]) => {
-		const said = scrub(transport.stderr.trim(), secrets).slice(-600).trim();
+		const said = saidOf(scrub(transport.stderr, secrets));
 		return said === "" ? "" : `; it said: ${said}`;
 	};
 
@@ -163,8 +163,10 @@ export function openLocalServers(options: LocalServersOptions) {
 		const code = (error as NodeJS.ErrnoException | undefined)?.code;
 		if (code === "ENOENT") return `"${command}" was not found on this computer (its PATH)`;
 		if (code === "EACCES") return `"${command}" may not be run here`;
-		const message = error instanceof Error ? error.message : String(error);
-		return scrub(`${message}${tailOf(entry.transport, entry.secrets)}`, entry.secrets);
+		const said = saidOf(scrub(entry.transport.stderr, entry.secrets));
+		// what the server said is why; the transport's own words ("connection closed") only say that it stopped
+		if (said !== "") return `${command} said: ${said}`;
+		return scrub(error instanceof Error ? error.message : String(error), entry.secrets);
 	};
 
 	function stopEntry(name: string, entry: Live): Promise<void> {
@@ -217,9 +219,7 @@ export function openLocalServers(options: LocalServersOptions) {
 				await client.connect(transport);
 			} catch (error) {
 				await stopEntry(name, entry);
-				throw new LocalServerError(
-					`${local.command} did not start as an MCP server: ${wordsOf(error, entry, local.command)}`,
-				);
+				throw new LocalServerError(wordsOf(error, entry, local.command));
 			} finally {
 				clearTimeout(timeout);
 			}
@@ -328,6 +328,24 @@ export function openLocalServers(options: LocalServersOptions) {
 		Object.fromEntries([...live.entries()].map(([name, entry]) => [name, entry.transport.pid]));
 
 	return { session, adopt, stop, retire, close, pids };
+}
+
+/**
+ * What a server's stderr says went wrong, in one line: its last error, without a stack's frames, the fields printed
+ * after it or an error class's prefix ("Failed to connect to NWC wallet: Invalid URL"); else its last line. The frames
+ * name paths on this computer and say nothing the owner can act on.
+ */
+export function saidOf(stderr: string): string {
+	const lines = stderr
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "" && !/^at\s/.test(line) && !/^[{}[\]],?$/.test(line) && !/^\w+: .*,$/.test(line));
+	const last = [...lines].reverse().find((line) => /error/i.test(line)) ?? lines.at(-1) ?? "";
+	return last
+		.replace(/^(\w*Error: )+/, "")
+		.replace(/^MCP error -?\d+: /, "")
+		.replace(/\s*\{$/, "")
+		.slice(0, 300);
 }
 
 /** `promise`, or the abort: a caller that stopped waiting leaves a start shared by others running. */
