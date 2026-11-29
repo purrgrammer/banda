@@ -20,6 +20,7 @@ import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from ".
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
+import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
@@ -33,14 +34,25 @@ export type AuthKind = "none" | "key" | "oauth";
 
 /**
  * A local server's command, as its record keeps it: what the daemon runs on this computer and the names of the
- * environment variables it is given. Their values are the owner's secrets, kept beside the credentials
- * (`auth/servers/<connection>/env.json`), never in the store.
+ * environment variables it is given. A secret's value is kept beside the credentials
+ * (`auth/servers/<connection>/env.json`), never in the store; a value the owner said is not secret is `shown`, here.
  */
 export type LocalCommand = {
 	readonly command: string;
 	readonly args: readonly string[];
+	/** Every variable's name, sorted. */
 	readonly env: readonly string[];
+	/** The values of the variables that are not secret, by name; every other one of `env` is a secret. */
+	readonly shown?: { readonly [name: string]: string };
 };
+
+/** A local command's copy, as a record or a connection holds it. */
+export const localCommandOf = (local: LocalCommand) => ({
+	command: local.command,
+	args: [...local.args],
+	env: [...local.env],
+	...(local.shown === undefined || Object.keys(local.shown).length === 0 ? {} : { shown: { ...local.shown } }),
+});
 
 /**
  * A connection, as its definition or record says: a remote server, called at its `url`, or a local one the owner
@@ -205,6 +217,8 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			errors.push("a server run by its command has no objects, account or built-in API");
 		if ((fields.auth ?? "none") !== "none") errors.push("a server run by its command is never signed in to");
 		if (local.command.trim() === "") errors.push("give the command that runs the server");
+		if (Object.keys(local.shown ?? {}).some((variable) => !local.env.includes(variable)))
+			errors.push("a shown value is of a variable the command is given");
 	} else if (url === undefined) errors.push('add "url:", the server\'s address');
 	else if (!remoteUrl(url)) errors.push(`"url: ${url}" is not an https address`);
 	if (apiName !== undefined && (builtIn === undefined || url !== builtIn.url))
@@ -314,7 +328,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	if (errors.length > 0 || (url === undefined && local === undefined)) return { errors };
 	const reached =
 		local !== undefined
-			? { local: { command: local.command, args: [...local.args], env: [...local.env] }, auth: "none" as const }
+			? { local: localCommandOf(local), auth: "none" as const }
 			: { url: url as string, ...(api === undefined ? {} : { api }), auth: auth as AuthKind };
 	return {
 		connection: {
@@ -396,12 +410,12 @@ export type RemoteServer = {
 
 /**
  * A server the owner added by its command: run by the daemon on this computer, never signed in to. Its environment's
- * names only: the values are kept as credentials (`keepServerEnv`).
+ * names, and the values the owner said are not secret: a secret's value is kept as credentials are (`keepServerEnv`).
  */
 export type LocalServer = {
 	service: string;
 	auth: "none";
-	local: { command: string; args: string[]; env: string[] };
+	local: { command: string; args: string[]; env: string[]; shown?: { [name: string]: string } };
 	version: number;
 	at: number;
 };
@@ -615,7 +629,7 @@ export function serverConnection(name: string, server: Server): Connection & { v
 		return {
 			name,
 			service: server.service,
-			local: { command: server.local.command, args: [...server.local.args], env: [...server.local.env] },
+			local: localCommandOf(server.local),
 			auth: "none",
 			ask: "always",
 			reads: [],
@@ -1023,7 +1037,7 @@ export async function secrets(home: string): Promise<string[]> {
 			}
 		}
 	for (const name of await serversWithEnv(home)) found.push(...Object.values((await serverEnvOf(home, name)) ?? {}));
-	return found.filter((secret) => secret.length >= 8);
+	return found.filter((secret) => secret.length >= SECRET_MIN);
 }
 
 // A local server's environment, in `auth/servers/<connection>/env.json`: the values the owner gave its variables, kept

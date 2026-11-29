@@ -1,7 +1,9 @@
 /** A local MCP server's command as the owner gives it (`src/core/mcp-command.ts`): split, joined and named. */
 import { expect, it } from "vitest";
 import {
+	changesWhatRuns,
 	commandLineOf,
+	fetchesPackage,
 	localMcpConfig,
 	pastedServer,
 	serviceOfCommand,
@@ -40,11 +42,84 @@ it("names a server for the package or script its command runs", () => {
 });
 
 it("finds the one server a pasted configuration names, and checks its command", () => {
-	const alby = { command: "npx", args: ["-y", "@getalby/mcp"], env: { NWC_CONNECTION_STRING: "x" } };
+	const alby = {
+		command: "npx",
+		args: ["-y", "@getalby/mcp"],
+		env: { NWC_CONNECTION_STRING: "nostr+walletconnect://x" },
+	};
 	expect(pastedServer({ mcpServers: { alby } })).toEqual({ entry: alby, key: "alby" });
 	expect(pastedServer({ alby })).toEqual({ entry: alby, key: "alby" });
 	expect(pastedServer(alby)).toEqual({ entry: alby });
 	expect(() => pastedServer({ mcpServers: { a: alby, b: alby } })).toThrow(/one server at a time/);
-	expect(localMcpConfig(alby, "alby")).toEqual({ ...alby, service: "Alby" });
+	expect(localMcpConfig(alby, "alby")).toEqual({ ...alby, shown: [], service: "Alby" });
 	expect(() => localMcpConfig({ ...alby, env: { "bad-name": "x" } })).toThrow(/not a variable's name/);
+});
+
+it("refuses every variable that changes what runs rather than what the server reads, in any case", () => {
+	const refused = [
+		"PATH",
+		"HOME",
+		"SHELL",
+		"NODE_OPTIONS",
+		"NODE_PATH",
+		"LD_PRELOAD",
+		"LD_LIBRARY_PATH",
+		"DYLD_INSERT_LIBRARIES",
+		"DYLD_LIBRARY_PATH",
+		"PYTHONPATH",
+		"PYTHONSTARTUP",
+		"PERL5OPT",
+		"RUBYOPT",
+		"BASH_ENV",
+		"ENV",
+		"GCONV_PATH",
+		"GIT_SSH_COMMAND",
+		"JAVA_TOOL_OPTIONS",
+		"NPM_CONFIG_REGISTRY",
+		"npm_config_registry",
+		"PIP_INDEX_URL",
+		"BANDA_HOME",
+		"path",
+	];
+	for (const name of refused) {
+		expect(changesWhatRuns(name)).toBe(true);
+		expect(() => localMcpConfig({ command: "npx", env: { [name]: "a-long-enough-value" } })).toThrow(
+			new RegExp(`^${name} changes what runs on this computer`),
+		);
+	}
+	// what a server reads is the owner's to give
+	for (const name of ["NODE_ENV", "PYTHONUNBUFFERED", "GITHUB_TOKEN", "NWC_CONNECTION_STRING", "LOG_LEVEL"])
+		expect(changesWhatRuns(name)).toBe(false);
+});
+
+it("refuses an argument that would not read as it runs: a line break, a control or an invisible character", () => {
+	for (const arg of ["a\nb", "a\rb", "tab\there", "\u202Eevil", "zero\u200Bwidth", "line\u2028sep", "nul\0"])
+		expect(() => localMcpConfig({ command: "npx", args: ["-y", arg] })).toThrow(/^Argument 2 holds/);
+	expect(localMcpConfig({ command: "node", args: ["/My Servers/x.js", "--name=a b", "ñandú"] }).args).toEqual([
+		"/My Servers/x.js",
+		"--name=a b",
+		"ñandú",
+	]);
+});
+
+it("keeps a value secret unless the owner says it is not, and a secret long enough to be hidden", () => {
+	const env = { WALLET_KEY: "nwc-0123456789", NETWORK: "main" };
+	expect(() => localMcpConfig({ command: "npx", env })).toThrow(/^NETWORK's value is shorter than 8 characters/);
+	expect(localMcpConfig({ command: "npx", env, shown: ["NETWORK"] })).toMatchObject({ env, shown: ["NETWORK"] });
+	// a draft (pasted, its secrets maybe placeholders) is checked by every rule but a secret's length
+	expect(localMcpConfig({ command: "npx", env: { TOKEN: "" } }, undefined, true).env).toEqual({ TOKEN: "" });
+	expect(() => localMcpConfig({ command: "npx", env: { TOKEN: "" } })).toThrow(/^TOKEN's value is shorter/);
+	// a secret may be any text; a shown one is read, so it is one plain line
+	const pem = "-----BEGIN KEY-----\nabc\n-----END KEY-----";
+	expect(localMcpConfig({ command: "npx", env: { KEY: pem } }).env.KEY).toBe(pem);
+	expect(() => localMcpConfig({ command: "npx", env: { KEY: pem }, shown: ["KEY"] })).toThrow(/is shown/);
+	expect(() => localMcpConfig({ command: "npx", env, shown: ["OTHER"] })).toThrow(/by their names/);
+});
+
+it("says which commands fetch the package they run as they start", () => {
+	expect(fetchesPackage("npx", ["-y", "@getalby/mcp"])).toBe(true);
+	expect(fetchesPackage("/opt/homebrew/bin/uvx", ["mcp-server-git"])).toBe(true);
+	expect(fetchesPackage("pnpm", ["dlx", "x"])).toBe(true);
+	expect(fetchesPackage("npm", ["start"])).toBe(false);
+	expect(fetchesPackage("node", ["/opt/servers/weather.js"])).toBe(false);
 });

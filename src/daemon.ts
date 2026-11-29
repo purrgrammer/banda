@@ -981,8 +981,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						}),
 					item: (chat, entry) => item(open, chat, entry),
 					capabilities: () => capabilitiesView(),
-					addMcp: async (config) => ({
-						name: await capabilities.addMcp(config),
+					addMcp: async (config, onDevice) => ({
+						name: await capabilities.addMcp(config, undefined, onDevice),
 						capabilities: await capabilitiesView(),
 					}),
 					capability: async (act) => {

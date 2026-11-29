@@ -15,6 +15,8 @@ export type LocalMcpInput = {
 	readonly command: string;
 	readonly args?: readonly string[];
 	readonly env?: { readonly [name: string]: string };
+	/** The variables whose values are not secret; every other one is. */
+	readonly shown?: readonly string[];
 	readonly service?: string;
 };
 

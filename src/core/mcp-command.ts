@@ -1,8 +1,9 @@
 /**
  * A local MCP server as the owner gives it (DESIGN.md "Connections"): a command the daemon runs on this computer, its
- * arguments, and the environment it is given, the stdio shape every MCP client takes (`command`, `args`, `env`). The
- * values of `env` are the owner's secrets: they are checked here and kept as credentials, never in the store. Pure, so
- * the app's form reads a pasted configuration with the same rules the daemon checks it by.
+ * arguments, and the environment it is given, the stdio shape every MCP client takes (`command`, `args`, `env`). A
+ * value of `env` is a secret unless the owner says it is not (`shown`): a secret is kept as credentials are, never in
+ * the store, and hidden from whatever the server answers; a shown value is part of the record, as the command is.
+ * Pure, so the app's form reads a pasted configuration with the same rules the daemon checks it by.
  */
 
 /** A local server's configuration, checked. */
@@ -10,8 +11,79 @@ export type LocalMcpConfig = {
 	readonly command: string;
 	readonly args: readonly string[];
 	readonly env: { readonly [name: string]: string };
+	/** The variables whose values are not secret, sorted: every other value of `env` is. */
+	readonly shown: readonly string[];
 	readonly service: string;
 };
+
+/**
+ * How long a secret must be: what is hidden from a server's answers, its stderr and every error is found by exact
+ * match, and a shorter value ("1234", "true") would hide text that is not it everywhere. One rule for every secret
+ * banda keeps: a shorter value is not kept as a secret, and the owner says it is not one.
+ */
+export const SECRET_MIN = 8;
+
+/**
+ * Variables that change what runs rather than what the server reads: the program a name finds, the code an
+ * interpreter loads first, the libraries the loader links, the registry a package comes from. Given to a command,
+ * each would run code its command line does not say, so none is taken; banda's own are never the owner's to set.
+ */
+const RUNS_WHAT = new Set([
+	"PATH",
+	"HOME",
+	"SHELL",
+	"ENV",
+	"BASH_ENV",
+	"ZDOTDIR",
+	"IFS",
+	"PS4",
+	"SHELLOPTS",
+	"BASHOPTS",
+	"PROMPT_COMMAND",
+	"CDPATH",
+	"NODE_OPTIONS",
+	"NODE_PATH",
+	"NODE_REPL_EXTERNAL_MODULE",
+	"PYTHONPATH",
+	"PYTHONHOME",
+	"PYTHONSTARTUP",
+	"PYTHONUSERBASE",
+	"PYTHONEXECUTABLE",
+	"PERL5OPT",
+	"PERL5LIB",
+	"PERLLIB",
+	"PERL5DB",
+	"RUBYOPT",
+	"RUBYLIB",
+	"GEM_HOME",
+	"GEM_PATH",
+	"JAVA_TOOL_OPTIONS",
+	"_JAVA_OPTIONS",
+	"JDK_JAVA_OPTIONS",
+	"GCONV_PATH",
+	"GIT_SSH",
+	"GIT_SSH_COMMAND",
+	"GIT_EXEC_PATH",
+	"GIT_ASKPASS",
+	"SSH_ASKPASS",
+	"EDITOR",
+	"VISUAL",
+	"PIP_INDEX_URL",
+	"PIP_EXTRA_INDEX_URL",
+	"UV_INDEX",
+	"UV_INDEX_URL",
+	"UV_EXTRA_INDEX_URL",
+	"UV_DEFAULT_INDEX",
+	"BUN_CONFIG_REGISTRY",
+]);
+/** Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, banda's own. */
+const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "BANDA_"];
+
+/** Whether variable `name` changes what runs, and is never given to a command: names are matched in any case. */
+export function changesWhatRuns(name: string): boolean {
+	const upper = name.toUpperCase();
+	return RUNS_WHAT.has(upper) || RUNS_WHAT_PREFIX.some((prefix) => upper.startsWith(prefix));
+}
 
 /** How much a local server's configuration may hold. */
 export const LOCAL_LIMITS = { command: 1000, args: 100, arg: 4000, env: 50, name: 128, value: 16_384 } as const;
@@ -65,10 +137,17 @@ function oneOf(servers: unknown): { readonly entry: { readonly [key: string]: un
 }
 
 /** The keys a local server's entry may have: `type: "stdio"` is said by some clients, and means this. */
-const LOCAL_KEYS = new Set(["command", "args", "env", "service", "type"]);
+const LOCAL_KEYS = new Set(["command", "args", "env", "shown", "service", "type"]);
 
-/** A local server's entry, checked: what the daemon runs and the environment it gives it. `key` names it by default. */
-export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?: string): LocalMcpConfig {
+/**
+ * A local server's entry, checked: what the daemon runs and the environment it gives it. `key` names it by default. A
+ * `draft` is one pasted into the form, whose secrets the owner may still be typing: every rule but a secret's length.
+ */
+export function localMcpConfig(
+	entry: { readonly [key: string]: unknown },
+	key?: string,
+	draft = false,
+): LocalMcpConfig {
 	if (Object.hasOwn(entry, "url")) throw new Error("Give a server's address or its command, not both.");
 	const extra = Object.keys(entry).filter((each) => !LOCAL_KEYS.has(each));
 	if (extra.length > 0)
@@ -84,22 +163,42 @@ export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?:
 	if (
 		!Array.isArray(given) ||
 		given.length > LOCAL_LIMITS.args ||
-		!given.every((arg) => typeof arg === "string" && arg.length <= LOCAL_LIMITS.arg && !arg.includes("\0"))
+		!given.every((arg) => typeof arg === "string" && arg.length <= LOCAL_LIMITS.arg)
 	)
 		throw new Error(`Give the arguments as a list of at most ${LOCAL_LIMITS.args} words.`);
 	const args = given as string[];
+	// what the owner reads before it runs is what runs: no argument may hide, move or break the text around it
+	const unreadable = args.findIndex((arg) => NOT_A_LINE.test(arg));
+	if (unreadable !== -1)
+		throw new Error(
+			`Argument ${unreadable + 1} holds a line break, a control or an invisible character: give each argument as plain text on one line.`,
+		);
 	const env = entry.env ?? {};
 	if (!isObject(env)) throw new Error("Give the environment as names, each with its value.");
 	const names = Object.keys(env);
 	if (names.length > LOCAL_LIMITS.env) throw new Error(`Give at most ${LOCAL_LIMITS.env} environment variables.`);
+	const shownGiven = entry.shown ?? [];
+	if (!Array.isArray(shownGiven) || !shownGiven.every((each) => typeof each === "string" && Object.hasOwn(env, each)))
+		throw new Error("Say which variables are not secret by their names, each one of the environment's.");
+	const shown = new Set(shownGiven as string[]);
 	for (const name of names) {
 		if (name.length > LOCAL_LIMITS.name || !ENV_NAME.test(name))
 			throw new Error(
 				`"${name.slice(0, 40)}" is not a variable's name: letters, digits and underscores, not starting with a digit.`,
 			);
+		if (changesWhatRuns(name))
+			throw new Error(
+				`${name} changes what runs on this computer, not what the server reads, so banda does not give it to a command. Give only the server's own variables.`,
+			);
 		const value = env[name];
 		if (typeof value !== "string" || value.length > LOCAL_LIMITS.value || value.includes("\0"))
 			throw new Error(`Give ${name} a value of text.`);
+		if (shown.has(name) && NOT_A_LINE.test(value))
+			throw new Error(`${name}'s value is shown, so it is plain text on one line: say it is secret, or give it so.`);
+		if (!draft && !shown.has(name) && value.length < SECRET_MIN)
+			throw new Error(
+				`${name}'s value is shorter than ${SECRET_MIN} characters, too short for banda to keep out of what your agents read: say it is not secret, or give the whole value.`,
+			);
 	}
 	const named = entry.service === undefined || entry.service === "" ? undefined : entry.service;
 	if (
@@ -109,7 +208,13 @@ export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?:
 		throw new Error("Give the connection a short, single-line name.");
 	const service =
 		(named as string | undefined)?.trim() ?? (key === undefined ? serviceOfCommand(command, args) : serviceOfKey(key));
-	return { command, args: [...args], env: { ...(env as { [name: string]: string }) }, service };
+	return {
+		command,
+		args: [...args],
+		env: { ...(env as { [name: string]: string }) },
+		shown: [...shown].sort(),
+		service,
+	};
 }
 
 /** A pasted server's own name as the owner reads it: "alby" is "Alby"; one they cased is theirs. */
@@ -130,6 +235,12 @@ const MANAGERS: { readonly [manager: string]: ReadonlySet<string> } = {
 	pipx: new Set(["run"]),
 	uv: new Set(["run", "tool"]),
 };
+/** Whether a command runs a package by its name, fetched as it starts: what runs is whatever the package is then. */
+export function fetchesPackage(command: string, args: readonly string[]): boolean {
+	const tool = baseName(command).replace(/\.(exe|cmd|bat)$/i, "");
+	return RUNNERS.has(tool) || (args[0] !== undefined && MANAGERS[tool]?.has(args[0]) === true);
+}
+
 /** Interpreters: the script they run names the server. */
 const INTERPRETERS = new Set(["node", "python", "python3", "deno", "bun", "ruby", "php"]);
 /** Parts of a package's name that say it is a server, not whose. */

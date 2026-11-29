@@ -13,8 +13,8 @@ export const MARKER = "BANDA_HARNESS";
  * The processes carrying `marker` in their environment: the harness and everything it started, its own process groups
  * included (Claude Code runs each command detached, in a group of its own), whatever their parents now are.
  */
-export function marked(marker: string): number[] {
-	const token = `${MARKER}=${marker}`;
+export function marked(marker: string, variable: string = MARKER): number[] {
+	const token = `${variable}=${marker}`;
 	const found: number[] = [];
 	if (process.platform === "linux") {
 		let pids: string[] = [];
@@ -51,14 +51,16 @@ export function marked(marker: string): number[] {
 }
 
 /** Kill every process a session started, by its marker: nothing it ran outlives it, nothing else is touched. */
-export function killMarked(marker: string | undefined): void {
-	if (marker === undefined) return;
-	for (const pid of marked(marker))
+export function killMarked(marker: string | undefined, variable: string = MARKER): number {
+	if (marker === undefined) return 0;
+	const found = marked(marker, variable);
+	for (const pid of found)
 		try {
 			process.kill(pid, "SIGKILL");
 		} catch {
 			// gone already
 		}
+	return found.length;
 }
 
 /** A group is identified by observed members and their start times, never its reusable number alone. */

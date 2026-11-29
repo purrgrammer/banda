@@ -4,11 +4,11 @@
  * its record changes; its environment the owner's and a few of the daemon's, never the daemon's keys; what it says
  * reaches the owner without its environment's values; and what a killed daemon left running is stopped at start.
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { keepServerEnv } from "../src/core/connections.ts";
-import { localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
+import { LOCAL_MARKER, localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
 import { remoteCall, remoteListing } from "../src/core/mcp-remote.ts";
 import { tempHome, until } from "./helpers.ts";
 
@@ -59,6 +59,70 @@ it("gives the server the owner's variables and the few a command needs, never th
 		PATH: "/bin",
 		A: "1",
 	});
+	// a variable that changes what runs is never given, whatever a kept file says; the marker is banda's, last
+	expect(
+		localEnv(
+			{ NODE_OPTIONS: "--require /tmp/x.js", PATH: "/tmp/evil", DYLD_INSERT_LIBRARIES: "x", A: "1" },
+			{
+				PATH: "/bin",
+			},
+			"m-1",
+		),
+	).toEqual({ HOME: expect.any(String), PATH: "/bin", A: "1", [LOCAL_MARKER]: "m-1" });
+});
+
+it("records its marker before it is spawned, marks it, and a start kills it by its marker when no group was recorded", async () => {
+	const { home } = await servers();
+	const path = join(home, "run", "mcp", "alby.json");
+	const seen: { marker: string; groups: unknown[] }[] = [];
+	const pool = openLocalServers({
+		home,
+		// as it is spawned, before its group is recorded: what a daemon killed at that moment leaves
+		started: () => seen.push(JSON.parse(readFileSync(path, "utf8"))),
+	});
+	opened.push(pool);
+	const marked = await pool.session("alby", "s1", fake("--ignore-eof"), undefined, (client) =>
+		remoteCall(client, "read_env", { name: LOCAL_MARKER }),
+	);
+	const pid = pool.pids().alby as number;
+	orphans.push(pid);
+	expect(seen).toEqual([{ marker: expect.stringMatching(/^alby-/), groups: [] }]);
+	expect(marked.text).toBe(`value: ${seen[0]?.marker}`);
+	// the daemon dies before its group is recorded: the record names the marker alone
+	writeFileSync(path, JSON.stringify(seen[0]));
+	sweepLocalServers(home);
+	await until(() => !alive(pid));
+	expect(existsSync(path)).toBe(false);
+});
+
+it("hides every secret banda keeps from what a server says, at the length a server's answers are hidden at", async () => {
+	const home = await tempHome();
+	// eight characters: the shortest secret there is, hidden; another connection's secret too
+	await keepServerEnv(home, "alby", { SAY_ON_START: "8charsec" });
+	await keepServerEnv(home, "other", { KEY: "other-connection-secret" });
+	const pool = openLocalServers({ home });
+	opened.push(pool);
+	const failed = await pool
+		.session("alby", "s1", { ...fake("--die-at-start"), env: ["SAY_ON_START"] }, undefined, remoteListing)
+		.then(
+			() => "started",
+			(error: Error) => error.message,
+		);
+	expect(failed).toContain("cannot start: [a credential, hidden]");
+	const shown = await pool
+		.session(
+			"alby",
+			"s2",
+			{ ...fake("--die-at-start"), env: ["SAY_ON_START"], shown: { SAY_ON_START: "other-connection-secret main" } },
+			undefined,
+			remoteListing,
+		)
+		.then(
+			() => "started",
+			(error: Error) => error.message,
+		);
+	// a shown value is not a secret: it is said; a secret inside it still is not
+	expect(shown).toContain("cannot start: [a credential, hidden] main");
 });
 
 it("keeps one process for every call, closes it once idle, and starts it again at the next call", async () => {
