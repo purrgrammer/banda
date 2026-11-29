@@ -176,7 +176,7 @@ function McpExample({
 		addServer: (config) => {
 			let address: URL | undefined;
 			try {
-				address = new URL(config.url);
+				if ("url" in config) address = new URL(config.url);
 			} catch {}
 			const local = address?.protocol === "http:" && ["localhost", "127.0.0.1"].includes(address.hostname);
 			if (

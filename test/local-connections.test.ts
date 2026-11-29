@@ -1,0 +1,183 @@
+/**
+ * A server the owner adds by its command (DESIGN.md "Connections"), run by the daemon on this computer: added from
+ * its command and environment, listed, its tools asking first as any added server's do, a write run once approved; the
+ * values of its environment reach the server and nothing else (not the store, the app's view, a result or an error);
+ * its one process shared by the calls, started again after it closed, and killed when the connection is removed.
+ */
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { Connected, connectionToolsOf } from "../src/core/connections.ts";
+import { openWaits } from "../src/core/status.ts";
+import { context } from "../src/core/store.ts";
+import { answer } from "../src/core/wait.ts";
+import { openConnected } from "./fixtures/connected.ts";
+import { closeAll, opened, scripted, web } from "./fixtures/connections-world.ts";
+import { tempHome, until } from "./helpers.ts";
+
+afterEach(closeAll);
+
+const SERVER = join(import.meta.dirname, "fixtures/stdio-mcp-server.ts");
+const TOKEN = "nwc-secret-0123456789abcdef";
+
+const alive = (pid: number | undefined) => {
+	if (pid === undefined) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+/** The store's files, as text, for a value that must not be there. */
+const storeText = (home: string) =>
+	readdirSync(home)
+		.filter((name) => name.startsWith("durable.db"))
+		.map((name) => join(home, name))
+		.filter((path) => statSync(path).isFile())
+		.map((path) => readFileSync(path).toString("latin1"))
+		.join("\n");
+
+async function open(idleMs?: number) {
+	const home = await tempHome();
+	const model = scripted();
+	const s = await openConnected({ home, respond: model.respond as never, ...(idleMs === undefined ? {} : { idleMs }) });
+	opened.push(s);
+	const say = async (text: string) => {
+		const received = await s.core.receive(s.harness, {
+			id: crypto.randomUUID(),
+			origin: { gateway: "fake", peer: "owner" },
+			text,
+		});
+		if (!("turn" in received)) throw new Error(JSON.stringify(received));
+		return received;
+	};
+	return { ...s, model, say, done: (turn: number) => s.harness.waitForTask(turn as never, context) };
+}
+
+/** The owner allowing `tools` as reads on connection `name`, at the version they see now. */
+async function allowReads(s: Awaited<ReturnType<typeof open>>, name: string, tools: readonly string[]) {
+	const seen = (await s.capabilities.view()).connections.find((c) => c.name === name)?.accepted?.version;
+	await s.capabilities.setTools(name, Object.fromEntries(tools.map((tool) => [tool, "allow"])), seen);
+}
+
+const alby = (notes: string) => ({
+	mcpServers: {
+		alby: {
+			command: process.execPath,
+			args: [SERVER],
+			env: { TOKEN, NOTES: notes, SAY_ON_START: TOKEN },
+		},
+	},
+});
+
+describe("a server run by its command", () => {
+	it("is added, listed, asks first, writes once approved; its environment reaches the server alone", async () => {
+		const s = await open();
+		const notes = join(s.home, "notes.txt");
+		const name = await s.capabilities.addMcp(alby(notes));
+		expect(name).toBe("alby");
+		// the same command again is the same connection
+		expect(await s.capabilities.addMcp(alby(notes))).toBe("alby");
+		const view = async () => (await s.capabilities.view()).connections.find((each) => each.name === name)!;
+		const shown = await view();
+		expect(shown).toMatchObject({
+			state: "connected",
+			agents: [],
+			notes: "A fake server run by its command.",
+			accepted: {
+				connection: {
+					service: "Alby",
+					auth: "none",
+					where: "this computer",
+					local: { command: `${process.execPath} ${SERVER}`, env: ["NOTES", "SAY_ON_START", "TOKEN"] },
+				},
+			},
+		});
+		expect(shown.accepted?.connection?.url).toBeUndefined();
+		expect(shown.tools.map((tool) => tool.title).sort()).toEqual(["add_note", "crash", "read_env", "whoami"]);
+		expect(shown.tools.every((tool) => tool.alwaysAsk)).toBe(true);
+		// the values are kept as credentials, owner-only, and nowhere else
+		const env = join(s.home, "auth", "servers", name, "env.json");
+		expect(JSON.parse(readFileSync(env, "utf8"))).toMatchObject({ TOKEN });
+		expect(statSync(env).mode & 0o777).toBe(0o600);
+		expect(JSON.stringify(await s.harness.snapshot(Connected, context))).not.toContain(TOKEN);
+		expect(JSON.stringify(await s.capabilities.view())).not.toContain(TOKEN);
+		expect(storeText(s.home)).not.toContain(TOKEN);
+
+		// on for no agent until the owner says
+		expect(await s.harness.commit((tx) => connectionToolsOf(tx, { id: "sancho" }), context)).toEqual([]);
+		await s.capabilities.switchAccount("sancho", name, undefined, true, context, shown.accepted!.version);
+		await allowReads(s, name, ["read_env"]);
+		s.model.plan(
+			[{ tool: `${name}__read_env`, args: { name: "TOKEN" } }],
+			[{ tool: `${name}__add_note`, args: { text: "tea at five" } }],
+		);
+		const ran = await s.say("what is my token, and note tea");
+		const wait = await until(async () => (await openWaits(s.harness)).find((w) => w.ask.type === "approval"));
+		expect(wait.ask).toMatchObject({ label: "Use Alby's add_note" });
+		expect(existsSync(notes)).toBe(false);
+		await answer(s.harness, wait.key, "approve", web, "bearer");
+		await s.done(ran.turn);
+		expect(readFileSync(notes, "utf8")).toBe("tea at five\n");
+		// what the server answered with a value of its environment in it is hidden from the model
+		const transcript = JSON.stringify(s.model.requests.map((request) => request.messages));
+		expect(transcript).toContain("[a credential, hidden]");
+		expect(transcript).not.toContain(TOKEN);
+		// one process served the listing and both calls
+		expect(Object.keys(s.capabilities.localPids())).toEqual([name]);
+
+		// removed: its process is killed, its environment forgotten
+		const pid = s.capabilities.localPids()[name];
+		await s.capabilities.remove(name);
+		await until(() => !alive(pid));
+		expect(existsSync(join(s.home, "auth", "servers", name))).toBe(false);
+		expect(s.capabilities.localPids()).toEqual({});
+		expect((await s.capabilities.view()).connections.find((each) => each.name === name)).toBeUndefined();
+	});
+
+	it("is refused when it does not answer, saying what it said without its environment, and leaves nothing", async () => {
+		const s = await open();
+		const failed = await s.capabilities
+			.addMcp({ command: process.execPath, args: [SERVER, "--die-at-start"], env: { SAY_ON_START: TOKEN } })
+			.then(
+				() => "added",
+				(error: Error) => error.message,
+			);
+		expect(failed).toMatch(/did not answer as an MCP server/);
+		expect(failed).toContain("cannot start");
+		expect(failed).not.toContain(TOKEN);
+		expect((await s.harness.snapshot(Connected, context))?.servers ?? {}).toEqual({});
+		expect(readdirSync(join(s.home, "auth", "servers"))).toEqual([]);
+	});
+
+	it("refuses the same command with another environment, and starts again after it closed idle", async () => {
+		const s = await open(200);
+		const notes = join(s.home, "notes.txt");
+		const name = await s.capabilities.addMcp(alby(notes));
+		await expect(
+			s.capabilities.addMcp({ command: process.execPath, args: [SERVER], env: { TOKEN: "another" } }),
+		).rejects.toThrow(/another environment/);
+		const first = s.capabilities.localPids()[name];
+		await until(() => !alive(first));
+		expect(s.capabilities.localPids()).toEqual({});
+		await s.capabilities.switchAccount("sancho", name, undefined, true);
+		await allowReads(s, name, ["whoami"]);
+		s.model.plan([{ tool: `${name}__whoami` }]);
+		const ran = await s.say("who are you");
+		await s.done(ran.turn);
+		const second = s.capabilities.localPids()[name];
+		expect(second).toBeDefined();
+		expect(second).not.toBe(first);
+		expect(JSON.stringify(s.model.requests.at(-1)?.messages)).toContain(String(second));
+	});
+
+	it("forgets at start an environment no record names, as an add killed before its commit leaves", async () => {
+		const s = await open();
+		const { keepServerEnv } = await import("../src/core/connections.ts");
+		await keepServerEnv(s.home, "ghost", { TOKEN });
+		await s.capabilities.reconcile();
+		expect(existsSync(join(s.home, "auth", "servers", "ghost"))).toBe(false);
+	});
+});

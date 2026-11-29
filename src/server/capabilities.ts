@@ -8,6 +8,7 @@
  * A remote server is called by the daemon, outside the box, with credentials only the daemon reads (`auth/`): a read
  * runs and its answer comes back framed as foreign data; a write is a draft the owner approves, its floor respected.
  */
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord";
 import { withAbortSignal } from "@earendil-works/chord/context";
@@ -66,11 +67,13 @@ import {
 	definitionVersion,
 	expiredAt,
 	fits,
+	forgetServerEnv,
 	givenFor,
 	grantedScopes,
 	type InEffect,
 	inEffect,
 	keepPending,
+	keepServerEnv,
 	type Listed,
 	mayUse,
 	multiAccount,
@@ -86,6 +89,8 @@ import {
 	saidOf,
 	scrub,
 	secrets,
+	serverEnvOf,
+	serversWithEnv,
 	signsIn,
 	ToolSettings,
 	takePending,
@@ -98,7 +103,16 @@ import { readDefinitions, setDefinitions } from "../core/definitions.ts";
 import { followWords, kindLabel } from "../core/follow.ts";
 import { gmailAttachment, MAX_GMAIL_ATTACHMENT_BYTES, MAX_GMAIL_SEND_ATTACHMENT_BYTES } from "../core/gmail-rest.ts";
 import { InsufficientScope, type McpResult, type McpTool, notesOf, Unauthorized } from "../core/mcp.ts";
-import { connectionWord, type McpConfig, mcpConfig, serviceOf } from "../core/mcp-config.ts";
+import { commandLineOf } from "../core/mcp-command.ts";
+import {
+	connectionWord,
+	type LocalMcpConfig,
+	type McpConfig,
+	mcpConfig,
+	type RemoteMcpConfig,
+	serviceOf,
+} from "../core/mcp-config.ts";
+import { type LocalServers, openLocalServers, PROBE } from "../core/mcp-local.ts";
 import { remoteCall, remoteListing, remoteSession } from "../core/mcp-remote.ts";
 import {
 	begin,
@@ -182,6 +196,10 @@ export type CapabilityOptions = {
 	readonly agentChanged?: AgentChanged;
 	/** How long after a listing failed it is tried again, in ms; the last repeats until it is listed, unless a test says. */
 	readonly retryDelays?: readonly number[];
+	/** The local servers' processes, unless a test gives its own. */
+	readonly local?: LocalServers;
+	/** How long a local server stays up with no call, unless a test says. */
+	readonly idleMs?: number;
 };
 
 /** A sign-in that just finished, for the card that started it: whom it signed in as, for which agent, and when. */
@@ -270,12 +288,20 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 	...(isError ? { isError } : {}),
 });
 
-/** Where a connection reaches, in words: a host. */
-const whereOf = (connection: Connection) => new URL(connection.url).host;
+/** Where a connection reaches, in words: a host, or this computer for a server run by its command. */
+const whereOf = (connection: Connection) =>
+	connection.local !== undefined ? "this computer" : new URL(connection.url).host;
 
 const summaryOf = (connection: Connection): ConnectionSummary => ({
 	service: connection.service,
-	url: connection.url,
+	...(connection.local !== undefined
+		? {
+				local: {
+					command: commandLineOf(connection.local.command, connection.local.args),
+					env: [...connection.local.env],
+				},
+			}
+		: { url: connection.url }),
 	where: whereOf(connection),
 	auth: connection.auth,
 	reads: [
@@ -328,6 +354,10 @@ export function openCapabilities(options: CapabilityOptions) {
 	const definitions = readDefinitions(options.shipped ?? SHIPPED, say);
 	setDefinitions(definitions);
 	const fetcher = options.fetch ?? fetch;
+	/** The local servers' live processes, one per connection run by its command. */
+	const local: LocalServers =
+		options.local ??
+		openLocalServers({ home, log: say, ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }) });
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */
@@ -516,17 +546,27 @@ export function openCapabilities(options: CapabilityOptions) {
 		return authorization;
 	}
 
-	/** Run `exchange` against a remote connection as `account`; a refused OAuth token is refreshed once and tried again. */
+	/**
+	 * Run `exchange` against connection `connection` as `account`: a remote one in a session of its own, a refused OAuth
+	 * token refreshed once and tried again; a local one on its live process, which its record's version names.
+	 */
 	async function withServer<T>(
-		connection: Connection,
+		connection: Connection & { readonly version: string },
 		account: string | PreparedAccount | undefined,
 		ctx: Context,
 		exchange: (client: McpClient | undefined, bearer?: string) => Promise<T>,
 		beforeRetry?: () => Promise<void>,
 		usedSecrets?: Set<string>,
 	): Promise<T> {
+		if (connection.local !== undefined)
+			return local.session(
+				connection.name,
+				definitionVersion(connection.version),
+				connection.local,
+				ctx.abortSignal,
+				(client) => exchange(client),
+			);
 		const url = connection.url;
-		if (url === undefined) throw new Error("it runs in the companion's computer");
 		const key = typeof account === "string" ? account : account?.key;
 		let generation = typeof account === "object" ? account.generation : undefined;
 		let attempted: CredentialSnapshot | undefined;
@@ -1132,10 +1172,19 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	/** Install what is in effect now, as the model is offered it; whatever is not is gone from the registry. */
+	/** The local servers in effect, by connection, at their records' versions. Reads only. */
+	async function localVersions(tx: Tx): Promise<{ [name: string]: string }> {
+		const found: { [name: string]: string } = {};
+		for (const [name, server] of Object.entries((await tx.doc(Connected)).servers))
+			if ("local" in server) found[name] = `s${server.version}`;
+		return found;
+	}
+
 	async function install(ctx: Context = context): Promise<void> {
-		const { tools, multi, known } = await harness.commit(
+		const { tools, multi, known, locals } = await harness.commit(
 			async (tx) => ({
 				tools: await connectionTools(tx),
+				locals: await localVersions(tx),
 				multi: await multiAccount(tx),
 				known: Object.fromEntries(
 					Object.entries((await tx.doc(Connected)).accounts ?? {}).map(([name, accounts]) => [
@@ -1152,6 +1201,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			ctx,
 		);
 		ids = known;
+		// a local server whose record changed or went is closed: the next call starts the one in effect
+		await local.retire(locals);
 		const registrations: ToolRegistration[] = [];
 		for (const tool of tools)
 			try {
@@ -1355,7 +1406,11 @@ export function openCapabilities(options: CapabilityOptions) {
 		harness.commit(async (tx) => {
 			const connection = await acceptedConnection(tx, name);
 			const listing = (await tx.doc(Connected)).connections[name];
-			return connection?.url !== undefined && (listing?.version !== connection.version || listing.due === true);
+			return (
+				connection !== undefined &&
+				(connection.url !== undefined || connection.local !== undefined) &&
+				(listing?.version !== connection.version || listing.due === true)
+			);
 		}, ctx);
 
 	/**
@@ -1415,6 +1470,14 @@ export function openCapabilities(options: CapabilityOptions) {
 	 */
 	async function reconcile(ctx: Context = context): Promise<void> {
 		await prunePending(home, now());
+		// an environment kept for a server no record names: an add killed before its commit, or a removal after it
+		for (const name of await serversWithEnv(home)) {
+			const named = await harness.commit(async (tx) => {
+				const server = (await tx.doc(Connected)).servers[name];
+				return server !== undefined && "local" in server;
+			}, ctx);
+			if (!named) await forgetServerEnv(home, name);
+		}
 		for (const [name, accounts] of Object.entries(await credentialed(home)))
 			await withCredentials(home, name, async (locked) => {
 				for (const account of accounts) {
@@ -1434,7 +1497,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				// a built-in API's tools are this daemon's own: listed again at every start, so a new build's words reach
 				// the model with no version moving
 				if (
-					connection?.url !== undefined &&
+					connection !== undefined &&
+					(connection.url !== undefined || connection.local !== undefined) &&
 					(connections[name]?.version !== connection.version ||
 						connections[name]?.due === true ||
 						connection.api !== undefined)
@@ -1446,9 +1510,10 @@ export function openCapabilities(options: CapabilityOptions) {
 		for (const name of due) await connect(name, ctx);
 	}
 
-	/** The daemon is stopping: a due listing waiting to be tried again is not. */
-	function close(): void {
+	/** The daemon is stopping: a due listing waiting to be tried again is not, and every local server is closed. */
+	async function close(): Promise<void> {
 		closing.abort();
+		await local.close();
 	}
 
 	/**
@@ -1768,6 +1833,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			if (server) fault("server:removed");
 			await locked.forget();
 		});
+		// a local server's process and the values of its environment go with its record
+		await local.stop(name);
+		await forgetServerEnv(home, name);
 		stopDevice(name);
 		finished.delete(name);
 		problems.delete(name);
@@ -1797,6 +1865,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			}, ctx);
 			await locked.forget();
 		});
+		await local.stop(name);
 		stopDevice(name);
 		finished.delete(name);
 		problems.delete(name);
@@ -2335,7 +2404,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		const changed = await harness.commit(async (tx) => {
 			const doc = await tx.doc(Connected);
 			const server = doc.servers[name];
-			if (server === undefined) return false;
+			if (server === undefined || "local" in server) return false;
 			doc.versions++;
 			doc.servers[name] = {
 				service: server.service,
@@ -2557,7 +2626,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			} catch (error) {
 				throw new BadRequest((error as Error).message);
 			}
-			return addServer(config, ctx);
+			return "command" in config ? addLocal(config, ctx) : addServer(config, ctx);
 		});
 	}
 
@@ -2574,7 +2643,7 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * came back, and stores it as a record in one commit; nothing goes to the workspace. Every tool asks first, and it is
 	 * on for no agent until the owner says. A retry, or the same address again, finds the connection that has it.
 	 */
-	async function addServer(config: McpConfig, ctx: Context, named?: string): Promise<string> {
+	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
 		if (named !== undefined && (!AGENT_NAME.test(named) || taken.has(named)))
@@ -2658,6 +2727,77 @@ export function openCapabilities(options: CapabilityOptions) {
 			await log(tx, { at: now(), what: `You added ${config.service}` });
 		}, ctx);
 		fault("server:added");
+		problems.delete(name);
+		await install(ctx);
+		await connect(name, ctx);
+		options.changed?.();
+		return name;
+	}
+
+	/**
+	 * The owner adds a server by its command: run on this computer, with the owner's access, never signed in to. The
+	 * values of its environment are kept as credentials before anything runs; then it is started and listed once, as a
+	 * remote server is asked first, and only a server that answered becomes a record, in one commit. The process that
+	 * answered stays up for the calls after. The same command and arguments again find the connection that has them.
+	 */
+	async function addLocal(config: LocalMcpConfig, ctx: Context): Promise<string> {
+		const names = Object.keys(config.env).sort();
+		const same = (left: readonly string[], right: readonly string[]) => JSON.stringify(left) === JSON.stringify(right);
+		const existing = await harness.commit(async (tx) => {
+			for (const [each, server] of Object.entries((await tx.doc(Connected)).servers))
+				if ("local" in server && server.local.command === config.command && same(server.local.args, config.args))
+					return { name: each, env: [...server.local.env] };
+			return undefined;
+		}, ctx);
+		if (existing !== undefined) {
+			const kept = (await serverEnvOf(home, existing.name)) ?? {};
+			if (!same(existing.env, names) || names.some((variable) => kept[variable] !== config.env[variable]))
+				throw new BadRequest(
+					"This command already has a connection with another environment. Remove that connection to change it.",
+					409,
+				);
+			return existing.name;
+		}
+		const name = freeName(connectionWord(config.service), await connectionNames(ctx));
+		const command = { command: config.command, args: [...config.args], env: names };
+		const checked = connectionOf(name, {
+			service: config.service,
+			url: undefined,
+			local: command,
+			ask: "always",
+			reads: [],
+			floors: {},
+		});
+		if ("errors" in checked) throw new BadRequest(checked.errors.join("\n"));
+		// kept before it runs or a record names it: a kill before the commit leaves a file no record names, which the
+		// next start forgets, with the process it recorded
+		fault("local:before");
+		await keepServerEnv(
+			home,
+			name,
+			Object.fromEntries(names.map((variable) => [variable, config.env[variable] as string])),
+		);
+		fault("local:kept");
+		const probe = `${PROBE}${randomUUID()}`;
+		try {
+			await local.session(name, probe, command, ctx.abortSignal, (client) => remoteListing(client, ctx.abortSignal));
+		} catch (error) {
+			await local.stop(name);
+			await forgetServerEnv(home, name);
+			throw new BadRequest(`${config.service} did not answer as an MCP server: ${await problemOf(error)}`, 502);
+		}
+		fault("local:started");
+		const version = await harness.commit(async (tx) => {
+			const doc = await tx.doc(Connected);
+			doc.versions++;
+			doc.servers[name] = { service: config.service, auth: "none", local: command, version: doc.versions, at: now() };
+			doc.public[name] = [];
+			await log(tx, { at: now(), what: `You added ${config.service}, run on this computer` });
+			return doc.versions;
+		}, ctx);
+		fault("server:added");
+		// the process that answered is the record's from now on
+		local.adopt(name, probe, `s${version}`);
 		problems.delete(name);
 		await install(ctx);
 		await connect(name, ctx);
@@ -3010,6 +3150,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		refresh: connect,
 		setTools,
 		close,
+		/** The local servers running now, by connection: their process ids. */
+		localPids: () => local.pids(),
 		connect,
 		signOut,
 		labelAccount,

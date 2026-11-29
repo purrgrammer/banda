@@ -428,6 +428,79 @@ it("reads connections stored before anonymous MCP access (Connected version 1) w
 	}
 });
 
+it("reads connections stored before servers run by their command (Connected version 2) as they were", async () => {
+	const home = await tempHome();
+	type V2 = {
+		epoch: number;
+		connections: { [name: string]: never };
+		off: { [tool: string]: "owner" | "waiting" };
+		accounts: { [connection: string]: never };
+		on: { [agent: string]: never };
+		public: { [connection: string]: string[] };
+		added: { [connection: string]: { at: number } };
+		servers: {
+			[connection: string]: {
+				service: string;
+				url: string;
+				auth: "none" | "key" | "oauth";
+				version: number;
+				at: number;
+			};
+		};
+		reads: { [connection: string]: never };
+		versions: number;
+	};
+	const v2 = defineDoc<V2>({
+		kind: "banda.connections",
+		version: 2,
+		scope: "session",
+		initial: () => ({
+			epoch: 0,
+			connections: {},
+			off: {},
+			accounts: {},
+			on: {},
+			public: {},
+			added: {},
+			servers: {},
+			reads: {},
+			versions: 0,
+		}),
+		checkpointWhen: () => true,
+	});
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const doc = await tx.doc(v2);
+		doc.versions = 1;
+		doc.servers.docs = { service: "Docs", url: "https://docs.example/mcp", auth: "none", version: 1, at: 5 };
+		doc.public.docs = [LEAD];
+	}, context);
+	const stored = await before.snapshot(v2, context);
+	await before.close(context);
+
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Connected, context)).toEqual(stored);
+		await after.commit(async (tx) => {
+			const doc = await tx.doc(Connected);
+			doc.versions++;
+			doc.servers.wallet = {
+				service: "Wallet",
+				auth: "none",
+				local: { command: "npx", args: ["-y", "wallet-mcp"], env: ["WALLET_KEY"] },
+				version: doc.versions,
+				at: 6,
+			};
+		}, context);
+		expect((await after.snapshot(Connected, context))?.servers).toEqual({
+			...stored?.servers,
+			wallet: expect.objectContaining({ local: { command: "npx", args: ["-y", "wallet-mcp"], env: ["WALLET_KEY"] } }),
+		});
+	} finally {
+		await after.close(context);
+	}
+});
+
 it("reopens devices, an invite claimed and a request waiting as they were stored", async () => {
 	const home = await tempHome();
 	const phone = "a".repeat(64);

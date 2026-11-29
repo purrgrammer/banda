@@ -1,0 +1,351 @@
+/**
+ * Local MCP servers (DESIGN.md "Connections"): a command the owner gave, run by the daemon on this computer with the
+ * owner's access, spoken to over stdio through pi-mcp. Starting one can take seconds (`npx` fetches its package), so
+ * each local connection keeps one live process, started at its first call and shared by every call after: closed
+ * once idle, started again after it stopped or failed, and closed when its record changes, when it is removed and
+ * when the daemon stops.
+ *
+ * It gets no variable of the daemon's but the few a command needs to be found and run (its model keys stay out), and
+ * the owner's own, read from where they are kept as credentials. What it says on stderr is kept, bounded, for the
+ * owner's error, never with a value of its environment in it.
+ *
+ * Its process group is recorded under `run/mcp/` while it runs: a daemon killed outright closes nothing, and the next
+ * start kills what is recorded there (`sweepLocalServers`), only while the process is the one recorded, so a number
+ * the system gave to another process since is never killed.
+ */
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
+import { type LocalCommand, scrub, serverEnvOf } from "./connections.ts";
+import { killGroups, type ProcessGroup, treeGroups } from "./processes.ts";
+
+/** What a local server's answer may weigh: as much as a remote one's (`mcp-remote.ts`). */
+const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
+/** What is kept of its stderr, for an error. */
+const MAX_STDERR_BYTES = 16 * 1024;
+/** The version a server is started at before its record exists (`adopt` gives it the record's). */
+export const PROBE = "probe-";
+/** How long a server stays up with no call, by default. */
+export const IDLE_MS = 10 * 60_000;
+/** How long a server has to start and answer `initialize`: `npx` fetching a package cold takes seconds. */
+const START_MS = 120_000;
+
+/**
+ * The variables a local server gets from the daemon's environment, as a command in the host box does
+ * (`src/box/host.ts`), with HOME: every other one, the daemon's model keys among them, is left out.
+ */
+const PASSED = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL", "USER", "LOGNAME", "TMPDIR", "TZ"] as const;
+
+/** The environment a local server starts with: the daemon's few passed variables, then the owner's own. */
+export function localEnv(
+	own: { readonly [name: string]: string },
+	from: NodeJS.ProcessEnv = process.env,
+): { [name: string]: string } {
+	const env: { [name: string]: string } = { HOME: homedir() };
+	for (const name of PASSED) {
+		const value = from[name];
+		if (value !== undefined) env[name] = value;
+	}
+	return { ...env, ...own };
+}
+
+const runDir = (home: string) => join(home, "run", "mcp");
+
+/** A file name for connection `name`'s record: names are lowercase words and dashes, so this is the name. */
+const recordPath = (home: string, name: string) => join(runDir(home), `${name}.json`);
+
+function record(home: string, name: string, groups: readonly ProcessGroup[]): void {
+	mkdirSync(runDir(home), { recursive: true, mode: 0o700 });
+	const path = recordPath(home, name);
+	const temp = `${path}.${process.pid}.tmp`;
+	writeFileSync(temp, JSON.stringify(groups), { mode: 0o600 });
+	renameSync(temp, path);
+}
+
+function unrecord(home: string, name: string, pid: number | undefined): void {
+	const path = recordPath(home, name);
+	try {
+		const groups = JSON.parse(readFileSync(path, "utf8")) as ProcessGroup[];
+		// a newer process of the same connection recorded itself since: its record stays
+		if (pid !== undefined && !groups.some((group) => group.members.some((member) => member.pid === pid))) return;
+	} catch {
+		return;
+	}
+	rmSync(path, { force: true });
+}
+
+/**
+ * At start, before any local server runs: every process group a daemon before this one recorded and did not close
+ * (it was killed), killed while a recorded member is still the process it was, then the records forgotten.
+ */
+export function sweepLocalServers(home: string, log: (line: string) => void = () => {}): void {
+	let files: string[];
+	try {
+		files = readdirSync(runDir(home));
+	} catch {
+		return;
+	}
+	const groups: ProcessGroup[] = [];
+	for (const file of files) {
+		const path = join(runDir(home), file);
+		try {
+			if (file.endsWith(".json")) groups.push(...(JSON.parse(readFileSync(path, "utf8")) as ProcessGroup[]));
+		} catch {
+			// half written by a killed daemon: it recorded nothing yet
+		}
+		rmSync(path, { force: true });
+	}
+	if (groups.length === 0) return;
+	killGroups(groups);
+	log(`connections: stopped what ${groups.length === 1 ? "a local server" : "local servers"} left running`);
+}
+
+/** A transport that says its process's id once it is spawned, before anything is sent to it. */
+class RecordedTransport extends StdioTransport {
+	readonly #spawned: (pid: number) => void;
+
+	constructor(spawned: (pid: number) => void, options: ConstructorParameters<typeof StdioTransport>[0]) {
+		super(options);
+		this.#spawned = spawned;
+	}
+
+	override async start(): Promise<void> {
+		await super.start();
+		if (this.pid !== undefined) this.#spawned(this.pid);
+	}
+}
+
+/** Why a local server could not be reached, in words: what it said on stderr, never a value of its environment. */
+export class LocalServerError extends Error {}
+
+type Live = {
+	version: string;
+	readonly client: McpClient;
+	readonly transport: StdioTransport;
+	/** Settles once it answered `initialize`, or failed to. */
+	readonly ready: Promise<void>;
+	/** The values of its environment: what its error never says. */
+	readonly secrets: readonly string[];
+	busy: number;
+	idle?: NodeJS.Timeout;
+	closed: boolean;
+};
+
+export type LocalServersOptions = {
+	readonly home: string;
+	/** How long a server stays up with no call. */
+	readonly idleMs?: number;
+	readonly log?: (line: string) => void;
+	/** The daemon's environment, which a server takes the passed variables of. */
+	readonly env?: NodeJS.ProcessEnv;
+	/** Each process started, for tests. */
+	readonly started?: (name: string, pid: number) => void;
+};
+
+export type LocalServers = ReturnType<typeof openLocalServers>;
+
+/** The live local servers of one daemon, by connection. */
+export function openLocalServers(options: LocalServersOptions) {
+	const { home } = options;
+	const idleMs = options.idleMs ?? IDLE_MS;
+	const say = options.log ?? (() => {});
+	const live = new Map<string, Live>();
+	let closing = false;
+
+	const tailOf = (transport: StdioTransport, secrets: readonly string[]) => {
+		const said = scrub(transport.stderr.trim(), secrets).slice(-600).trim();
+		return said === "" ? "" : `; it said: ${said}`;
+	};
+
+	/** Why `error` stopped a server from answering, in the owner's words, its environment's values hidden. */
+	const wordsOf = (error: unknown, entry: Live, command: string): string => {
+		const code = (error as NodeJS.ErrnoException | undefined)?.code;
+		if (code === "ENOENT") return `"${command}" was not found on this computer (its PATH)`;
+		if (code === "EACCES") return `"${command}" may not be run here`;
+		const message = error instanceof Error ? error.message : String(error);
+		return scrub(`${message}${tailOf(entry.transport, entry.secrets)}`, entry.secrets);
+	};
+
+	function stopEntry(name: string, entry: Live): Promise<void> {
+		if (live.get(name) === entry) live.delete(name);
+		clearTimeout(entry.idle);
+		if (entry.closed) return Promise.resolve();
+		entry.closed = true;
+		const pid = entry.transport.pid;
+		return entry.client
+			.close()
+			.catch(() => undefined)
+			.finally(() => unrecord(home, name, pid));
+	}
+
+	async function start(name: string, version: string, local: LocalCommand): Promise<Live> {
+		const kept = (await serverEnvOf(home, name)) ?? {};
+		const missing = local.env.filter((variable) => kept[variable] === undefined);
+		if (missing.length > 0)
+			throw new LocalServerError(
+				`the value of ${missing.join(", ")} is not kept: remove the connection and add it again`,
+			);
+		const own = Object.fromEntries(local.env.map((variable) => [variable, kept[variable] as string]));
+		const secrets = Object.values(own).filter((value) => value.length >= 3);
+		const keep = (pid: number) => {
+			const groups = treeGroups(pid).filter((group) => group.id === pid);
+			if (groups.length > 0) record(home, name, groups);
+		};
+		const transport = new RecordedTransport(
+			(pid) => {
+				options.started?.(name, pid);
+				keep(pid);
+			},
+			{
+				command: local.command,
+				args: local.args,
+				// the owner's home, as a terminal opens in: never a folder anything in the box wrote
+				cwd: homedir(),
+				env: localEnv(own, options.env),
+				inheritEnv: false,
+				stderr: "pipe",
+				maxMessageBytes: MAX_MESSAGE_BYTES,
+				maxStderrBytes: MAX_STDERR_BYTES,
+			},
+		);
+		const client = new McpClient({ name: "banda", version: "0.1.0", requestTimeoutMs: 60_000 });
+		let entry!: Live;
+		const ready = (async () => {
+			const timeout = setTimeout(() => void client.close().catch(() => undefined), START_MS);
+			try {
+				await client.connect(transport);
+			} catch (error) {
+				await stopEntry(name, entry);
+				throw new LocalServerError(
+					`${local.command} did not start as an MCP server: ${wordsOf(error, entry, local.command)}`,
+				);
+			} finally {
+				clearTimeout(timeout);
+			}
+			// again once it answered: what a wrapper such as npx started in its group since is recorded too
+			const pid = transport.pid;
+			if (pid !== undefined && !entry.closed) keep(pid);
+		})();
+		entry = { version, client, transport, ready, secrets, busy: 0, closed: false };
+		ready.catch(() => undefined);
+		// it stopped on its own, or failed: the next call starts it again
+		client.onClose(() => {
+			if (live.get(name) === entry) live.delete(name);
+			clearTimeout(entry.idle);
+			if (!entry.closed) {
+				entry.closed = true;
+				unrecord(home, name, transport.pid);
+				if (!closing) say(`connections: ${name}'s local server stopped${tailOf(transport, secrets)}`);
+			}
+		});
+		client.onError(() => {});
+		return entry;
+	}
+
+	/** Starts under way, by connection: calls at the same moment share one process. */
+	const starting = new Map<string, Promise<Live>>();
+
+	/** Connection `name`'s live server at `version`: the one running, the one starting, or one started now. */
+	async function entryFor(name: string, version: string, local: LocalCommand): Promise<Live> {
+		for (;;) {
+			if (closing) throw new LocalServerError("the daemon is stopping");
+			const entry = live.get(name);
+			if (entry !== undefined && !entry.closed && entry.version === version) return entry;
+			if (entry !== undefined) await stopEntry(name, entry);
+			let pending = starting.get(name);
+			if (pending === undefined) {
+				pending = start(name, version, local)
+					.then((started) => {
+						live.set(name, started);
+						return started;
+					})
+					.finally(() => starting.delete(name));
+				starting.set(name, pending);
+			}
+			const started = await pending;
+			if (started.version === version) return started;
+		}
+	}
+
+	/**
+	 * Run `call` against connection `name`'s server, at record version `version`: the live one, or one started now. A
+	 * server of another version is closed first. Its error says what the server said, its environment hidden.
+	 */
+	async function session<T>(
+		name: string,
+		version: string,
+		local: LocalCommand,
+		signal: AbortSignal | undefined,
+		call: (client: McpClient) => Promise<T>,
+	): Promise<T> {
+		const used = await entryFor(name, version, local);
+		used.busy++;
+		clearTimeout(used.idle);
+		try {
+			await abortable(used.ready, signal);
+			return await call(used.client);
+		} catch (error) {
+			if (error instanceof LocalServerError || signal?.aborted) throw error;
+			throw new LocalServerError(wordsOf(error, used, local.command));
+		} finally {
+			used.busy--;
+			if (used.busy === 0 && !used.closed)
+				used.idle = setTimeout(() => void stopEntry(name, used), idleMs).unref() as NodeJS.Timeout;
+		}
+	}
+
+	/** The server started at version `from` is connection `name`'s at version `to`: the record it was started for. */
+	const adopt = (name: string, from: string, to: string): void => {
+		const entry = live.get(name);
+		if (entry !== undefined && entry.version === from) entry.version = to;
+	};
+
+	/** Close connection `name`'s server, if one runs. */
+	const stop = async (name: string): Promise<void> => {
+		const entry = live.get(name);
+		if (entry !== undefined) await stopEntry(name, entry);
+	};
+
+	/** Close every server not of a connection in effect at the version it has now: one changed or removed. */
+	const retire = async (inEffect: { readonly [name: string]: string }): Promise<void> => {
+		await Promise.all(
+			[...live.entries()]
+				// a server being tried before its record exists is not out of effect: it is not in it yet
+				.filter(([name, entry]) => !entry.version.startsWith(PROBE) && inEffect[name] !== entry.version)
+				.map(([name, entry]) => stopEntry(name, entry)),
+		);
+	};
+
+	/** The daemon stops: every server closed, as its transport closes one (stdin, then SIGTERM, then SIGKILL). */
+	const close = async (): Promise<void> => {
+		closing = true;
+		await Promise.all([...live.entries()].map(([name, entry]) => stopEntry(name, entry)));
+	};
+
+	/** The live servers' process ids, by connection, for tests. */
+	const pids = (): { [name: string]: number | undefined } =>
+		Object.fromEntries([...live.entries()].map(([name, entry]) => [name, entry.transport.pid]));
+
+	return { session, adopt, stop, retire, close, pids };
+}
+
+/** `promise`, or the abort: a caller that stopped waiting leaves a start shared by others running. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+	if (signal === undefined) return promise;
+	if (signal.aborted) return Promise.reject(signal.reason);
+	return new Promise<T>((resolve, reject) => {
+		const aborted = () => reject(signal.reason);
+		signal.addEventListener("abort", aborted, { once: true });
+		promise.then(
+			(value) => {
+				signal.removeEventListener("abort", aborted);
+				resolve(value);
+			},
+			(error: unknown) => {
+				signal.removeEventListener("abort", aborted);
+				reject(error);
+			},
+		);
+	});
+}

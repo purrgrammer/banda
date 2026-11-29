@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { LEAD } from "../../../src/core/agents.ts";
+import { Connected } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
 import { context, openStore } from "../../../src/core/store.ts";
@@ -27,6 +28,8 @@ export type Expected = {
 	readonly said: { readonly thread: string; readonly text: string; readonly reply: string }[];
 	readonly permissions: unknown;
 	readonly devices: unknown;
+	/** The connections, a server run by its command among them: from format 5. */
+	readonly connected?: unknown;
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
@@ -71,6 +74,7 @@ async function make(): Promise<void> {
 		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 		let permissions: unknown;
 		let devices: unknown;
+		let connected: unknown;
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -87,9 +91,21 @@ async function make(): Promise<void> {
 				const paired = await tx.doc(Devices);
 				paired.devices["a".repeat(64)] = { name: "Pixel", paired: 1_700_000_000_000 };
 				paired.devices["b".repeat(64)] = { name: "Tablet", paired: 1_700_000_000_000, revoked: 1_700_000_100_000 };
+				// a server run by its command, whose environment's value was never kept: nothing of it runs when it opens
+				const connections = await tx.doc(Connected);
+				connections.versions = 1;
+				connections.servers.tides = {
+					service: "Tides",
+					auth: "none",
+					local: { command: "banda-fixture-tides", args: ["--port", "Vigo"], env: ["TIDES_KEY"] },
+					version: 1,
+					at: 1_700_000_000_000,
+				};
+				connections.public.tides = [];
 			}, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
+			connected = await store.snapshot(Connected, context);
 		} finally {
 			await store.close(context);
 		}
@@ -99,7 +115,7 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices };
+		const expected: Expected = { said, permissions, devices, connected };
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {

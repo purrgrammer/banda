@@ -54,6 +54,7 @@ import { backupBeforeUpgrade, migrateHome } from "./core/format.ts";
 import { type Gateway, INLINE_IMAGES, mimeOf, OWNER, routeKey } from "./core/gateway.ts";
 import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
+import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
@@ -74,7 +75,6 @@ import { answer, dismissQuestion, revive } from "./core/wait.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
-
 import { publicationHistory } from "./server/agent-publication.ts";
 import { accept, agents, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
 import type { ComputerView, OwnerInput, Posted, PostMessage, ViewEvent } from "./server/api.ts";
@@ -570,6 +570,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			known: (model) => models.getModel(model.provider, model.modelId) !== undefined,
 		};
 		let capabilitiesChanged = () => {};
+		// a local server a daemon killed outright left running is stopped before any is started again
+		sweepLocalServers(home, log);
 		// connections: what is in effect is installed before anything resumes
 		const capabilities = openCapabilities({
 			home,

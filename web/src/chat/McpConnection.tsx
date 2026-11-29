@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import type { McpConfig } from "../../../src/core/mcp-config.ts";
+import type { McpConfig, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
 import { Face } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
 
@@ -14,7 +14,7 @@ export function McpServerForm({ busy, onSubmit }: { busy: boolean; onSubmit: (co
 	const id = useId();
 	const [url, setUrl] = useState("");
 	const [service, setService] = useState("");
-	const [auth, setAuth] = useState<McpConfig["auth"]>("auto");
+	const [auth, setAuth] = useState<RemoteMcpConfig["auth"]>("auto");
 	const [client, setClient] = useState("");
 	const [scopes, setScopes] = useState("");
 	return (
@@ -67,7 +67,7 @@ export function McpServerForm({ busy, onSubmit }: { busy: boolean; onSubmit: (co
 				<FieldGroup className="mt-4">
 					<Field>
 						<FieldLabel htmlFor={`${id}-auth`}>Sign-in method</FieldLabel>
-						<Select value={auth} onValueChange={(value) => setAuth(value as McpConfig["auth"])} disabled={busy}>
+						<Select value={auth} onValueChange={(value) => setAuth(value as RemoteMcpConfig["auth"])} disabled={busy}>
 							<SelectTrigger id={`${id}-auth`}>
 								<SelectValue />
 							</SelectTrigger>
