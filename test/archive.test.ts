@@ -105,8 +105,8 @@ describe("archiving an agent", () => {
 		// a routine of Mara's chat and one of the lead's; a permission given in each agent's chat
 		await harness.commit(async (tx) => {
 			const { routines } = await tx.doc(Routines);
-			routines.trip = { agent: "mara" };
-			routines.tea = {};
+			routines.trip = { path: "routines/trip.md", agent: "mara" };
+			routines.tea = { path: "routines/tea.md" };
 			const doc = await tx.doc(Permissions);
 			const given = { tool: "send", match: {}, scope: "always" as const, at: 1, wait: 1 };
 			doc.permissions["1"] = { ...given, what: "send as Mara", agent: "mara" };
@@ -152,7 +152,7 @@ describe("archiving an agent", () => {
 		const got = await core.receive(harness, { id: "m1", origin: thread, text: "hello", agent: "mara" });
 		if (!("chat" in got)) throw new Error(JSON.stringify(got));
 		await harness.commit(async (tx) => {
-			(await tx.doc(Routines)).routines.trip = { agent: "mara" };
+			(await tx.doc(Routines)).routines.trip = { path: "routines/trip.md", agent: "mara" };
 			(await tx.doc(Permissions)).permissions["1"] = {
 				tool: "send",
 				match: {},

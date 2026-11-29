@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { hostZone, parseSchedule, pickOf } from "../../../src/core/schedule.ts";
 import type { RoutineRunView, RoutineView } from "../../../src/server/api.ts";
-import { actOnRoutine, clickKey, makeRoutine, routineRuns } from "../areas/routines.ts";
+import { actOnRoutine, clickKey, makeRoutine, movedAway, movedFrom, routineRuns } from "../areas/routines.ts";
 import type { RoutineRowView } from "../chat/Panel.tsx";
 import { RoutineDetail } from "../chat/RoutineDetail.tsx";
 import { type RoutineDraft, RoutineEditor } from "../chat/RoutineEditor.tsx";
@@ -57,6 +57,9 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 	const twin = (routine: RoutineView) => routine.shared === true && (routine.twins?.length ?? 0) > 0;
 	return mine.flatMap((routine): RoutineRowView[] => {
 		const change = routine.change;
+		// its file moved: the moved file's row asks it
+		if (movedAway(all, routine)) return [];
+		const was = movedFrom(all, routine);
 		// a change waiting for the owner shows as it would be; a removal as the routine it stops
 		const file =
 			(change !== undefined && change.kind !== "removed" ? change.routine : undefined) ?? routine.accepted?.routine;
@@ -66,15 +69,19 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 				? undefined
 				: change.kind === "removed"
 					? ("stop" as const)
-					: routine.accepted === undefined
-						? ("set up" as const)
-						: ("change" as const);
+					: was !== undefined
+						? ("move" as const)
+						: routine.accepted === undefined
+							? ("set up" as const)
+							: ("change" as const);
 		const last = lastWords(routine.last, now);
 		return [
 			{
 				id: routine.id,
 				// its file's name as words: portugal-fun-fact reads Portugal fun fact
-				name: `${routineTitle(routine.name, file.description)}${twin(routine) ? " (shared)" : ""}`,
+				name:
+					`${routineTitle(routine.name, file.description)}${twin(routine) ? " (shared)" : ""}` +
+					(was === undefined ? "" : ` (was ${routineTitle(was.name, was.accepted?.routine?.description)})`),
 				when: file.when,
 				...(change === undefined
 					? {}
@@ -83,12 +90,21 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 							// a refusal says why, as a note: the row has no place of its own for it
 							onAllow: () =>
 								void attempt(
-									change.kind === "removed" ? "stop it" : waiting === "change" ? "change it" : "set it up",
+									change.kind === "removed"
+										? "stop it"
+										: waiting === "change"
+											? "change it"
+											: waiting === "move"
+												? "move it"
+												: "set it up",
 									() =>
-										actOnRoutine(routine.id, {
-											action: "accept",
-											sha: change.kind === "removed" ? null : (change.sha ?? null),
-										}).then(showControl),
+										(was !== undefined && change.kind !== "removed" && change.sha !== undefined
+											? actOnRoutine(was.id, { action: "move", to: routine.id, sha: change.sha })
+											: actOnRoutine(routine.id, {
+													action: "accept",
+													sha: change.kind === "removed" ? null : (change.sha ?? null),
+												})
+										).then(showControl),
 								),
 							onDecline: () =>
 								void attempt("decline it", () => actOnRoutine(routine.id, { action: "decline" }).then(showControl)),

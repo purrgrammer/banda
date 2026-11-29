@@ -1,6 +1,6 @@
 /**
- * Test-only migrations and what must hold around them. No build has a real step yet, so the runner
- * (`src/core/format.ts`) is proved on these: a home in the floor's format with a ledger file, each step adding its own
+ * Test-only migrations and what must hold around them. The runner (`src/core/format.ts`) is proved on
+ * these, apart from the build's own steps: a home in the floor's format with a ledger file, each step adding its own
  * format to the ledger with a file written whole and renamed, and a `before` that copies the ledger as a backup would.
  */
 import { open, readFile, rename, writeFile } from "node:fs/promises";

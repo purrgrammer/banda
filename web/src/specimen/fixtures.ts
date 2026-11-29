@@ -15,16 +15,19 @@ import type { RoutineRowView, WatchRowView } from "../chat/Panel.tsx";
 import type { RowView, Who } from "../chat/Row.tsx";
 import { type ScopeChoices, scopeChoicesOf } from "../lib/connect.ts";
 
+/** An agent as the specimen shows one: its face and name, and the id its mentions link to. */
+type Agent = Who & { readonly id: string };
+
 export function sampleFace(shape: string, color: string) {
 	const definition = getExample(shape);
 	if (!definition) throw new Error(`Missing specimen shape: ${shape}`);
 	return { definition, color };
 }
-export const SANCHO: Who = { face: defaultAvatarFace(), name: "Sancho" };
-export const MARA: Who = { face: sampleFace("mug", "#e48c54"), name: "Mara" };
-export const OCTO: Who = { face: sampleFace("controller", "#8b85d0"), name: "Octo" };
-export const ATLAS: Who = { face: sampleFace("lightbulb", "#d4ae47"), name: "Atlas" };
-export const OTTO: Who = { face: sampleFace("sprout", "#56a875"), name: "Otto" };
+export const SANCHO: Agent = { id: "sancho", face: defaultAvatarFace(), name: "Sancho" };
+export const MARA: Agent = { id: "mara", face: sampleFace("mug", "#e48c54"), name: "Mara" };
+export const OCTO: Agent = { id: "octo", face: sampleFace("controller", "#8b85d0"), name: "Octo" };
+export const ATLAS: Agent = { id: "atlas", face: sampleFace("lightbulb", "#d4ae47"), name: "Atlas" };
+export const OTTO: Agent = { id: "otto", face: sampleFace("sprout", "#56a875"), name: "Otto" };
 
 const svg = (body: string, w = 640, h = 420) =>
 	`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${body}</svg>`)}`;
@@ -253,8 +256,9 @@ export const WATCHES: readonly WatchRowView[] = [
 
 /** Mara's watch on #142 as the daemon sends it, which its detail opens on. */
 export const WATCH_VIEW: WatchView = {
-	id: "mara/banda-142",
+	id: "wq7mfx3k2pd",
 	name: "banda-142",
+	path: "agents/mara/watches/banda-142.md",
 	accepted: {
 		sha: "0".repeat(64),
 		watch: {
@@ -279,8 +283,9 @@ export const WATCH_VIEW: WatchView = {
 
 /** Mara's watch on a contact, which nothing ends: its detail says so and its editor has no end to pick. */
 export const WATCH_CONTACT_VIEW: WatchView = {
-	id: "mara/ana-garcia",
+	id: "wc4hzr8n6ty",
 	name: "ana-garcia",
+	path: "agents/mara/watches/ana-garcia.md",
 	accepted: {
 		sha: "1".repeat(64),
 		watch: {

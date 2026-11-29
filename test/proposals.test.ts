@@ -152,6 +152,7 @@ describe("agent proposals", () => {
 				method: "POST",
 				path: "/proposals/agent-1",
 				url: new URL("http://localhost/api/proposals/agent-1"),
+				api: 1,
 				json: async () => ({ action: "accept" }),
 				signal: AbortSignal.abort(),
 			});
@@ -180,6 +181,58 @@ describe("agent proposals", () => {
 				},
 			]);
 			expect(itemOf(decided[0]!)).toMatchObject({ role: "instruction", text: decidedText(proposal, "accepted") });
+		} finally {
+			await harness.close(context);
+			await box.close();
+		}
+	});
+
+	it("accepts a proposed agent whose id a removed agent had under the next free one, leaving the old one's alone", async () => {
+		const home = await tempHome();
+		const box = openBox(hostBox(home), () => {});
+		const models = createModels();
+		const registry = createRegistry();
+		const core = defineCore({
+			blobs: blobStore(),
+			gateway: () => new FakeGateway(),
+			model: () => FAUX_MODEL,
+			registry,
+		});
+		registry.install(core.extension);
+		const harness = await openStore(home, { models, registry });
+		const workspace: Workspace = { env: () => box.env(), root: box.workspace, tools: () => [], known: () => true };
+		try {
+			await harness.commit(async (tx) => {
+				const chat = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				(await tx.doc(Accepted)).removed = { [agentPath("writer")]: 1 };
+				const proposal: Proposal = {
+					id: "agent-1",
+					chat: Number(chat.id),
+					from: "sancho",
+					kind: "agent",
+					agentId: "writer",
+					name: "Writer",
+					face: defaultAvatarFace(),
+					description: "Writes drafts",
+					instructions: "Write clearly.",
+					at: 1,
+					state: "pending",
+				};
+				(await tx.doc(Proposals)).proposals[proposal.id] = proposal as unknown as JsonObject;
+			}, context);
+			const area = proposalArea.start?.({ harness, core, workspace, changed() {} } as unknown as Deps);
+			const answer = await area?.route?.({
+				method: "POST",
+				path: "/proposals/agent-1",
+				url: new URL("http://localhost/api/proposals/agent-1"),
+				api: 1,
+				json: async () => ({ action: "accept" }),
+				signal: AbortSignal.abort(),
+			});
+			expect(answer).toMatchObject({ body: { state: "accepted" } });
+			const files = (await harness.snapshot(Accepted, context))?.files ?? {};
+			expect(files[agentPath("writer")]).toBeUndefined();
+			expect(files[agentPath("writer-2")]?.text).toContain("name: Writer");
 		} finally {
 			await harness.close(context);
 			await box.close();
@@ -243,6 +296,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: "/proposals/change-1",
 					url: new URL("http://localhost/api/proposals/change-1"),
+					api: 1,
 					json: async () => ({ action: "accept" }),
 					signal: AbortSignal.abort(),
 				}),
@@ -300,6 +354,7 @@ describe("agent proposals", () => {
 			method: "POST",
 			path: `/proposals/${encodeURIComponent(proposal.id)}`,
 			url: new URL("http://localhost/api/proposals/task-1%3Acall-1"),
+			api: 1,
 			json: async () => ({ action: "accept" }),
 			signal: AbortSignal.abort(),
 		};
@@ -365,6 +420,7 @@ describe("agent proposals", () => {
 				method: "POST",
 				path: `/proposals/${encodeURIComponent(proposal.id)}`,
 				url: new URL(`http://localhost/api/proposals/${encodeURIComponent(proposal.id)}`),
+				api: 1,
 				json: async () => ({ action: "decline" }),
 				signal: AbortSignal.abort(),
 			});
@@ -483,6 +539,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: `/proposals/${encodeURIComponent(proposal.id)}`,
 					url: new URL(`http://localhost/api/proposals/${encodeURIComponent(proposal.id)}`),
+					api: 1,
 					json: async () => ({ action: "decline" }),
 					signal: AbortSignal.abort(),
 				});
@@ -576,6 +633,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: `/proposals/${proposal.id}`,
 					url: new URL(`http://localhost/api/proposals/${proposal.id}`),
+					api: 1,
 					json: async () => body,
 					signal: AbortSignal.abort(),
 				});

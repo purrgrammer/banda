@@ -10,9 +10,11 @@
  *
  * One reading per (connection, account, object) serves every watch on it and the object's card (`Followed`, with the
  * card kept in `Readings`): five watches on one object read it once, a look taking the reading another's look took
- * within its cadence instead of asking the service. The facts a watch's file cannot hold live in the
- * `Watches` doc, written in the commits that make them: whose it is, when it last looked and what it saw, its newest
- * wake, whether the owner paused it, and what ended it. Its task is only a timer over them, so a task can be dropped
+ * within its cadence instead of asking the service. A watch's id is the store's, minted with its record
+ * (`identifyWatch`) and saying nothing of its file: the record alone says where that file is (`path`), so nothing
+ * reads a folder, a name or an agent out of an id. The facts a watch's file cannot hold live in the `Watches` doc,
+ * written in the commits that make them: its id and its file's path, whose it is, when it last looked and what it saw,
+ * its newest wake, whether the owner paused it, and what ended it. Its task is only a timer over them, so a task can be dropped
  * and made again and the watch goes on where it was.
  */
 import { createHash } from "node:crypto";
@@ -82,6 +84,7 @@ import { Control } from "./routines.ts";
 import { localTime, parseEvery } from "./schedule.ts";
 import { context } from "./store.ts";
 import { missed, newestWithin, readTail } from "./tail.ts";
+import { newKey } from "./wait.ts";
 import { DEFAULT_WAKES_A_DAY, MAX_WAKES_A_DAY } from "./watch-limits.ts";
 
 /** A watch's name, which is its file's: lowercase words joined by `-`, as an agent's. */
@@ -90,49 +93,61 @@ export const WATCH_NAME = AGENT_NAME;
 export const WATCH_TASK = "banda.watch";
 
 /**
- * Which watch: its name, and the agent whose folder holds it; none for one in the shared `watches/`, which runs as the
- * agent its record names. Two agents' watches of one name, and a shared one of it, are three watches.
+ * Where a watch's file is: its name, and the agent whose folder holds it; none for one in the shared `watches/`, which
+ * runs as the agent its record names. Two agents' watches of one name, and a shared one of it, are three watches.
  */
 export type WatchRef = { readonly agent?: string; readonly name: string };
-/**
- * A watch's id, which the store, its task, its wakes, its card, the API and its history name it by: `<agent>/<name>`
- * for one in its agent's folder, `<name>` for a shared one. Never its name alone, nor what it follows in words.
- */
-export const watchId = (ref: WatchRef): string => (ref.agent === undefined ? ref.name : `${ref.agent}/${ref.name}`);
-/** The watch id `id` names; undefined when it is no id (a path's dots, more folders, a capital). */
-export function watchRef(id: string): WatchRef | undefined {
-	const [first = "", second, ...rest] = id.split("/");
-	if (rest.length > 0) return undefined;
-	if (second === undefined) return WATCH_NAME.test(first) ? { name: first } : undefined;
-	return AGENT_NAME.test(first) && WATCH_NAME.test(second) ? { agent: first, name: second } : undefined;
-}
-const refOfWatch = (id: string): WatchRef => {
-	const ref = watchRef(id);
-	if (ref === undefined) throw new Error(`"${id}" is not a watch id`);
-	return ref;
-};
-/** Watch `id`'s name, as its file is named. */
-export const watchName = (id: string): string => refOfWatch(id).name;
-/** The folder watch `id` is in, relative to the workspace. */
-export const watchFolder = (id: string): string => {
-	const { agent } = refOfWatch(id);
-	return agent === undefined ? "watches" : `agents/${agent}/watches`;
-};
-/** The folders watch `id`'s file is in, outermost first: each must be a folder, never a link. */
-export const watchFolders = (id: string): string[] => {
-	const { agent } = refOfWatch(id);
-	return agent === undefined ? ["watches"] : ["agents", `agents/${agent}`, `agents/${agent}/watches`];
-};
-/** Watch `id`'s file, relative to the workspace. */
-export const watchPath = (id: string): string => `${watchFolder(id)}/${watchName(id)}.md`;
-/** The watch id of the workspace file `path`; undefined when it holds no watch. */
-export function watchOfPath(path: string): string | undefined {
+/** The folder a watch at `ref` is in, relative to the workspace. */
+export const watchFolder = (ref: Pick<WatchRef, "agent">): string =>
+	ref.agent === undefined ? "watches" : `agents/${ref.agent}/watches`;
+/** The folders a watch at `ref` is in, outermost first: each must be a folder, never a link. */
+export const watchFolders = (ref: Pick<WatchRef, "agent">): string[] =>
+	ref.agent === undefined ? ["watches"] : ["agents", `agents/${ref.agent}`, watchFolder(ref)];
+/** The file of a watch at `ref`, relative to the workspace. */
+export const watchPath = (ref: WatchRef): string => `${watchFolder(ref)}/${ref.name}.md`;
+/** Where the workspace file `path` puts a watch; undefined when it holds none. */
+export function watchOfPath(path: string): WatchRef | undefined {
 	const shared = /^watches\/([^/]+)\.md$/.exec(path);
-	if (shared !== null) return watchRef(shared[1] ?? "") === undefined ? undefined : shared[1];
+	if (shared !== null) return WATCH_NAME.test(shared[1] ?? "") ? { name: shared[1] ?? "" } : undefined;
 	const own = /^agents\/([^/]+)\/watches\/([^/]+)\.md$/.exec(path);
 	if (own === null) return undefined;
-	const id = watchId({ agent: own[1] ?? "", name: own[2] ?? "" });
-	return watchRef(id) === undefined ? undefined : id;
+	const [, agent = "", name = ""] = own;
+	return AGENT_NAME.test(agent) && WATCH_NAME.test(name) ? { agent, name } : undefined;
+}
+
+/** A minted id: `w` and ten characters of a Wait's key. Only a request's check reads it (`requested`). */
+export const MINTED_WATCH = /^w[2-9a-hjkmnp-z]{10}$/;
+
+/** The id of the watch whose file is `path`; undefined when the store knows none there. One removed is none. */
+export const watchAt = (watches: { readonly [id: string]: WatchRecord }, path: string): string | undefined =>
+	Object.keys(watches).find((id) => watches[id]?.path === path && watches[id]?.gone === undefined);
+
+/**
+ * Whether `record` is one only a box file made: the store knows nothing of it beyond its path, and no owner's choice,
+ * look or agent's write is under its id. Such a record goes once its file is gone from the box.
+ */
+export const onlyFoundWatch = (record: WatchRecord): boolean => Object.keys(record).every((key) => key === "path");
+
+/**
+ * The id of the watch whose file is `path`, minted with its record when the store knows none there. `watches` is the
+ * doc's value inside a commit, so the check and the write are one transaction: two finders of one file mint one id. A
+ * watch the owner removed is not found: a file written again at its path mints a new id, and takes nothing of the
+ * removed one's (its pause, its cursor, whose it was), as an agent's id is never another's.
+ */
+export function identifyWatch(watches: { [id: string]: WatchRecord }, path: string): string {
+	const known = watchAt(watches, path);
+	if (known !== undefined) return known;
+	let id = `w${newKey()}`;
+	while (watches[id] !== undefined) id = `w${newKey()}`;
+	watches[id] = { path };
+	return id;
+}
+
+/** Where `record`'s file puts its watch; its path must hold one. */
+export function watchRef(record: Pick<WatchRecord, "path">): WatchRef {
+	const ref = watchOfPath(record.path);
+	if (ref === undefined) throw new Error(`${record.path} holds no watch`);
+	return ref;
 }
 
 /**
@@ -274,15 +289,17 @@ export const withWakesADay = (text: string, wakes: number): string | undefined =
  */
 export type WatchReceipt = {
 	readonly kind: "watch";
-	/** The watch's id (`watchId`); `name` is its file's name. */
+	/** The watch's id, as the store holds it; `name` is its file's name. */
 	readonly id: string;
 	readonly name: string;
 	readonly sha: string;
 	readonly change: "added" | "changed" | "same";
 };
 
-/** What the store knows of a watch beyond its file, by the watch's id (`watchId`). */
+/** What the store knows of a watch beyond its file, by the watch's id. */
 export type WatchRecord = {
+	/** Its file, relative to the workspace: the one place that joins its id to a file. */
+	path: string;
 	/**
 	 * The agent a shared watch (`watches/<name>.md`) belongs to, whose chat its wakes go to: the agent whose chat wrote
 	 * it, or the one the owner made it for; the lead when unset. A watch in an agent's folder is that agent's, whatever
@@ -364,6 +381,11 @@ export type WatchRecord = {
 	/** The hashes of the box's versions the owner allowed, newest last (at most `ALLOWED_KEPT`). */
 	allowed?: string[];
 	/**
+	 * When the owner removed it. Its id names the watch it was, whose wakes and log stay under it, and never a later file
+	 * at its path: that is another watch, with an id of its own.
+	 */
+	gone?: number;
+	/**
 	 * The hashes of the versions its own agent's `watch` tool wrote, newest last (at most `ALLOWED_KEPT`): a change in
 	 * the box whose hash is not here was written some other way (a command, another agent's write into this folder), and
 	 * its card says so rather than that its agent asked.
@@ -376,7 +398,12 @@ const CHECKED_KEPT = 8;
 /** How long a watch may be unable to look before its chat is told. */
 export const TELL_AFTER = 60 * 60_000;
 
-export const Watches = defineDoc<{ watches: { [name: string]: WatchRecord } }>({
+/**
+ * Each watch's record, by its id: an opaque string, which nothing takes apart. One minted here is `MINTED_WATCH`; one
+ * from before ids were minted is its place as it then was (`<agent>/<name>`, or a shared one's `<name>`) and stays
+ * that string wherever its file is now.
+ */
+export const Watches = defineDoc<{ watches: { [id: string]: WatchRecord } }>({
 	kind: "banda.watches",
 	version: 1,
 	scope: "session",
@@ -478,16 +505,23 @@ export const Followed = defineDoc<{ objects: { [key: string]: FollowedReading } 
 
 /** The watch `id` as accepted, or undefined when there is none, or what was accepted does not parse. */
 export async function acceptedWatch(tx: Tx, id: string): Promise<(Watch & { readonly sha: string }) | undefined> {
-	if (watchRef(id) === undefined) return undefined;
-	const file = (await tx.doc(Accepted)).files[watchPath(id)];
+	const record = (await tx.doc(Watches)).watches[id];
+	if (record === undefined) return undefined;
+	const file = (await tx.doc(Accepted)).files[record.path];
 	if (file === undefined) return undefined;
-	const parsed = parseWatch(watchName(id), file.text);
+	const parsed = parseWatch(watchRef(record).name, file.text);
 	return "watch" in parsed ? { ...parsed.watch, sha: file.sha } : undefined;
 }
 
-/** Every accepted watch's id: each agent's own, and the shared ones. */
+/**
+ * Every accepted watch's id, each agent's own and the shared ones: those the store holds a record for, which every
+ * accepted watch file has from the commit that first met it (and `reconcile`'s, for any that has none).
+ */
 export async function acceptedWatches(tx: Tx): Promise<string[]> {
-	return Object.keys((await tx.doc(Accepted)).files).flatMap((path) => watchOfPath(path) ?? []);
+	const { watches } = await tx.doc(Watches);
+	return Object.keys((await tx.doc(Accepted)).files).flatMap((path) =>
+		watchOfPath(path) === undefined ? [] : (watchAt(watches, path) ?? []),
+	);
 }
 
 /** Every connection in effect, with its version. */
@@ -501,10 +535,11 @@ export async function acceptedConnections(tx: Tx): Promise<(Connection & { reado
 }
 
 /**
- * The agent watch `id` belongs to: the one whose folder holds it; for a shared one, the one its record names, else the
- * lead.
+ * The agent a watch belongs to: the one whose folder holds its file; for a shared one, the one its record names, else
+ * the lead.
  */
-export const watchAgent = (id: string, record: WatchRecord): string => watchRef(id)?.agent ?? record.agent ?? LEAD;
+export const watchAgent = (record: Pick<WatchRecord, "path" | "agent">): string =>
+	watchRef(record).agent ?? record.agent ?? LEAD;
 
 /**
  * In `tx`: drop the reading kept at `key` in `followed` unless an accepted watch that is not done holds it. A done
@@ -583,7 +618,7 @@ export async function endWatches(tx: Tx, authority: Authority, why: string, now:
 	for (const name of await acceptedWatches(tx)) {
 		const record = watches[name];
 		if (record === undefined || record.done !== undefined) continue;
-		if (authority.agent !== undefined && watchAgent(name, record) !== authority.agent) continue;
+		if (authority.agent !== undefined && watchAgent(record) !== authority.agent) continue;
 		let connection = record.connection;
 		if (connection === undefined) {
 			const watch = await acceptedWatch(tx, name);
@@ -1005,18 +1040,18 @@ export async function targetOf(tx: Tx, agent: string, name: string, text: string
 }
 
 /**
- * How watch `id`'s folders stand in the box, outermost first, each by its own entry (never followed): all folders
- * (`ok`), one not there yet (`missing`: it is made when the file is written), or `trouble`, in words: one that is a
- * link or a file, or one that could not be looked at, which is never taken for missing. Checked before any commit that
- * would keep a watch there, so a refusal leaves the store as it was.
+ * How the folders of a watch at `ref` stand in the box, outermost first, each by its own entry (never followed): all
+ * folders (`ok`), one not there yet (`missing`: it is made when the file is written), or `trouble`, in words: one that
+ * is a link or a file, or one that could not be looked at, which is never taken for missing. Checked before any commit
+ * that would keep a watch there, so a refusal leaves the store as it was.
  */
 export async function folderState(
 	env: NonNullable<Parameters<ToolRegistration["execute"]>[1]["env"]>,
 	root: string,
-	id: string,
+	ref: Pick<WatchRef, "agent">,
 	ctx: Context,
 ): Promise<"ok" | "missing" | { readonly trouble: string; readonly link?: true }> {
-	for (const folder of watchFolders(id)) {
+	for (const folder of watchFolders(ref)) {
 		const info = await env.fileInfo(`${root}/${folder}`, ctx);
 		if (!info.ok) {
 			if (info.error.code === "not_found") return "missing";
@@ -1029,9 +1064,10 @@ export async function folderState(
 }
 
 /**
- * The watch files of the shared folder and of agent `agent`'s own, by id: each one's text, or null for something there
- * that cannot be read as a watch (not a plain file, a link, too big, not text, unreadable), which is still there and
- * never taken for absent. Nothing is read through a link. A folder that cannot be listed is refused, not taken for empty.
+ * The watch files of the shared folder and of agent `agent`'s own, by path: each one's text, or null for something
+ * there that cannot be read as a watch (not a plain file, a link, too big, not text, unreadable), which is still there
+ * and never taken for absent. Nothing is read through a link. A folder that cannot be listed is refused, not taken for
+ * empty.
  */
 export async function boxWatchTexts(
 	env: NonNullable<Parameters<ToolRegistration["execute"]>[1]["env"]>,
@@ -1040,12 +1076,10 @@ export async function boxWatchTexts(
 	ctx: Context,
 ): Promise<Map<string, string | null>> {
 	const out = new Map<string, string | null>();
-	for (const [folder, idOf] of [
-		["watches", (name: string) => name],
-		[`agents/${agent}/watches`, (name: string) => watchId({ agent, name })],
-	] as const) {
+	for (const ref of [{}, { agent }]) {
+		const folder = watchFolder(ref);
 		// a folder that is a link is read as nothing; one that cannot be looked at is refused, never taken for empty
-		const state = await folderState(env, root, idOf("x"), ctx);
+		const state = await folderState(env, root, ref, ctx);
 		if (state === "missing" || (typeof state === "object" && state.link === true)) continue;
 		if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}.`);
 		const listed = await env.listDir(`${root}/${folder}`, ctx);
@@ -1056,7 +1090,10 @@ export async function boxWatchTexts(
 		for (const entry of listed.value) {
 			const name = /^(.+)\.md$/.exec(entry.name)?.[1];
 			if (name === undefined || !WATCH_NAME.test(name)) continue;
-			out.set(idOf(name), entry.kind === "file" ? await textOf(`${root}/${folder}/${entry.name}`) : null);
+			out.set(
+				watchPath({ ...ref, name }),
+				entry.kind === "file" ? await textOf(`${root}/${folder}/${entry.name}`) : null,
+			);
 		}
 	}
 	return out;
@@ -1078,12 +1115,13 @@ export async function boxWatchTexts(
 }
 
 /**
- * In `tx`: the watch agent `agent` writes to follow what reading key `key` names, among the files in effect and those
- * waiting in the box (`boxed`, by id), each matched by what it actually follows, never by its name or words: its live
- * watch already following exactly that (in its folder, or a shared one from before agents had folders), else a change
- * of its waiting for the owner that would, else the file in its own folder that identity names. The same object again
- * changes that one and never makes a second that would wake twice. Never another agent's, and never a file that holds
- * something else, in effect or waiting (`taken`): that is refused, not written over.
+ * In `tx`: the watch file agent `agent` writes to follow what reading key `key` names, by path, among the files in
+ * effect and those waiting in the box (`boxed`, by path), each matched by what it actually follows, never by its name
+ * or words: its live watch already following exactly that (in its folder, or a shared one from before agents had
+ * folders), else a change of its waiting for the owner that would, else the file in its own folder that identity
+ * names. The same object again changes that one and never makes a second that would wake twice. Never another
+ * agent's, and never a file that holds something else, in effect or waiting (`taken`): that is refused, not written
+ * over.
  */
 export async function watchFor(
 	tx: Tx,
@@ -1091,32 +1129,34 @@ export async function watchFor(
 	key: string,
 	boxed: ReadonlyMap<string, string | null>,
 ): Promise<
-	| { readonly id: string; readonly as: "live" | "waiting" | "new" }
+	| { readonly path: string; readonly as: "live" | "waiting" | "new" }
 	| { readonly taken: string; readonly unreadable?: true }
 > {
-	const made = watchId({ agent, name: identityName(key) });
+	const made = watchPath({ agent, name: identityName(key) });
 	const { watches } = await tx.doc(Watches);
 	const files = (await tx.doc(Accepted)).files;
-	const mine = (id: string) => watchAgent(id, watches[id] ?? {}) === agent;
-	const follows = async (id: string, text: string) => (await targetOf(tx, agent, watchName(id), text))?.key === key;
+	const mine = (path: string) => watchAgent(watches[watchAt(watches, path) ?? ""] ?? { path }) === agent;
+	const follows = async (path: string, text: string) =>
+		(await targetOf(tx, agent, watchRef({ path }).name, text))?.key === key;
 	const live: string[] = [];
 	for (const id of await acceptedWatches(tx)) {
-		const file = files[watchPath(id)];
-		if (file !== undefined && mine(id) && watches[id]?.done === undefined && (await follows(id, file.text)))
-			live.push(id);
+		const record = watches[id] as WatchRecord;
+		const file = files[record.path];
+		if (file !== undefined && mine(record.path) && record.done === undefined && (await follows(record.path, file.text)))
+			live.push(record.path);
 	}
 	const waiting: string[] = [];
-	for (const [id, text] of boxed)
-		if (text !== null && mine(id) && shaOf(text) !== files[watchPath(id)]?.sha && (await follows(id, text)))
-			waiting.push(id);
-	const pick = (ids: readonly string[]) => (ids.includes(made) ? made : [...ids].sort()[0]);
-	const id = pick(live) ?? pick(waiting) ?? made;
+	for (const [path, text] of boxed)
+		if (text !== null && mine(path) && shaOf(text) !== files[path]?.sha && (await follows(path, text)))
+			waiting.push(path);
+	const pick = (paths: readonly string[]) => (paths.includes(made) ? made : [...paths].sort()[0]);
+	const path = pick(live) ?? pick(waiting) ?? made;
 	// whatever is at that file, in effect or waiting, must follow this; anything else is not this watch's to replace
 	// something there that cannot be read as a watch is still there: never taken for absent, never written over
-	if (boxed.get(id) === null) return { taken: id, unreadable: true };
-	for (const text of [files[watchPath(id)]?.text, boxed.get(id)])
-		if (typeof text === "string" && !(await follows(id, text))) return { taken: id };
-	return { id, as: live.includes(id) ? "live" : waiting.includes(id) ? "waiting" : "new" };
+	if (boxed.get(path) === null) return { taken: path, unreadable: true };
+	for (const text of [files[path]?.text, boxed.get(path)])
+		if (typeof text === "string" && !(await follows(path, text))) return { taken: path };
+	return { path, as: live.includes(path) ? "live" : waiting.includes(path) ? "waiting" : "new" };
 }
 
 export function defineWatches(options: WatchesOptions) {
@@ -1128,7 +1168,7 @@ export function defineWatches(options: WatchesOptions) {
 		const watch = await acceptedWatch(tx, name);
 		const record = (await tx.doc(Watches)).watches[name];
 		if (watch === undefined || record === undefined) return { why: "gone" };
-		const agent = watchAgent(name, record);
+		const agent = watchAgent(record);
 		const chat = await options.agentChat(tx, agent);
 		if (chat === undefined) return { why: `${agent} is not active` };
 		const found = await followed(tx, watch.object);
@@ -1212,7 +1252,7 @@ export function defineWatches(options: WatchesOptions) {
 		const since = before?.since ?? now;
 		let told = before?.told;
 		if (told === undefined && now - since >= TELL_AFTER) {
-			const target = chat ?? (await options.agentChat(tx, watchAgent(name, record)));
+			const target = chat ?? (await options.agentChat(tx, watchAgent(record)));
 			if (target !== undefined) {
 				const data: WatchTroubleData = {
 					watch: name,
@@ -1910,7 +1950,10 @@ export function defineWatches(options: WatchesOptions) {
 					const found = await tx.task(record.task as TaskId);
 					live.set(name, found !== undefined && found.state.status !== "terminal");
 				}
-			const names = await acceptedWatches(tx);
+			// an accepted watch file the store knows no watch for gets its record here: none runs unnamed
+			const names = Object.keys((await tx.doc(Accepted)).files)
+				.filter((path) => watchOfPath(path) !== undefined)
+				.map((path) => identifyWatch(watches, path));
 			const control = await tx.doc(Control);
 			const old: number[] = [];
 			const drop = (name: string, record: WatchRecord) => {
@@ -1930,7 +1973,6 @@ export function defineWatches(options: WatchesOptions) {
 			for (const key of Object.keys(followed.objects)) if (!held.has(key)) delete followed.objects[key];
 			for (const name of names) {
 				const watch = await acceptedWatch(tx, name);
-				watches[name] ??= {};
 				const record = watches[name];
 				if (record === undefined) continue;
 				if (watch === undefined) {
@@ -1984,9 +2026,9 @@ export function defineWatches(options: WatchesOptions) {
 		const vetted = await harness.commit(async (tx) => {
 			const record = (await tx.doc(Watches)).watches[name];
 			const watch = await acceptedWatch(tx, name);
-			if (watch === undefined) throw new WatchRefused(`there is no watch named ${name}`, 404);
-			if (record?.checked?.includes(key)) return "already" as const;
-			const agent = watchAgent(name, record ?? {});
+			if (watch === undefined || record === undefined) throw new WatchRefused(`there is no watch named ${name}`, 404);
+			if (record.checked?.includes(key)) return "already" as const;
+			const agent = watchAgent(record);
 			if (await isArchived(tx, agent))
 				throw new WatchRefused(`${await agentWords(tx, agent)} is archived: restore it to check its watches`, 409);
 			return "looking" as const;
@@ -2026,7 +2068,7 @@ export function defineWatches(options: WatchesOptions) {
 
 	/**
 	 * Write a watch file into the box for the owner to allow, from a tool call, recording who wrote it. What it says, and
-	 * its receipt.
+	 * its receipt. The watch has its record, and so its id, before its file is written.
 	 */
 	async function propose(
 		api: Parameters<ToolRegistration["execute"]>[1],
@@ -2045,8 +2087,8 @@ export function defineWatches(options: WatchesOptions) {
 		const boxed = await boxWatchTexts(env, root, asker, ctx);
 		// the folders it may write to, looked at before the commit that would record it: a refusal records nothing
 		const folders = {
-			own: await folderState(env, root, watchId({ agent: asker, name: "x" }), ctx),
-			shared: await folderState(env, root, "x", ctx),
+			own: await folderState(env, root, { agent: asker }, ctx),
+			shared: await folderState(env, root, {}, ctx),
 		};
 		const made = await api.commit(async (tx) => {
 			const agent = await agentOf(tx, Number(api.conversationId));
@@ -2070,13 +2112,14 @@ export function defineWatches(options: WatchesOptions) {
 			if ("taken" in chosen)
 				throw new WatchRefused(
 					chosen.unreadable === true
-						? `Not written: ${watchPath(chosen.taken)} holds something that cannot be read as a watch; it is not ` +
+						? `Not written: ${chosen.taken} holds something that cannot be read as a watch; it is not ` +
 								"yours to replace. Tell the owner."
-						: `Not written: ${watchPath(chosen.taken)} holds a watch on something else, in effect or waiting for ` +
+						: `Not written: ${chosen.taken} holds a watch on something else, in effect or waiting for ` +
 								"the owner; it is not yours to replace. Tell the owner.",
 				);
-			const name = chosen.id;
-			const state = watchRef(name)?.agent === undefined ? folders.shared : folders.own;
+			const { path } = chosen;
+			const at = watchRef({ path });
+			const state = at.agent === undefined ? folders.shared : folders.own;
 			if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}; the owner can fix it.`);
 			const text = watchText({
 				object,
@@ -2085,38 +2128,38 @@ export function defineWatches(options: WatchesOptions) {
 				...(args.wakes_a_day === undefined ? {} : { wakesADay: args.wakes_a_day }),
 				ask: args.ask,
 			});
-			const parsed = parseWatch(watchName(name), text);
+			const parsed = parseWatch(at.name, text);
 			if ("errors" in parsed) throw new WatchRefused(`Not written: ${parsed.errors.join("; ")}.`);
 			const sha = shaOf(text);
-			const known = (await tx.doc(Accepted)).files[watchPath(name)]?.sha;
+			const known = (await tx.doc(Accepted)).files[path]?.sha;
 			const { watches } = await tx.doc(Watches);
-			watches[name] ??= {};
-			const record = watches[name] as WatchRecord;
+			const id = identifyWatch(watches, path);
+			const record = watches[id] as WatchRecord;
 			// its folder says whose it is; the record says it too, for a shared one and whoever reads only the record
 			record.agent = agent;
 			// the version its own agent asked for: a card says that agent asks only for these bytes
 			record.asked = [...(record.asked ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
-			return { name, text, sha, known, objectName };
+			return { id, path, at, text, sha, known, objectName };
 		}, ctx);
 		const change = made.known === made.sha ? "same" : made.known === undefined ? "added" : "changed";
-		const dir = await api.env.createDir(`${root}/${watchFolder(made.name)}`, { recursive: true }, ctx);
+		const dir = await api.env.createDir(`${root}/${watchFolder(made.at)}`, { recursive: true }, ctx);
 		if (!dir.ok) throw new WatchRefused(`Not written: ${dir.error.message}`);
 		// its folder is a folder, never a link elsewhere: what is written there is read back as this agent's alone
-		for (const folder of watchFolders(made.name)) {
+		for (const folder of watchFolders(made.at)) {
 			const info = await api.env.fileInfo(`${root}/${folder}`, ctx);
 			if (!info.ok || info.value.kind !== "directory")
 				throw new WatchRefused(`Not written: ${folder} is not a folder (a link, or a file); the owner can fix it.`);
 		}
-		const written = await api.env.writeFile(`${root}/${watchPath(made.name)}`, made.text, ctx);
+		const written = await api.env.writeFile(`${root}/${made.path}`, made.text, ctx);
 		if (!written.ok) throw new WatchRefused(`Not written: ${written.error.message}`);
 		return {
 			text:
 				change === "same"
-					? `${watchPath(made.name)} is already in effect, as written.`
-					: `Wrote ${watchPath(made.name)}: it follows ${made.objectName} once the owner allows it; until then it ` +
+					? `${made.path} is already in effect, as written.`
+					: `Wrote ${made.path}: it follows ${made.objectName} once the owner allows it; until then it ` +
 						"looks at nothing. They see it in the chat as a card to set it up: do not ask them to approve it, nor " +
 						"say it is set.",
-			receipt: { kind: "watch", id: made.name, name: watchName(made.name), sha: made.sha, change },
+			receipt: { kind: "watch", id: made.id, name: made.at.name, sha: made.sha, change },
 		};
 	}
 

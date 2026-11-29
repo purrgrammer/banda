@@ -10,12 +10,14 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "
 import { createRegistry, type Harness } from "@earendil-works/pi-durable";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Artifacts, artifactId, defineArtifacts, publish, Refused, removeArtifact } from "../src/core/artifacts.ts";
+import { ARTIFACT_ID, Artifacts, defineArtifacts, publish, Refused, removeArtifact } from "../src/core/artifacts.ts";
 import { BlobStore, Blobs } from "../src/core/blobs.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { ArtifactView, ChatRow, Item } from "../src/server/api.ts";
+import type { Deps } from "../src/server/routes/area.ts";
+import { artifacts as artifactArea } from "../src/server/routes/artifacts.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { echoModels, tempHome, until } from "./helpers.ts";
 import { pbtRuns } from "./pbt.ts";
@@ -128,12 +130,18 @@ async function daemon() {
 	};
 	const library = () => api<ArtifactView[]>("/artifacts");
 	const box = (path: string) => join(home, "workspace", path);
+	/** The id the Library holds the artifact published from `path` under. */
+	const idOf = async (path: string) => {
+		const id = (await library()).find((artifact) => artifact.path === box(path))?.id;
+		expect(id).toMatch(ARTIFACT_ID);
+		return id as string;
+	};
 	/** Talk in another chat from now on. */
 	const elsewhere = () => {
 		thread = randomUUID();
 		chat = undefined;
 	};
-	return { home, api, call, say, elsewhere, items, library, box, contexts, close: () => running.close() };
+	return { home, api, call, say, elsewhere, items, library, box, idOf, contexts, close: () => running.close() };
 }
 
 describe("artifacts in the daemon", () => {
@@ -143,7 +151,7 @@ describe("artifacts in the daemon", () => {
 			await mkdir(join(d.home, "workspace"), { recursive: true });
 			await writeFile(d.box("plan.md"), "# Friday\n");
 			await d.say("publish plan.md Trip");
-			const id = artifactId(d.box("plan.md"));
+			const id = await d.idOf("plan.md");
 			const result = (await d.items()).find((item) => item.role === "tool" && item.name === "publish");
 			expect(result).toMatchObject({ error: false });
 			expect(result?.role === "tool" && result.text).toMatch(
@@ -178,12 +186,12 @@ describe("artifacts in the daemon", () => {
 			await mkdir(join(d.home, "workspace"), { recursive: true });
 			await writeFile(d.box("plan.md"), "# Friday\n");
 			await writeFile(d.box("old.md"), "# Old\n");
-			const id = artifactId(d.box("plan.md"));
 			const results = async (name: string) =>
 				(await d.items()).flatMap((item) => (item.role === "tool" && item.name === name ? [item] : []));
 			const last = async (name: string) => (await results(name)).at(-1);
 			// a first publish: the version it made, that the card shows now, and how to show or name it later
 			await d.say("publish plan.md Trip plan");
+			const id = await d.idOf("plan.md");
 			expect((await last("publish"))?.text).toBe(
 				`Published as version 1; its id is ${id}. The owner sees “Trip plan” here now, as its card at version 1; ` +
 					`showing it again in this run adds nothing. Later, \`artifacts: ["${id}"]\` in a message shows its card ` +
@@ -218,7 +226,7 @@ describe("artifacts in the daemon", () => {
 			const count = (await results("message_user")).length;
 			await d.say(`say ${JSON.stringify({ text: "See [it](artifact:0123456789abcdef)." })}`);
 			await d.say("publish old.md Old notes");
-			const old = artifactId(d.box("old.md"));
+			const old = await d.idOf("old.md");
 			expect((await d.call(`/artifacts/${old}`, { method: "DELETE" })).ok).toBe(true);
 			await d.say(`say ${JSON.stringify({ text: `See [the old one](artifact:${old}).` })}`);
 			// not an artifact link: the scheme in another case, or no id
@@ -247,11 +255,11 @@ describe("artifacts in the daemon", () => {
 		try {
 			await mkdir(join(d.home, "workspace"), { recursive: true });
 			await writeFile(d.box("plan.md"), "# Friday\n");
-			const id = artifactId(d.box("plan.md"));
 			const shownResults = async () =>
 				(await d.items()).filter((item) => item.role === "tool" && item.name === "message_user");
 			// one run: publish, then show it by its id; the app draws that version once, and the result says so
 			await d.say("publish+show plan.md Trip plan");
+			const id = await d.idOf("plan.md");
 			const same = (await shownResults()).at(-1);
 			expect(same).toMatchObject({
 				error: false,
@@ -282,8 +290,8 @@ describe("artifacts in the daemon", () => {
 		try {
 			await mkdir(join(d.home, "workspace"), { recursive: true });
 			await writeFile(d.box("plan.md"), "# Friday\n");
-			const id = artifactId(d.box("plan.md"));
 			await d.say("publish plan.md Trip plan");
+			const id = await d.idOf("plan.md");
 			const said = async (text: string) => {
 				const words = `say ${JSON.stringify({ text })}`;
 				await d.say(words);
@@ -348,7 +356,7 @@ describe("artifacts in the daemon", () => {
 			await d.say("publish plan.md Lisbon trip plan");
 			const [first] = await d.library();
 			expect(first).toMatchObject({
-				id: artifactId(d.box("plan.md")),
+				id: expect.stringMatching(ARTIFACT_ID),
 				title: "Lisbon trip plan",
 				kind: "markdown",
 				mimeType: "text/markdown",
@@ -510,12 +518,91 @@ async function published(harness: Harness, blobs: BlobStore, bytes: Buffer, call
 }
 
 describe("artifacts in the store", () => {
+	it("mints a new artifact's id: none from its path, and another when the path is published again after a removal", async () => {
+		const { harness, blobs, chat } = await store();
+		const first = await published(harness, blobs, Buffer.from("v1"), "a", chat);
+		expect(first.id).toMatch(ARTIFACT_ID);
+		expect(first.id).not.toBe(sha(PATH).slice(0, 16));
+		// the same path again is its next version, under the same id
+		expect(await published(harness, blobs, Buffer.from("v2"), "b", chat)).toEqual({ id: first.id, n: 2 });
+		expect(await removeArtifact(harness, first.id)).toBe(true);
+		const second = await published(harness, blobs, Buffer.from("v1"), "c", chat);
+		expect(second.id).not.toBe(first.id);
+		expect(second).toMatchObject({ n: 1 });
+		expect(Object.keys((await harness.snapshot(Artifacts, context))?.artifacts ?? {})).toEqual([second.id]);
+		await harness.close(context);
+	});
+
+	it("finds an artifact an earlier build stored under its path's hash by its path, and keeps its id on its next version", async () => {
+		const { harness, blobs, chat } = await store();
+		// as an earlier build left it: the id the first 16 hex of the path's sha256
+		const legacy = sha(PATH).slice(0, 16);
+		const v1 = await blobs.put(Buffer.from("v1"));
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Artifacts);
+			doc.made = 1;
+			doc.artifacts[legacy] = {
+				gen: 1,
+				title: "Plan",
+				path: PATH,
+				mimeType: "text/markdown",
+				kind: "markdown",
+				chat,
+				at: 1,
+				versions: [{ n: 1, sha: v1, size: 2, at: 1, by: "companion", chat, call: "a" }],
+				published: { [`${chat}:a`]: 1 },
+				held: v1,
+			};
+		}, context);
+		expect(await published(harness, blobs, Buffer.from("v2"), "b", chat)).toEqual({ id: legacy, n: 2 });
+		const doc = await harness.snapshot(Artifacts, context);
+		expect(Object.keys(doc?.artifacts ?? {})).toEqual([legacy]);
+		expect(doc?.artifacts[legacy]?.versions.map((version) => [version.n, version.sha])).toEqual([
+			[1, v1],
+			[2, sha("v2")],
+		]);
+		expect(doc?.made).toBe(1);
+		await harness.close(context);
+	});
+
+	it("reads a version by its n, not by where it sits among the versions", async () => {
+		const { harness, blobs, library, chat } = await store();
+		const id = "00000000000000aa";
+		const [one, three] = [await blobs.put(Buffer.from("one")), await blobs.put(Buffer.from("three"))];
+		const version = (n: number, at: string) => ({ n, sha: at, size: 3, at: n, by: "companion" as const, chat });
+		// numbered with a gap: v3 is the second
+		await harness.commit(async (tx) => {
+			const doc = await tx.doc(Artifacts);
+			doc.made = 1;
+			doc.artifacts[id] = {
+				gen: 1,
+				title: "Plan",
+				path: PATH,
+				mimeType: "text/markdown",
+				kind: "markdown",
+				chat,
+				at: 3,
+				versions: [version(1, one), version(3, three)],
+				published: {},
+				held: three,
+			};
+		}, context);
+		const area = artifactArea.start?.({ harness, blobs, config: {}, changed() {} } as unknown as Deps);
+		const get = (path: string) => area?.route?.({ method: "GET", path, json: async () => ({}) } as never);
+		expect(await get(`/artifacts/${id}/versions/3/text`)).toEqual({ body: { text: "three" } });
+		expect(await get(`/artifacts/${id}/versions/3`)).toMatchObject({ file: { bytes: Buffer.from("three") } });
+		await expect(get(`/artifacts/${id}/versions/2`)).rejects.toThrow("there is no v2");
+		// a restore finds v1 by its n, on the newest, v3
+		const restored = await library.restore(harness, id, 1, 3);
+		expect(restored).toMatchObject({ n: 4, restored: 1, sha: one });
+		await harness.close(context);
+	});
+
 	it("the sweep keeps every version's blob while the artifact lives, and frees them once it is removed", async () => {
 		const { harness, blobs, chat } = await store();
 		await published(harness, blobs, Buffer.from("v1"), "a", chat);
-		await published(harness, blobs, Buffer.from("v2"), "b", chat);
+		const { id } = await published(harness, blobs, Buffer.from("v2"), "b", chat);
 		expect(await blobs.sweep(harness, Date.now() + 2 * HOUR)).toBe(0);
-		const id = artifactId(PATH);
 		for (const text of ["v1", "v2"]) expect((await blobs.read(sha(text))).toString()).toBe(text);
 		expect(await removeArtifact(harness, id)).toBe(true);
 		expect(await blobs.sweep(harness, Date.now() + 2 * HOUR)).toBe(2);
@@ -537,13 +624,14 @@ describe("artifacts in the store", () => {
 		await fc.assert(
 			fc.asyncProperty(fc.array(op, { minLength: 1, maxLength: 12 }), async (ops) => {
 				let s = await store();
-				const id = artifactId(PATH);
+				// none until the first publish mints it: an edit or a restore before it finds no artifact
+				let id = "0000000000000000";
 				// the model: each version's bytes and who made it
 				const model: { text: string; by: "companion" | "owner" }[] = [];
 				for (const [i, step] of ops.entries()) {
 					const newest = model.at(-1);
 					if (step.kind === "publish") {
-						await published(s.harness, s.blobs, Buffer.from(step.text), `call-${i}`, s.chat);
+						({ id } = await published(s.harness, s.blobs, Buffer.from(step.text), `call-${i}`, s.chat));
 						if (newest?.text !== step.text) model.push({ text: step.text, by: "companion" });
 						continue;
 					}

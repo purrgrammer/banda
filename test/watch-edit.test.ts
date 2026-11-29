@@ -12,7 +12,15 @@ import { Accepted, shaOf } from "../src/core/agents.ts";
 import { Connected } from "../src/core/connections.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore } from "../src/core/turn.ts";
-import { Followed, type Looked, Watches, watchPath, withUntil, withWakesADay } from "../src/core/watches.ts";
+import {
+	Followed,
+	type Looked,
+	MINTED_WATCH,
+	Watches,
+	watchPath,
+	withUntil,
+	withWakesADay,
+} from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { changeWatch, createWatch, watches } from "../src/server/watches.ts";
 import { githubObjectDefinition } from "./fixtures/github-objects.ts";
@@ -46,8 +54,9 @@ async function setUp() {
 		connected.accounts.github = { bandarra: { id: "bandarra", at: NOW } };
 		connected.on.sancho = { github: ["bandarra"] };
 		const files = (await tx.doc(Accepted)).files;
-		files[watchPath("banda-142")] = { sha: shaOf(WATCH), text: WATCH, at: NOW };
+		files[watchPath({ name: "banda-142" })] = { sha: shaOf(WATCH), text: WATCH, at: NOW };
 		(await tx.doc(Watches)).watches["banda-142"] = {
+			path: watchPath({ name: "banda-142" }),
 			agent: "sancho",
 			since: NOW,
 			key: "github/bandarra/pull_request:acme/banda#142",
@@ -65,9 +74,10 @@ async function setUp() {
 		};
 	}, context);
 	await mkdir(join(box.workspace, "watches"), { recursive: true });
-	await writeFile(join(box.workspace, watchPath("banda-142")), WATCH);
-	const accepted = async () => (await harness.snapshot(Accepted, context))?.files[watchPath("banda-142")]?.text;
-	const boxed = () => readFile(join(box.workspace, watchPath("banda-142")), "utf8");
+	await writeFile(join(box.workspace, watchPath({ name: "banda-142" })), WATCH);
+	const accepted = async () =>
+		(await harness.snapshot(Accepted, context))?.files[watchPath({ name: "banda-142" })]?.text;
+	const boxed = () => readFile(join(box.workspace, watchPath({ name: "banda-142" })), "utf8");
 	const close = async () => {
 		await harness.close(context);
 		await box.close();
@@ -99,7 +109,9 @@ describe("the owner's follow of an object", () => {
 			const store = await harness.snapshot(Watches, context);
 			expect(Object.keys(store?.watches ?? {})).toEqual(["banda-142"]);
 			const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
-			expect(Object.keys(accepted).filter((path) => path.startsWith("watches/"))).toEqual([watchPath("banda-142")]);
+			expect(Object.keys(accepted).filter((path) => path.startsWith("watches/"))).toEqual([
+				watchPath({ name: "banda-142" }),
+			]);
 		} finally {
 			await close();
 		}
@@ -115,11 +127,12 @@ describe("the agent's watch call", () => {
 			expect(refused).toMatchObject({ isError: true });
 			await expect(readdir(join(box.workspace, "agents/sancho/watches"))).rejects.toMatchObject({ code: "ENOENT" });
 			const wrote = await watch({ object, wakes_a_day: 6, ask: "Tell me when it is approved." });
-			const receipt = (wrote as { details: { receipt: { id: string } } }).details.receipt;
+			const receipt = (wrote as { details: { receipt: { id: string; name: string } } }).details.receipt;
 			expect(receipt).toMatchObject({ kind: "watch", change: "added" });
+			expect(receipt.id).toMatch(MINTED_WATCH);
 			// in the lead's own folder, named by its connection, kind and what it is: never by its words
-			expect(receipt.id).toMatch(/^sancho\/github-pull-request-[0-9a-f]{24}$/);
-			expect(await readFile(join(box.workspace, watchPath(receipt.id)), "utf8")).toBe(
+			expect(receipt.name).toMatch(/^github-pull-request-[0-9a-f]{24}$/);
+			expect(await readFile(join(box.workspace, watchPath({ agent: "sancho", name: receipt.name })), "utf8")).toBe(
 				`---\nobject: ${object}\naccount: bandarra\nwakes_a_day: 6\n---\nTell me when it is approved.\n`,
 			);
 		} finally {
@@ -213,7 +226,7 @@ describe("the owner's edit of a watch", () => {
 			await expect(
 				changeWatch(harness, workspace, reconcile, "banda-142", { ask: " " }, shaOf(WATCH), NOW),
 			).rejects.toMatchObject({ status: 400 });
-			await writeFile(join(box.workspace, watchPath("banda-142")), WATCH.replace("approved", "merged"));
+			await writeFile(join(box.workspace, watchPath({ name: "banda-142" })), WATCH.replace("approved", "merged"));
 			await expect(
 				changeWatch(harness, workspace, reconcile, "banda-142", { until: "closed" }, shaOf(WATCH), NOW),
 			).rejects.toMatchObject({

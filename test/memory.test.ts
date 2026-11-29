@@ -24,6 +24,7 @@ import { OWNER } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
 import {
 	agentMemoryPath,
+	FACT_ID,
 	factId,
 	GLOBAL_MEMORY,
 	lineOf,
@@ -219,7 +220,7 @@ describe("memory files", () => {
 		expect(after.messages.slice(1).join()).toContain("Always use metric units");
 	});
 
-	it("corrections bind both the scope and exact old words, and replay without duplicating", async () => {
+	it("corrections bind the scope and keep the fact's id, and replay without duplicating", async () => {
 		const s = await open();
 		await allowTools(s.harness, "mara", []);
 		const first = await add(s.desk, { scope: "agent", agent: "mara", text: "Window seats" }, 1);
@@ -227,12 +228,66 @@ describe("memory files", () => {
 		expect(s.lastResult()).toContain("outside this scope");
 		const update = { scope: "agent", replaces: first.id, fact: "Aisle seats" };
 		await s.call("remember", update, undefined, "mara");
+		expect(s.lastResult()).toBe(`Remembered [${first.id}].`);
 		await s.call("remember", update, undefined, "mara");
-		expect(s.lastResult()).toContain("Already remembered");
-		await expect(edit(s.desk, first.id, "Middle seats", 2)).rejects.toThrow("changed or was removed");
+		expect(s.lastResult()).toBe(`Already remembered, as [${first.id}].`);
+		expect(await edit(s.desk, first.id, "Middle seats", 2)).toMatchObject({ id: first.id, text: "Middle seats" });
 		expect((await memory(s.desk, 3)).facts).toEqual([
-			expect.objectContaining({ text: "Aisle seats", scope: "agent", agent: "mara" }),
+			expect.objectContaining({ id: first.id, text: "Middle seats", scope: "agent", agent: "mara" }),
 		]);
+		await expect(edit(s.desk, "m0000000000", "Middle seats", 4)).rejects.toThrow("changed or was removed");
+	});
+
+	it("a correction to words the file already has leaves the fact that has them", async () => {
+		const s = await open();
+		const window = await add(s.desk, { scope: "global", text: "Window seats" }, 1);
+		const aisle = await add(s.desk, { scope: "global", text: "Aisle seats" }, 1);
+		expect(await edit(s.desk, window.id, "Aisle seats", 2)).toMatchObject({ id: aisle.id });
+		expect((await memory(s.desk, 3)).facts.map((fact) => [fact.id, fact.text])).toEqual([[aisle.id, "Aisle seats"]]);
+	});
+
+	it("a line with no id keeps the one its file and words give it, and keeps it when its words change", async () => {
+		const s = await open();
+		await s.files.write(GLOBAL_MEMORY, "# Shared with the band\n- Window seats\n", context);
+		const legacy = factId(GLOBAL_MEMORY, "Window seats");
+		expect((await memory(s.desk, 1)).facts.map((fact) => fact.id)).toEqual([legacy]);
+		await edit(s.desk, legacy, "Aisle seats", 2);
+		expect((await memory(s.desk, 3)).facts.map((fact) => [fact.id, fact.text])).toEqual([[legacy, "Aisle seats"]]);
+		expect(s.read(GLOBAL_MEMORY)).toContain(`- Aisle seats <!-- banda {"id":"${legacy}",`);
+		await s.call("remember", { scope: "global", replaces: legacy, fact: "Middle seats" });
+		expect(s.lastResult()).toBe(`Remembered [${legacy}].`);
+	});
+
+	it("a new fact's id names neither its file nor its words", async () => {
+		const s = await open();
+		await allowTools(s.harness, "mara", []);
+		const shared = await add(s.desk, { scope: "global", text: "Window seats" }, 1);
+		const own = await add(s.desk, { scope: "agent", agent: "mara", text: "Window seats" }, 1);
+		expect(shared.id).toMatch(FACT_ID);
+		expect(own.id).toMatch(FACT_ID);
+		expect(shared.id).not.toBe(own.id);
+		expect(shared.id).not.toBe(factId(GLOBAL_MEMORY, "Window seats"));
+		expect(own.id).not.toBe(factId(agentMemoryPath("mara"), "Window seats"));
+		// the same words again in one file are the fact already there
+		expect(await add(s.desk, { scope: "global", text: "Window seats" }, 2)).toMatchObject({ id: shared.id });
+		await s.call("remember", { scope: "global", fact: "Window seats" }, undefined, "mara");
+		expect(s.lastResult()).toBe(`Already remembered, as [${shared.id}].`);
+	});
+
+	it("an id is one fact: its first line in a file, and global's before an agent's", async () => {
+		const s = await open();
+		await allowTools(s.harness, "mara", []);
+		const id = "m0123456789";
+		const line = (text: string) => lineOf({ id, text });
+		await s.files.write(GLOBAL_MEMORY, `# g\n${line("Shared words")}\n${line("Copied words")}\n`, context);
+		await mkdir(join(s.box.workspace, "memory/agents"), { recursive: true });
+		await s.files.write(agentMemoryPath("mara"), `# m\n${line("Mara's words")}\n`, context);
+		expect(parseFacts(GLOBAL_MEMORY, s.read(GLOBAL_MEMORY)).map((fact) => fact.text)).toEqual(["Shared words"]);
+		await edit(s.desk, id, "Shared, edited", 2);
+		expect(s.read(GLOBAL_MEMORY)).not.toContain("Copied words");
+		expect(s.read(agentMemoryPath("mara"))).toContain("Mara's words");
+		await remove(s.desk, id);
+		expect((await memory(s.desk, 3)).facts.map((fact) => fact.text)).toEqual(["Mara's words"]);
 	});
 
 	it.each(["add", "correct", "forget"] as const)(
@@ -260,12 +315,17 @@ describe("memory files", () => {
 			});
 			await expect(invoke()).rejects.toThrow("interrupted after write");
 			if (act === "forget") {
-				// Even identical words, provenance, timestamps and formatting cannot undo the operation mark.
+				// Even identical words, id, provenance, timestamps and formatting cannot undo the operation mark.
 				await add(s.desk, { scope: "global", text: "Window seats" }, 1);
-				expect(s.read(GLOBAL_MEMORY).replace(/^<!-- banda memory-operation [a-z0-9-]+ -->\n/, "")).toBe(
+				const readded = s.read(GLOBAL_MEMORY).replace(/"id":"m[0-9a-f]{10}"/, `"id":"${original!.id}"`);
+				await s.files.write(GLOBAL_MEMORY, readded, context);
+				expect(readded.replace(/^<!-- banda memory-operation [a-z0-9-]+ -->\n/, "")).toBe(
 					pristine.replace(/^<!-- banda memory-operation [a-z0-9-]+ -->\n/, ""),
 				);
-			} else await edit(s.desk, factId(GLOBAL_MEMORY, "Aisle seats"), "Window seats", 3);
+			} else {
+				const aisle = (await memory(s.desk, 3)).facts.find((fact) => fact.text === "Aisle seats");
+				await edit(s.desk, aisle!.id, "Window seats", 3);
+			}
 			const before = s.read(GLOBAL_MEMORY);
 			await invoke();
 			expect(s.read(GLOBAL_MEMORY)).toBe(before);
@@ -365,12 +425,18 @@ describe("memory files", () => {
 		);
 		const facts = (await memory(s.desk, 20)).facts;
 		expect(facts).toHaveLength(10);
+		expect(new Set(facts.map((fact) => fact.id)).size).toBe(10);
+		const was = facts[0]!.text;
 		const results = await Promise.allSettled([
-			edit(s.desk, facts[0]!.id, "First correction", 21),
-			edit(s.desk, facts[0]!.id, "Other correction", 21),
+			edit(s.desk, facts[0]!.id, "First correction", 21, was),
+			edit(s.desk, facts[0]!.id, "Other correction", 21, was),
 		]);
 		expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-		expect((await memory(s.desk, 22)).facts).toHaveLength(10);
+		const after = (await memory(s.desk, 22)).facts;
+		expect(after.map((fact) => fact.id)).toEqual(facts.map((fact) => fact.id));
+		// a client that says no words it started from (an older app) overwrites
+		await edit(s.desk, facts[0]!.id, "Last correction", 23);
+		expect((await memory(s.desk, 24)).facts[0]!.text).toBe("Last correction");
 	});
 
 	it("hidden metadata is refused rather than reporting a save that its parser cannot read", async () => {
@@ -394,28 +460,30 @@ describe("memory files", () => {
 		expect(s.lastResult()).not.toContain("told to atlas");
 	});
 
-	it("a fact is one line whose comment says where it came from; its id names its file and words", () => {
-		const line = lineOf({ text: "Prefers window seats", from: { chat: 3, entry: 41 }, at: 1 });
+	it("a fact is one line whose comment says its id and where it came from", () => {
+		const line = lineOf({ id: "m00000000a1", text: "Prefers window seats", from: { chat: 3, entry: 41 }, at: 1 });
 		const [fact] = parseFacts("memory/travel.md", `# travel\n\n${line}\nnot a fact\n`);
 		expect(fact).toEqual({
-			id: factId("memory/travel.md", "Prefers window seats"),
+			id: "m00000000a1",
 			path: "memory/travel.md",
 			text: "Prefers window seats",
 			from: { chat: 3, entry: 41 },
 			at: 1,
 		});
 		// no value can end the comment early
-		const tricky = lineOf({ text: "x", about: "a --> b", for: "<!-- c" });
+		const tricky = lineOf({ id: "m00000000b2", text: "x", about: "a --> b", for: "<!-- c" });
 		expect(parseFacts("memory/a.md", tricky)[0]).toMatchObject({ about: "a --> b", for: "<!-- c" });
-		// a line the agent wrote by hand is a fact without a source
+		// a line the agent wrote by hand is a fact without a source, its id its file's and words'
 		expect(parseFacts("memory/a.md", "- likes tea")[0]).toEqual({
 			id: factId("memory/a.md", "likes tea"),
 			path: "memory/a.md",
 			text: "likes tea",
 		});
-		expect(withoutFact("memory/a.md", `# a\n- one\n${tricky}\n- two\n`, factId("memory/a.md", "x"))).toBe(
-			"# a\n- one\n- two\n",
+		// an id that is not well formed is no id
+		expect(parseFacts("memory/a.md", '- likes tea <!-- banda {"id":"../x"} -->')[0]?.id).toBe(
+			factId("memory/a.md", "likes tea"),
 		);
+		expect(withoutFact("memory/a.md", `# a\n- one\n${tricky}\n- two\n`, "m00000000b2")).toBe("# a\n- one\n- two\n");
 	});
 
 	it("remember keeps where a fact came from: the owner's message its run answered", async () => {
@@ -515,7 +583,7 @@ describe("memory files", () => {
 		const first = s.requests.at(-1)!;
 		expect(first.messages.join()).toContain("<memory>\\nNothing saved yet.\\n</memory>");
 		await s.call("remember", { fact: "Never books flights before 9am", scope: "global" });
-		const id = factId(GLOBAL_MEMORY, "Never books flights before 9am");
+		const id = parseFacts(GLOBAL_MEMORY, s.read(GLOBAL_MEMORY))[0]!.id;
 		expect(s.lastResult()).toBe(`Remembered [${id}].`);
 		expect((await memory(s.desk, Date.now())).facts).toEqual([expect.objectContaining({ id, scope: "global" })]);
 		// the running chat: its prompt's start unchanged, the fact a system entry after it
@@ -707,7 +775,7 @@ describe("memory in the chat's feed, from what memory holds", () => {
 			{ state: "done", words: "Remembered: Prefers window seats" },
 			{ state: "refused", words: "Not remembered" },
 		]);
-		const id = factId(agentMemoryPath("sancho"), "Prefers window seats");
+		const id = (await memory(s.desk, 1)).facts[0]!.id;
 		await s.call("forget", { id }, thread);
 		expect(await lines(s, chat)).toEqual([
 			{ state: "removed", words: "Forgotten since: Prefers window seats" },
@@ -717,6 +785,25 @@ describe("memory in the chat's feed, from what memory holds", () => {
 		// a forget of nothing changed nothing
 		await s.call("forget", { id }, thread);
 		expect((await lines(s, chat)).at(-1)).toEqual({ state: "refused", words: "Nothing forgotten" });
+	});
+
+	it("a fact keeps its id when its words change, so the line that remembered it still reads Remembered", async () => {
+		const s = await open();
+		const thread = crypto.randomUUID();
+		const chat = await s.call("remember", { fact: "Prefers window seats", scope: "agent" }, thread);
+		const [fact] = (await memory(s.desk, 1)).facts;
+		const edited = await edit(s.desk, fact!.id, "Prefers aisle seats", 2);
+		expect(await lines(s, chat)).toEqual([{ state: "done", words: "Remembered: Prefers aisle seats" }]);
+		expect(edited.id).toBe(fact!.id);
+		await s.call("remember", { fact: "Prefers aisle seats up front", scope: "agent", replaces: fact!.id }, thread);
+		expect(s.lastResult()).toBe(`Remembered [${fact!.id}].`);
+		expect((await memory(s.desk, 3)).facts.map((one) => [one.id, one.text])).toEqual([
+			[fact!.id, "Prefers aisle seats up front"],
+		]);
+		expect(await lines(s, chat)).toEqual([
+			{ state: "done", words: "Remembered: Prefers aisle seats up front" },
+			{ state: "done", words: "Remembered: Prefers aisle seats up front" },
+		]);
 	});
 
 	it("a global fact reads Remembered at once", async () => {

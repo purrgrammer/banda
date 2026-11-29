@@ -362,6 +362,9 @@ export function parseAgent(
 	};
 }
 
+/** The `name:` an agent file gives, when it gives one. */
+export const nameIn = (text: string): string | undefined => frontmatter(text, FIELDS)?.one("name");
+
 /** An agent as canonical file text. Its stable id stays in the file's name, never duplicated in its bytes. */
 export function agentText(agent: Agent): string {
 	const lines = [

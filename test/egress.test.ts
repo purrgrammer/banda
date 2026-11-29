@@ -273,8 +273,8 @@ const intakeApi = (harness: Harness, chat: number, now = Date.now): Parameters<t
 async function runRoutine(s: ReturnType<typeof setup>, harness: Harness, name = "receipt", agent = LEAD) {
 	const text = "---\ndescription: Retained request\nevery: 24h\n---\nSend the request.\n";
 	await harness.commit(async (tx) => {
-		(await tx.doc(Accepted)).files[routinePath(name)] = { sha: shaOf(text), text, at: Date.now() };
-		(await tx.doc(Routines)).routines[name] = { since: Date.now(), agent };
+		(await tx.doc(Accepted)).files[routinePath({ name })] = { sha: shaOf(text), text, at: Date.now() };
+		(await tx.doc(Routines)).routines[name] = { path: routinePath({ name }), since: Date.now(), agent };
 	}, context);
 	await s.core.reconcile(harness);
 	await s.core.runRoutine(harness, name, randomUUID());
