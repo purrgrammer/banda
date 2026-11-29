@@ -85,22 +85,24 @@ for (const width of [390, 1440])
 				async (page) => {
 					const shots = process.env.BANDA_EDIT_SHOTS;
 					await page.until(`document.querySelector('#routine-items [aria-label="Edit when"]')`);
-					const setUp = `[...document.querySelectorAll('#routine-items button')].find((b) => b.innerText === 'Set it up')`;
-					await page.run(`document.querySelector('#routine-items [aria-label="Edit when"]').click()`);
-					const field = `document.querySelector('#routine-items input')`;
+					// the card being edited: the section also holds refused cards whose own alert stays (67012ccf)
+					const card = `document.querySelector('#routine-items [aria-label="Edit when"], #routine-items [aria-label="Done editing when"]').closest('[data-tile]')`;
+					const setUp = `[...${card}.querySelectorAll('button')].find((b) => b.innerText === 'Set it up')`;
+					const alert = `${card}.querySelector('[role="alert"]')`;
+					expect(await page.run(`${alert} === null`)).toBe(true);
+					await page.run(`${card}.querySelector('[aria-label="Edit when"]').click()`);
+					const field = `${card}.querySelector('input')`;
 					await page.until(field);
 					await page.run(type(field, "soon"));
-					await page.until(`document.querySelector('#routine-items [role="alert"]')`);
+					await page.until(alert);
 					expect(await page.run(`${setUp}.disabled`)).toBe(true);
 					await page.run(type(field, "cron 30 9 * * 1-5"));
-					await page.until(`!document.querySelector('#routine-items [role="alert"]')`);
+					await page.until(`!${alert}`);
 					expect(await page.run(`${setUp}.disabled`)).toBe(false);
-					await page.run(`document.querySelector('#routine-items [aria-label="Done editing when"]').click()`);
+					await page.run(`${card}.querySelector('[aria-label="Done editing when"]').click()`);
 					await page.until(`!${field}`);
-					expect(await page.run(`document.getElementById('routine-items').innerText.includes('09:30')`)).toBe(true);
-					expect(await page.run(`document.getElementById('routine-items').innerText.includes('Edited by you')`)).toBe(
-						true,
-					);
+					expect(await page.run(`${card}.innerText.includes('09:30')`)).toBe(true);
+					expect(await page.run(`${card}.innerText.includes('Edited by you')`)).toBe(true);
 					expect(await page.run(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
 					if (shots !== undefined) {
 						await mkdir(shots, { recursive: true });
