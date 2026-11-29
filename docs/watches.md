@@ -15,9 +15,10 @@ Entry points: ../src/core/watches.ts (the file, the task, the looks), ../src/ser
 **The watch.** `agents/<agent>/watches/<name>.md` (or a shared `watches/<name>.md`) is a "before" file: the object (a link), the account, `until`,
 `wakes_a_day` and a body the agent gets at every wake. The `watch` tool writes one as a card ("Follow banda#142 until merged?"); Follow on an object's
 card and the panel's Add write the owner's own, accepted in the commit that stores them. The store holds the watch's
-task only: its reading, its health, its wakes. Its identity is its agent, connection, canonical object and resolved
-account (DESIGN.md "Watches"); the file's name is its connection, kind and that identity's hash, and its id
-(`<agent>/<name>`, a shared one's `<name>`) names it in the store, the API, its wakes and its card.
+task, its id and where its file is: its reading, its health, its wakes. Its identity is its agent, connection,
+canonical object and resolved account (DESIGN.md "Watches"); the file's name is its connection, kind and that
+identity's hash. Its id is minted in the store and says nothing of its file; its record holds the file's path, and
+nothing else joins the two. The id names it in the store, the API, its wakes and its card.
 
 **The task.** The first look happens before the watch is live and is its baseline; a failed first look makes no
 watch. Each look reads with the account's credentials in the daemon, diffs against the reading before and sorts the
@@ -53,6 +54,8 @@ returned to and merged, at desktop and phone width.
   agent, each card allowed alone; one channel for two agents and two accounts; a change written into an agent's folder
   by another (said to be nobody's ask); a shared watch and an agent's own on one object (each says it is followed
   twice)
+- [ ] Watch files stay an input anything in the box may write, and a file renamed or moved by hand is a new watch:
+  a move that keeps the id is later work
 - [ ] Watches lost before identities (one file written over another) are not restored: nothing records what they
   followed, and none is guessed from a label; the agent asks again, or the owner follows them again
 - [ ] A change written into another agent's folder is shown as nobody's ask and the owner's to allow, not refused:

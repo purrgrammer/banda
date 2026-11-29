@@ -48,11 +48,11 @@ export async function seed(home: string): Promise<void> {
 	await writeFile(join(home, "format"), `${FORMAT_FLOOR}\n`);
 }
 
-/** The build's own steps, the routines' one committing through `wrap`. */
+/** The build's own steps, the routines' one (from format 4) committing through `wrap`. */
 export const migrate = (home: string, hit: (point: FormatPoint) => void, wrap: (storage: Storage) => Storage) =>
 	migrateHome(home, {
 		migrations: MIGRATIONS.map((step, i) =>
-			i === MIGRATIONS.length - 1 ? { ...step, run: (at: string) => routinePaths(at, wrap) } : step,
+			i === 4 - FORMAT_FLOOR ? { ...step, run: (at: string) => routinePaths(at, wrap) } : step,
 		),
 		hit,
 	});

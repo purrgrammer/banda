@@ -1,9 +1,11 @@
 /**
- * Watches in full: the owner follows an object (`POST /api/watches`), allows or declines the box's change to one
- * (`POST /api/watches/:id/accept`, its id `<agent>/<name>` or a shared one's `<name>`, with the `sha` shown or null, `/decline`), changes what ends one, its wakes a day
- * and what matters (`/edit` with the `sha` shown; `until: null` is any end), pauses, resumes or removes one, and looks
- * now (`/check`), each in effect at once and answered with the control view. On start it finishes an owner's edit a restart cut
- * short, so the box holds what the store accepted.
+ * Watches in full: the owner follows an object (`POST /api/watches`, answered with the id the store minted for it),
+ * allows or declines the box's change to one (`POST /api/watches/:id/accept` with the `sha` shown or null,
+ * `/decline`), changes what ends one, its wakes a day and what matters (`/edit` with the `sha` shown; `until: null` is
+ * any end), pauses, resumes or removes one, and looks now (`/check`), each in effect at once and answered with the
+ * control view. A watch's id is the store's, an opaque string of one path segment, or two for one from before ids
+ * were minted; an action's body names it again (`id`), and a bare name without that is refused as an older app's
+ * (`requested`). On start it finishes an owner's edit a restart cut short, so the box holds what the store accepted.
  */
 
 import { Followed, MAX_WAKES_A_DAY, Watches } from "../../core/watches.ts";
@@ -17,11 +19,12 @@ import {
 	finishEdits,
 	pause,
 	remove,
+	requested,
 	watches as views,
 } from "../watches.ts";
 import type { AreaModule } from "./area.ts";
 
-/** A watch's action, by its id: `<agent>/<name>` for one in its agent's folder, `<name>` for a shared one. */
+/** A watch's action, by its id. */
 const PATH = /^\/watches\/((?:[a-z0-9-]+\/)?[a-z0-9-]+)\/(accept|decline|edit|pause|resume|remove|check)$/;
 const SHA = /^[0-9a-f]{64}$/;
 
@@ -57,7 +60,7 @@ export const watches: AreaModule = {
 					const ask = optional(body, "ask", 8000);
 					if (agent === undefined || object === undefined)
 						throw new BadRequest("a watch names its agent and the link it follows");
-					const name = await createWatch(
+					const { id, name } = await createWatch(
 						deps.harness,
 						deps.workspace,
 						reconcile,
@@ -72,13 +75,17 @@ export const watches: AreaModule = {
 						Date.now(),
 					);
 					deps.changed();
-					return { body: { name, ...(await answer()) } };
+					return { body: { id, name, ...(await answer()) } };
 				}
 				const match = PATH.exec(request.path);
 				if (match === null) return undefined;
 				if (request.method !== "POST") return { status: 405, body: { error: "method not allowed" } };
-				const [, name = "", action] = match;
+				const [, path = "", action] = match;
 				const body = await request.json();
+				if (body.id !== undefined && typeof body.id !== "string")
+					throw new BadRequest("id is the watch's id, as the path names it");
+				// which watch: the path's id, which the body names again
+				const id = requested(path, body.id);
 				const now = Date.now();
 				if (action === "accept") {
 					const { sha } = body;
@@ -89,7 +96,7 @@ export const watches: AreaModule = {
 						deps.workspace,
 						reconcile,
 						(harness, watch, ctx) => deps.core.lookWatch(harness, watch, ctx),
-						name,
+						id,
 						sha,
 						now,
 					);
@@ -111,7 +118,7 @@ export const watches: AreaModule = {
 						deps.harness,
 						deps.workspace,
 						reconcile,
-						name,
+						id,
 						{
 							...(until === undefined ? {} : { until: until as string | null }),
 							...(wakesADay === undefined ? {} : { wakesADay }),
@@ -120,15 +127,15 @@ export const watches: AreaModule = {
 						sha,
 						now,
 					);
-				} else if (action === "decline") await decline(deps.harness, deps.workspace, name);
-				else if (action === "remove") await remove(deps.harness, deps.workspace, reconcile, name, now);
+				} else if (action === "decline") await decline(deps.harness, deps.workspace, id);
+				else if (action === "remove") await remove(deps.harness, deps.workspace, reconcile, id, now);
 				else if (action === "pause" || action === "resume") {
-					const found = await pause(deps.harness, reconcile, name, action === "pause", now);
-					if (!found) throw new BadRequest(`there is no watch named ${name}`, 404);
+					const found = await pause(deps.harness, reconcile, id, action === "pause", now);
+					if (!found) throw new BadRequest(`there is no watch named ${id}`, 404);
 				} else {
 					const { key } = body;
 					if (typeof key !== "string") throw new BadRequest("key names the click");
-					const looked = await checkNow((watch, click) => deps.core.checkWatch(deps.harness, watch, click), name, key);
+					const looked = await checkNow((watch, click) => deps.core.checkWatch(deps.harness, watch, click), id, key);
 					deps.changed();
 					return { body: { looked, ...(await answer()) } };
 				}

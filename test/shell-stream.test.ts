@@ -186,7 +186,7 @@ describe("the shell stream", () => {
 		const harness = await openStore(home, { models: echoModels().models, registry });
 		// a doc not made yet has no watch: the docs the stream is to hear exist before it starts, as a home's do
 		await harness.commit(async (tx) => {
-			(await tx.doc(Watches)).watches["banda-141"] = { agent: "mara" };
+			(await tx.doc(Watches)).watches["banda-141"] = { path: "watches/banda-141.md", agent: "mara" };
 			(await tx.doc(Routines)).routines.evening = { path: "routines/evening.md", agent: "mara" };
 		}, context);
 		const events: ShellEvent[] = [];
@@ -210,7 +210,16 @@ describe("the shell stream", () => {
 							shown++;
 							const names = Object.keys((await harness.snapshot(Watches, context))?.watches ?? {});
 							return [
-								{ type: "watches", watches: names.map((name) => ({ id: name, name, agent: "mara", state: "active" })) },
+								{
+									type: "watches",
+									watches: names.map((name) => ({
+										id: name,
+										name,
+										path: `watches/${name}.md`,
+										agent: "mara",
+										state: "active",
+									})),
+								},
 							];
 						},
 					},
@@ -235,14 +244,14 @@ describe("the shell stream", () => {
 			expect(shown).toBe(1);
 			// the watches doc moves: the watches alone are read and written again, nothing else
 			await harness.commit(async (tx) => {
-				(await tx.doc(Watches)).watches["banda-142"] = { agent: "mara" };
+				(await tx.doc(Watches)).watches["banda-142"] = { path: "watches/banda-142.md", agent: "mara" };
 			}, context);
 			await until(() => of("watches").length === 2);
 			expect(of("watches")[1]).toEqual({
 				type: "watches",
 				watches: [
-					{ id: "banda-141", name: "banda-141", agent: "mara", state: "active" },
-					{ id: "banda-142", name: "banda-142", agent: "mara", state: "active" },
+					{ id: "banda-141", name: "banda-141", path: "watches/banda-141.md", agent: "mara", state: "active" },
+					{ id: "banda-142", name: "banda-142", path: "watches/banda-142.md", agent: "mara", state: "active" },
 				],
 			});
 			await new Promise((r) => setTimeout(r, 250));

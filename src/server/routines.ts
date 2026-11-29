@@ -58,6 +58,7 @@ import type {
 	RoutineView,
 } from "./api.ts";
 import { BadRequest } from "./http.ts";
+import { watchesRemoved } from "./watches.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
 
@@ -793,5 +794,6 @@ export async function control(
 		routinesRemoved: Object.fromEntries(
 			Object.entries(records).flatMap(([id, { path }]) => (removed[path] === undefined ? [] : [[id, removed[path]]])),
 		),
+		watchesRemoved: await watchesRemoved(harness, removed, ctx),
 	};
 }

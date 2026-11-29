@@ -256,8 +256,9 @@ export const WATCHES: readonly WatchRowView[] = [
 
 /** Mara's watch on #142 as the daemon sends it, which its detail opens on. */
 export const WATCH_VIEW: WatchView = {
-	id: "mara/banda-142",
+	id: "wq7mfx3k2pd",
 	name: "banda-142",
+	path: "agents/mara/watches/banda-142.md",
 	accepted: {
 		sha: "0".repeat(64),
 		watch: {
@@ -282,8 +283,9 @@ export const WATCH_VIEW: WatchView = {
 
 /** Mara's watch on a contact, which nothing ends: its detail says so and its editor has no end to pick. */
 export const WATCH_CONTACT_VIEW: WatchView = {
-	id: "mara/ana-garcia",
+	id: "wc4hzr8n6ty",
 	name: "ana-garcia",
+	path: "agents/mara/watches/ana-garcia.md",
 	accepted: {
 		sha: "1".repeat(64),
 		watch: {

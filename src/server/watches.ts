@@ -34,22 +34,23 @@ import {
 	Followed,
 	folderState,
 	followed,
+	identifyWatch,
 	type Looked,
 	MAX_WATCH_BYTES,
+	MINTED_WATCH,
 	parseWatch,
 	targetOf,
 	type Watch,
 	Watches,
 	type WatchRecord,
+	type WatchRef,
 	WatchRefused,
 	type WatchTarget,
 	watchAgent,
+	watchAt,
 	watchFolder,
 	watchFolders,
 	watchFor,
-	watchId,
-	watchName,
-	watchOfPath,
 	watchPath,
 	watchRef,
 	watchText,
@@ -70,8 +71,8 @@ const summary = (watch: Watch): WatchSummary => ({
 	ask: watch.ask,
 });
 
-const fileView = (id: string, sha: string, text: string): WatchFileView => {
-	const parsed = parseWatch(watchName(id), text);
+const fileView = (name: string, sha: string, text: string): WatchFileView => {
+	const parsed = parseWatch(name, text);
 	return { sha, ...("watch" in parsed ? { watch: summary(parsed.watch) } : { errors: parsed.errors }) };
 };
 
@@ -92,36 +93,58 @@ async function realFolder(workspace: Workspace, folder: string, ctx: Context): P
 }
 
 /**
- * Every watch file in the box, by id: the shared ones in `watches/`, and each agent's own in its folder,
- * `agents/<agent>/watches/`; each folder a real one, never one reached through a link.
+ * Every watch file in the box, by its watch's id: the shared ones in `watches/`, and each agent's own in its folder,
+ * `agents/<agent>/watches/`; each folder a real one, never one reached through a link. A file the store knows no watch
+ * for gets its record, and so its id, here, in one commit that checks and writes: this is the one reader of all the
+ * box's watch folders, so no file is named to anyone before the store holds its id, and two readers finding one file
+ * mint one.
  */
-async function watchFiles(workspace: Workspace, ctx: Context): Promise<{ files: Map<string, BoxFile> }> {
-	const files = new Map<string, BoxFile>(
-		(await realFolder(workspace, "watches", ctx))
-			? (await boxFiles(workspace, ctx, "watches", MAX_WATCH_BYTES)).files
-			: [],
-	);
-	if (!(await realFolder(workspace, "agents", ctx))) return { files };
-	const listed = await workspace.env().listDir(`${workspace.root}/agents`, ctx);
-	if (!listed.ok) {
-		if (listed.error.code === "not_found") return { files };
-		throw listed.error;
+async function watchFiles(harness: Harness, workspace: Workspace, ctx: Context): Promise<Map<string, BoxFile>> {
+	const found = new Map<string, BoxFile>();
+	if (await realFolder(workspace, "watches", ctx))
+		for (const [name, file] of (await boxFiles(workspace, ctx, "watches", MAX_WATCH_BYTES)).files)
+			found.set(watchPath({ name }), file);
+	for (const agent of await agentFolders(workspace, ctx)) {
+		const folder = watchFolder({ agent });
+		if (!(await realFolder(workspace, `agents/${agent}`, ctx)) || !(await realFolder(workspace, folder, ctx))) continue;
+		for (const [name, file] of (await boxFiles(workspace, ctx, folder, MAX_WATCH_BYTES)).files)
+			found.set(watchPath({ agent, name }), file);
 	}
-	for (const entry of listed.value) {
-		if (entry.kind !== "directory" || !AGENT_NAME.test(entry.name)) continue;
-		const folder = `agents/${entry.name}/watches`;
-		if (!(await realFolder(workspace, `agents/${entry.name}`, ctx)) || !(await realFolder(workspace, folder, ctx)))
-			continue;
-		const own = await boxFiles(workspace, ctx, folder, MAX_WATCH_BYTES);
-		for (const [name, file] of own.files) files.set(watchId({ agent: entry.name, name }), file);
-	}
-	return { files };
+	const paths = [...found.keys()];
+	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
+	const ids = paths.some((path) => watchAt(records, path) === undefined)
+		? await harness.commit(async (tx) => {
+				const { watches } = await tx.doc(Watches);
+				return paths.map((path) => identifyWatch(watches, path));
+			}, ctx)
+		: paths.map((path) => watchAt(records, path) as string);
+	return new Map(paths.map((path, i) => [ids[i] as string, found.get(path) as BoxFile]));
 }
 
-/** Watch `id`'s file in the box, read from its own folder alone; none while that folder is no real folder. */
-async function watchFile(workspace: Workspace, id: string, ctx: Context): Promise<BoxFile | undefined> {
-	for (const folder of watchFolders(id)) if (!(await realFolder(workspace, folder, ctx))) return undefined;
-	return (await boxFiles(workspace, ctx, watchFolder(id), MAX_WATCH_BYTES)).files.get(watchName(id));
+/** The agents' folders in the box, by agent; none while `agents` is no real folder. */
+async function agentFolders(workspace: Workspace, ctx: Context): Promise<string[]> {
+	if (!(await realFolder(workspace, "agents", ctx))) return [];
+	const listed = await workspace.env().listDir(`${workspace.root}/agents`, ctx);
+	if (!listed.ok) {
+		if (listed.error.code === "not_found") return [];
+		throw listed.error;
+	}
+	return listed.value.flatMap((entry) =>
+		entry.kind === "directory" && AGENT_NAME.test(entry.name) ? [entry.name] : [],
+	);
+}
+
+/** The file of the watch at `ref` in the box, read from its own folder alone; none while that is no real folder. */
+async function watchFile(workspace: Workspace, ref: WatchRef, ctx: Context): Promise<BoxFile | undefined> {
+	for (const folder of watchFolders(ref)) if (!(await realFolder(workspace, folder, ctx))) return undefined;
+	return (await boxFiles(workspace, ctx, watchFolder(ref), MAX_WATCH_BYTES)).files.get(ref.name);
+}
+
+/** Watch `id`'s record, as a request names it; refused, 404, when the store has no such watch. */
+async function known(harness: Harness, id: string, ctx: Context): Promise<WatchRecord> {
+	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
+	if (record === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+	return record;
 }
 
 /** The words that can end a watch on the kind `ref` names (`github:pull_request:…`), as its definition says. */
@@ -158,34 +181,36 @@ function offRead(
 
 /**
  * Every watch, accepted or only in the box, with the change the box holds and its state: each agent's own and the
- * shared ones, by id, a name shared by several being several watches.
+ * shared ones, by the id the store holds for each, a name shared by several being several watches.
  */
 export async function watches(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<WatchView[]> {
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
-	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
 	const readings = (await harness.snapshot(Followed, ctx))?.objects ?? {};
 	const offNow = (await harness.snapshot(Connected, ctx))?.off ?? {};
 	const now = Date.now();
-	let boxed: Map<string, { text: string } | { unreadable: string }> | undefined;
+	let boxed: Map<string, BoxFile> | undefined;
 	try {
-		boxed = (await watchFiles(workspace, ctx)).files;
+		boxed = await watchFiles(harness, workspace, ctx);
 	} catch {
 		// the box is down: what is in effect still shows
 	}
-	const ids = new Set([...Object.keys(accepted).flatMap((path) => watchOfPath(path) ?? []), ...(boxed?.keys() ?? [])]);
+	// read after the box: a file found there has its record by now
+	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
+	const ids = Object.keys(records).filter((id) => accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id));
 	// the live watches each agent follows each object with, as the store resolved them: two of one, and the owner is told
 	const following = new Map<string, string[]>();
 	for (const id of ids) {
-		const record = records[id];
-		if (accepted[watchPath(id)] === undefined || record?.key === undefined || record.done !== undefined) continue;
-		const at = JSON.stringify([watchAgent(id, record), record.key]);
+		const record = records[id] as WatchRecord;
+		if (accepted[record.path] === undefined || record.key === undefined || record.done !== undefined) continue;
+		const at = JSON.stringify([watchAgent(record), record.key]);
 		following.set(at, [...(following.get(at) ?? []), id]);
 	}
-	const views = [...ids].map((id): WatchView => {
-		const name = watchName(id);
-		const file = accepted[watchPath(id)];
+	const views = ids.map((id): WatchView => {
+		const record = records[id] as WatchRecord;
+		const place = watchRef(record);
+		const { name } = place;
+		const file = accepted[record.path];
 		const box = boxed?.get(id);
-		const record: WatchRecord = records[id] ?? {};
 		const change: WatchView["change"] =
 			boxed === undefined
 				? undefined
@@ -194,14 +219,14 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 						? undefined
 						: { kind: "removed" }
 					: "unreadable" in box
-						? { kind: file === undefined ? "added" : "changed", errors: [`${watchPath(id)}: ${box.unreadable}`] }
+						? { kind: file === undefined ? "added" : "changed", errors: [`${record.path}: ${box.unreadable}`] }
 						: shaOf(box.text) === file?.sha || shaOf(box.text) === record.edit?.base
 							? undefined
 							: {
 									kind: file === undefined ? "added" : "changed",
 									// its agent asked for it only when its own tool wrote exactly these bytes
 									...(record.asked?.includes(shaOf(box.text)) ? { asked: true as const } : {}),
-									...fileView(id, shaOf(box.text), box.text),
+									...fileView(name, shaOf(box.text), box.text),
 								};
 		// the reference its card is read by: as the record says, else from its reading's key (connection/account/rest)
 		const ref =
@@ -232,15 +257,16 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		const twins =
 			record.key === undefined
 				? []
-				: (following.get(JSON.stringify([watchAgent(id, record), record.key])) ?? []).filter((each) => each !== id);
+				: (following.get(JSON.stringify([watchAgent(record), record.key])) ?? []).filter((each) => each !== id);
 		const view = {
 			id,
 			name,
-			...(watchRef(id)?.agent === undefined ? { shared: true as const } : {}),
-			...(file === undefined ? {} : { accepted: fileView(id, file.sha, file.text) }),
+			path: record.path,
+			...(place.agent === undefined ? { shared: true as const } : {}),
+			...(file === undefined ? {} : { accepted: fileView(name, file.sha, file.text) }),
 			...(change === undefined ? {} : { change }),
 			...(twins.length === 0 || record.done !== undefined ? {} : { twins }),
-			agent: watchAgent(id, record),
+			agent: watchAgent(record),
 			...(object === undefined ? {} : { object }),
 			...(record.looked === undefined ? {} : { looked: record.looked }),
 			...(record.next === undefined || record.paused !== undefined || record.done !== undefined
@@ -283,21 +309,24 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		harness,
 		views.flatMap((view) => {
 			const box = boxed?.get(view.id);
-			const file = accepted[watchPath(view.id)];
+			const file = accepted[view.path];
 			return view.change?.kind === "changed" && box !== undefined && "text" in box && file !== undefined
-				? [{ id: view.id, agent: view.agent, from: file.text, to: box.text }]
+				? [{ id: view.id, name: view.name, agent: view.agent, from: file.text, to: box.text }]
 				: [];
 		}),
 		ctx,
 	);
-	return views
-		.map((view) => {
-			const retarget = moving.get(view.id);
-			return retarget === undefined || view.change === undefined || view.change.kind === "removed"
-				? view
-				: { ...view, change: { ...view.change, retarget } };
-		})
-		.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+	return (
+		views
+			.map((view) => {
+				const retarget = moving.get(view.id);
+				return retarget === undefined || view.change === undefined || view.change.kind === "removed"
+					? view
+					: { ...view, change: { ...view.change, retarget } };
+			})
+			// an id says nothing to order by: among watches of one name, by where their files are
+			.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
+	);
 }
 
 /**
@@ -307,93 +336,107 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
  */
 async function retargets(
 	harness: Harness,
-	changes: readonly { id: string; agent: string; from: string; to: string }[],
+	changes: readonly { id: string; name: string; agent: string; from: string; to: string }[],
 	ctx: Context,
 ): Promise<Map<string, { from: WatchTargetView; to: WatchTargetView }>> {
 	if (changes.length === 0) return new Map();
-	const shown = (target: WatchTarget | undefined, id: string, text: string): WatchTargetView => {
+	const shown = (target: WatchTarget | undefined, name: string, text: string): WatchTargetView => {
 		if (target !== undefined)
 			return {
 				name: target.name,
 				ref: target.ref,
 				...(target.account === undefined ? {} : { account: target.account }),
 			};
-		const parsed = parseWatch(watchName(id), text);
+		const parsed = parseWatch(name, text);
 		return "watch" in parsed
 			? { name: parsed.watch.object, ...(parsed.watch.account === undefined ? {} : { account: parsed.watch.account }) }
 			: { name: "a file that does not parse" };
 	};
 	return harness.commit(async (tx) => {
 		const out = new Map<string, { from: WatchTargetView; to: WatchTargetView }>();
-		for (const { id, agent, from, to } of changes) {
-			const before = await targetOf(tx, agent, watchName(id), from);
-			const after = await targetOf(tx, agent, watchName(id), to);
+		for (const { id, name, agent, from, to } of changes) {
+			const before = await targetOf(tx, agent, name, from);
+			const after = await targetOf(tx, agent, name, to);
 			if (before === undefined || after === undefined || before.key !== after.key)
-				out.set(id, { from: shown(before, id, from), to: shown(after, id, to) });
+				out.set(id, { from: shown(before, name, from), to: shown(after, name, to) });
 		}
 		return out;
 	}, ctx);
 }
 
-/** `id`, when it is a watch's id: `<agent>/<name>`, or a shared watch's `<name>`. */
-const identified = (id: string) => {
-	if (watchRef(id) === undefined) throw new BadRequest(`"${id}" is not a watch's id`);
-	return id;
-};
+/**
+ * The watch a request acts on: `id` as its path names it, and `named`, the id its body gives, which must agree. An id
+ * the store minted stands with or without the body's. One from before ids were minted is its place as it then was,
+ * and a bare name among those, with no id in the body, is also how an app built when a watch's id was its name alone
+ * asks (before agents had folders): it may mean the shared watch of that name or an agent's own, so it is refused and
+ * told to update, never resolved to whichever exists (DESIGN.md "Watches"). `<agent>/<name>` is a form that app never
+ * sent, so it stands on its own. This is the one place a watch id's shape is read.
+ */
+export function requested(id: string, named: unknown): string {
+	if (named !== undefined) {
+		if (named !== id) throw new BadRequest(`id names the watch as the path does, ${id}`);
+		return id;
+	}
+	if (MINTED_WATCH.test(id) || id.includes("/")) return id;
+	throw new BadRequest(
+		`this app names a watch by its name alone, ${id}, which may be a shared watch or an agent's own: update the app, then try again`,
+	);
+}
 
 /**
- * Allow the box's change to watch `name`, as the owner saw it: `sha` is the hash of the text shown, or null for a
+ * Allow the box's change to watch `id`, as the owner saw it: `sha` is the hash of the text shown, or null for a
  * removal. A file changed since is refused, as is one that does not parse. Its task follows at once.
  */
 export async function accept(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	look: (harness: Harness, name: string, ctx: Context) => Promise<Looked>,
-	name: string,
+	look: (harness: Harness, id: string, ctx: Context) => Promise<Looked>,
+	id: string,
 	sha: string | null,
 	now: number,
 	ctx: Context = context,
 ): Promise<void> {
-	const box = await watchFile(workspace, identified(name), ctx);
+	const { path } = await known(harness, id, ctx);
+	const ref = watchRef({ path });
+	const box = await watchFile(workspace, ref, ctx);
 	if (sha === null) {
-		if (box !== undefined) throw new BadRequest(`${watchPath(name)} is back in the box: look again`, 409);
+		if (box !== undefined) throw new BadRequest(`${path} is back in the box: look again`, 409);
 		await harness.commit(async (tx) => {
-			await unaccept(tx, watchPath(name), now);
-			await log(tx, { at: now, watch: name, what: "You removed it" });
+			await unaccept(tx, path, now);
+			await log(tx, { at: now, watch: id, what: "You removed it" });
 		}, ctx);
 	} else {
 		if (box === undefined || "unreadable" in box || shaOf(box.text) !== sha)
-			throw new BadRequest(`${watchPath(name)} changed since you saw it: look again`, 409);
-		const parsed = parseWatch(watchName(name), box.text);
+			throw new BadRequest(`${path} changed since you saw it: look again`, 409);
+		const parsed = parseWatch(ref.name, box.text);
 		if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
-		const known = await harness.commit(async (tx) => {
+		const before = await harness.commit(async (tx) => {
+			const record = (await tx.doc(Watches)).watches[id];
+			if (record === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
 			// a watch wakes the agent its folder names, or a shared one's: allowed only for one that is there to wake
-			const { watches } = await tx.doc(Watches);
 			// (archived first: an archived agent is accepted as no agent at all, which would say less)
-			const runsAs = watchAgent(name, watches[name] ?? {});
+			const runsAs = watchAgent(record);
 			if (await isArchived(tx, runsAs))
 				throw new BadRequest(`${await agentWords(tx, runsAs)} is archived: restore it first`, 409);
-			const owner = watchRef(name)?.agent;
+			const owner = ref.agent;
 			if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
 				throw new BadRequest(`${agentPath(owner)} is no agent: a watch in its folder has no one to wake`, 409);
 			const files = (await tx.doc(Accepted)).files;
-			const known = files[watchPath(name)] !== undefined;
-			files[watchPath(name)] = { sha, text: box.text, at: now };
-			watches[name] ??= {};
-			const record = watches[name] as WatchRecord;
+			const before = files[path] !== undefined;
+			files[path] = { sha, text: box.text, at: now };
 			record.allowed = [...(record.allowed ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
-			await log(tx, { at: now, watch: name, what: known ? "You allowed its change" : "You allowed it" });
-			return known;
+			await log(tx, { at: now, watch: id, what: before ? "You allowed its change" : "You allowed it" });
+			return before;
 		}, ctx);
 		// a new watch's first look comes before it is live, as when the owner follows: its baseline, whatever holds
 		// the task back (Pause all), and a first look that fails makes no watch
-		if (!known) {
-			const first = await look(harness, name, ctx);
+		if (!before) {
+			const first = await look(harness, id, ctx);
 			if (first.outcome === "failed" || first.outcome === "gone") {
 				await harness.commit(async (tx) => {
 					const files = (await tx.doc(Accepted)).files;
-					if (files[watchPath(name)]?.sha === sha) delete files[watchPath(name)];
+					if (files[path]?.sha === sha) delete files[path];
 				}, ctx);
 				throw new BadRequest(first.outcome === "failed" ? `it could not be read: ${first.why}` : "it is gone", 502);
 			}
@@ -402,61 +445,60 @@ export async function accept(
 	await reconcile(harness, ctx);
 }
 
-/** Decline the box's change to watch `name`: the accepted file is written back, or a new one removed. */
-export async function decline(harness: Harness, workspace: Workspace, name: string, ctx: Context = context) {
-	const file = (await harness.snapshot(Accepted, ctx))?.files[watchPath(identified(name))];
+/** Decline the box's change to watch `id`: the accepted file is written back, or a new one removed. */
+export async function decline(harness: Harness, workspace: Workspace, id: string, ctx: Context = context) {
+	const { path } = await known(harness, id, ctx);
+	const file = (await harness.snapshot(Accepted, ctx))?.files[path];
 	// never written or removed through a link: that file is some other folder's
-	for (const folder of watchFolders(name))
+	for (const folder of watchFolders(watchRef({ path })))
 		if (!(await realFolder(workspace, folder, ctx)))
 			throw new BadRequest(`${folder} is not a folder (a link, or a file): fix it in the workspace`, 409);
 	const env = workspace.env();
-	const path = `${workspace.root}/${watchPath(name)}`;
-	if (file !== undefined) return write(env, workspace, path, file.text, ctx);
-	const removed = await env.remove(path, { force: true }, ctx);
+	const at = `${workspace.root}/${path}`;
+	if (file !== undefined) return write(env, workspace, at, file.text, ctx);
+	const removed = await env.remove(at, { force: true }, ctx);
 	if (!removed.ok) throw removed.error;
 }
 
-/** Remove watch `name`, as the owner: its file goes from the box and the store, and it never looks again. */
+/** Remove watch `id`, as the owner: its file goes from the box and the store, and it never looks again. */
 export async function remove(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	now: number,
 	ctx: Context = context,
 ): Promise<void> {
-	identified(name);
+	const { path } = await known(harness, id, ctx);
 	// its box file goes, unless a folder on its way is a link: that file is some other folder's, never removed through it
 	let real = true;
-	for (const folder of watchFolders(name)) real &&= await realFolder(workspace, folder, ctx);
+	for (const folder of watchFolders(watchRef({ path }))) real &&= await realFolder(workspace, folder, ctx);
 	if (real) {
-		const removed = await workspace.env().remove(`${workspace.root}/${watchPath(name)}`, { force: true }, ctx);
+		const removed = await workspace.env().remove(`${workspace.root}/${path}`, { force: true }, ctx);
 		if (!removed.ok) throw removed.error;
 	}
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
-		if (files[watchPath(name)] === undefined) return;
-		delete files[watchPath(name)];
-		await log(tx, { at: now, watch: name, what: "You removed it" });
+		if (files[path] === undefined) return;
+		delete files[path];
+		await log(tx, { at: now, watch: id, what: "You removed it" });
 	}, ctx);
 	await reconcile(harness, ctx);
 }
 
-/** Pause watch `name` (or resume it), as the owner: in effect at once. Whether there is such a watch. */
+/** Pause watch `id` (or resume it), as the owner: in effect at once. Whether there is such a watch. */
 export async function pause(
 	harness: Harness,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	paused: boolean,
 	now: number,
 	ctx: Context = context,
 ): Promise<boolean> {
 	const found = await harness.commit(async (tx) => {
-		const watch = await acceptedWatch(tx, identified(name));
-		if (watch === undefined) return false;
-		const { watches } = await tx.doc(Watches);
-		watches[name] ??= {};
-		const record = watches[name] as WatchRecord;
+		const watch = await acceptedWatch(tx, id);
+		const record = (await tx.doc(Watches)).watches[id];
+		if (watch === undefined || record === undefined) return false;
 		if (paused) record.paused = "owner";
 		else if (record.paused !== undefined) {
 			delete record.paused;
@@ -466,7 +508,7 @@ export async function pause(
 			record.resumed = now;
 			record.wakes = [];
 		}
-		await log(tx, { at: now, watch: name, what: paused ? "You paused it" : "You resumed it" });
+		await log(tx, { at: now, watch: id, what: paused ? "You paused it" : "You resumed it" });
 		return true;
 	}, ctx);
 	if (found) await reconcile(harness, ctx);
@@ -480,8 +522,8 @@ export async function pause(
 export type WatchChange = { readonly until?: string | null; readonly wakesADay?: number; readonly ask?: string };
 
 /**
- * Change watch `name` as the owner: what ends it, its wakes a day and what matters; `sha` is the version in effect
- * they saw. Only the lines changed are rewritten, every other byte kept. It is the owner's edit, so it takes effect at
+ * Change watch `id` as the owner: what ends it, its wakes a day and what matters; `sha` is the version in effect they
+ * saw. Only the lines changed are rewritten, every other byte kept. It is the owner's edit, so it takes effect at
  * once: the store
  * accepts the new text and notes that the box still needs it, then the box gets it and the note goes, then the task
  * reads the new file. Refused when the version in effect is not the one shown, when `until` is none of the kind's
@@ -492,7 +534,7 @@ export async function changeWatch(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	change: WatchChange,
 	sha: string,
 	now: number,
@@ -500,25 +542,28 @@ export async function changeWatch(
 ): Promise<void> {
 	if (change.ask !== undefined && (change.ask.trim() === "" || change.ask.length > 8000))
 		throw new BadRequest("say what matters in a few lines");
-	const file = (await harness.snapshot(Accepted, ctx))?.files[watchPath(identified(name))];
-	if (file === undefined) throw new BadRequest(`there is no watch named ${name}`, 404);
+	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
+	const file = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path];
+	if (record === undefined || file === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+	const { path } = record;
+	const ref = watchRef(record);
 	if (file.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
-	const box = await watchFile(workspace, name, ctx);
+	const box = await watchFile(workspace, ref, ctx);
 	if (box !== undefined && "unreadable" in box)
 		throw new BadRequest("it has a change waiting for you to allow it: answer that first", 409);
-	const pending = (await harness.snapshot(Watches, ctx))?.watches[name]?.edit;
+	const pending = record.edit;
 	// the box holds what is in effect, or what was before an edit of the owner's it does not hold yet
 	const base = box === undefined ? null : shaOf(box.text);
 	if (base !== sha && !(pending?.sha === sha && pending.base === base))
 		throw new BadRequest("it has a change waiting for you to allow it: answer that first", 409);
 	// its folders are looked at before the commit that would keep the edit: a refusal keeps nothing
-	const state = await folderState(workspace.env(), workspace.root, name, ctx);
+	const state = await folderState(workspace.env(), workspace.root, ref, ctx);
 	if (typeof state === "object") throw new BadRequest(`${state.trouble}: fix it in the workspace`, 409);
 	let text: string | undefined = file.text;
 	if (change.until !== undefined) text = withUntil(text, change.until);
 	if (change.wakesADay !== undefined && text !== undefined) text = withWakesADay(text, change.wakesADay);
 	if (change.ask !== undefined && text !== undefined) text = withAsk(text, change.ask);
-	const parsed = text === undefined ? undefined : parseWatch(watchName(name), text);
+	const parsed = text === undefined ? undefined : parseWatch(ref.name, text);
 	if (text === undefined || parsed === undefined || "errors" in parsed)
 		throw new BadRequest(
 			parsed !== undefined && "errors" in parsed ? parsed.errors.join("; ") : "it has no frontmatter",
@@ -529,7 +574,7 @@ export async function changeWatch(
 	const until = change.until;
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
-		if (files[watchPath(name)]?.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
+		if (files[path]?.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
 		if (typeof until === "string") {
 			const found = await followed(tx, parsed.watch.object);
 			const ends = found === undefined ? [] : Object.keys(found.kind.follow.ends);
@@ -542,41 +587,42 @@ export async function changeWatch(
 							: `until is one of ${ends.join(", ")}`,
 				);
 		}
-		files[watchPath(name)] = { sha: changed, text: edited, at: now };
-		const { watches } = await tx.doc(Watches);
-		watches[name] ??= {};
-		(watches[name] as WatchRecord).edit = { sha: changed, base };
-		await log(tx, { at: now, watch: name, what: "You changed it" });
+		files[path] = { sha: changed, text: edited, at: now };
+		const kept = (await tx.doc(Watches)).watches[id];
+		if (kept === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+		kept.edit = { sha: changed, base };
+		await log(tx, { at: now, watch: id, what: "You changed it" });
 	}, ctx);
-	await finishEdit(harness, workspace, name, ctx);
+	await finishEdit(harness, workspace, id, ctx);
 	await reconcile(harness, ctx);
 }
 
 /**
- * Write an owner's edit of watch `name` into the box, if one waits: the box gets the accepted text unless it changed
- * to something else since (then that is a change of the box's own, which waits to be allowed), and the note goes.
+ * Write an owner's edit of watch `id` into the box, if one waits: the box gets the accepted text unless it changed to
+ * something else since (then that is a change of the box's own, which waits to be allowed), and the note goes.
  */
-async function finishEdit(harness: Harness, workspace: Workspace, name: string, ctx: Context): Promise<void> {
-	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
-	const edit = records[name]?.edit;
-	if (edit === undefined) return;
-	const file = (await harness.snapshot(Accepted, ctx))?.files[watchPath(name)];
-	const box = await watchFile(workspace, name, ctx);
+async function finishEdit(harness: Harness, workspace: Workspace, id: string, ctx: Context): Promise<void> {
+	const found = (await harness.snapshot(Watches, ctx))?.watches[id];
+	const edit = found?.edit;
+	if (found === undefined || edit === undefined) return;
+	const ref = watchRef(found);
+	const file = (await harness.snapshot(Accepted, ctx))?.files[found.path];
+	const box = await watchFile(workspace, ref, ctx);
 	const text = box === undefined ? undefined : "unreadable" in box ? null : box.text;
 	const held =
 		edit.base === null ? text === undefined : text !== undefined && text !== null && shaOf(text) === edit.base;
 	if (file?.sha === edit.sha && held) {
 		if (edit.base === null) {
-			const made = await workspace.env().createDir(`${workspace.root}/${watchFolder(name)}`, { recursive: true }, ctx);
+			const made = await workspace.env().createDir(`${workspace.root}/${watchFolder(ref)}`, { recursive: true }, ctx);
 			if (!made.ok) throw made.error;
 		}
-		for (const folder of watchFolders(name))
+		for (const folder of watchFolders(ref))
 			if (!(await realFolder(workspace, folder, ctx)))
 				throw new Error(`${folder} is not a folder: the box keeps no copy`);
-		await write(workspace.env(), workspace, `${workspace.root}/${watchPath(name)}`, file.text, ctx);
+		await write(workspace.env(), workspace, `${workspace.root}/${found.path}`, file.text, ctx);
 	}
 	await harness.commit(async (tx) => {
-		const record = (await tx.doc(Watches)).watches[name];
+		const record = (await tx.doc(Watches)).watches[id];
 		if (record?.edit?.sha === edit.sha) delete record.edit;
 	}, ctx);
 }
@@ -584,8 +630,8 @@ async function finishEdit(harness: Harness, workspace: Workspace, name: string, 
 /** Finish every owner's edit the box does not hold yet: on start, after a restart cut one short. */
 export async function finishEdits(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<void> {
 	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
-	for (const [name, record] of Object.entries(records))
-		if (record.edit !== undefined && watchRef(name) !== undefined) await finishEdit(harness, workspace, name, ctx);
+	for (const [id, record] of Object.entries(records))
+		if (record.edit !== undefined) await finishEdit(harness, workspace, id, ctx);
 }
 
 /** What the owner follows from an object's card or the panel: whose watch, what, as whom, until what, and what matters. */
@@ -600,17 +646,17 @@ export type NewWatch = {
 /**
  * Follow an object as the owner, from its card or the panel: a file the daemon writes as the owner's own, in effect at
  * once, for agent `agent`, whose chat it wakes. The first look comes before the watch is live: it is the baseline,
- * and a first look that fails makes no watch, the refusal saying why. Its name.
+ * and a first look that fails makes no watch, the refusal saying why. Its id, which that commit mints, and its name.
  */
 export async function createWatch(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	look: (harness: Harness, name: string, ctx: Context) => Promise<Looked>,
+	look: (harness: Harness, id: string, ctx: Context) => Promise<Looked>,
 	made: NewWatch,
 	now: number,
 	ctx: Context = context,
-): Promise<string> {
+): Promise<{ readonly id: string; readonly name: string }> {
 	const object = made.object.trim();
 	if (object === "" || object.length > 500) throw new BadRequest("give the link of what to follow");
 	const ask =
@@ -618,17 +664,16 @@ export async function createWatch(
 	if (ask.length > 8000) throw new BadRequest("say what matters in a few lines");
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	if (!activeAgents(accepted).includes(made.agent)) throw new BadRequest(`there is no agent named ${made.agent}`, 404);
-	const boxed = (await watchFiles(workspace, ctx)).files;
 	// the agent's and the shared files as the tool reads them: what cannot be read as a watch is still there
 	const texts = await boxWatchTexts(workspace.env(), workspace.root, made.agent, ctx).catch((error: unknown) => {
 		throw new BadRequest(error instanceof Error ? error.message.replace(/^Not written: /, "") : String(error), 409);
 	});
 	// the folders it may be kept in, looked at before the commit that would keep it: a refusal keeps nothing
 	const folders = {
-		own: await folderState(workspace.env(), workspace.root, watchId({ agent: made.agent, name: "x" }), ctx),
-		shared: await folderState(workspace.env(), workspace.root, "x", ctx),
+		own: await folderState(workspace.env(), workspace.root, { agent: made.agent }, ctx),
+		shared: await folderState(workspace.env(), workspace.root, {}, ctx),
 	};
-	const { name, text, sha, before, earlier } = await harness.commit(async (tx) => {
+	const { id, name, path, sha, before, earlier } = await harness.commit(async (tx) => {
 		if (await isArchived(tx, made.agent))
 			throw new BadRequest(`${await agentWords(tx, made.agent)} is archived: restore it first`, 409);
 		const found = await followed(tx, object);
@@ -648,74 +693,87 @@ export async function createWatch(
 		if ("taken" in chosen)
 			throw new BadRequest(
 				chosen.unreadable === true
-					? `${watchPath(chosen.taken)} holds something that cannot be read as a watch: it is not replaced`
-					: `${watchPath(chosen.taken)} holds a watch on something else: it is not replaced`,
+					? `${chosen.taken} holds something that cannot be read as a watch: it is not replaced`
+					: `${chosen.taken} holds a watch on something else: it is not replaced`,
 				409,
 			);
-		const name = chosen.id;
-		const state = watchRef(name)?.agent === undefined ? folders.shared : folders.own;
+		const { path } = chosen;
+		const ref = watchRef({ path });
+		const state = ref.agent === undefined ? folders.shared : folders.own;
 		if (typeof state === "object") throw new BadRequest(`${state.trouble}: fix it in the workspace`, 409);
 		// one agent follows an object as one account once while that watch lives: following it again starts afresh once
 		// it ended
 		if (chosen.as === "live")
-			throw new BadRequest(`${await agentWords(tx, made.agent)} already follows it (${watchPath(name)})`, 409);
+			throw new BadRequest(`${await agentWords(tx, made.agent)} already follows it (${path})`, 409);
 		const files = (await tx.doc(Accepted)).files;
 		// a change of that identity waiting in the box is the agent's ask, never written over unseen
-		const box = boxed.get(name);
+		const box = texts.get(path);
 		// copies: the commit that puts them back, should the first look fail, is another
-		const held = files[watchPath(name)];
+		const held = files[path];
 		const before = held === undefined ? undefined : { ...held };
-		if (chosen.as === "waiting" || (box !== undefined && ("unreadable" in box || shaOf(box.text) !== before?.sha)))
-			throw new BadRequest(`${watchPath(name)} waits for you to allow or decline it: answer that first`, 409);
+		if (chosen.as === "waiting" || (box !== undefined && (box === null || shaOf(box) !== before?.sha)))
+			throw new BadRequest(`${path} waits for you to allow or decline it: answer that first`, 409);
 		const text = watchText({
 			object,
 			...(picked.id === undefined ? {} : { account: picked.id }),
 			...(made.until === undefined ? {} : { until: made.until }),
 			ask,
 		});
-		const parsed = parseWatch(watchName(name), text);
+		const parsed = parseWatch(ref.name, text);
 		if ("errors" in parsed) throw new BadRequest(parsed.errors.join("; "));
 		const sha = shaOf(text);
-		// following again what it followed until it ended starts that watch afresh: a new record, the box's file replaced
-		const earlier =
-			watches[name] === undefined ? undefined : (JSON.parse(JSON.stringify(watches[name])) as WatchRecord);
-		files[watchPath(name)] = { sha, text, at: now };
-		watches[name] = { agent: made.agent, edit: { sha, base: before?.sha ?? null }, since: now, sha };
-		await log(tx, { at: now, watch: name, what: "You made it" });
-		return { name, text, sha, before, earlier };
+		// following again what it followed until it ended starts that watch afresh: a new record under the id it had,
+		// the box's file replaced
+		const was = watchAt(watches, path);
+		const earlier = was === undefined ? undefined : (JSON.parse(JSON.stringify(watches[was])) as WatchRecord);
+		const id = identifyWatch(watches, path);
+		files[path] = { sha, text, at: now };
+		watches[id] = { path, agent: made.agent, edit: { sha, base: before?.sha ?? null }, since: now, sha };
+		await log(tx, { at: now, watch: id, what: "You made it" });
+		return { id, name: ref.name, path, sha, before, earlier };
 	}, ctx);
 	// the first look, before the watch is live: its baseline
-	const first = await look(harness, name, ctx);
+	const first = await look(harness, id, ctx);
 	if (first.outcome === "failed" || first.outcome === "gone") {
-		// no watch: what was there before stays as it was
+		// no watch: what was there before stays as it was, and the id stays its file's
 		await harness.commit(async (tx) => {
 			const files = (await tx.doc(Accepted)).files;
-			if (files[watchPath(name)]?.sha !== sha) return;
+			if (files[path]?.sha !== sha) return;
 			const { watches } = await tx.doc(Watches);
-			if (before === undefined) delete files[watchPath(name)];
-			else files[watchPath(name)] = before;
-			if (earlier === undefined) delete watches[name];
-			else watches[name] = earlier;
+			if (before === undefined) delete files[path];
+			else files[path] = before;
+			watches[id] = earlier ?? { path };
 		}, ctx);
 		throw new BadRequest(first.outcome === "failed" ? `it could not be read: ${first.why}` : "it is gone", 502);
 	}
-	void text;
-	await finishEdit(harness, workspace, name, ctx);
+	await finishEdit(harness, workspace, id, ctx);
 	await reconcile(harness, ctx);
-	return name;
+	return { id, name };
 }
 
-/** Look now at watch `name`'s object, as the owner; once per click `key`. */
+/** Look now at watch `id`'s object, as the owner; once per click `key`. */
 export async function checkNow(
-	check: (name: string, key: string) => Promise<Looked | { readonly outcome: "already" }>,
-	name: string,
+	check: (id: string, key: string) => Promise<Looked | { readonly outcome: "already" }>,
+	id: string,
 	key: string,
 ): Promise<Looked | { readonly outcome: "already" }> {
 	if (!/^[A-Za-z0-9-]{1,64}$/.test(key)) throw new BadRequest("key names the click: letters, digits and dashes");
 	try {
-		return await check(identified(name), key);
+		return await check(id, key);
 	} catch (error) {
 		if (error instanceof WatchRefused) throw new BadRequest(error.message, error.status);
 		throw error;
 	}
+}
+
+/** The watches the owner took out of effect after accepting them, by id: when, as `removed` says of their files. */
+export async function watchesRemoved(
+	harness: Harness,
+	removed: { readonly [path: string]: number },
+	ctx: Context = context,
+): Promise<{ [id: string]: number }> {
+	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
+	return Object.fromEntries(
+		Object.entries(records).flatMap(([id, { path }]) => (removed[path] === undefined ? [] : [[id, removed[path]]])),
+	);
 }

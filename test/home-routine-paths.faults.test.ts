@@ -6,6 +6,7 @@
  */
 import fc from "fast-check";
 import { expect, it } from "vitest";
+import { MIGRATIONS } from "../src/core/format.ts";
 import type { Fault } from "./fault/faults.ts";
 import { FORMAT_POINTS } from "./fault/format-scenario.ts";
 import { pool, runWorker } from "./fault/kill.ts";
@@ -15,7 +16,7 @@ import { pbtFaultRuns } from "./pbt.ts";
 
 const WORKER = "test/fault/routine-paths-worker.ts";
 /** The build's steps from the floor: the runner marks and returns from each. */
-const STEPS = 2;
+const STEPS = MIGRATIONS.length;
 const points = [...FORMAT_POINTS, "commit:before", "commit:after"] as const;
 
 const run = async (schedules: Fault[][]) => {

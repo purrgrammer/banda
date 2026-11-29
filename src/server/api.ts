@@ -713,22 +713,27 @@ export type WatchFileView = {
  */
 export type WatchState = "allow" | "active" | "paused" | "failing" | "done";
 
-/**
- * A watch (DESIGN.md "Watches"): the version in effect, the change the box holds (allowed with `POST
- * /api/watches/:name/accept` and the `sha` shown, or null for a removal), what it follows as the store resolved it,
- * and how it stands. `POST /api/watches/:name/check` looks now; `/pause`, `/resume` and `/remove` as routines.
- */
 /** What a watch file follows, to show: the object in words, its card's reference when known, and the account. */
 export type WatchTargetView = { readonly name: string; readonly ref?: string; readonly account?: string };
 
+/**
+ * A watch (DESIGN.md "Watches"): the version in effect, the change the box holds (allowed with `POST
+ * /api/watches/:id/accept` and the `sha` shown, or null for a removal), what it follows as the store resolved it,
+ * and how it stands. `POST /api/watches/:id/check` looks now; `/pause`, `/resume` and `/remove` as routines.
+ */
 export type WatchView = {
 	/**
-	 * Which watch: `<agent>/<name>` for one in its agent's folder (`agents/<agent>/watches/<name>.md`), `<name>` for a
-	 * shared one (`watches/<name>.md`). Every action on it, its wakes and its history name it by this.
+	 * Which watch: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
+	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
+	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, its wakes and its history name
+	 * it by this, never by its name alone; an action's body carries it again as `id`, which must agree with the path's.
+	 * A bare name in the path with no `id` in the body is an older app's, refused, 400, rather than guessed at.
 	 */
 	readonly id: string;
 	/** Its file's name, which two agents' watches, or an agent's and a shared one, may share. */
 	readonly name: string;
+	/** Its file, relative to the workspace, as the store records it: what the owner opens to read or edit it by hand. */
+	readonly path: string;
 	/** It is in the shared `watches/`, in no agent's folder; it runs as `agent` all the same. */
 	readonly shared?: true;
 	readonly accepted?: WatchFileView;
@@ -828,6 +833,8 @@ export type ControlView = {
 	readonly removed?: { readonly [path: string]: number };
 	/** Of those, the routines, by id (`RoutineView.id`): when. One removed is in `routines` no more, so it is said here. */
 	readonly routinesRemoved?: { readonly [id: string]: number };
+	/** Of those, the watches, by id (`WatchView.id`): when. One removed is in the watches no more, so it is said here. */
+	readonly watchesRemoved?: { readonly [id: string]: number };
 };
 
 /**

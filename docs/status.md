@@ -78,6 +78,12 @@ one, a file found in the box) gets an id that says nothing of its file. The ordi
 sweep waits for CI, and the walk through the app at desktop and phone width against a daemon, a home upgraded from
 format 4 among them, is open, as is an older released app against this daemon.
 
+Watch ids are minted the same way: a home of format 5 comes to format 6 with every watch under the id it had, its
+record now saying where its file is, and a watch the store first learns of (a `watch` call, the owner following an
+object, a file found in the box) gets an id that says nothing of its file. The ordinary suites cover it and the
+step's fault sweep ran once locally; the walk through the app against a daemon, a home upgraded from format 5 among
+them, is open, as is an older released app against this daemon.
+
 ## Updating status
 
 Keep only current state here: the active slice, remaining gates, owner review and next action. Work descriptions

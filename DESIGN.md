@@ -733,13 +733,12 @@ or not the model remembers it.
   accepts: "Follow banda#142 until merged?") or by the owner from an object's card or the panel, in effect at once;
   the accepted file is what runs. The file names the object (a link the connection recognises), the account it looks
   with and what ends it; its body says what matters and what to do about it, words the agent gets at every wake. The
-  store holds only the watch's task: its reading, its health and its wakes.
+  store holds the watch's id, where its file is, and its task: its reading, its health and its wakes.
 - **A watch is what it follows, never what it is called.** Its identity is its agent, the connection, the object as
   that connection canonically names it (a link, an id and the canonical words for one object are one) and the account
   it looks with, resolved (named or the agent's one, by the service's id for it, never a credential). Its file's name is
   its connection and kind and a hash of that identity, nothing a label or card says, so the same object again is the
-  same file, changed, and any other is another, however alike or changed their words; its id, `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the
-  store, its task, its wakes, its cursor, its card, the API and its history. One agent's watch on an object as one
+  same file, changed, and any other is another, however alike or changed their words. One agent's watch on an object as one
   account is found among its files in effect and waiting by what each actually follows, never by its name, a shared one
   included, so asking again never makes a second; a file that follows something else is never written over, by the
   tool or the owner's follow, whatever its name; a
@@ -751,6 +750,16 @@ or not the model remembers it.
   whom it wakes, own or shared, and answers only the bytes it showed. A folder that names no active agent wakes
   nobody: allowing a watch there is refused. A watch's folders are folders, never links: a linked one is read as
   nothing and written through by no tool. Two live watches of one agent on one object as one account each say so.
+- **A watch's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  watch (a `watch` call, the owner following an object, a file found in the box), and its record alone joins it to a
+  file. The id names the watch everywhere: the store, its task, its wakes, its cursor, its card, the API, its history.
+  It is opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app,
+  so where watch files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
+  shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no watch for is a new
+  watch; one removed and written again at its path is the watch it was. Nothing resolves a bare name to whichever
+  watch exists: an action names its watch by id in its path, a body that names it again must agree, and a bare name
+  the body does not repeat is an older app's, refused with what to do. An action on a watch the store does not know
+  is an error, never a quiet success.
 - **A connection says how each kind of object is followed**, in that kind's entry beside the read that fetches it,
   the fields its card shows and the writes that act on it, as data, never code: the further reads a following needs
   (only tools listed under `reads`), how each list in the reading is keyed (comments by id; check runs by name, since
