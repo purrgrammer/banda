@@ -1,9 +1,9 @@
 /**
- * A page's own tools in a real Chromium (WebMCP, prototype), opt-in: `BANDA_WEBMCP_CHROME=<path to a Chrome or
- * Chromium binary>` runs it, otherwise it is skipped. The browser is banda's own (`openBrowser`, DevTools on its pipe),
- * started with a throwaway HOME, TMPDIR and profile, against a page served on loopback that registers tools with
- * `document.modelContext.registerTool`: one answers, one posts (held as any write, then let go), one is swapped under
- * its name by another. It never opens anything but that page.
+ * A page's own tools in a real Chromium (DESIGN.md "The browser"): banda's own browser (`openBrowser`, DevTools on its
+ * pipe, WebMCP on) in the Chrome the browser tests use, with a throwaway HOME, TMPDIR and profile, against a page
+ * served on loopback that registers tools with `document.modelContext.registerTool`: one answers, one posts (held as
+ * any write, then let go), one is swapped under its name by another; a navigation takes them all. It never opens
+ * anything but that page. And the two tools, in the browser's toolset as the app shows it, at phone and desktop width.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Browser, openBrowser, type PageToolHooks } from "../src/box/browser.ts";
-
-const CHROME = process.env.BANDA_WEBMCP_CHROME;
+import { type WebServer, webServer } from "./helpers.ts";
+import { CHROME, hasChrome, withPage } from "./smoke/chrome.ts";
 
 const PAGE = `<!doctype html><title>tools</title><body><p>tools</p><script>
 const mc = document.modelContext;
@@ -23,7 +23,7 @@ mc.registerTool({ name: "swap", description: "v1", inputSchema: { type: "object"
 mc.registerTool({ name: "reswap", description: "Swaps swap.", inputSchema: { type: "object" }, execute: async () => { first.abort(); mc.registerTool({ name: "swap", description: "v2", inputSchema: { type: "object" }, execute: async () => "v2" }); return "swapped"; } });
 </script></body>`;
 
-describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", () => {
+describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 	let server: Server;
 	let origin = "";
 	let home = "";
@@ -62,7 +62,7 @@ describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", 
 					`HOME=${home}`,
 					`TMPDIR=${home}`,
 					"PATH=/usr/bin:/bin",
-					CHROME ?? "",
+					CHROME,
 					"--headless=new",
 					"--remote-debugging-pipe",
 					`--user-data-dir=${join(home, "profile")}`,
@@ -82,8 +82,7 @@ describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", 
 			ensure: async () => {},
 			tell: async () => {},
 			log: () => {},
-			// this Chrome's DevTools may have no toolId: by name, as the owner may allow
-			webmcp: { byName: true },
+			webmcp: true,
 			settleMs: 2_000,
 		});
 	});
@@ -139,4 +138,27 @@ describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", 
 		await browser.act(1, { type: "navigate", url: `${origin}/` });
 		expect(await browser.pageTools(1)).toContain("This page offers 4 tools of its own");
 	});
+});
+
+describe.skipIf(!hasChrome())("the page's tools in the browser's toolset", () => {
+	let web: WebServer;
+	beforeAll(async () => {
+		web = await webServer();
+	});
+	afterAll(async () => {
+		await web?.close();
+	});
+	for (const width of [390, 1440])
+		it(`are listed with the browser's other tools, in words, at ${width}px`, async () => {
+			await withPage(`${web.origin}/#/specimen/toolsets`, { width, height: 900 }, async (page) => {
+				const trigger = `[...document.querySelectorAll('button[aria-expanded]')].find(el => el.textContent.includes('Browser'))`;
+				await page.until(trigger, 20_000);
+				if ((await page.run(`${trigger}.getAttribute('aria-expanded')`)) !== "true") await page.click(trigger);
+				await page.until(`document.body.innerText.includes('Use a tool of the page')`, 10_000);
+				expect(await page.run(`document.body.innerText.includes('List the page’s tools')`)).toBe(true);
+				// its developer's names stay out of the words
+				expect(await page.run(`document.body.innerText.includes('browser_call_page_tool')`)).toBe(false);
+				expect(await page.run(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
+			});
+		});
 });
