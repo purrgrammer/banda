@@ -122,7 +122,7 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 		hold: async () => ({ running: true, preparing: false, chat: 1, control: "agent" }),
 		input: async () => {},
 		forget: async () => {},
-		pageTools: async () => 'This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "p1t1"}]\n</page-tools>',
+		pageTools: async () => 'This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "pn0x1t1"}]\n</page-tools>',
 		callPageTool: async (_chat, handle, _input, hooks) => {
 			await hooks.started();
 			invoked.push(handle);
@@ -177,6 +177,7 @@ async function setup(
 					name: "banda.browser",
 					tools: browserTools({
 						browser: async () => page.browser,
+						pageTools: true,
 						egress: {
 							retain: async () => ({ ids: [], notSent: {} }),
 							take: async (chat): Promise<Taken> => {
@@ -258,10 +259,10 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		try {
 			const run = await s.say([
 				["browser_page_tools", {}],
-				["browser_call_page_tool", { tool: "p1t1", input: { a: 1 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 1 } }],
 			]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
-			expect(s.page.invoked).toEqual(["p1t1"]);
+			expect(s.page.invoked).toEqual(["pn0x1t1"]);
 			const said = await s.results(run.chat);
 			expect(said[0]).toContain("<page-tools>");
 			expect(said[1]).toContain("The page's tool answered.");
@@ -276,8 +277,9 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 			ask: async () => undefined,
 			keep: async () => {},
 			giveBack: async () => {},
+			pageTools: true,
 		}).find((one) => one.name === "browser_call_page_tool");
-		const memos = new Map<string, unknown>([["page-tool", { tool: "p1t1", at: 1 }]]);
+		const memos = new Map<string, unknown>([["page-tool", { tool: "pn0x1t1", at: 1 }]]);
 		const api = {
 			conversationId: "1",
 			taskId: "t1",
@@ -288,9 +290,44 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 				return memos.get(name);
 			},
 		};
-		const result = await tool?.execute({ tool: "p1t1", input: {} } as never, api as never, context as never);
+		const result = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
 		expect(JSON.stringify(result)).toContain("it was not called again");
 		expect(page.invoked).toEqual([]);
+	});
+
+	it("two calls in one turn each have a memo of their own: both reach the page, once each", async () => {
+		const s = await setup();
+		try {
+			const run = await s.say([
+				["browser_page_tools", {}],
+				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 1 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 2 } }],
+			]);
+			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
+			expect(s.page.invoked).toEqual(["pn0x1t1", "pn0x1t1"]);
+			const said = await s.results(run.chat);
+			expect(said[1]).toContain("The page's tool answered.");
+			expect(said[2]).toContain("The page's tool answered.");
+			expect(said.join("\n")).not.toContain("it was not called again");
+		} finally {
+			await s.close();
+		}
+	});
+
+	it("no agent sees the page's tools unless the daemon offers them", () => {
+		const names = (pageTools?: boolean) =>
+			browserTools({
+				browser: async () => scriptedBrowser({}).browser,
+				effect: ((tool: { name: string }) => ({ name: tool.name })) as never,
+				ask: async () => undefined,
+				keep: async () => {},
+				giveBack: async () => {},
+				...(pageTools === undefined ? {} : { pageTools }),
+			}).map((one) => one.name);
+		expect(names()).not.toContain("browser_page_tools");
+		expect(names()).not.toContain("browser_call_page_tool");
+		expect(names(false)).not.toContain("browser_call_page_tool");
+		expect(names(true)).toEqual(expect.arrayContaining(["browser_page_tools", "browser_call_page_tool"]));
 	});
 });
 

@@ -7,7 +7,7 @@
  * (`readOnly`, `consequential`) is the page's claim and grants nothing: calling a tool is an action like a click, and
  * every write its JavaScript makes is held by the browser's request interception as any other.
  *
- * A handle (`p<g>t<n>`) names one registration of one tool in one frame of one document, as listed: it binds the
+ * A handle (`p<boot>x<g>t<n>`: the browser process's nonce, the list, the tool) names one registration of one tool in one frame of one document, as listed: it binds the
  * registration (`seq`, minted for each one the browser reports), the frame, the frame's origin then and a digest of
  * what the page said of the tool. Any change to those and the handle is refused, nothing sent.
  *
@@ -302,7 +302,7 @@ export type Handle = {
 	readonly refused?: string;
 };
 
-export type Listing = { readonly generation: number; readonly handles: ReadonlyMap<string, Handle> };
+export type Listing = { readonly generation: string; readonly handles: ReadonlyMap<string, Handle> };
 
 /** Whether the tab hears the page's tools: off (not asked for), unsupported (not in its protocol), or on. */
 export type PageToolSupport = "off" | "unsupported" | "on";
@@ -343,7 +343,7 @@ export function listPageTools({
 	readonly frames: (frameId: string) => string | undefined;
 	readonly top: string;
 	readonly navigation: number;
-	readonly generation: number;
+	readonly generation: string;
 	readonly byName: boolean;
 	readonly keys: Map<string, string>;
 }): { readonly text: string; readonly listing: Listing } {
@@ -393,9 +393,9 @@ export function listPageTools({
 }
 
 /** Parse a handle: its generation, or undefined when it is none. */
-export function parseHandle(handle: string): { readonly generation: number } | undefined {
-	const match = /^p(\d+)t\d+$/.exec(handle);
-	return match === null ? undefined : { generation: Number(match[1]) };
+export function parseHandle(handle: string): { readonly generation: string } | undefined {
+	const match = /^p([0-9a-z]+x[0-9]+)t[0-9]+$/.exec(handle);
+	return match === null ? undefined : { generation: match[1] ?? "" };
 }
 
 /**
