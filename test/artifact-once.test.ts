@@ -10,7 +10,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { artifactId } from "../src/core/artifacts.ts";
+import { ARTIFACT_ID } from "../src/core/artifacts.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { ArtifactView, ChatRow, GroupView, Item } from "../src/server/api.ts";
@@ -109,7 +109,14 @@ async function daemon() {
 		return live;
 	};
 	const box = (path: string) => join(home, "workspace", path);
-	return { home, say, cards, box, close: () => running.close() };
+	return { home, say, cards, box, idOf: (path: string) => idOf(api, box(path)), close: () => running.close() };
+}
+
+/** The id the Library holds the artifact published from `path` under. */
+async function idOf(api: <T>(path: string) => Promise<T>, path: string) {
+	const id = (await api<ArtifactView[]>("/artifacts")).find((artifact) => artifact.path === path)?.id;
+	expect(id).toMatch(ARTIFACT_ID);
+	return id as string;
 }
 
 describe("an artifact once in the chat", () => {
@@ -119,7 +126,7 @@ describe("an artifact once in the chat", () => {
 			await mkdir(join(d.home, "workspace"), { recursive: true });
 			await writeFile(d.box("plan.md"), "# Friday\n");
 			await d.say("publish plan.md");
-			const id = artifactId(d.box("plan.md"));
+			const id = await d.idOf("plan.md");
 			// the publish's card, and no second one for the message that named it
 			expect(await d.cards()).toEqual([{ id, n: 1 }]);
 			// the owner asks for it again: a later run's message shows it, on purpose
@@ -219,8 +226,8 @@ describe("an artifact once in a group's room", () => {
 				});
 			await writeFile(join(home, "workspace", "draft.md"), "# Launch\n\nFriday.\n");
 			await post("PUBLISH IT");
-			const id = artifactId(join(home, "workspace", "draft.md"));
 			const published = await cards("Here is the draft.");
+			const id = await idOf(api, join(home, "workspace", "draft.md"));
 			// the publish's card, and none again on the message its own run posted to show it
 			expect(published.flatMap((m) => m.cards)).toEqual([{ id, n: 1 }]);
 			expect(published.find((m) => m.text === "Here is the draft.")?.cards).toEqual([]);
