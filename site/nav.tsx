@@ -16,7 +16,12 @@ import { cn } from "@/lib/cn";
 
 const SECTIONS: readonly { href: string; icon: LucideIcon; title: string; text: string }[] = [
 	{ href: "#what", icon: BotIcon, title: "Agents", text: "A computer of their own, and routines." },
-	{ href: "#connections", icon: BlocksIcon, title: "Connections", text: "GitHub, Slack, Google and any MCP server." },
+	{
+		href: "#connections",
+		icon: BlocksIcon,
+		title: "Connections",
+		text: "GitHub, Slack, Google, X and any MCP server.",
+	},
 	{ href: "#watches", icon: EyeIcon, title: "Watches", text: "Follow a pull request, an inbox or a calendar." },
 	{ href: "#acp", icon: CodeIcon, title: "Coding agents", text: "Hand code work to any agent over ACP." },
 	{ href: "#models", icon: CpuIcon, title: "Models", text: "Any provider, or a model of your own." },

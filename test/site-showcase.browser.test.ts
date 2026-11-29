@@ -15,7 +15,7 @@ afterAll(async () => {
 	await web?.close();
 });
 
-const SHOWCASES = ["app", "computer", "routine", "github", "slack", "calendar", "mcp", "watch", "coding-agent"];
+const SHOWCASES = ["app", "computer", "routine", "github", "slack", "x", "calendar", "mcp", "watch", "coding-agent"];
 
 /** The site, loaded with every showcase chat drawn; `ms` is how long each wait may take. */
 async function drawn(page: Page, ms?: number) {
