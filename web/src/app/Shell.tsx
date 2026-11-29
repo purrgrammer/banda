@@ -223,8 +223,8 @@ function Main() {
 		onAdd: async (fact: NewFactSpec) => {
 			showMemory(await actOnFact({ action: "add", ...fact }));
 		},
-		onEdit: async (id: string, text: string) => {
-			showMemory(await actOnFact({ action: "edit", id, text }));
+		onEdit: async (id: string, text: string, was: string) => {
+			showMemory(await actOnFact({ action: "edit", id, text, was }));
 		},
 		onForget: async (id: string) => {
 			showMemory(await actOnFact({ action: "delete", id }));

@@ -234,7 +234,7 @@ export type CapabilityAction =
 /** What the owner does to memory from the app. */
 export type FactAction =
 	| { readonly action: "add"; readonly body: Record<string, unknown> }
-	| { readonly action: "edit"; readonly id: string; readonly text: unknown }
+	| { readonly action: "edit"; readonly id: string; readonly text: unknown; readonly was?: unknown }
 	| { readonly action: "delete"; readonly id: string };
 
 /**
@@ -716,8 +716,10 @@ export function handler(
 		const fact = /^\/memory\/(m[0-9a-f]{10})$/.exec(path);
 		if (fact !== null) {
 			const [, id = ""] = fact;
-			if (req.method === "PUT")
-				return reply(res, 200, await routes.fact({ action: "edit", id, text: (await json(req)).text }));
+			if (req.method === "PUT") {
+				const { text, was } = await json(req);
+				return reply(res, 200, await routes.fact({ action: "edit", id, text, was }));
+			}
 			if (req.method === "DELETE") return reply(res, 200, await routes.fact({ action: "delete", id }));
 			return reply(res, 405, { error: "method not allowed" });
 		}

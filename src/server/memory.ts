@@ -11,7 +11,6 @@ import {
 	changeFact,
 	FACT_ID,
 	type Fact,
-	factId,
 	factLine,
 	GLOBAL_MEMORY,
 	MAX_MEMORY_BYTES,
@@ -157,17 +156,30 @@ export async function add(
 	return factView(written.fact);
 }
 
-/** IDs bind scope and the exact words seen: a stale edit never overwrites another edit. */
-export async function edit(desk: MemoryDesk, id: string, text: unknown, now: number, ctx: Context = context) {
+/**
+ * An edit keeps the fact's id, so whatever names it (a chat's line, a later correction) still finds it. `was`, the
+ * words the edit started from, keeps a stale edit from overwriting newer words; a client that sends none overwrites.
+ */
+export async function edit(
+	desk: MemoryDesk,
+	id: string,
+	text: unknown,
+	now: number,
+	was?: unknown,
+	ctx: Context = context,
+) {
 	const clean = words(text);
+	const seen = was === undefined ? undefined : words(was);
 	const edited = await changing(() =>
 		desk.lock.exclusive(async () => {
 			const found = (await allFacts(desk.files, ctx)).find((fact) => fact.id === named(id));
-			if (found === undefined) throw new BadRequest("That fact changed or was removed. Look again.", 409);
+			if (found === undefined || (seen !== undefined && found.text !== seen))
+				throw new BadRequest("That fact changed or was removed. Look again.", 409);
 			const { id: _id, path, ...rest } = found;
 			const next: NewFact = { ...rest, text: clean, edited: now };
-			await changeFact(desk.files, id, ctx, { path, replacement: next });
-			return { ...next, id: factId(path, clean), path };
+			const changed = await changeFact(desk.files, id, ctx, { path, replacement: next });
+			if (changed?.now === undefined) throw new Error("An edit left no fact with its words");
+			return changed.now;
 		}),
 	);
 	await desk.search.memory(desk.files, ctx);

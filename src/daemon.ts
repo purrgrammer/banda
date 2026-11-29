@@ -973,7 +973,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						changingWorkspace(async () => {
 							const now = Date.now();
 							if (act.action === "add") await addFact(desk, act.body, now);
-							else if (act.action === "edit") await editFact(desk, act.id, act.text, now);
+							else if (act.action === "edit") await editFact(desk, act.id, act.text, now, act.was);
 							else await removeFact(desk, act.id);
 							return memory(desk, now);
 						}),

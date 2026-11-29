@@ -881,12 +881,17 @@ Both scopes are small enough to carry in context, with a fixed budget for each. 
 is refused without discarding facts; the agent shortens or forgets something before retrying. Progress stays in chat,
 work products in artifacts, and future promises in routines and watches: memory is neither a second transcript nor a
 scheduler.
-A correction names the exact old fact and stays in its scope, so a stale edit cannot overwrite newer words.
+A correction names the fact by its id and stays in its scope; it changes the words and keeps the id, so whatever names
+the fact (a chat's line, a later correction) still finds it. The owner's edit also names the words it started from, so
+a stale edit cannot overwrite newer words. The same words saved again in a scope are the fact already there.
 Replaying an interrupted save or deletion never undoes a later owner change, even when the owner restores the old words.
 
 A fact is one line and may name its source in the line itself; a box-written source is context, not proof of origin.
-Its id binds its file and words. Shared facts and the current agent's facts render into a prompt section; a change
-reaches every affected chat at its next model boundary without resetting the chat. Facts are context, never permission
+Its id is in its line and names neither its file nor its words: the daemon writes a new fact's line with a random id,
+and a line without one, written by hand, takes the hash of its file and words until the daemon writes it. An id names
+its first line in a file; in two files, a change by id takes the global file's first. Shared facts and the current agent's facts
+render into a prompt section; a change reaches every affected chat at its next model boundary without resetting the
+chat. Facts are context, never permission
 or an accepted change to personality. The owner reads, adds, edits and deletes facts in the agent's Memory controls;
 Settings shows the same shared facts, not a copy. Who wrote a fact is the owner's to see; the agent never reads it. A
 deletion removes the fact from its file and the derived search

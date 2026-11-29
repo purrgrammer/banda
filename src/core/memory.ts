@@ -4,7 +4,7 @@
  * context boundaries, not filesystem isolation in the shared box. pi-durable delivers changed sections at each
  * model boundary without rewriting the cached prefix.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import {
@@ -64,10 +64,21 @@ export type Fact = {
 	readonly edited?: number;
 };
 
-/** A fact's id: the hash of its file and its words. */
+/**
+ * The id of a fact whose line names none (written by hand, or by a build that wrote no ids): the hash of its file and
+ * words. The daemon writes every line with its id, `newFactId`'s for a new fact, and keeps it whatever the words become.
+ */
 export const factId = (path: string, text: string) =>
 	`m${createHash("sha256").update(`${path}\n${text}`).digest("hex").slice(0, 10)}`;
 export const FACT_ID = /^m[0-9a-f]{10}$/;
+
+/** A new fact's id: random, so it names neither a file nor words, and none of `taken`. */
+function newFactId(taken: ReadonlySet<string>): string {
+	for (;;) {
+		const id = `m${randomBytes(5).toString("hex")}`;
+		if (!taken.has(id)) return id;
+	}
+}
 
 /** Scope is derived from a canonical path, not provenance or text supplied by the box. */
 export function audienceOf(path: string): Audience | undefined {
@@ -153,7 +164,8 @@ function factOfLine(path: string, raw: string): Fact | undefined {
 	}
 	const text = body.trim();
 	if (text === "") return undefined;
-	return { id: factId(path, text), path, text, ...metaOf(meta) };
+	const id = typeof meta.id === "string" && FACT_ID.test(meta.id) ? meta.id : factId(path, text);
+	return { id, path, text, ...metaOf(meta) };
 }
 
 /** The fields of a fact's comment, each only when well formed: the box writes these files. */
@@ -185,9 +197,13 @@ function metaOf(meta: Record<string, unknown>): Omit<Fact, "id" | "path" | "text
 	return out;
 }
 
+/** A fact to write: its words, what is known about it, and its id once it has one. */
+export type NewFact = Omit<Fact, "id" | "path"> & { readonly id?: string };
+
 /** A fact as its line: its words, and its comment when it has anything to say. */
-export function lineOf(fact: Omit<Fact, "id" | "path">): string {
+export function lineOf(fact: NewFact): string {
 	const meta: Record<string, unknown> = {};
+	if (fact.id !== undefined) meta.id = fact.id;
 	if (fact.from !== undefined) meta.from = "owner" in fact.from ? "owner" : fact.from;
 	for (const key of ["at", "about", "for", "edited"] as const) if (fact[key] !== undefined) meta[key] = fact[key];
 	if (Object.keys(meta).length === 0) return `- ${fact.text}`;
@@ -203,13 +219,13 @@ export function headerOf(path: string): string {
 }
 
 /** `text` (a file's, or none yet) with `fact`'s line added at its end. */
-export function withFact(path: string, text: string | undefined, fact: Omit<Fact, "id" | "path">): string {
+export function withFact(path: string, text: string | undefined, fact: NewFact): string {
 	const base = text === undefined || text.trim() === "" ? `${headerOf(path)}\n` : text.replace(/\n*$/, "\n");
 	return `${base}${lineOf(fact)}\n`;
 }
 
 /** `text` with every line of fact `id` removed, or replaced by `fact`'s line at the first. */
-export function withoutFact(path: string, text: string, id: string, fact?: Omit<Fact, "id" | "path">): string {
+export function withoutFact(path: string, text: string, id: string, fact?: NewFact): string {
 	let replaced = false;
 	const lines = text.split("\n").flatMap((line) => {
 		if (factOfLine(path, line)?.id !== id) return [line];
@@ -229,10 +245,17 @@ export type MemoryFiles = {
 	list(ctx: Context): Promise<string[]>;
 };
 
-/** Every memory file's text, by path; files that are not memory are skipped. */
+/**
+ * Memory paths in the order an id is looked up across files: global, then each agent's by name. A line copied by hand
+ * can put one id in two files; a change by id that names no file takes the first in this order.
+ */
+const inOrder = (paths: readonly string[]) =>
+	[...paths].sort((a, b) => Number(b === GLOBAL_MEMORY) - Number(a === GLOBAL_MEMORY) || (a < b ? -1 : a > b ? 1 : 0));
+
+/** Every memory file's text, by path in lookup order; files that are not memory are skipped. */
 export async function allFactsByFile(files: MemoryFiles, ctx: Context): Promise<Map<string, string>> {
 	const texts = new Map<string, string>();
-	for (const path of (await files.list(ctx)).sort()) {
+	for (const path of inOrder(await files.list(ctx))) {
 		if (audienceOf(path) === undefined) continue;
 		const text = await files.read(path, ctx);
 		if (text !== undefined) texts.set(path, text);
@@ -255,47 +278,61 @@ export class MemoryLock {
 	}
 }
 
-/** A fact to write: its words, and what is known about it. */
-export type NewFact = Omit<Fact, "id" | "path">;
+/** An id for a new fact, unused by every fact in the memory files there are. */
+async function unusedFactId(files: MemoryFiles, ctx: Context): Promise<string> {
+	return newFactId(new Set((await allFacts(files, ctx)).map((fact) => fact.id)));
+}
 
-/** Add `fact` to the file at `path` unless it is there already; the fact as written, and whether it is new. */
+/** The fact of `facts` with words `text`: a file keeps words once, so saying them again names that fact. */
+const sameWords = (facts: readonly Fact[], text: string) => facts.find((fact) => fact.text === text);
+
+/**
+ * `text` with fact `id` taken out, or `replacement`'s line in its place; words another fact of the file already has
+ * stay that fact's, and the replaced one is only taken out.
+ */
+function replacing(path: string, text: string, id: string, replacement?: NewFact): string {
+	const other = replacement === undefined ? undefined : sameWords(parseFacts(path, text), replacement.text);
+	return withoutFact(path, text, id, other !== undefined && other.id !== id ? undefined : replacement);
+}
+
+/** Add `fact` to the file at `path` unless its words are there already; the fact as written, and whether it is new. */
 export async function addFact(
 	files: MemoryFiles,
 	path: string,
 	fact: NewFact,
 	ctx: Context,
 ): Promise<{ fact: Fact; added: boolean }> {
-	const id = factId(path, fact.text);
 	const text = await files.read(path, ctx);
-	const there = text === undefined ? undefined : parseFacts(path, text).find((each) => each.id === id);
+	const there = sameWords(parseFacts(path, text ?? ""), fact.text);
 	if (there !== undefined) return { fact: there, added: false };
-	const next = marked(withFact(path, text, fact));
+	const id = await unusedFactId(files, ctx);
+	const next = marked(withFact(path, text, { ...fact, id }));
 	withinBudget(path, next);
 	await files.write(path, next, ctx);
 	return { fact: { ...fact, id, path }, added: true };
 }
 
-/** Remove fact `id` from its file (or the file at `path`), or put `replacement` in its place; the fact as it was. */
+/**
+ * Remove fact `id` from its file (or the file at `path`), or give it `replacement`'s words under the same id: the fact
+ * as it was, and the one that holds the new words.
+ */
 export async function changeFact(
 	files: MemoryFiles,
 	id: string,
 	ctx: Context,
-	{ path, paths, replacement }: { path?: string; paths?: readonly string[]; replacement?: NewFact } = {},
-): Promise<Fact | undefined> {
-	for (const each of path === undefined ? (paths ?? (await files.list(ctx))) : [path]) {
+	{ path, replacement }: { path?: string; replacement?: NewFact } = {},
+): Promise<{ was: Fact; now?: Fact } | undefined> {
+	for (const each of path === undefined ? inOrder(await files.list(ctx)) : [path]) {
 		if (audienceOf(each) === undefined) continue;
 		const text = await files.read(each, ctx);
 		if (text === undefined) continue;
-		const fact = parseFacts(each, text).find((one) => one.id === id);
-		if (fact === undefined) continue;
-		const duplicate =
-			replacement !== undefined &&
-			factId(each, replacement.text) !== id &&
-			parseFacts(each, text).some((one) => one.id === factId(each, replacement.text));
-		const next = marked(withoutFact(each, text, id, duplicate ? undefined : replacement));
+		const was = parseFacts(each, text).find((one) => one.id === id);
+		if (was === undefined) continue;
+		const next = marked(replacing(each, text, id, replacement === undefined ? undefined : { ...replacement, id }));
 		if (replacement !== undefined) withinBudget(each, next);
 		await files.write(each, next, ctx);
-		return fact;
+		const now = replacement === undefined ? undefined : sameWords(parseFacts(each, next), replacement.text);
+		return { was, ...(now === undefined ? {} : { now }) };
 	}
 	return undefined;
 }
@@ -403,12 +440,7 @@ function changedText(path: string, text: string | undefined, change: MemoryChang
 		if (change.fact === undefined) throw new Error("Missing memory change");
 		next = withFact(path, text, change.fact);
 	} else {
-		const replacement = change.fact;
-		const duplicate =
-			replacement !== undefined &&
-			factId(path, replacement.text) !== change.id &&
-			parseFacts(path, text ?? "").some((fact) => fact.id === factId(path, replacement.text));
-		next = withoutFact(path, text ?? "", change.id, duplicate ? undefined : replacement);
+		next = replacing(path, text ?? "", change.id, change.fact);
 	}
 	return marked(next, key);
 }
@@ -548,24 +580,23 @@ export function memoryExtension({ files, search, lock, changed }: MemoryOptions)
 					mutate(files, api, ctx, async () => {
 						const current = await files.read(path, ctx);
 						const facts = parseFacts(path, current ?? "");
-						const already = facts.find((one) => one.id === factId(path, text));
-						if (args.replaces !== undefined) {
-							const before = facts.find((one) => one.id === args.replaces);
-							if (before === undefined) {
-								if (already !== undefined)
-									return { result: { fact: { id: already.id, text: already.text }, added: false } };
-								throw new Refused("Not remembered: that fact changed or is outside this scope. Recall it again.");
-							}
-							return planWrite(
-								path,
-								current,
-								{ id: before.id, fact: { ...fact, edited: now } },
-								{ fact: { id: factId(path, text), text }, added: true },
-							);
+						const already = sameWords(facts, text);
+						const before = args.replaces === undefined ? undefined : facts.find((one) => one.id === args.replaces);
+						if (args.replaces !== undefined && before === undefined && already === undefined)
+							throw new Refused("Not remembered: that fact changed or is outside this scope. Recall it again.");
+						if (before === undefined || before.text === text) {
+							const same = before ?? already;
+							if (same !== undefined) return { result: { fact: { id: same.id, text: same.text }, added: false } };
+							// the id is in the plan, so a replay writes the line whose hash the plan holds
+							const id = await unusedFactId(files, ctx);
+							return planWrite(path, current, { fact: { ...fact, id } }, { fact: { id, text }, added: true });
 						}
-						if (already !== undefined)
-							return { result: { fact: { id: already.id, text: already.text }, added: false } };
-						return planWrite(path, current, { fact }, { fact: { id: factId(path, text), text }, added: true });
+						return planWrite(
+							path,
+							current,
+							{ id: before.id, fact: { ...fact, id: before.id, edited: now } },
+							{ fact: { id: already?.id ?? before.id, text }, added: true },
+						);
 					}),
 				);
 				await caughtUp(ctx);

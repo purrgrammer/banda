@@ -322,7 +322,13 @@ export type FactAct =
 			/** For a fact about someone else: the owner's task it serves. */
 			readonly task?: string;
 	  }
-	| { readonly action: "edit"; readonly id: string; readonly text: string }
+	| {
+			readonly action: "edit";
+			readonly id: string;
+			readonly text: string;
+			/** The words the edit started from: a fact changed since is a conflict, not overwritten. */
+			readonly was: string;
+	  }
 	| { readonly action: "delete"; readonly id: string };
 
 /** Read the current files again without replacing an owner's unsaved drafts. */
@@ -342,7 +348,10 @@ export const actOnFact = (act: FactAct) =>
 				}),
 			})
 		: act.action === "edit"
-			? api<MemoryView>(`/memory/${act.id}`, { method: "PUT", body: JSON.stringify({ text: act.text }) })
+			? api<MemoryView>(`/memory/${act.id}`, {
+					method: "PUT",
+					body: JSON.stringify({ text: act.text, was: act.was }),
+				})
 			: api<MemoryView>(`/memory/${act.id}`, { method: "DELETE" });
 
 /** One item of a chat's transcript: the message a fact came from. */
