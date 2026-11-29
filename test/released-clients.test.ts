@@ -231,13 +231,21 @@ describe("the v0.1.0 app", () => {
 			routines: { name: string; accepted?: { sha: string }; change?: { sha?: string } }[];
 			permissions: { id: string }[];
 		}>("/api/control");
-	/** The id of the watch the owner made: the answer's `name`, which this build makes `<agent>/<name>`. */
-	const watchId = () => last<{ name: string }>("POST /api/watches").name;
+	/** The id of the watch the owner made, as the answer gives it. */
+	const watchId = () => last<{ id: string }>("POST /api/watches").id;
 	/** That watch's view, as the shell's watches event says it. */
 	const watchView = async () => {
 		const { frames } = await streamed(s, "/api/events", ["watches"]);
 		const event = frames.find((frame) => frame.type === "watches") as
-			| { watches: { id: string; name: string; accepted?: { sha: string }; change?: { sha?: string } }[] }
+			| {
+					watches: {
+						id: string;
+						name: string;
+						path?: string;
+						accepted?: { sha: string };
+						change?: { sha?: string };
+					}[];
+			  }
 			| undefined;
 		return event?.watches.find((each) => each.id === watchId());
 	};
@@ -339,8 +347,9 @@ describe("the v0.1.0 app", () => {
 
 	/** The box changes what the owner's watch asks, in its file, as its agent would. */
 	async function watchChange(ask: string) {
-		const [agent, name] = watchId().split("/");
-		const file = join(s.workspace, "agents", agent as string, "watches", `${name}.md`);
+		const path = (await watchView())?.path;
+		if (path === undefined) throw new Error("the owner's watch has no file");
+		const file = join(s.workspace, path);
 		const text = await readFile(file, "utf8");
 		await writeFile(file, text.replace(/\n---\n[\s\S]*$/, `\n---\n${ask}\n`));
 		await until(async () => (await watchView())?.change);

@@ -4,8 +4,7 @@
  * `/decline`), changes what ends one, its wakes a day and what matters (`/edit` with the `sha` shown; `until: null` is
  * any end), pauses, resumes or removes one, and looks now (`/check`), each in effect at once and answered with the
  * control view. A watch's id is the store's, an opaque string of one path segment, or two for one from before ids
- * were minted; an action's body names it again (`id`), and a bare name without that is refused as an older app's
- * (`requested`). On start it finishes an owner's edit a restart cut short, so the box holds what the store accepted.
+ * were minted; a bare name from a client below API 1 is refused as an older app's (`requested`). On start it finishes an owner's edit a restart cut short, so the box holds what the store accepted.
  */
 
 import { Followed, MAX_WAKES_A_DAY, Watches } from "../../core/watches.ts";
@@ -82,10 +81,7 @@ export const watches: AreaModule = {
 				if (request.method !== "POST") return { status: 405, body: { error: "method not allowed" } };
 				const [, path = "", action] = match;
 				const body = await request.json();
-				if (body.id !== undefined && typeof body.id !== "string")
-					throw new BadRequest("id is the watch's id, as the path names it");
-				// which watch: the path's id, which the body names again
-				const id = requested(path, body.id);
+				const id = requested(path, request.api);
 				const now = Date.now();
 				if (action === "accept") {
 					const { sha } = body;

@@ -564,14 +564,13 @@
 			"body": {
 				"key": "{uuid}"
 			},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)",
 				"uuid": "a new click"
 			},
 			"outcome": {
-				"status": 404,
-				"words": "there is no watch named {watch}"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
@@ -581,40 +580,37 @@
 				"sha": "{watch_sha}",
 				"ask": "Tell me when it is merged."
 			},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)",
 				"watch_sha": "WatchView.accepted.sha"
 			},
 			"outcome": {
-				"status": 404,
-				"words": "there is no watch named {watch}"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
 			"method": "POST",
 			"path": "/api/watches/{watch}/pause",
 			"body": {},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)"
 			},
 			"outcome": {
-				"status": 404,
-				"words": "there is no watch named {watch}"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
 			"method": "POST",
 			"path": "/api/watches/{watch}/resume",
 			"body": {},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)"
 			},
 			"outcome": {
-				"status": 404,
-				"words": "there is no watch named {watch}"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
@@ -623,41 +619,37 @@
 			"body": {
 				"sha": "{watch_change}"
 			},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)",
 				"watch_change": "WatchView.change.sha, the box's change"
 			},
 			"outcome": {
-				"status": 409,
-				"words": "watches/{watch}.md changed since you saw it: look again"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
 			"method": "POST",
 			"path": "/api/watches/{watch}/decline",
 			"body": {},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and this is what it gets today, before watches refuse it in words",
 			"from": {
-				"watch": "WatchView.name (the shell's watches event)",
-				"note": "the box changed it again"
+				"watch": "WatchView.name (the shell's watches event)"
 			},
 			"outcome": {
-				"status": 409,
-				"words": "watches is not a folder (a link, or a file): fix it in the workspace"
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{
 			"method": "POST",
 			"path": "/api/watches/{watch}/remove",
 			"body": {},
-			"note": "this build names an agent's watch <agent>/<name>: the bare name the old app sends names no watch, and removing none answers as if it removed it, today, before watches refuse it in words",
 			"from": {
 				"watch": "WatchView.name (the shell's watches event)"
 			},
 			"outcome": {
-				"status": 200,
-				"reads": ["control", "watches"]
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
 			}
 		},
 		{

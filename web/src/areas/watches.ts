@@ -40,15 +40,13 @@ export type WatchAct =
 export type Watching = { readonly control: ControlView; readonly watches: readonly WatchView[] };
 
 /**
- * Do `act` to watch `id` (`WatchView.id`, sent whole, as given); rejects with why when the daemon refuses. The body
- * names the watch again (`id`): that is how the daemon tells this app from one built when a watch's id was its name
- * alone.
+ * Do `act` to watch `id` (`WatchView.id`, sent whole, as given); rejects with why when the daemon refuses.
  */
 export async function actOnWatch(id: string, act: WatchAct): Promise<Watching> {
 	const { action, ...body } = act;
 	const { control, watches } = await api<Watching & { looked?: Looked }>(`/watches/${id}/${action}`, {
 		method: "POST",
-		body: JSON.stringify({ ...body, id }),
+		body: JSON.stringify(body),
 	});
 	return { control, watches };
 }

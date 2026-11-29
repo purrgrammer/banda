@@ -188,19 +188,19 @@ describe("a watch's id", () => {
 });
 
 describe("which watch a request means", () => {
-	it("is its id, in the path and again in the body; a bare name alone is an older app's, refused, never guessed", () => {
+	it("is its id in the path; a bare name from a client below API 1 is an older app's, refused, never guessed", () => {
 		const minted = "w2k9m4x7pqz";
-		expect(requested(minted, minted)).toBe(minted);
-		expect(requested("curro/tea", "curro/tea")).toBe("curro/tea");
-		expect(requested("tea", "tea")).toBe("tea");
+		expect(requested(minted, 1)).toBe(minted);
+		expect(requested("curro/tea", 1)).toBe("curro/tea");
+		expect(requested("tea", 1)).toBe("tea");
 		// a minted id is no name an older app could have sent: it stands on its own
-		expect(requested(minted, undefined)).toBe(minted);
+		expect(requested(minted, 0)).toBe(minted);
 		// and so does `<agent>/<name>`, a form that app never sent
-		expect(requested("curro/tea", undefined)).toBe("curro/tea");
-		// a bare name with nothing in the body, as v0.1.0 sends: it may mean a shared watch or an agent's own
+		expect(requested("curro/tea", 0)).toBe("curro/tea");
+		// a bare name from a client that sends no API number, as v0.1.0: it may mean a shared watch or an agent's own
 		const bare = (() => {
 			try {
-				requested("tea", undefined);
+				requested("tea", 0);
 			} catch (error) {
 				return error as BadRequest;
 			}
@@ -209,9 +209,5 @@ describe("which watch a request means", () => {
 		expect(bare).toBeInstanceOf(BadRequest);
 		expect(bare?.status).toBe(400);
 		expect(bare?.message).toMatch(/names a watch by its name alone, tea.*update the app/);
-		// a body that names another watch than the path: neither is acted on
-		expect(() => requested("tea", "curro/tea")).toThrow(/id names the watch as the path does, tea/);
-		expect(() => requested(minted, "tea")).toThrow(/id names the watch as the path does/);
-		expect(() => requested(minted, 7)).toThrow(/id names the watch as the path does/);
 	});
 });

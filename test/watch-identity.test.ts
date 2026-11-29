@@ -949,11 +949,11 @@ describe("a watch a format-5 home holds", () => {
 			expect(records["curro/pr"]?.path).toBe("agents/curro/watches/pr.md");
 			expect(records["banda-142"]?.path).toBe("watches/banda-142.md");
 			expect((await views()).map((each) => each.id).sort()).toEqual(["banda-142", "curro/pr"]);
-			// the current app names each again in the body; `<agent>/<name>` stands without it, a bare name does not
-			const own = requested("curro/pr", "curro/pr");
-			expect(requested("curro/pr", undefined)).toBe(own);
-			const shared = requested("banda-142", "banda-142");
-			expect(() => requested("banda-142", undefined)).toThrow(/update the app/);
+			// the current app says it speaks API 1; from an older one `<agent>/<name>` stands, a bare name does not
+			const own = requested("curro/pr", 1);
+			expect(requested("curro/pr", 0)).toBe(own);
+			const shared = requested("banda-142", 1);
+			expect(() => requested("banda-142", 0)).toThrow(/update the app/);
 			// check now, pause and resume
 			const looked = await checkNow((id, key) => core.checkWatch(harness, id, key, context), own, "k1");
 			expect(["baseline", "looked"]).toContain(looked.outcome);

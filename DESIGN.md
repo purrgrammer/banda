@@ -756,9 +756,9 @@ or not the model remembers it.
   so where watch files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
   shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no watch for is a new
   watch; one removed and written again at its path is the watch it was. Nothing resolves a bare name to whichever
-  watch exists: an action names its watch by id in its path, a body that names it again must agree, and a bare name
-  the body does not repeat is an older app's, refused with what to do. An action on a watch the store does not know
-  is an error, never a quiet success.
+  watch exists: an action names its watch by id in its path, and a bare name from a client below API 1 ("Clients") is
+  an older app's, refused with what to do. An action on a watch the store does not know is an error, never a quiet
+  success.
 - **A connection says how each kind of object is followed**, in that kind's entry beside the read that fetches it,
   the fields its card shows and the writes that act on it, as data, never code: the further reads a following needs
   (only tools listed under `reads`), how each list in the reading is keyed (comments by id; check runs by name, since
