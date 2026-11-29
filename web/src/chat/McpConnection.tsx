@@ -1,5 +1,5 @@
 /** The owner-facing MCP controls, shared by setup and connection details. No network or credentials here. */
-import { PlusIcon, XIcon } from "lucide-react";
+import { LockIcon, LockOpenIcon, PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,8 +9,16 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { commandLineOf, localMcpConfig, pastedServer, splitCommandLine } from "../../../src/core/mcp-command.ts";
+import {
+	commandLineOf,
+	fetchesPackage,
+	type LocalMcpConfig,
+	localMcpConfig,
+	pastedServer,
+	splitCommandLine,
+} from "../../../src/core/mcp-command.ts";
 import type { LocalMcpInput, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
 import { Face } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
@@ -18,8 +26,8 @@ import type { Who } from "./Row.tsx";
 /** How the owner gives a server: by its address, or by the command that runs it on this computer. */
 export type McpServerKind = "address" | "command";
 
-/** One variable of a command's environment, as the form holds it. */
-type EnvRow = { readonly key: number; readonly name: string; readonly value: string };
+/** One variable of a command's environment, as the form holds it: a secret unless the owner says it is not. */
+type EnvRow = { readonly key: number; readonly name: string; readonly value: string; readonly secret: boolean };
 
 export function McpServerForm({
 	busy,
@@ -40,11 +48,15 @@ export function McpServerForm({
 	const [scopes, setScopes] = useState("");
 	const [line, setLine] = useState("");
 	const rows = useRef(0);
-	const row = (name = "", value = ""): EnvRow => ({ key: rows.current++, name, value });
+	const row = (name = "", value = ""): EnvRow => ({ key: rows.current++, name, value, secret: true });
 	const [env, setEnv] = useState<readonly EnvRow[]>(() => [row()]);
 	const [pasted, setPasted] = useState("");
 	const [problem, setProblem] = useState("");
 	const [pasting, setPasting] = useState(false);
+	/** The command as checked, while the owner reads what will run: nothing runs until they say so. */
+	const [reviewing, setReviewing] = useState<
+		{ readonly input: LocalMcpInput; readonly config: LocalMcpConfig } | undefined
+	>();
 	const setRow = (key: number, change: Partial<EnvRow>) =>
 		setEnv((old) => old.map((each) => (each.key === key ? { ...each, ...change } : each)));
 
@@ -61,13 +73,19 @@ export function McpServerForm({
 				setPasting(false);
 				return;
 			}
-			const config = localMcpConfig(entry, key);
+			// its secrets may still be placeholders: their length is checked at review
+			const config = localMcpConfig(entry, key, true);
 			setLine(commandLineOf(config.command, config.args));
 			const variables = Object.entries(config.env);
-			setEnv(variables.length === 0 ? [row()] : variables.map(([name, value]) => row(name, value)));
+			setEnv(
+				variables.length === 0
+					? [row()]
+					: variables.map(([name, value]) => ({ ...row(name, value), secret: !config.shown.includes(name) })),
+			);
 			if (key !== undefined || entry.service !== undefined) setService(config.service);
 			setPasted("");
 			setPasting(false);
+			setReviewing(undefined);
 		} catch (error) {
 			setProblem(
 				error instanceof SyntaxError ? "That is not JSON: paste the configuration as it is." : (error as Error).message,
@@ -75,25 +93,43 @@ export function McpServerForm({
 		}
 	};
 
-	const submitCommand = () => {
-		setProblem("");
+	/** What the form says, as the daemon will be sent it. */
+	const commandInput = (): LocalMcpInput | string => {
 		let words: string[];
 		try {
 			words = splitCommandLine(line);
 		} catch (error) {
-			return setProblem((error as Error).message);
+			return (error as Error).message;
 		}
 		const [command, ...args] = words;
-		if (command === undefined) return setProblem("Give the command to run.");
+		if (command === undefined) return "Give the command to run.";
 		const given = env.filter((each) => each.name.trim() !== "" || each.value !== "");
 		const named = given.find((each) => each.name.trim() === "");
-		if (named !== undefined) return setProblem("Give each value its variable's name.");
-		onSubmit({
+		if (named !== undefined) return "Give each value its variable's name.";
+		return {
 			command,
 			args,
 			env: Object.fromEntries(given.map((each) => [each.name.trim(), each.value])),
+			shown: given.filter((each) => !each.secret).map((each) => each.name.trim()),
 			...(service.trim() ? { service: service.trim() } : {}),
-		});
+		};
+	};
+
+	/** Check the command by the daemon's rules, then show the owner all of what would run, before anything does. */
+	const review = () => {
+		setProblem("");
+		const input = commandInput();
+		if (typeof input === "string") return setProblem(input);
+		try {
+			setReviewing({ input, config: localMcpConfig(input) });
+		} catch (error) {
+			setProblem((error as Error).message);
+		}
+	};
+
+	/** The owner read it and said run it: what they read, and nothing else, goes to the daemon, which starts it. */
+	const run = () => {
+		if (reviewing !== undefined) onSubmit(reviewing.input);
 	};
 
 	const name = (
@@ -232,12 +268,43 @@ export function McpServerForm({
 						{busy ? "Checking server…" : "Check server"}
 					</Button>
 				</form>
+			) : reviewing !== undefined ? (
+				<div className="flex flex-col gap-6" data-local-review>
+					<LocalCommandNote
+						local={{
+							argv: [reviewing.config.command, ...reviewing.config.args],
+							env: Object.keys(reviewing.config.env).sort(),
+							shown: Object.fromEntries(
+								reviewing.config.shown.map((each) => [each, reviewing.config.env[each] as string]),
+							),
+						}}
+						before
+					/>
+					<p className="text-ui text-ink-2">Nothing is given to your agents yet.</p>
+					<div className="flex flex-wrap gap-3">
+						<Button type="button" onClick={run} disabled={busy}>
+							{busy ? <Spinner data-icon="inline-start" /> : null}
+							{busy ? "Starting server…" : "Run it and check"}
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() => {
+								setProblem("");
+								setReviewing(undefined);
+							}}
+							disabled={busy}
+						>
+							Edit
+						</Button>
+					</div>
+				</div>
 			) : (
 				<form
 					className="flex flex-col gap-6"
 					onSubmit={(event) => {
 						event.preventDefault();
-						submitCommand();
+						review();
 					}}
 				>
 					<details
@@ -289,8 +356,9 @@ export function McpServerForm({
 						<FieldSet>
 							<FieldLegend variant="label">Environment</FieldLegend>
 							<FieldDescription>
-								Variables the server reads, such as a key. Their values are kept with banda’s credentials and never
-								shown again.
+								Variables the server reads, such as a key. A secret value (locked) is kept with banda’s credentials,
+								never shown again, and hidden from what the server answers; it needs at least 8 characters. Unlock a
+								value that is not secret, such as a network’s name, to keep it shown.
 							</FieldDescription>
 							<div className="flex flex-col gap-2">
 								{env.map((each, n) => (
@@ -315,14 +383,27 @@ export function McpServerForm({
 										</label>
 										<Input
 											id={`${id}-value-${each.key}`}
-											type="password"
+											type={each.secret ? "password" : "text"}
 											value={each.value}
 											onChange={(event) => setRow(each.key, { value: event.target.value })}
 											className="min-w-0 flex-1"
 											placeholder="Value"
 											autoComplete="off"
+											autoCapitalize="none"
+											autoCorrect="off"
+											spellCheck={false}
 											disabled={busy}
 										/>
+										<Toggle
+											variant="outline"
+											pressed={each.secret}
+											onPressedChange={(secret) => setRow(each.key, { secret })}
+											aria-label={`Value ${n + 1} is secret`}
+											title={each.secret ? "Secret: kept with your credentials" : "Not secret: shown"}
+											disabled={busy}
+										>
+											{each.secret ? <LockIcon /> : <LockOpenIcon />}
+										</Toggle>
 										<Button
 											type="button"
 											variant="ghost"
@@ -356,12 +437,11 @@ export function McpServerForm({
 						{name}
 					</FieldGroup>
 					<p className="text-ui text-ink-2">
-						It runs on this computer with your access, as you would run it yourself. Nothing is given to your agents
-						yet.
+						It runs on this computer with your access, as you would run it yourself. You’ll see all of it before it
+						runs.
 					</p>
 					<Button type="submit" disabled={busy || !line.trim()} className="self-start">
-						{busy ? <Spinner data-icon="inline-start" /> : null}
-						{busy ? "Starting server…" : "Check server"}
+						Review
 					</Button>
 				</form>
 			)}
@@ -375,22 +455,68 @@ export function McpServerForm({
 }
 
 /**
- * A server run by its command, as its details say it: the command line and the names of its variables, never their
- * values, and that it runs on this computer with the owner's access.
+ * A server run by its command, as the owner reads it before it first runs (`before`) and in its details after: that it
+ * runs on this computer with their access, all of what runs, one word to a line and none cut short, and the names of
+ * its variables with the values that are not secret; a secret's value never.
  */
-export function LocalCommandNote({ local }: { local: { readonly command: string; readonly env: readonly string[] } }) {
+export function LocalCommandNote({
+	local,
+	before = false,
+}: {
+	local: {
+		readonly argv: readonly string[];
+		readonly env: readonly string[];
+		readonly shown?: { readonly [name: string]: string } | undefined;
+	};
+	/** Read before it first runs, when the owner decides whether it does. */
+	before?: boolean;
+}) {
+	const [command = "", ...args] = local.argv;
 	return (
-		<div className="flex min-w-0 flex-col gap-2 rounded-field border border-line-soft p-3" data-local-command>
-			<p className="text-ui">Runs on this computer, with your access.</p>
-			<code className="block break-all rounded-field bg-paper-2 px-2 py-1 font-code text-meta">{local.command}</code>
+		<div className="flex min-w-0 flex-col gap-3 rounded-field border border-line-soft p-3" data-local-command>
+			<p className="text-ui font-medium">Runs on this computer, with your access.</p>
+			{before ? (
+				<p className="text-ui text-ink-2">
+					It can read and change what you can, outside the box your agents work in. banda starts it now to check it, and
+					again whenever an agent uses one of its tools.
+				</p>
+			) : null}
+			{fetchesPackage(command, args) ? (
+				<p className="text-ui text-ink-2" data-fetches-package>
+					{`${command} downloads the package and runs it, each time it starts: what runs is what the package is then.`}
+				</p>
+			) : null}
+			<ol
+				className="flex min-w-0 flex-col rounded-field bg-paper-2 px-2 py-1 font-code text-meta"
+				aria-label="What runs, word by word"
+			>
+				{local.argv.map((word, n) => (
+					<li
+						// biome-ignore lint/suspicious/noArrayIndexKey: the words are in order, and the same word may repeat
+						key={n}
+						className={`whitespace-pre-wrap break-all ${n === 0 ? "font-medium" : "pl-4 text-ink-2"}`}
+					>
+						{word === "" ? "''" : word}
+					</li>
+				))}
+			</ol>
 			{local.env.length === 0 ? null : (
-				<div className="flex flex-wrap items-center gap-1.5">
+				<div className="flex min-w-0 flex-col gap-1.5">
 					<span className="text-meta text-ink-2">Given</span>
-					{local.env.map((name) => (
-						<Badge key={name} variant="outline" className="font-code">
-							{name}
-						</Badge>
-					))}
+					<ul className="flex min-w-0 flex-col gap-1">
+						{local.env.map((name) => (
+							<li key={name} className="flex min-w-0 flex-wrap items-center gap-1.5">
+								<Badge variant="outline" className="font-code">
+									{name}
+								</Badge>
+								{local.shown?.[name] !== undefined ? (
+									<code className="min-w-0 break-all font-code text-meta">{local.shown[name]}</code>
+								) : (
+									<span className="text-meta text-ink-2">secret, hidden</span>
+								)}
+							</li>
+						))}
+					</ul>
 				</div>
 			)}
 		</div>
