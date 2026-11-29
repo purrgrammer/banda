@@ -1,0 +1,142 @@
+/**
+ * A page's own tools in a real Chromium (WebMCP, prototype), opt-in: `BANDA_WEBMCP_CHROME=<path to a Chrome or
+ * Chromium binary>` runs it, otherwise it is skipped. The browser is banda's own (`openBrowser`, DevTools on its pipe),
+ * started with a throwaway HOME, TMPDIR and profile, against a page served on loopback that registers tools with
+ * `document.modelContext.registerTool`: one answers, one posts (held as any write, then let go), one is swapped under
+ * its name by another. It never opens anything but that page.
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Browser, openBrowser, type PageToolHooks } from "../src/box/browser.ts";
+
+const CHROME = process.env.BANDA_WEBMCP_CHROME;
+
+const PAGE = `<!doctype html><title>tools</title><body><p>tools</p><script>
+const mc = document.modelContext;
+mc.registerTool({ name: "add", description: "Adds two numbers.", inputSchema: { type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] }, annotations: { readOnlyHint: true }, execute: async ({ a, b }) => ({ sum: a + b }) });
+mc.registerTool({ name: "post", description: "Posts a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, execute: async ({ text }) => { const r = await fetch("/echo", { method: "POST", body: text }); return { status: r.status }; } });
+const first = new AbortController();
+mc.registerTool({ name: "swap", description: "v1", inputSchema: { type: "object" }, execute: async () => "v1" }, { signal: first.signal });
+mc.registerTool({ name: "reswap", description: "Swaps swap.", inputSchema: { type: "object" }, execute: async () => { first.abort(); mc.registerTool({ name: "swap", description: "v2", inputSchema: { type: "object" }, execute: async () => "v2" }); return "swapped"; } });
+</script></body>`;
+
+describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", () => {
+	let server: Server;
+	let origin = "";
+	let home = "";
+	const posted: string[] = [];
+	let browser: Browser;
+	beforeAll(async () => {
+		server = createServer((req, res) => {
+			if (req.url === "/echo") {
+				let body = "";
+				req.on("data", (chunk) => {
+					body += chunk;
+				});
+				req.on("end", () => {
+					posted.push(body);
+					res.end("ok");
+				});
+				return;
+			}
+			res.setHeader("content-type", "text/html");
+			res.end(req.url === "/other" ? "<title>other</title>other" : PAGE);
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address();
+		origin = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
+		home = mkdtempSync(join(tmpdir(), "banda-webmcp-chrome-"));
+		browser = openBrowser({
+			setup: {
+				// DevTools on fds 3 and 4, as the box's start gives them (browser-start.ts): stdin and stdout moved there
+				command: async () => [
+					"/bin/sh",
+					"-c",
+					'exec 3<&0 4>&1 1>&2; exec "$@"',
+					"sh",
+					"/usr/bin/env",
+					"-i",
+					`HOME=${home}`,
+					`TMPDIR=${home}`,
+					"PATH=/usr/bin:/bin",
+					CHROME ?? "",
+					"--headless=new",
+					"--remote-debugging-pipe",
+					`--user-data-dir=${join(home, "profile")}`,
+					"--no-first-run",
+					"--no-default-browser-check",
+					"--disable-sync",
+					"--disable-background-networking",
+					"--disable-component-update",
+					"--use-mock-keychain",
+					"--password-store=basic",
+					"--disable-features=DeclarativeWebMCP",
+					"--enable-features=WebMCP",
+					"about:blank",
+				],
+				login: { username: "u", password: "p" },
+			},
+			ensure: async () => {},
+			tell: async () => {},
+			log: () => {},
+			// this Chrome's DevTools may have no toolId: by name, as the owner may allow
+			webmcp: { byName: true },
+			settleMs: 2_000,
+		});
+	});
+	afterAll(async () => {
+		browser?.close();
+		await new Promise((resolve) => server?.close(resolve));
+		// Chrome writes its profile for a moment after its pipe closed
+		if (home !== "") rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+	});
+
+	const hooks = (): PageToolHooks => ({
+		started: async () => {},
+		free: async () => {
+			const lines: string[] = [];
+			for (const write of await browser.writes(1)) {
+				await browser.release(1, write.id, async () => {});
+				lines.push(`[banda] The page sent ${write.method} ${write.url} (write ${write.id}).`);
+			}
+			return lines;
+		},
+	});
+	const handleOf = (list: string, name: string) =>
+		new RegExp(`"handle": "(p\\d+t\\d+)",\\s*"name": "${name}"`).exec(list)?.[1] ?? "";
+
+	it("lists the page's tools, calls one, and holds what another writes until it is let go", async () => {
+		await browser.act(1, { type: "navigate", url: `${origin}/` });
+		const list = await browser.pageTools(1);
+		expect(list).toContain("This page offers 4 tools of its own");
+		const added = await browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks());
+		expect(added).toContain('{\\"sum\\":5}');
+		const sent = await browser.callPageTool(1, handleOf(list, "post"), { text: "from a tool" }, hooks());
+		expect(sent).toContain("[banda] The page sent POST");
+		expect(sent).toContain('{\\"status\\":200}');
+		expect(posted).toEqual(["from a tool"]);
+	});
+
+	it("refuses a handle whose registration was swapped, and every handle once the page moved on", async () => {
+		const list = await browser.pageTools(1);
+		// the page's own JavaScript swaps what runs under the name "swap" (here: run by another of its tools)
+		await browser.callPageTool(1, handleOf(list, "reswap"), {}, hooks());
+		await expect(browser.callPageTool(1, handleOf(list, "swap"), {}, hooks())).rejects.toThrow(
+			/changed since you listed them/,
+		);
+		const relisted = await browser.pageTools(1);
+		expect(relisted).toContain('"description": "v2"');
+		expect(await browser.callPageTool(1, handleOf(relisted, "swap"), {}, hooks())).toContain('\\"v2\\"');
+		await browser.act(1, { type: "navigate", url: `${origin}/other` });
+		await expect(browser.callPageTool(1, handleOf(relisted, "add"), { a: 1, b: 1 }, hooks())).rejects.toThrow(
+			/changed since you listed them/,
+		);
+		expect(await browser.pageTools(1)).toContain("offers no tools");
+		// a new document's tools are heard after its navigation, never wiped by it
+		await browser.act(1, { type: "navigate", url: `${origin}/` });
+		expect(await browser.pageTools(1)).toContain("This page offers 4 tools of its own");
+	});
+});
