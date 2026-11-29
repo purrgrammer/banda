@@ -21,7 +21,15 @@ import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
-import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
+import {
+	CLIENT_ID,
+	CLIENTS,
+	clientNamed,
+	type OAuthClient,
+	type OAuthServer,
+	type Pending,
+	type Tokens,
+} from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
 import type { Said } from "./tool-kinds.ts";
@@ -943,7 +951,10 @@ export function fits(credentials: Credentials | undefined, connection: Connectio
 	if (connection.auth !== "oauth") return false;
 	const shipped = clientNamed(connection.client);
 	if (shipped !== undefined) {
-		if (credentials.oauth.client.id !== CLIENTS[shipped].client().id) return false;
+		// an owner's own app is theirs to name at each sign-in: any client they gave fits
+		if (CLIENTS[shipped].ownApp === true) {
+			if (!CLIENT_ID.test(credentials.oauth.client.id)) return false;
+		} else if (credentials.oauth.client.id !== CLIENTS[shipped].client().id) return false;
 	} else if (connection.client !== undefined && credentials.oauth.client.id !== connection.client) return false;
 	// what was asked, not what was granted: a scope the owner left out at the consent screen is theirs to add again
 	const asked = credentials.oauth.server.scopes ?? [];

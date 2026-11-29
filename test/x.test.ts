@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { accountField, ceilingOf } from "../src/core/connections.ts";
-import { begin, CLIENTS, clientNamed, DEFAULT_X_CLIENT_ID } from "../src/core/oauth.ts";
+import { begin, CLIENTS, clientNamed } from "../src/core/oauth.ts";
 import { cardOf, readArgs, recognise } from "../src/core/objects.ts";
 import { definition } from "./fixtures/shipped.ts";
 
@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 describe("the X definition", () => {
-	it("signs in to X's hosted MCP server as banda's public client, on the ports its app registered", () => {
+	it("signs in to X's hosted MCP server with the owner's own app: banda ships none", () => {
 		const connection = x();
 		expect(connection).toMatchObject({ service: "X", url: "https://api.x.com/mcp", auth: "oauth", client: "x" });
 		expect(connection.api).toBeUndefined();
@@ -36,12 +36,13 @@ describe("the X definition", () => {
 			for (const scope of choice.scopes) expect(ceilingOf(connection)).toContain(scope);
 		expect(connection.account).toEqual({ tool: "get_users_me", field: "data.username" });
 		expect(clientNamed("x")).toBe("x");
-		expect(CLIENTS.x.client()).toEqual({ id: DEFAULT_X_CLIENT_ID });
-		expect(CLIENTS.x.ports).toEqual([7787, 7788]);
-		expect(CLIENTS.x.shipped()).toBe(true);
+		expect(CLIENTS.x.ownApp).toBe(true);
+		expect(CLIENTS.x.client()).toEqual({ id: "" });
+		// the owner registers their own redirects: no port is banda's to hold them to
+		expect(CLIENTS.x.ports).toBeUndefined();
+		expect(CLIENTS.x.shipped()).toBe(false);
 		process.env.BANDA_X_CLIENT_ID = "dev-app";
 		expect(CLIENTS.x.client()).toEqual({ id: "dev-app" });
-		expect(CLIENTS.x.shipped()).toBe(false);
 	});
 
 	it("asks for the file's scopes as X spells them, renewal included, with PKCE", () => {
@@ -50,7 +51,7 @@ describe("the X definition", () => {
 			"x",
 			"https://api.x.com/mcp",
 			server,
-			CLIENTS.x.client(),
+			{ id: "owners-app" },
 			"http://127.0.0.1:7788/oauth/callback",
 			0,
 		);
@@ -58,7 +59,7 @@ describe("the X definition", () => {
 		expect(asked.origin + asked.pathname).toBe("https://x.com/i/oauth2/authorize");
 		expect(asked.searchParams.get("scope")).toBe("tweet.read users.read offline.access");
 		expect(asked.searchParams.get("code_challenge_method")).toBe("S256");
-		expect(asked.searchParams.get("client_id")).toBe(DEFAULT_X_CLIENT_ID);
+		expect(asked.searchParams.get("client_id")).toBe("owners-app");
 	});
 
 	it("names the account by the username in get_users_me's data", () => {
@@ -229,5 +230,29 @@ describe("X's cards", () => {
 			photo: ana.profile_image_url,
 			url: "https://x.com/ana_dev",
 		});
+	});
+});
+
+describe("X's refusals", () => {
+	it("a read refused for credits says what the owner does, beside X's own words", async () => {
+		const { resultText, PAYMENT_WORDS } = await import("../src/core/mcp.ts");
+		// as api.x.com/mcp answered a spike whose app had no credits
+		const refused = resultText({
+			content: [
+				{
+					type: "text",
+					text: '{"detail":"credits depleted","status":402,"title":"Payment Required","type":"https://api.x.com/2/problems/credits-depleted"}',
+				},
+			],
+			isError: true,
+		});
+		expect(refused.isError).toBe(true);
+		expect(refused.text).toContain("credits depleted");
+		expect(refused.text.endsWith(PAYMENT_WORDS)).toBe(true);
+		// the same words in an answer that is not an error, or another status, say nothing more
+		expect(resultText({ content: [{ type: "text", text: '{"status":402}' }] }).text).toBe('{"status":402}');
+		expect(resultText({ content: [{ type: "text", text: '{"status":403}' }], isError: true }).text).toBe(
+			'{"status":403}',
+		);
 	});
 });

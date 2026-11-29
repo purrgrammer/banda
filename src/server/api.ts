@@ -898,6 +898,12 @@ export type ConnectionSummary = {
 	readonly required?: readonly string[];
 	/** How many of its tools need each scope, as its file says: what the owner weighs picking one. */
 	readonly needs?: { readonly [scope: string]: number };
+	/**
+	 * Its sign-in takes the owner's own app at the service, by its client id (`POST …/signin` with `client`): banda
+	 * ships none, since the service bills an app's owner for what it reads and writes. `callback` is the address that
+	 * app must name as its redirect, this banda's own.
+	 */
+	readonly ownApp?: { readonly callback: string };
 };
 
 /**

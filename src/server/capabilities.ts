@@ -117,6 +117,7 @@ import { LocalServerError, type LocalServers, openLocalServers, PROBE } from "..
 import { remoteCall, remoteListing, remoteSession } from "../core/mcp-remote.ts";
 import {
 	begin,
+	CLIENT_ID,
 	CLIENTS,
 	clientNamed,
 	type Device,
@@ -293,7 +294,14 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 const whereOf = (connection: Connection) =>
 	connection.local !== undefined ? "this computer" : new URL(connection.url).host;
 
-const summaryOf = (connection: Connection): ConnectionSummary => ({
+/** Whether the owner signs in to `connection` with their own app at its service (X): banda ships none. */
+const signsInWithOwnApp = (connection: Pick<Connection, "client">) => {
+	const row = clientNamed(connection.client);
+	return row !== undefined && CLIENTS[row].ownApp === true;
+};
+
+const summaryOf = (connection: Connection, callback?: string): ConnectionSummary => ({
+	...(callback !== undefined && signsInWithOwnApp(connection) ? { ownApp: { callback } } : {}),
 	service: connection.service,
 	...(connection.local !== undefined
 		? {
@@ -1776,7 +1784,10 @@ export function openCapabilities(options: CapabilityOptions) {
 			const connectionProblem = problems.get(name);
 			connections.push({
 				name,
-				accepted: { version: file.version, ...(connection === undefined ? {} : { connection: summaryOf(connection) }) },
+				accepted: {
+					version: file.version,
+					...(connection === undefined ? {} : { connection: summaryOf(connection, options.redirect()) }),
+				},
 				state,
 				...(connection !== undefined && signsIn(connection) ? { accounts } : {}),
 				...(Object.hasOwn(connected.public, name) ? { agents: [...(connected.public[name] ?? [])] } : {}),
@@ -2268,7 +2279,13 @@ export function openCapabilities(options: CapabilityOptions) {
 		name: string,
 		ctx: Context = context,
 		agent?: string,
-		choice: { readonly onDevice?: boolean; readonly scopes?: unknown; readonly account?: unknown } = {},
+		choice: {
+			readonly onDevice?: boolean;
+			readonly scopes?: unknown;
+			readonly account?: unknown;
+			/** The owner's own app's client id, for a connection they sign in to with their own app. */
+			readonly client?: unknown;
+		} = {},
 	): Promise<
 		| { readonly url: string }
 		| { readonly code: string; readonly page: string; readonly expires: number }
@@ -2323,7 +2340,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				);
 			const redirect = row?.redirectAsOrigin === true ? new URL(callback).origin : callback;
 			const client =
-				connection.client !== undefined ? oauthClient(connection) : await register(server, redirect, fetcher);
+				row?.ownApp === true
+					? await ownApp(connection, choice.client, again?.account)
+					: connection.client !== undefined
+						? oauthClient(connection)
+						: await register(server, redirect, fetcher);
 			const started = begin(name, connection.url, server, client, redirect, now(), agent, again);
 			await keepPending(home, started.pending);
 			return { url: started.url };
@@ -2331,6 +2352,26 @@ export function openCapabilities(options: CapabilityOptions) {
 			if (error instanceof BadRequest) throw error;
 			throw new BadRequest(`could not start signing in to ${connection.service}: ${await problemOf(error)}`, 502);
 		}
+	}
+
+	/**
+	 * The owner's own app at a service banda ships no app for: the client id they gave, else the one the account they
+	 * sign in again used, else a developer's default; or why there is none.
+	 */
+	async function ownApp(connection: Connection, given: unknown, again: string | undefined): Promise<OAuthClient> {
+		if (given !== undefined && given !== null && given !== "") {
+			if (typeof given !== "string" || !CLIENT_ID.test(given.trim()))
+				throw new BadRequest(
+					`That is not a ${connection.service} app's client id: copy it from the app's Keys and tokens.`,
+				);
+			return { id: given.trim() };
+		}
+		const held = again === undefined ? undefined : await credentialsOf(home, connection.name, again);
+		if (held !== undefined && "oauth" in held && CLIENT_ID.test(held.oauth.client.id))
+			return { id: held.oauth.client.id };
+		const fallback = oauthClient(connection);
+		if (fallback.id !== "") return fallback;
+		throw new BadRequest(`${connection.service} signs in with your own ${connection.service} app: give its client id.`);
 	}
 
 	/** The account of `connection` the owner signs in again, when they named one: its key and its id; or why not. */
@@ -2518,12 +2559,13 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (connection?.url !== pending.resource)
 			return { ok: false, words: "That connection changed while you signed in. Start again from the app." };
 		const shipped = clientNamed(connection.client);
-		if (shipped !== undefined && pending.client.id !== CLIENTS[shipped].client().id)
+		// an owner's own app is the one they gave at its start, kept with the pending sign-in
+		if (shipped !== undefined && CLIENTS[shipped].ownApp !== true && pending.client.id !== CLIENTS[shipped].client().id)
 			return {
 				ok: false,
 				words: `The ${connection.service} OAuth client changed during sign-in. Start again from the app.`,
 			};
-		const client = shipped === undefined ? pending.client : oauthClient(connection);
+		const client = shipped === undefined || CLIENTS[shipped].ownApp === true ? pending.client : oauthClient(connection);
 		let tokens: Awaited<ReturnType<typeof exchange>>;
 		try {
 			tokens = await exchange({ ...pending, client }, query.code, now(), fetcher);
@@ -2570,7 +2612,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		const added = (await harness.snapshot(Connected, ctx))?.added ?? {};
 		return [...definitions].map(([name, connection]) => ({
 			name,
-			connection: summaryOf(connection),
+			connection: summaryOf(connection, options.redirect()),
 			about: connection.about ?? "",
 			...(connection.access === undefined ? {} : { access: connection.access }),
 			reads: connection.reads.length,

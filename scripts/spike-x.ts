@@ -6,11 +6,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { DEFAULT_X_CLIENT_ID } from "../src/core/oauth.ts";
 
 const MCP = "https://api.x.com/mcp";
 const REDIRECT = "http://127.0.0.1:7788/oauth/callback";
-const client = process.env.BANDA_X_CLIENT_ID || DEFAULT_X_CLIENT_ID;
+const client = process.env.BANDA_X_CLIENT_ID ?? "";
+if (client === "") throw new Error("set BANDA_X_CLIENT_ID to your X app's client id");
 const scopes = (process.env.X_SCOPES ?? "tweet.read users.read offline.access").split(" ");
 const arg = (name: string) => {
 	const at = process.argv.indexOf(name);

@@ -115,6 +115,8 @@ export function ConnectFlow({
 	const [named, setNamed] = useState(false);
 	const [nameProblem, setNameProblem] = useState<string>();
 	const [pickedScopes, setPickedScopes] = useState<readonly string[]>(startingScopes);
+	const [appId, setAppId] = useState("");
+	const ownApp = (view?.accepted?.connection ?? shipped?.connection)?.ownApp;
 	const state = connectState(view, phase, agent?.id, reason);
 	// a connection with choices starts on them, unless a sign-in is already under way or an account is there to use
 	const [choosing, setChoosing] = useState(choices && state.kind === "connect");
@@ -138,6 +140,7 @@ export function ConnectFlow({
 			const started = await signIn(connection, agent?.id, {
 				...(choices ? { scopes: pickedScopes } : {}),
 				...(signingAgain === undefined ? {} : { account: signingAgain.account }),
+				...(ownApp === undefined || appId.trim() === "" ? {} : { client: appId.trim() }),
 			});
 			const page = "url" in started ? started.url : "page" in started ? started.page : undefined;
 			if (page === undefined) tab?.close();
@@ -251,6 +254,11 @@ export function ConnectFlow({
 			onUse={(login) => void use(login)}
 			onAgent={(id, on) => void toggle(id, on)}
 			onName={(name) => void nameAccount(name)}
+			ownApp={
+				ownApp === undefined
+					? undefined
+					: { id: appId, onId: setAppId, callback: ownApp.callback, optional: signingAgain !== undefined }
+			}
 		/>
 	);
 }

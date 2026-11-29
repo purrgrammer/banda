@@ -166,7 +166,7 @@ export async function signInAsOwner(
 		choice = {},
 	}: {
 		/** What the account asks for, and the account signed in again. */
-		choice?: { readonly scopes?: readonly string[]; readonly account?: string };
+		choice?: { readonly scopes?: readonly string[]; readonly account?: string; readonly client?: string };
 		fake?: { typeCode(code: string, consent?: boolean): void | Promise<void> };
 		consent?: boolean;
 		/** The agent the account is switched on for: the lead unless said; null for none (as from Settings). */

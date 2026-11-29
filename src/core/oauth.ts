@@ -74,12 +74,6 @@ export function googleOAuthClient(id: string | undefined, secret: string | undef
 /** Banda's public Slack app; with PKCE on, Slack trades its codes and refreshes its tokens without a secret. */
 export const DEFAULT_SLACK_CLIENT_ID = "3393283510.12540783162114";
 
-/**
- * Banda's public X app (a Native App: PKCE, no secret). X offers no client registration, so its hosted MCP server is
- * signed in to as this client; `BANDA_X_CLIENT_ID` names a developer's own app instead.
- */
-export const DEFAULT_X_CLIENT_ID = "Q2NuRTdJTmhaeGtPeWRtTmduekU6MTpjaQ";
-
 export type Tokens = {
 	readonly access: string;
 	readonly refresh?: string;
@@ -356,7 +350,15 @@ export type ClientRow = {
 	readonly ports?: readonly number[];
 	/** Whether the client is the shipped one, not a developer's own app (which registers its own redirects). */
 	readonly shipped: () => boolean;
+	/**
+	 * The owner signs in with their own app at this service, which banda ships none of: X bills an app's owner for every
+	 * read and post, so each owner's agents spend that owner's credits. `client` is then only a developer's default.
+	 */
+	readonly ownApp?: true;
 };
+
+/** An app's client id as an owner pastes it: printable, no spaces, bounded. */
+export const CLIENT_ID = /^[A-Za-z0-9._~=+-]{1,200}$/;
 
 export const CLIENTS: { readonly [name in ClientName]: ClientRow } = {
 	google: {
@@ -398,9 +400,10 @@ export const CLIENTS: { readonly [name in ClientName]: ClientRow } = {
 		shipped: () => !process.env.BANDA_SLACK_CLIENT_ID,
 	},
 	// X's hosted MCP server: discovery finds this issuer, so its sign-in is this row's. X matches a redirect exactly and
-	// keeps one live grant per (app, user); renewal is its own `offline.access` scope, which the file asks for.
+	// keeps one live grant per (app, user); renewal is its own `offline.access` scope, which the file asks for. Each
+	// owner brings their own Native App, whose credits pay for what their agents read and post.
 	x: {
-		client: () => ({ id: process.env.BANDA_X_CLIENT_ID || DEFAULT_X_CLIENT_ID }),
+		client: () => ({ id: process.env.BANDA_X_CLIENT_ID ?? "" }),
 		server: {
 			issuer: "https://api.x.com",
 			authorize: "https://x.com/i/oauth2/authorize",
@@ -412,8 +415,8 @@ export const CLIENTS: { readonly [name in ClientName]: ClientRow } = {
 		authorizeParams: () => ({}),
 		tokens: tokensOf,
 		redirectAsOrigin: false,
-		ports: [7787, 7788],
-		shipped: () => !process.env.BANDA_X_CLIENT_ID,
+		shipped: () => false,
+		ownApp: true,
 	},
 };
 

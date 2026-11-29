@@ -134,6 +134,7 @@ export function ConnectDialog({
 	onUse,
 	onAgent,
 	onName,
+	ownApp,
 	style,
 }: {
 	open: boolean;
@@ -164,9 +165,23 @@ export function ConnectDialog({
 	onAgent?: ((agent: string, on: boolean) => void) | undefined;
 	/** Call the account just signed in this; empty keeps the name it has. */
 	onName?: ((name: string) => void) | undefined;
+	/**
+	 * The owner signs in with their own app at the service (X), which banda ships none of: its client id, how to make one
+	 * and the redirect it must name. `optional` when the account signing in again already has one.
+	 */
+	ownApp?:
+		| {
+				readonly id: string;
+				readonly onId: (id: string) => void;
+				readonly callback: string;
+				readonly optional?: boolean | undefined;
+		  }
+		| undefined;
 	/** The specimen's frame passes its colour scheme to the dialog, which opens outside the frame. */
 	style?: CSSProperties | undefined;
 }) {
+	const appMissing =
+		ownApp !== undefined && ownApp.optional !== true && !/^[A-Za-z0-9._~=+-]{1,200}$/.test(ownApp.id.trim());
 	const [copied, setCopied] = useState(false);
 	const [name, setName] = useState("");
 	const close = () => onOpenChange(false);
@@ -219,6 +234,9 @@ export function ConnectDialog({
 					</span>
 					<DialogDescription className="break-words">{heading.detail}</DialogDescription>
 				</DialogHeader>
+				{step.kind === "permissions" && ownApp !== undefined ? (
+					<OwnApp service={connection} app={ownApp} busy={busy} readonly={scopesReadonly} />
+				) : null}
 				{step.kind === "permissions" ? (
 					<ConnectionPermissions
 						choices={choices}
@@ -308,7 +326,7 @@ export function ConnectDialog({
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button disabled={busy || scopesReadonly} onClick={onSignIn}>
+							<Button disabled={busy || scopesReadonly || appMissing} onClick={onSignIn}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								{scopesChanged ? "Save and sign in" : "Sign in"}
 							</Button>
@@ -489,4 +507,75 @@ function detail(agent: string | undefined, connection: string, state: ConnectSta
 		case "share":
 			return state.why ?? `${who} reads with it and asks before anything it writes.`;
 	}
+}
+
+/**
+ * The owner's own app at a service that bills an app's owner for every read (X): where to make it, what to set, and
+ * its client id. Plain steps, the redirect to copy, and the one field.
+ */
+function OwnApp({
+	service,
+	app,
+	busy,
+	readonly,
+}: {
+	service: string;
+	app: NonNullable<Parameters<typeof ConnectDialog>[0]["ownApp"]>;
+	busy: boolean;
+	readonly: boolean;
+}) {
+	const [copied, setCopied] = useState(false);
+	return (
+		<div data-own-app="" className="flex flex-col gap-2.5 rounded-md border border-line-soft p-3 text-meta">
+			<p className="text-ink">
+				{service} charges the app that reads and posts, so banda uses your own {service} app and your own credits.
+				{app.optional ? " This account already has one: leave this empty to keep it." : ""}
+			</p>
+			<ol className="flex list-decimal flex-col gap-1 pl-4 text-ink-2">
+				<li>
+					Open{" "}
+					<a href="https://console.x.com" target="_blank" rel="noopener noreferrer" className="text-ink underline">
+						console.x.com
+					</a>{" "}
+					and create an app.
+				</li>
+				<li>In its authentication settings, pick Native app and add this callback:</li>
+			</ol>
+			<span className="flex min-w-0 items-center gap-2">
+				<code className="min-w-0 flex-1 truncate rounded bg-paper-2 px-2 py-1 font-mono text-meta text-ink">
+					{app.callback}
+				</code>
+				<Button
+					size="sm"
+					variant="ghost"
+					aria-label="Copy the callback"
+					onClick={() =>
+						void navigator.clipboard?.writeText(app.callback).then(
+							() => setCopied(true),
+							() => {},
+						)
+					}
+				>
+					{copied ? <CheckIcon /> : <CopyIcon />}
+				</Button>
+			</span>
+			<ol start={3} className="flex list-decimal flex-col gap-1 pl-4 text-ink-2">
+				<li>Add credits under Billing, then copy the OAuth 2.0 Client ID from Keys and tokens.</li>
+			</ol>
+			<span className="flex flex-col gap-1">
+				<label htmlFor="own-app-client-id" className="font-medium text-ink">
+					Client ID
+				</label>
+				<Input
+					id="own-app-client-id"
+					value={app.id}
+					onChange={(event) => app.onId(event.target.value)}
+					placeholder={app.optional ? "The one this account has" : "Paste your app's client ID"}
+					autoComplete="off"
+					spellCheck={false}
+					disabled={busy || readonly}
+				/>
+			</span>
+		</div>
+	);
 }
