@@ -1107,7 +1107,9 @@ consequence, and the owner grants them knowing what they cover. A page that stee
 and send anonymously, as any visitor could; it can never make it act as the owner unasked.
 
 **The model provider** sees every prompt, owner data included. The app names it once, in Settings beside the tiers,
-and the owner can choose a local model.
+and the owner can choose a local model. A server on their computer sends nothing out unless it forwards a model it
+lists as remote to the cloud itself (Atomic Chat's, Ollama's cloud models); its use is counted as free because that
+is what the owner declared.
 
 **Interrupted effects.** A tool declares its effect `idempotent` (retried with its stored key) or `unsafe`. An unsafe
 effect interrupted by a crash opens an owner Wait (retry or skip); the model never re-issues it.
