@@ -21,7 +21,7 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { type Box, type BoxKind, type BoxSetup, chooseBox, HOST_WARNING, openBox } from "./box/box.ts";
 import { Refused } from "./box/browser.ts";
-import { webmcpSetting } from "./box/browser-start.ts";
+import { webmcpEnabled } from "./box/browser-start.ts";
 import {
 	browserTools,
 	giveBrowserBack,
@@ -426,7 +426,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							await giveBrowserBack(harness, await agentBrowsers.for(chat));
 						},
 						signedIn: (site, chat) => signedIn(site, chat),
-						pageTools: webmcpSetting() !== undefined,
+						pageTools: webmcpEnabled(),
 					}),
 				}),
 			);

@@ -56,6 +56,8 @@ const TOOLS = [
 	"browser_send",
 	"browser_hand_over",
 	"propose_key",
+	"browser_page_tools",
+	"browser_call_page_tool",
 	"remember",
 	"recall",
 	"forget",

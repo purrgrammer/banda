@@ -15,7 +15,7 @@ import {
 	openBrowser,
 	Refused,
 } from "./browser.ts";
-import { webmcpSetting } from "./browser-start.ts";
+import { webmcpEnabled } from "./browser-start.ts";
 import { Cdp } from "./cdp.ts";
 
 /** Each agent's tabs, by chat: whether the owner holds it. What the proxy is told. */
@@ -70,13 +70,8 @@ const AGENT = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export function openBrowsers(options: BrowsersOptions): Browsers {
 	// by agent and chat: chat 0 (a sign-out with no tab open) is every agent's own
 	const tabs = new Map<string, { readonly agent: string; readonly chat: number; readonly browser: Browser }>();
-	/** A page's own tools, as the daemon's environment says (prototype): read once, as the browser's flags are. */
-	const webmcp = webmcpSetting();
-	if (webmcp?.byName === true)
-		options.log(
-			"browser: BANDA_WEBMCP=unsafe-by-name: page tools are called by name, which may run another registration " +
-				"than the one listed; for a developer's spike only",
-		);
+	/** A page's own tools, unless the daemon's environment turns them off: read once, as the browser's flags are. */
+	const webmcp = webmcpEnabled();
 	const holders = new Map<string, { readonly agent: string; readonly chat: number; readonly owner: boolean }>();
 	const processes = new Map<string, { cdp: Promise<Cdp>; users: number; started?: Cdp }>();
 	let closed = false;
@@ -177,7 +172,7 @@ export function openBrowsers(options: BrowsersOptions): Browsers {
 			...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
 			...(options.settleMs === undefined ? {} : { settleMs: options.settleMs }),
 			...(options.fault === undefined ? {} : { fault: options.fault }),
-			...(webmcp === undefined ? {} : { webmcp }),
+			webmcp,
 		});
 		tabs.set(key, { agent, chat, browser });
 		return browser;

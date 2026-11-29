@@ -12,6 +12,7 @@ import { createRegistry, defineExtension, type Harness, type TaskId } from "@ear
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type Action, type Browser, type PageWrite, Refused, writeHash } from "../src/box/browser.ts";
+import { webmcpEnabled } from "../src/box/browser-start.ts";
 import { browserTools, keepSignedIn, SignedIn, sessionOf, siteName } from "../src/box/browser-tools.ts";
 import { ActivityLog } from "../src/core/activity.ts";
 import { AgentChats, LEAD } from "../src/core/agents.ts";
@@ -19,6 +20,7 @@ import type { Taken } from "../src/core/egress.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { openWaits } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
+import { TOOLSETS } from "../src/core/toolsets.ts";
 import type { TurnResult } from "../src/core/turn.ts";
 import { type Ask, answer } from "../src/core/wait.ts";
 import { argList, draftParts } from "../web/src/lib/chat.ts";
@@ -314,7 +316,37 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		}
 	});
 
-	it("no agent sees the page's tools unless the daemon offers them", () => {
+	it("given back after the owner took it, a call that reached the page says its tool may have run, not that nothing was done", async () => {
+		const page = scriptedBrowser({});
+		const tool = browserTools({
+			browser: async () => page.browser,
+			effect: ((one: { name: string }) => ({ name: one.name })) as never,
+			// the owner's Done in the chat
+			ask: async () => ({ ended: { answer: "Done" } }) as never,
+			keep: async () => {},
+			giveBack: async () => {},
+		}).find((one) => one.name === "browser_call_page_tool");
+		const api = (memo: unknown) => ({
+			conversationId: "1",
+			taskId: "t1",
+			now: () => 2,
+			// the call already waited for the owner once: its rerun waits again, then reads the page
+			commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => ({ pauses: 1, open: true }) }),
+			memo: async () => memo,
+		});
+		const reached = await tool?.execute(
+			{ tool: "pn0x1t1" } as never,
+			api({ tool: "pn0x1t1" }) as never,
+			context as never,
+		);
+		expect(JSON.stringify(reached)).toContain("may have run before they took the browser, and was not called again");
+		expect(JSON.stringify(reached)).not.toContain("was not done");
+		const before = await tool?.execute({ tool: "pn0x1t1" } as never, api(undefined) as never, context as never);
+		expect(JSON.stringify(before)).toContain("what this call was to do was not done");
+		expect(page.invoked).toEqual([]);
+	});
+
+	it("every agent with the browser has the page's tools, unless the daemon turns them off (BANDA_WEBMCP=0)", () => {
 		const names = (pageTools?: boolean) =>
 			browserTools({
 				browser: async () => scriptedBrowser({}).browser,
@@ -324,10 +356,12 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 				giveBack: async () => {},
 				...(pageTools === undefined ? {} : { pageTools }),
 			}).map((one) => one.name);
-		expect(names()).not.toContain("browser_page_tools");
-		expect(names()).not.toContain("browser_call_page_tool");
+		expect(names()).toEqual(expect.arrayContaining(["browser_page_tools", "browser_call_page_tool"]));
+		expect(names(false)).not.toContain("browser_page_tools");
 		expect(names(false)).not.toContain("browser_call_page_tool");
-		expect(names(true)).toEqual(expect.arrayContaining(["browser_page_tools", "browser_call_page_tool"]));
+		expect(TOOLSETS.browser).toEqual(expect.arrayContaining(["browser_page_tools", "browser_call_page_tool"]));
+		expect(webmcpEnabled({})).toBe(true);
+		expect(webmcpEnabled({ BANDA_WEBMCP: "0" })).toBe(false);
 	});
 });
 

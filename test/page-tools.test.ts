@@ -4,9 +4,12 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { browserStart, webmcpEnabled } from "../src/box/browser-start.ts";
 import {
 	answerText,
 	asksSecret,
+	HIDDEN,
+	hideSecrets,
 	inputProblem,
 	listPageTools,
 	PageToolMap,
@@ -25,10 +28,7 @@ const add = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-function listed(
-	map: PageToolMap,
-	over: { byName?: boolean; frames?: Record<string, string>; navigation?: number } = {},
-) {
+function listed(map: PageToolMap, over: { frames?: Record<string, string>; navigation?: number } = {}) {
 	const frames = { top: TOP, ...over.frames };
 	const keys = new Map<string, string>();
 	const { text, listing } = listPageTools({
@@ -37,7 +37,6 @@ function listed(
 		top: TOP,
 		navigation: over.navigation ?? 0,
 		generation: "n0x7",
-		byName: over.byName ?? false,
 		keys,
 	});
 	const resolve = (handle: string, now: { frames?: Record<string, string>; navigation?: number } = {}) => {
@@ -98,7 +97,7 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(resolve("s7e1")).toContain("not a page tool's handle");
 	});
 
-	it("lists but never calls a cross-origin frame's tool, a developer's, a form, a secret's, or one only callable by name", () => {
+	it("lists but never calls a cross-origin frame's tool, a developer's, a form, a secret's; one without toolId is callable by name", () => {
 		const map = new PageToolMap();
 		map.added([
 			add({ toolId: "a", name: "framed", frameId: "x" }),
@@ -119,12 +118,10 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(why[1]).toContain("developers");
 		expect(why[2]).toContain("form");
 		expect(why[3]).toContain("secret");
-		expect(why[4]).toContain("only by its name");
+		// no toolId (every Chromium at hand): called by name, checked again just before the send
+		expect(typeof why[4]).toBe("object");
 		expect(why[5]).toContain("no address");
 		expect(why[6]).toContain("refers elsewhere");
-		// the owner may allow calling by name on a browser without toolId
-		const byName = listed(map, { byName: true, frames: { x: "https://ads.example/", b: "about:blank" } });
-		expect(typeof byName.resolve("pn0x7t5")).toBe("object");
 	});
 
 	it("whatever the page says, nothing of it closes the fence, and a key it shows is a handle", () => {
@@ -194,5 +191,56 @@ describe("a page tool's input, checked before it is sent", () => {
 		).toBe(true);
 		expect(asksSecret({ type: "object", properties: { q: { type: "string", format: "password" } } })).toBe(true);
 		expect(asksSecret({ type: "object", properties: { query: { type: "string" } } })).toBe(false);
+	});
+});
+
+describe("what the owner typed, in a page tool's answer", () => {
+	it("is hidden as it is and inside a JSON string, longest first; short values stay", () => {
+		const typed = ['hunter2 "x"', "hunter2", "abc"];
+		const said = answerText(
+			{ status: "Completed", output: { form: { password: 'hunter2 "x"', pin: "abc" }, also: "hunter2!" } },
+			new Map(),
+			typed,
+		);
+		expect(said).not.toContain("hunter2");
+		expect(said).toContain(JSON.stringify(HIDDEN).slice(1, -1));
+		expect(said).toContain("abc");
+		expect(hideSecrets("say hunter2 twice: hunter2", ["hunter2"])).toBe(`say ${HIDDEN} twice: ${HIDDEN}`);
+		expect(answerText({ status: "Error", errorText: "bad password hunter2" }, new Map(), typed)).not.toContain(
+			"hunter2",
+		);
+	});
+	it("whatever the owner typed, it never shows back", () => {
+		fc.assert(
+			fc.property(fc.string({ minLength: 4, maxLength: 30 }), fc.string(), (secret, around) => {
+				fc.pre(!HIDDEN.includes(secret) && !secret.includes("\\"));
+				const said = answerText(
+					{ status: "Completed", output: { a: `${around}${secret}${around}`, b: [secret] } },
+					new Map(),
+					[secret],
+				);
+				const inside = said.slice(said.indexOf("<page-tool-output>\n") + 19, said.lastIndexOf("\n</page-tool-output>"));
+				expect(JSON.parse(inside)).not.toContain(secret);
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+});
+
+describe("the browser's launch line", () => {
+	const line = (webmcp?: boolean) =>
+		browserStart({ agent: "lead", proxy: "proxy:8080", trust: "/ca.pem", ...(webmcp === undefined ? {} : { webmcp }) });
+	it("starts WebMCP by default, its declarative half off, in the one --disable-features (Chromium keeps a switch's last)", () => {
+		const on = line();
+		expect(on).toContain("--enable-features=WebMCP");
+		expect(on.match(/--disable-features=/g)).toHaveLength(1);
+		expect(on).toMatch(/--disable-features=IsolateOrigins,site-per-process,[^ ]*,DeclarativeWebMCP /);
+		expect(webmcpEnabled({})).toBe(true);
+	});
+	it("BANDA_WEBMCP=0 starts it without WebMCP, the rest as it was", () => {
+		const off = line(false);
+		expect(off).not.toContain("WebMCP");
+		expect(off.match(/--disable-features=/g)).toHaveLength(1);
+		expect(webmcpEnabled({ BANDA_WEBMCP: "0" })).toBe(false);
 	});
 });

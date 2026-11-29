@@ -17,7 +17,7 @@
  *   abandoned; when they give it back, every ref is stale. Stop aborts a call the same way, through its signal.
  * - **Nothing secret leaves.** Snapshots and screenshots never carry a sensitive field's value (`snapshot.ts`), a field
  *   the owner typed into included; a key the page shows is a handle only the daemon can turn into its value.
- * - **A page's own tools (WebMCP, prototype).** With `webmcp` on, the tab hears the experimental `WebMCP` domain:
+ * - **A page's own tools (WebMCP).** With `webmcp` on, the tab hears the browser's `WebMCP` domain:
  *   the page's tools are listed as data and called by handle (`page-tools.ts`), each call an action like a click, its
  *   writes held as any other.
  */
@@ -251,10 +251,11 @@ export type BrowserOptions = {
 	 */
 	readonly process?: (signal: AbortSignal) => Promise<BrowserProcess>;
 	/**
-	 * A page's own tools (WebMCP, prototype; the browser started with `--enable-features=WebMCP`): none, off. `byName`:
-	 * a browser whose protocol has no `toolId` may call tools by name, though a page can swap what runs under a name.
+	 * A page's own tools (WebMCP; the browser started with `--enable-features=WebMCP`): heard and offered when true.
+	 * A tool is called by its `toolId` when the browser's DevTools report one, else by its name, checked again against
+	 * the registration listed, its document and its frame's address just before the command is sent.
 	 */
-	readonly webmcp?: { readonly byName: boolean };
+	readonly webmcp?: boolean;
 	/** How long a page tool's call waits for its answer at most (default 30 seconds). */
 	readonly pageToolMs?: number;
 };
@@ -370,6 +371,12 @@ type Session = {
 	readonly writes: Map<string, Held>;
 	/** Fields the owner typed into: sensitive from then on. */
 	readonly typed: Set<number>;
+	/**
+	 * What the owner typed, a run per field they typed into (newest last), and the values of sensitive fields last
+	 * read: hidden in whatever a page tool answers, as they are in snapshots.
+	 */
+	readonly ownerText: string[];
+	secrets: readonly string[];
 	keys: Map<string, string>;
 	url: string;
 	title: string;
@@ -799,7 +806,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 					s.waiting.delete(id);
 					tellLate(
 						s,
-						`[banda] A page tool you called earlier answered after its call ended: ${stopped}: ${answerText(p, s.keys)}`,
+						`[banda] A page tool you called earlier answered after its call ended: ${stopped}: ${answerText(p, s.keys, [...s.ownerText, ...s.secrets])}`,
 					);
 					return;
 				}
@@ -853,9 +860,9 @@ export function openBrowser(options: BrowserOptions): Browser {
 	 * Whether `body` carries the value of a sensitive field on the page (as typed, URL-encoded, form-encoded or as JSON)
 	 * or a key the page showed: what only the daemon may hold.
 	 */
-	const carries = async (s: Session, body: Buffer): Promise<boolean> => {
-		if (body.length === 0) return false;
-		const values = [...s.keys.values()];
+	/** The values of the page's sensitive fields and of those the owner typed into, as they stand. */
+	const fieldValues = async (s: Session): Promise<string[]> => {
+		const values: string[] = [];
 		const fields = new Set([...s.typed, ...(s.latest?.hidden ?? [])]);
 		for (const node of fields) {
 			const object = await s.cdp
@@ -873,6 +880,22 @@ export function openBrowser(options: BrowserOptions): Browser {
 			);
 			if (typeof result.value === "string" && result.value !== "") values.push(result.value);
 		}
+		return values;
+	};
+
+	/**
+	 * What a page tool's answer must not show: what the owner typed, the values of sensitive fields (read now, and
+	 * kept for an answer that comes late) and the keys the page showed (masked as their handles by `answerText`).
+	 */
+	const secretsOf = async (s: Session): Promise<readonly string[]> => {
+		const fields = await fieldValues(s).catch(() => [] as string[]);
+		s.secrets = [...new Set([...s.secrets, ...fields])].slice(-50);
+		return [...s.ownerText, ...s.secrets];
+	};
+
+	const carries = async (s: Session, body: Buffer): Promise<boolean> => {
+		if (body.length === 0) return false;
+		const values = [...s.keys.values(), ...(await fieldValues(s))];
 		const text = body.toString("latin1");
 		return values.some((value) => {
 			const forms = [
@@ -955,6 +978,8 @@ export function openBrowser(options: BrowserOptions): Browser {
 				loading: false,
 				writes: new Map(),
 				typed: new Set(),
+				ownerText: [],
+				secrets: [],
 				keys: new Map(),
 				url: "about:blank",
 				title: "",
@@ -992,7 +1017,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 				sessionId,
 			);
 			await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId).catch(() => undefined);
-			if (options.webmcp !== undefined) {
+			if (options.webmcp === true) {
 				// the page's own tools, heard from now on: enabling reports those already registered
 				const enabled = await cdp.send("WebMCP.enable", {}, sessionId).then(
 					() => true,
@@ -1529,6 +1554,9 @@ export function openBrowser(options: BrowserOptions): Browser {
 		// whatever the owner types is theirs: the field it lands in is sensitive from now on
 		if (s.focusMoved) {
 			s.focusMoved = false;
+			// a new field: what they type from now on is a run of its own
+			if ((s.ownerText.at(-1) ?? "") !== "") s.ownerText.push("");
+			if (s.ownerText.length > 20) s.ownerText.shift();
 			for (const tree of await frames(s))
 				for (const node of tree.nodes)
 					if (
@@ -1536,6 +1564,15 @@ export function openBrowser(options: BrowserOptions): Browser {
 						node.properties?.some((property) => property.name === "focused" && property.value.value === true)
 					)
 						s.typed.add(node.backendDOMNodeId);
+		}
+		// what they type is kept, a run per field, so no page tool's answer shows it back
+		const typedNow = input.type === "text" ? input.text.slice(0, 10_000) : [...input.key].length === 1 ? input.key : "";
+		if (typedNow !== "" || (input.type === "key" && input.key === "Backspace")) {
+			if (s.ownerText.length === 0) s.ownerText.push("");
+			const run = s.ownerText.length - 1;
+			s.ownerText[run] = (
+				typedNow === "" ? (s.ownerText[run] ?? "").slice(0, -1) : `${s.ownerText[run] ?? ""}${typedNow}`
+			).slice(-1_000);
 		}
 		if (input.type === "key" && (input.key === "Tab" || input.key === "Enter")) s.focusMoved = true;
 		if (input.type === "text") await s.cdp.send("Input.insertText", { text: input.text.slice(0, 10_000) }, s.page);
@@ -1563,7 +1600,6 @@ export function openBrowser(options: BrowserOptions): Browser {
 			top: s.url,
 			navigation: s.navigations,
 			generation: `${BOOT}x${++toolGeneration}`,
-			byName: options.webmcp?.byName === true,
 			keys: s.keys,
 		});
 		s.listing = listed.listing;
@@ -1632,6 +1668,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 				s.page,
 			);
 			({ invocationId } = await sent);
+			fault("browser:page-tool:sent");
 		} catch (error) {
 			if (signal.aborted) throw signal.reason;
 			const message = error instanceof Error ? error.message : String(error);
@@ -1687,6 +1724,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 			throw error;
 		}
 		s.answers.delete(invocationId);
+		if (answer !== undefined) fault("browser:page-tool:answered");
 		if (answer === undefined) {
 			if (late) {
 				// the page's name for its tool, as foreign as the rest: shown fenced-safe, outside any fence
@@ -1711,7 +1749,12 @@ export function openBrowser(options: BrowserOptions): Browser {
 		await settle(s, settleMs, signal);
 		signal.throwIfAborted();
 		const page = said(s, await read(s, true, signal));
-		return [answer === undefined ? (ended ?? "") : answerText(answer, s.keys), ...lines, "", page].join("\n");
+		return [
+			answer === undefined ? (ended ?? "") : answerText(answer, s.keys, await secretsOf(s)),
+			...lines,
+			"",
+			page,
+		].join("\n");
 	};
 
 	return {
