@@ -24,12 +24,14 @@ Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-re
 ## Work and acceptance
 
 **Servers run by their command.** The owner adds one by its command line and environment, or pastes one server's
-`mcpServers` configuration; the daemon starts it once to see it answer, keeps the environment's values in
-`auth/servers/<connection>/env.json` and its record in the store, and keeps one process per connection (started at
-the first call, closed idle, started again after it stopped, closed when its record changes or goes). Its process group
-is recorded under `run/mcp/` and killed at the next start when a daemon died without closing it. A fake stdio server
-(test/fixtures/stdio-mcp-server.ts) stands in for real ones; test/local-servers.faults.test.ts kills the add at every
-boundary.
+`mcpServers` configuration; the app checks it by the daemon's rules (`localMcpConfig`) and shows all of what will run,
+word by word, before anything does; only when the owner says run it does the daemon start it once to see it answer,
+keep the secrets in `auth/servers/<connection>/env.json` and its record (with the values that are not secret) in the
+store, and keep one process per connection (started at the first call, closed idle, started again after it stopped,
+closed when its record changes or goes). A paired device is refused. Its marker is recorded under `run/mcp/` before it
+is spawned and its process group once it runs; both are killed at the next start when a daemon died without closing
+it. A fake stdio server (test/fixtures/stdio-mcp-server.ts) stands in for real ones;
+test/local-servers.faults.test.ts kills the add at every boundary.
 
 **Accounts.** Credentials per account under `auth/connections/<connection>/<account>/`, the id read once after sign-in
 (the definition's `account: tool.field`). Settings lists every account (sign in another, sign out, which agents use
@@ -92,8 +94,9 @@ in a throwaway home, at desktop and phone width.
 - [ ] A remote server's call is a session of its own (a server run by its command keeps one process); no server
   notifications, resources or prompts
 - [ ] A server run by its command: no edit of its command or environment (remove it and add it again); no Windows
-  process supervision; its tools' answers are scrubbed of environment values of 8 characters or more, so a value
-  that is not secret is hidden too; owner acceptance with `npx -y @getalby/mcp` at desktop and phone width
+  process supervision; no backoff when it keeps failing to start, and no bound on its calls in flight; a secret is
+  hidden by exact match, so one the server prints encoded, cut or in part is not; its home step is 4→5, renumbered
+  after #175 if that lands first; owner acceptance with `npx -y @getalby/mcp` at desktop and phone width
 - [ ] A server's notes reach the model as first listed; a disconnect forgets the listing
 - [ ] Reads by argument are exact values only; a prefix waits for a spike of how a real server routes it
 - [ ] A feed with a cursor and a service's own subscription with its renewal, declared as data; GitHub has neither,
