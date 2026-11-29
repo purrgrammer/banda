@@ -302,7 +302,12 @@ answered by a control, never by typing its id.
 
 ## Agents
 An agent file is frontmatter plus its personality. Its filename is its stable id; the owner sees its editable name
-and face, never the id:
+and face, never the id. The daemon mints a new agent's id from its name, and an id once an agent's is never another's:
+a removed agent's id is still named by what it was in (a group, its chats, its grants), so a new agent, a proposed or
+imported one, or a file the box writes never takes it. Every id the daemon mints for a thing the owner can remove (a
+provider account, a server of the owner's, a coding agent the owner added) skips the ids the home still names the same
+way: the usage ledger, the tiers' models, agent files and stored sessions. The one exception is a backend's first
+account, its plain provider id: it is the backend's own, whatever credential it holds.
 
 | Field | Meaning |
 |---|---|

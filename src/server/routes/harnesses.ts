@@ -26,6 +26,7 @@ import {
 	type HarnessDefinition,
 	Harnesses,
 	type HarnessStep,
+	harnessName,
 	harnessPlatform,
 	harnessTool,
 	isRepo,
@@ -400,19 +401,15 @@ export const harnessesArea: AreaModule = {
 						throw new BadRequest("command is the line that starts it speaking ACP, such as goose acp");
 					const [first = ""] = words(command);
 					if (onPath(first) === undefined) throw new BadRequest(`${first} is not a command on this computer`);
-					const name = service
-						.trim()
-						.toLowerCase()
-						.replace(/[^a-z0-9]+/g, "-")
-						.replace(/^-|-$/g, "");
+					const name = harnessName(service);
 					if (!NAME.test(name)) throw new BadRequest("give it a name with letters or digits");
 					if (RESERVED_HARNESSES.has(name))
 						throw new BadRequest(`${name} is a word banda keeps; call it something else`);
 					const added = await harness.commit(
-						(tx) => addHarness(tx, name, service.trim(), command.trim(), new Set(definitions().keys())),
+						(tx) => addHarness(tx, service.trim(), command.trim(), new Set(definitions().keys())),
 						context,
 					);
-					if (!added) throw new BadRequest(`there is a coding agent called ${name} already`, 409);
+					if (added === undefined) throw new BadRequest(`there is a coding agent called ${name} already`, 409);
 					await refresh();
 					await reinstall();
 					deps.changed();

@@ -102,18 +102,21 @@ it("leaves an unexpected canonical directory recoverable at its original name", 
 	}
 });
 
-it("continues to expose old retained history after removal and recreation", async () => {
+it("keeps old retained history after removal, and never hands it to another agent made under the id", async () => {
 	const { harness, workspace } = await agentSaveScenario(await tempHome());
 	try {
 		await save(harness, workspace, "mira", "---\ndescription: Mira\n---\nFirst.\n", null, async () => {});
-		let row = (await agents(harness, workspace)).find((row) => row.name === "mira");
+		const row = (await agents(harness, workspace)).find((row) => row.name === "mira");
 		if (!row?.accepted) throw new Error("missing Mira");
 		await save(harness, workspace, "mira", "---\ndescription: Mira\n---\nSecond.\n", row.accepted.sha, async () => {});
+		const before = (await publicationHistory(harness, workspace, "mira")).items.length;
 		await rm(join(workspace.root, agentPath("mira")));
 		await accept(harness, workspace, "mira", null, async () => {});
-		await save(harness, workspace, "mira", "---\ndescription: Mira\n---\nThird.\n", null, async () => {});
-		row = (await agents(harness, workspace)).find((row) => row.name === "mira");
-		expect(row?.publication).toBeDefined();
+		await expect(
+			save(harness, workspace, "mira", "---\ndescription: Mira\n---\nThird.\n", null, async () => {}),
+		).rejects.toMatchObject({ status: 409 });
+		expect((await publicationHistory(harness, workspace, "mira")).items.length).toBeGreaterThanOrEqual(before);
+		expect(before).toBeGreaterThan(0);
 	} finally {
 		await harness.close(context);
 	}

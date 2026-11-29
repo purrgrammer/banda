@@ -22,6 +22,7 @@ import { FULL, GLIMPSE, type Preview, preview } from "../core/preview.ts";
 import type { Approving } from "../core/wait.ts";
 import type { Heard } from "../gateways/cli.ts";
 import type {
+	AgentCreated,
 	AgentPublicationHistory,
 	AgentView,
 	Answer,
@@ -129,6 +130,8 @@ export type Routes = {
 	readonly retryAgentPublication: (name: string, id: string, sha: string | null) => Promise<AgentView[]>;
 	/** Save the owner's reviewed definition, accepted at once; `base` is null for a new agent. */
 	readonly saveAgent: (name: string, text: string, base: string | null) => Promise<AgentView[]>;
+	/** Make a new agent from the owner's reviewed definition, accepted at once, under an id the daemon mints. */
+	readonly createAgent: (text: string) => Promise<AgentCreated>;
 	/** The control room, from the store. */
 	readonly control: () => Promise<ControlView>;
 	/** Pause everything, or resume. */
@@ -624,6 +627,11 @@ export function handler(
 			return reply(res, 405, { error: "method not allowed" });
 		}
 		if (route === "GET /agents") return reply(res, 200, await routes.agents());
+		if (route === "POST /agents") {
+			const { text } = await json(req);
+			if (typeof text !== "string") return reply(res, 400, { error: "text is the reviewed agent definition" });
+			return reply(res, 200, await routes.createAgent(text));
+		}
 		const agent = /^\/agents\/([a-z0-9-]+)(?:\/(accept|decline|publication|publications))?$/.exec(path);
 		if (agent !== null) {
 			const [, name = "", action] = agent;

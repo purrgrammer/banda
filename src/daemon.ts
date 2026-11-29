@@ -76,7 +76,7 @@ import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
 
 import { publicationHistory } from "./server/agent-publication.ts";
-import { accept, agents, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
+import { accept, agents, create, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
 import type { ComputerView, OwnerInput, Posted, PostMessage, ViewEvent } from "./server/api.ts";
 import { acceptedIconFace } from "./server/avatar-icon-face.ts";
 import { bringable, chooseBring } from "./server/bring.ts";
@@ -926,6 +926,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					agentPublications: (name, before) => publicationHistory(open, workspace, name, before),
 					retryAgentPublication: (name, id, sha) =>
 						changingWorkspace(() => retryPublication(open, workspace, name, id, sha)),
+					createAgent: (text) =>
+						changingWorkspace(async () => {
+							const created = await create(open, workspace, text, core.agentChanged);
+							await settleAgents();
+							return created;
+						}),
 					saveAgent: (name, text, base) =>
 						changingWorkspace(async () => {
 							const views = await save(open, workspace, name, text, base, core.agentChanged);

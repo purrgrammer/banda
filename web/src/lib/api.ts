@@ -7,6 +7,7 @@
  */
 import type { Setting } from "../../../src/core/tool-kinds.ts";
 import type {
+	AgentCreated,
 	AgentPublicationHistory,
 	AgentView,
 	Answer,
@@ -18,6 +19,7 @@ import type {
 	ChatPrompt,
 	CompanionView,
 	ControlView,
+	CreateAgent,
 	FilePreview,
 	Item,
 	LiveEvent,
@@ -374,9 +376,13 @@ export const retryAgentPublication = (name: string, id: string, sha: string | nu
 export const designFace = async (description: string, name: string) =>
 	(await api<DesignedFace>("/faces", { method: "POST", body: JSON.stringify({ description, name }) })).definition;
 
-/** Save the owner's reviewed definition; `base` is null when creating a permanent agent. */
-export const saveAgent = (name: string, text: string, base: string | null = null) =>
+/** Save the owner's reviewed definition of agent `name`; `base` is the accepted hash they edited. */
+export const saveAgent = (name: string, text: string, base: string) =>
 	api<AgentView[]>(`/agents/${name}`, { method: "PUT", body: JSON.stringify({ text, base }) });
+
+/** Make a new agent from the owner's reviewed definition: the daemon names it, and answers the id it gave. */
+export const createAgent = (text: string) =>
+	api<AgentCreated>("/agents", { method: "POST", body: JSON.stringify({ text } satisfies CreateAgent) });
 
 /** Owner-entered MCP setup; the server returns its stable connection name, also on a retry. */
 export const addMcp = (config: import("../../../src/core/mcp-config.ts").McpConfig) =>

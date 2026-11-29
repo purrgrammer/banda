@@ -485,6 +485,12 @@ export type AgentView = {
 	readonly publication?: AgentPublicationView;
 };
 
+/** `POST /api/agents`: a new agent, its file as the owner reviewed it; the daemon names it from the file's `name:`. */
+export type CreateAgent = { readonly text: string };
+
+/** What `POST /api/agents` answers: the id the daemon gave the new agent, never one an agent held before, and the agents. */
+export type AgentCreated = { readonly id: string; readonly agents: readonly AgentView[] };
+
 export type RetainedAgentFile =
 	| { readonly kind: "text"; readonly path: string; readonly text: string; readonly sha: string }
 	| { readonly kind: "unreadable"; readonly path: string; readonly message: string };
