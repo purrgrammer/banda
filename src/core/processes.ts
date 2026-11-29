@@ -122,9 +122,10 @@ export function treeGroups(root: number | undefined): ProcessGroup[] {
 /**
  * A still-live observed member anchors its group: while it exists that group number cannot be reused. A stale record
  * with no matching PID and start time authorizes no kill. Environment markers cover descendants no longer anchored.
+ * Returns how many groups it found alive and killed.
  */
-export function killGroups(groups: readonly ProcessGroup[] | undefined): void {
-	if (groups === undefined || groups.length === 0) return;
+export function killGroups(groups: readonly ProcessGroup[] | undefined): number {
+	if (groups === undefined || groups.length === 0) return 0;
 	const all = processes();
 	const wanted = new Set(
 		groups
@@ -145,4 +146,5 @@ export function killGroups(groups: readonly ProcessGroup[] | undefined): void {
 			} catch {
 				/* already gone */
 			}
+	return wanted.size;
 }

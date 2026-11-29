@@ -96,8 +96,8 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 		}
 		rmSync(path, { force: true });
 	}
-	if (groups.length === 0) return;
-	killGroups(groups);
+	// a server that closed when its daemon's end of stdin did leaves a record and nothing to stop
+	if (killGroups(groups) === 0) return;
 	log(`connections: stopped what ${groups.length === 1 ? "a local server" : "local servers"} left running`);
 }
 
