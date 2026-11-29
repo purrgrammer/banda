@@ -59,8 +59,11 @@ for (const width of [390, 1440])
 		try {
 			await withPage(`${server.origin}/#token=${token}`, { width, height: 900 }, async (page) => {
 				// first run has no skills step: the band opens, and a new home has no skills
-				await page.until(`document.querySelector('textarea[placeholder^="Message "]')`);
+				// the band is the first screen on the phone (Shell.tsx); a desktop opens the first agent's chat beside it
+				await page.until(`document.querySelector('nav[aria-label="Your band"]')?.textContent.includes('Sancho')`);
 				expect(await page.run(`document.body.textContent.includes('Skills to start with')`)).toBe(false);
+				await page.run(`location.hash='#/a/sancho'`);
+				await page.until(`document.querySelector('textarea[placeholder^="Message "]')`);
 				await page.run(`location.hash='#/skills'`);
 				await page.until(`document.querySelector('[data-skill-list]')?.textContent.includes('No skills yet.')`);
 				expect(await page.run(`!!document.querySelector('[aria-label="Skills from banda"]')`)).toBe(false);
