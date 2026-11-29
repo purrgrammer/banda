@@ -152,6 +152,7 @@ describe("agent proposals", () => {
 				method: "POST",
 				path: "/proposals/agent-1",
 				url: new URL("http://localhost/api/proposals/agent-1"),
+				api: 1,
 				json: async () => ({ action: "accept" }),
 				signal: AbortSignal.abort(),
 			});
@@ -224,6 +225,7 @@ describe("agent proposals", () => {
 				method: "POST",
 				path: "/proposals/agent-1",
 				url: new URL("http://localhost/api/proposals/agent-1"),
+				api: 1,
 				json: async () => ({ action: "accept" }),
 				signal: AbortSignal.abort(),
 			});
@@ -294,6 +296,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: "/proposals/change-1",
 					url: new URL("http://localhost/api/proposals/change-1"),
+					api: 1,
 					json: async () => ({ action: "accept" }),
 					signal: AbortSignal.abort(),
 				}),
@@ -351,6 +354,7 @@ describe("agent proposals", () => {
 			method: "POST",
 			path: `/proposals/${encodeURIComponent(proposal.id)}`,
 			url: new URL("http://localhost/api/proposals/task-1%3Acall-1"),
+			api: 1,
 			json: async () => ({ action: "accept" }),
 			signal: AbortSignal.abort(),
 		};
@@ -416,6 +420,7 @@ describe("agent proposals", () => {
 				method: "POST",
 				path: `/proposals/${encodeURIComponent(proposal.id)}`,
 				url: new URL(`http://localhost/api/proposals/${encodeURIComponent(proposal.id)}`),
+				api: 1,
 				json: async () => ({ action: "decline" }),
 				signal: AbortSignal.abort(),
 			});
@@ -534,6 +539,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: `/proposals/${encodeURIComponent(proposal.id)}`,
 					url: new URL(`http://localhost/api/proposals/${encodeURIComponent(proposal.id)}`),
+					api: 1,
 					json: async () => ({ action: "decline" }),
 					signal: AbortSignal.abort(),
 				});
@@ -627,6 +633,7 @@ describe("agent proposals", () => {
 					method: "POST",
 					path: `/proposals/${proposal.id}`,
 					url: new URL(`http://localhost/api/proposals/${proposal.id}`),
+					api: 1,
 					json: async () => body,
 					signal: AbortSignal.abort(),
 				});

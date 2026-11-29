@@ -6,30 +6,32 @@
  * lets a request in.
  */
 import type { Setting } from "../../../src/core/tool-kinds.ts";
-import type {
-	AgentCreated,
-	AgentPublicationHistory,
-	AgentView,
-	Answer,
-	Approving,
-	Ask,
-	BrowserView,
-	CapabilitiesView,
-	ChatContext,
-	ChatPrompt,
-	CompanionView,
-	ControlView,
-	CreateAgent,
-	FilePreview,
-	Item,
-	LiveEvent,
-	MemoryView,
-	OwnerInput,
-	Posted,
-	PostMessage,
-	Preview,
-	ShellEvent,
-	ViewEvent,
+import {
+	type AgentCreated,
+	type AgentPublicationHistory,
+	type AgentView,
+	type Answer,
+	API,
+	type Approving,
+	type Ask,
+	type BrowserView,
+	type CapabilitiesView,
+	type ChatContext,
+	type ChatPrompt,
+	type CompanionView,
+	type ControlView,
+	type CreateAgent,
+	type FilePreview,
+	type Item,
+	type LiveEvent,
+	type MemoryView,
+	type OwnerInput,
+	type Posted,
+	type PostMessage,
+	type Preview,
+	type ShellEvent,
+	type StatusView,
+	type ViewEvent,
 } from "../../../src/server/api.ts";
 import type { BringPick, BringView } from "../../../src/server/bring.ts";
 import type { DesignedFace } from "../../../src/server/routes/faces.ts";
@@ -107,6 +109,7 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 			...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
 			"content-type": "application/json",
 			...init.headers,
+			"x-banda-api": String(API),
 		},
 	});
 	if (response.status === 401) {
@@ -116,6 +119,11 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 	if (response.status === 403 && transport.identified) for (const listener of deviceRefused) listener();
 	return response;
 }
+
+export { API };
+
+/** The API the daemon speaks, as `GET /api/status` says: 0 for one from before it said any. */
+export const daemonApi = async (): Promise<number> => (await api<StatusView>("/status")).api ?? 0;
 
 /** The daemon answered, and refused: its status, and why in its words. Any other failure did not reach it. */
 export class Refused extends Error {

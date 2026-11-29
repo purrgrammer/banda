@@ -293,19 +293,14 @@ function movable(
 }
 
 /**
- * The routine a request acts on: `id` as its path names it, and `named`, the id its body gives, which must agree. An id
- * the store minted stands with or without the body's. One from before ids were minted is its place as it then was, and
- * a bare name among those, with no id in the body, is also how an app built when a routine's id was its name alone
- * asks (before agents had folders): it may mean the shared routine of that name or an agent's own, and both may exist,
- * so it is refused and told to update, never resolved to whichever exists (DESIGN.md "Routines"). `<agent>/<name>` is a
- * form that app never sent, so it stands on its own. This is the one place an id's shape is read.
+ * The routine a request acts on, `id` as its path names it, from a client that speaks `api`. Below API 1 a routine's id
+ * was its name alone (before agents had folders): a bare name from such a client may mean the shared routine of that
+ * name or an agent's own, and both may exist, so it is refused and told to update, never resolved to whichever exists
+ * (DESIGN.md "Routines"). A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one
+ * place an id's shape is read.
  */
-export function requested(id: string, named: unknown): string {
-	if (named !== undefined) {
-		if (named !== id) throw new BadRequest(`id names the routine as the path does, ${id}`);
-		return id;
-	}
-	if (MINTED.test(id) || id.includes("/")) return id;
+export function requested(id: string, api: number): string {
+	if (api >= 1 || MINTED.test(id) || id.includes("/")) return id;
 	throw new BadRequest(
 		`this app names a routine by its name alone, ${id}, which may be a shared routine or an agent's own: update the app, then try again`,
 	);

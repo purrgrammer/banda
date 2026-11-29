@@ -1,4 +1,7 @@
-/** The shapes the HTTP API speaks, shared with the web UI (`web/`), which imports this file for its types alone. */
+/**
+ * The shapes the HTTP API speaks, shared with the web UI (`web/`), which imports this file for its types and for `API`
+ * alone: nothing here runs.
+ */
 import type { AgentBrowserView } from "../box/browsers.ts";
 import type { Agent } from "../core/agents.ts";
 import type { AvatarFace } from "../core/avatar-face.ts";
@@ -10,7 +13,7 @@ export type { AvatarFace } from "../core/avatar-face.ts";
 
 import type { Origin, Received } from "../core/gateway.ts";
 import type { Floor, PermissionScope, Serves } from "../core/permissions.ts";
-import type { OpenWait, Parked, State } from "../core/status.ts";
+import type { OpenWait, Parked, State, Status } from "../core/status.ts";
 import type { Classed, Setting } from "../core/tool-kinds.ts";
 import type { Answer, WaitEnded } from "../core/wait.ts";
 
@@ -40,6 +43,18 @@ import type { DevicesShellEvent } from "./api/devices.ts";
 import type { GroupsShellEvent } from "./api/groups.ts";
 import type { HarnessesShellEvent } from "./api/harnesses.ts";
 import type { RoutineRun, RoutineState } from "./api/routines.ts";
+
+/**
+ * The API this build speaks (DESIGN.md "Clients"). The app sends it on every request (`x-banda-api`) and the daemon
+ * answers it in `GET /api/status`; a request without it is a v0.1.0 app's, API 0. It moves when a request comes to mean
+ * something else for a client that speaks the number before: the daemon then keeps the old meaning for requests below
+ * the new number, or refuses them in words that say what to do. Anything additive (a route, a field, an event) never
+ * moves it.
+ */
+export const API = 1;
+
+/** `GET /api/status`: what each chat is doing, and the API the daemon speaks; a daemon older than `API` 1 says none. */
+export type StatusView = Status & { readonly api?: number };
 
 /** A tool call in an answer: what the model asked to run, with its arguments. */
 export type ToolCall = {

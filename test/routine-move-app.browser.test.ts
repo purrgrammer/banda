@@ -102,10 +102,9 @@ for (const width of [390, 1440])
 				const tea = (await routines()).find((each) => each.name === "tea");
 				const id = tea?.id ?? "";
 				await api(`/routines/${id}/accept`, "POST", {
-					id,
 					sha: tea?.change && "sha" in tea.change ? tea.change.sha : "",
 				});
-				await api(`/routines/${id}/run`, "POST", { id, key: randomUUID() });
+				await api(`/routines/${id}/run`, "POST", { key: randomUUID() });
 				await until(async () => (await api<RoutineRunsPage>(`/routines/${id}/runs`)).runs.length === 1, 30_000);
 				// the agent renames its file
 				await say("sancho renames it");

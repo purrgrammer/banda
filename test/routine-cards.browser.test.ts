@@ -156,7 +156,7 @@ for (const width of [390, 1440])
 				await writeFile(join(workspace, "routines", `${NAME}.md`), SHARED);
 				await until(async () => (await at(NAME))?.change !== undefined);
 				const shared = await idOf(NAME);
-				await api(`/routines/${shared}/accept`, "POST", { sha: shaOf(SHARED), id: shared });
+				await api(`/routines/${shared}/accept`, "POST", { sha: shaOf(SHARED) });
 				await say("curro writes into sancho", "curro");
 				await say("sancho schedules", "sancho");
 				await until(async () => (await at("probe", "sancho"))?.change !== undefined, 30_000);

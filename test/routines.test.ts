@@ -661,7 +661,13 @@ describe("routines through the API", () => {
 			await post(`/routines/${waiting.id}/run`, { key: "click-1" });
 			await post(`/routines/${waiting.id}/run`, { key: "click-1" });
 			await expect(post(`/routines/${waiting.id}/run`, { key: "no spaces" })).rejects.toThrow(/400/);
-			await expect(post("/routines/nope/run", { key: "click-2", id: "nope" })).rejects.toThrow(/404/);
+			await expect(
+				api("/routines/nope/run", {
+					method: "POST",
+					headers: { "x-banda-api": "1" },
+					body: JSON.stringify({ key: "click-2" }),
+				}),
+			).rejects.toThrow(/404/);
 			const ran = await until(async () => {
 				const view = (await api<ControlView>("/control")).routines.find((routine) => routine.name === "tea");
 				return view?.last !== undefined && view.running !== true ? view : undefined;

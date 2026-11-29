@@ -4,9 +4,9 @@
  * with the control view. On start it finishes an owner's edit a restart cut short, so the box holds what the store
  * accepted. Its history (`GET /api/routines/:id/runs?before=`) reads the runs its record keeps, a page at a time; a
  * run's line in a chat names its run's conversation (`GET /api/chats/:chat/items/:entry/run`). A
- * routine's id is the store's, an opaque string of one path segment, or two for one from before ids were minted; an
- * action's body may name it again (`id`), and a bare name without that is refused as an older app's (`requested`). Its
- * history only reads, by the exact id, so it takes any.
+ * routine's id is the store's, an opaque string of one path segment, or two for one from before ids were minted; a bare
+ * name from a client below API 1 is refused as an older app's (`requested`). Its history only reads, by the exact id, so
+ * it takes any.
  */
 
 import { BadRequest } from "../http.ts";
@@ -78,10 +78,7 @@ export const routines: AreaModule = {
 				if (request.method !== "POST") return { status: 405, body: { error: "method not allowed" } };
 				const [, path = "", action] = match;
 				const body = await request.json();
-				if (body.id !== undefined && typeof body.id !== "string")
-					throw new BadRequest("id is the routine's id, as the path names it");
-				// which routine: the path's id, which the body may name again
-				const id = requested(path, body.id);
+				const id = requested(path, request.api);
 				if (action === "when" || action === "edit") {
 					const { sha } = body;
 					if (typeof sha !== "string" || !SHA.test(sha)) throw new BadRequest("sha is the hash of the version you saw");

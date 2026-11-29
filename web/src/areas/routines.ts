@@ -3,7 +3,7 @@
  * file moved as the routine it was, pause, resume, remove, change when it runs, and run it now. Each answers with the control view, as it is after.
  */
 import type { RoutineRunsPage, RoutineView } from "../../../src/server/api.ts";
-import { api, type ControlView, Refused } from "../lib/api.ts";
+import { api, type ControlView } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 export const shell: ShellHandlers = {};
@@ -34,22 +34,10 @@ export type RoutineAct =
 	/** Run it once now; `key` names the click, so a click sent twice runs once. */
 	| { readonly action: "run"; readonly key: string };
 
-/**
- * Do `act` to routine `id` (`RoutineView.id`, sent whole, as given); rejects with why when the daemon refuses. The
- * body names the routine again (`id`): that is how the daemon tells this app from one built when a routine's id was
- * its name alone. A view with no id is from a daemon older than this app, whose routines this app cannot act on:
- * refused here, before any request, with what to do.
- */
+/** Do `act` to routine `id` (`RoutineView.id`, sent whole, as given); rejects with why when the daemon refuses. */
 export function actOnRoutine(id: string, act: RoutineAct): Promise<ControlView> {
-	if (typeof id !== "string" || id === "")
-		return Promise.reject(
-			new Refused(
-				"banda on this computer is older than this app and does not say which routine this is: update banda",
-				400,
-			),
-		);
 	const { action, ...body } = act;
-	return api<ControlView>(`/routines/${id}/${action}`, { method: "POST", body: JSON.stringify({ ...body, id }) });
+	return api<ControlView>(`/routines/${id}/${action}`, { method: "POST", body: JSON.stringify(body) });
 }
 
 /**

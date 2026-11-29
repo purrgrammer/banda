@@ -15,7 +15,7 @@ import { centreBand, pinRow, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
 import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
-import { Band, BandNotice } from "../chat/Band.tsx";
+import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -373,7 +373,11 @@ function Main() {
 			selected={selected}
 			loading={!shell.loaded}
 			{...(phone ? { className: "w-full" } : {})}
-			{...(shell.offline ? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> } : {})}
+			{...(shell.offline
+				? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> }
+				: shell.older
+					? { notice: <OlderBanda /> }
+					: {})}
 			onSelect={(id) => {
 				const row = rows.find((each) => each.id === id);
 				if (row !== undefined) go(row.to);

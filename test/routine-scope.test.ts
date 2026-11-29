@@ -267,10 +267,17 @@ describe("two agents' routines of one name", () => {
 			expect(mine(paused, "curro")).toMatchObject({ state: "paused" });
 			expect(mine(paused, "sancho")).toMatchObject({ state: "active" });
 			expect(mine(paused, "sancho")?.next).toBeDefined();
-			// the bare name alone is an older app's, which may mean either: refused, told to update, never guessed
+			// the bare name from a client that says no API is an older app's, which may mean either: refused, told to
+			// update, never guessed
 			await expect(post(`/routines/${NAME}/run`, { key: "bare" })).rejects.toThrow(/400.*update the app/);
-			// named again in the body, it is an id, and the store holds no routine under it
-			await expect(post(`/routines/${NAME}/run`, { key: "bare", id: NAME })).rejects.toThrow(/404/);
+			// from one that speaks API 1 it is an id, and the store holds no routine under it
+			await expect(
+				api(`/routines/${NAME}/run`, {
+					method: "POST",
+					headers: { "x-banda-api": "1" },
+					body: JSON.stringify({ key: "bare" }),
+				}),
+			).rejects.toThrow(/404/);
 			// nor is a routine reached by the place its file is in: that is no id
 			await expect(post(`/routines/curro/${NAME}/run`, { key: "placed" })).rejects.toThrow(/404/);
 		} finally {
@@ -298,7 +305,7 @@ describe("two agents' routines of one name", () => {
 			await writeFile(shared, sharedText);
 			const waiting = await until(async () => (await routines()).find((each) => each.shared && each.change));
 			expect(waiting).toMatchObject({ shared: true, agent: "sancho", name: NAME });
-			await post(`/routines/${waiting.id}/accept`, { sha: pendingSha(waiting), id: waiting.id });
+			await post(`/routines/${waiting.id}/accept`, { sha: pendingSha(waiting) });
 
 			await say("curro schedules", "agent:curro");
 			const first = await until(async () => (await routines()).find((each) => !each.shared && each.change));
@@ -351,7 +358,7 @@ describe("an agent's own routine beside a shared one that wakes it too", () => {
 				"---\ndescription: Old\nevery: 1d\n---\nOLD.\n",
 			);
 			const shared = await until(async () => (await routines()).find((each) => each.shared && each.change));
-			await post(`/routines/${shared.id}/accept`, { sha: pendingSha(shared), id: shared.id });
+			await post(`/routines/${shared.id}/accept`, { sha: pendingSha(shared) });
 			await say("sancho schedules", "agent:sancho");
 			const own = await until(async () => (await routines()).find((each) => !each.shared && each.change));
 			await until(async () => results.length === 1);
@@ -717,37 +724,34 @@ describe("an app built when a routine's id was its name alone", () => {
 				);
 			}
 			await unchanged();
-			// a body that names another routine than the path, or no routine, is refused too
-			await expect(post(`/routines/${NAME}/decline`, { id: `curro/${NAME}` })).rejects.toThrow(/400.*as the path does/);
-			await expect(post(`/routines/curro/${NAME}/decline`, { id: NAME })).rejects.toThrow(/400.*as the path does/);
-			await expect(post(`/routines/${NAME}/decline`, { id: 7 })).rejects.toThrow(/400.*id is the routine's id/);
-			await expect(post(`/routines/${NAME}/accept`, { sha: pendingSha(own), id: NAME, name: NAME })).rejects.toThrow(
+			// what an owner may edit of what an agent wrote is its text, never its name
+			await expect(post(`/routines/curro/${NAME}/accept`, { sha: pendingSha(own), name: NAME })).rejects.toThrow(
 				/400.*name cannot be edited/,
 			);
 			await unchanged();
 
-			// this build names the shared one twice: declined, its file alone goes; Curro's is byte for byte as it was
-			await post(`/routines/${NAME}/decline`, { id: NAME });
+			// this build speaks API 1: the shared one's id is its id, declined, its file alone goes; Curro's is byte for
+			// byte as it was
+			const current = <T>(path: string, body: object = {}) =>
+				api<T>(path, { method: "POST", headers: { "x-banda-api": "1" }, body: JSON.stringify(body) });
+			await current(`/routines/${NAME}/decline`);
 			expect(existsSync(sharedPath)).toBe(false);
 			expect(await readFile(ownPath, "utf8")).toBe(ownText);
 			expect((await routines()).filter((each) => each.name === NAME).map((each) => each.id)).toEqual([`curro/${NAME}`]);
 			// declined again, there is nothing to decline: an error, never a quiet success
-			await expect(post(`/routines/${NAME}/decline`, { id: NAME })).rejects.toThrow(/404.*there is no routine/);
-			await expect(post(`/routines/${NAME}/remove`, { id: NAME })).rejects.toThrow(/404.*there is no routine/);
-			await expect(post(`/routines/${NAME}/accept`, { sha: pendingSha(own), id: NAME })).rejects.toThrow(
+			await expect(current(`/routines/${NAME}/decline`)).rejects.toThrow(/404.*there is no routine/);
+			await expect(current(`/routines/${NAME}/remove`)).rejects.toThrow(/404.*there is no routine/);
+			await expect(current(`/routines/${NAME}/accept`, { sha: pendingSha(own) })).rejects.toThrow(
 				/404.*there is no routine/,
 			);
-			// Curro's, in the form only this build sends, with the body naming it or not: allowed, and in effect
-			const allowed = await post<ControlView>(`/routines/curro/${NAME}/accept`, {
-				sha: pendingSha(own),
-				id: `curro/${NAME}`,
-			});
+			// Curro's, in a form no older app sent, with the API said or not: allowed, and in effect
+			const allowed = await current<ControlView>(`/routines/curro/${NAME}/accept`, { sha: pendingSha(own) });
 			expect(allowed.routines.find((each) => each.id === `curro/${NAME}`)).toMatchObject({ state: "active" });
 			const paused = await post<ControlView>(`/routines/curro/${NAME}/pause`);
 			expect(paused.routines.find((each) => each.id === `curro/${NAME}`)).toMatchObject({ state: "paused" });
 			// and every other action goes on under that id: resumed, moved, edited, run, read, removed
 			const curros = (control: ControlView) => control.routines.find((each) => each.id === `curro/${NAME}`);
-			const resumed = await post<ControlView>(`/routines/curro/${NAME}/resume`, { id: `curro/${NAME}` });
+			const resumed = await post<ControlView>(`/routines/curro/${NAME}/resume`);
 			expect(curros(resumed)).toMatchObject({ state: "active" });
 			const moved = await post<ControlView>(`/routines/curro/${NAME}/when`, {
 				when: "every 3h",

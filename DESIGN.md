@@ -686,9 +686,8 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   file there, which the store knows nothing of yet, would run as the same agent, its card asks to move that routine,
   and allowed, the routine keeps its id, and with it its runs, allowed versions and pause; what runs is the moved file,
   as any change. Nothing resolves a bare name to
-  whichever routine exists: an action names its routine by id in its path, a body that names it again must agree,
-  and a bare name the body does not repeat is an older app's, refused with what to do (the daemon decides from the
-  request, never from anything the app would have to read). An action on a routine that is nowhere is an error,
+  whichever routine exists: an action names its routine by id in its path, and a bare name from a client below API 1
+  (see "Clients") is an older app's, refused with what to do. An action on a routine that is nowhere is an error,
   never a quiet success.
 - **A routine's card says what runs.** Whoever wrote the file, the card says who asks (the chat's agent) and whom it
   runs as (its folder's agent, or a shared one's), and whether it is that agent's own or shared; allowing it allows
@@ -1148,6 +1147,13 @@ talk HTTP on loopback: Host and Origin checked, the owner's token on every API r
 public code and need no token. The token lives in `auth/token` and survives restarts; `serve` and `status` print the
 app's link, which carries it in the URL fragment, so it never reaches a request or a log. Reads come from the harness
 (entries paged, doc snapshots, task graph); live updates are SSE.
+
+A client says the API it speaks on every request, one number (`x-banda-api`); one that says none is a v0.1.0 app, API
+0, and `GET /api/status` answers the daemon's. The number moves only when a request comes to mean something else; an
+added route, field or event never moves it. An app reaching a daemon that speaks less than it does tells the owner that
+banda on their computer needs updating. A released client's requests are kept under `test/fixtures/clients/`, each with
+the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
+requests below the number that changed it, or refuses them in words that say what to do.
 
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP

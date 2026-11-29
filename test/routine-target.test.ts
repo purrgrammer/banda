@@ -1,8 +1,8 @@
 /**
  * Which routine an action lands on (DESIGN.md "Routines", issue #154): a request names its routine by the id the store
- * holds for it, in its path and, when it does, again in its body; a bare name without that is an older app's, which may
- * mean the shared routine or an agent's own of that name, so it is refused and told to update, never resolved to
- * whichever exists. A shared routine and an
+ * holds for it, in its path; a bare name from a client below API 1 is an older app's, which may mean the shared routine
+ * or an agent's own of that name, so it is refused and told to update, never resolved to whichever exists. A shared
+ * routine and an
  * agent's own of one name are two: an action on one leaves the other byte for byte as it was. An action on a routine
  * that is in neither the store nor the box is an error, 404, and does nothing: never a decline that removed nothing.
  * A stale card (a hash the box no longer holds) is refused apart, 409, so the owner reads which it was.
@@ -41,20 +41,18 @@ async function refused(run: () => Promise<unknown>): Promise<{ status: number; m
 }
 
 describe("which routine a request means", () => {
-	it("is its id, in the path and again in the body; a bare name alone is an older app's, refused, never guessed", () => {
-		// the path and the body agree, whatever the id: one the store minted, or one from before it did
+	it("is its id; a bare name from a client below API 1 is an older app's, refused, never guessed", () => {
 		const minted = "r2k9m4x7pqz";
-		expect(requested(minted, minted)).toBe(minted);
-		expect(requested("curro/tea", "curro/tea")).toBe("curro/tea");
-		expect(requested("tea", "tea")).toBe("tea");
-		// a minted id is no name an older app could have sent: it stands on its own
-		expect(requested(minted, undefined)).toBe(minted);
+		// a client that speaks API 1 names a routine by its id, whatever its shape
+		for (const id of [minted, "curro/tea", "tea"]) expect(requested(id, 1)).toBe(id);
+		// below it, a minted id is no name an older app could have sent: it stands
+		expect(requested(minted, 0)).toBe(minted);
 		// and so does `<agent>/<name>`, a form that app never sent
-		expect(requested("curro/tea", undefined)).toBe("curro/tea");
-		// a bare name with nothing in the body: it may mean the shared routine or an agent's own, so neither is picked
+		expect(requested("curro/tea", 0)).toBe("curro/tea");
+		// a bare name: it may mean the shared routine or an agent's own, so neither is picked
 		const bare = (() => {
 			try {
-				requested("tea", undefined);
+				requested("tea", 0);
 			} catch (error) {
 				return error as BadRequest;
 			}
@@ -62,12 +60,9 @@ describe("which routine a request means", () => {
 		})();
 		expect(bare).toBeInstanceOf(BadRequest);
 		expect(bare?.status).toBe(400);
-		expect(bare?.message).toMatch(/names a routine by its name alone, tea.*update the app/);
-		// a body that names another routine than the path: neither is acted on
-		expect(() => requested("tea", "curro/tea")).toThrow(/id names the routine as the path does, tea/);
-		expect(() => requested("curro/tea", "tea")).toThrow(/id names the routine as the path does, curro\/tea/);
-		expect(() => requested("curro/tea", 7)).toThrow(/id names the routine as the path does/);
-		expect(() => requested(minted, "tea")).toThrow(/id names the routine as the path does/);
+		expect(bare?.message).toBe(
+			"this app names a routine by its name alone, tea, which may be a shared routine or an agent's own: update the app, then try again",
+		);
 	});
 });
 
@@ -163,13 +158,13 @@ describe("an action on a routine", () => {
 			[own, "allow"],
 			[shared, "allow"],
 		]);
-		// the app declines the shared one, named twice: its file goes, Curro's is byte for byte as it was
-		await decline(harness!, s.workspace, requested(shared, shared));
+		// the app declines the shared one, by its id: its file goes, Curro's is byte for byte as it was
+		await decline(harness!, s.workspace, requested(shared, 1));
 		expect(await s.boxText(routinePath({ name: "tea" }))).toBeUndefined();
 		expect(await s.boxText(routinePath({ agent: "curro", name: "tea" }))).toBe(OWN);
 		expect(await ids()).toEqual([[own, "allow"]]);
 		// declined again: there is nothing to decline, and nothing is removed
-		expect((await refused(() => decline(harness!, s.workspace, requested(shared, shared)))).status).toBe(404);
+		expect((await refused(() => decline(harness!, s.workspace, requested(shared, 1)))).status).toBe(404);
 		expect(await s.boxText(routinePath({ agent: "curro", name: "tea" }))).toBe(OWN);
 		// the shared one is back, the routine it was; allowing Curro's allows Curro's alone
 		await writeFile(join(s.box.workspace, routinePath({ name: "tea" })), SHARED);

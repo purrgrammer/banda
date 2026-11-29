@@ -945,11 +945,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						else await resume(open, core.reconcile, Date.now());
 						return control(open, workspace, Date.now());
 					},
-					routine: (path, act) =>
+					routine: (path, act, api) =>
 						changingWorkspace(async () => {
 							const now = Date.now();
-							// which routine: the path's id, which the body may name again
-							const name = requestedRoutine(path, act.id);
+							const name = requestedRoutine(path, api);
 							if (act.action === "accept")
 								await acceptRoutine(
 									open,
