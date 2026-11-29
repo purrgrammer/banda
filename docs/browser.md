@@ -36,6 +36,12 @@ defect. Remove it only when its fix and acceptance evidence are recorded in a co
 - [ ] The owner's own sends from the browser (while they hold it) are not in the activity
 - [ ] Signed-in sites are known from a sign-in hand-over only: a sign-in the owner makes after taking over on their own is kept by the browser but not known as theirs, so what goes with it goes unasked (left so by the owner for now)
 - [ ] A session set at a site other than the one handed over (a cookie a frame or a script's read set for another host) is not known as theirs: what goes with it goes unasked
+- [ ] A page's own tools are called by name: no Chromium at hand (the box's Debian 156, Chrome 158) reports a `toolId`, so between banda's last check and the renderer's lookup a page can swap what runs under the name; call by `toolId` once the box's Chromium has it
+- [ ] A page tool's output is masked for keys and what the owner typed only: another secret the page holds (its storage, a token a tool returns, such as Bitrefill's `invoice_access_token`) reaches the model
+- [ ] A page tool whose schema asks for a token (`access_token`, by `sensitiveField`'s pattern) is not callable: Bitrefill's `get-invoice-by-id` and `update-order` are listed but not callable
+- [ ] Cancelling a page tool's call asks the page to stop (its `signal`); its script may go on, and what it then writes acting as nobody goes with the agent's next action
+- [ ] Cross-origin frames' tools (`allow="tools"`) and declarative form tools are listed and never called
+- [ ] Bitrefill's edge answers the box's HeadlessChrome user agent with a challenge page: its tools never reach the agent there (a bot check, not handed over)
 - [ ] A sign-out clears the storage of the site, the hosts its cookies were for and the frames the tab opened there; a subdomain's storage the tab never opened since the browser started stays
 - [ ] A request's page is its frame's address as last navigated: from a frame the page wrote into without navigating (about:blank, srcdoc), a request to an allowed signed-in site is stopped
 - [ ] Session cookies (not persisted by the site) go when the browser closes after five idle minutes
