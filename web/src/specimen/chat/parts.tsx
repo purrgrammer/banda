@@ -380,8 +380,9 @@ export function Parts() {
 						/>
 					</Group>
 					<ViewCard host="flights.example" title="Lisbon, Fri 14 Nov" shot={PAGE} />
-					<Group label="After the browser closed: what it opened stays, where it happened">
+					<Group label="After the browser closed: what it opened stays, where it happened; a long path gives way in its middle">
 						<Browsed pages={["https://en.wikipedia.org/wiki/Lisbon"]} />
+						<Browsed pages={["https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-overflow"]} />
 						<Browsed
 							pages={[
 								"https://en.wikipedia.org/wiki/Braga",
