@@ -36,7 +36,7 @@ function listed(
 		frames: (id) => frames[id as keyof typeof frames],
 		top: TOP,
 		navigation: over.navigation ?? 0,
-		generation: 7,
+		generation: "n0x7",
 		byName: over.byName ?? false,
 		keys,
 	});
@@ -58,8 +58,8 @@ describe("a page's tools, kept from the browser's events", () => {
 		const map = new PageToolMap();
 		map.added([add()]);
 		const { resolve, text } = listed(map);
-		expect(text).toContain('"handle": "p7t1"');
-		const tool = resolve("p7t1");
+		expect(text).toContain('"handle": "pn0x7t1"');
+		const tool = resolve("pn0x7t1");
 		expect(typeof tool === "object" && tool.toolId).toBe("id-add");
 	});
 
@@ -76,7 +76,7 @@ describe("a page's tools, kept from the browser's events", () => {
 			map.added([add()]);
 			const { resolve } = listed(map);
 			change(map);
-			expect(resolve("p7t1")).toContain("changed since you listed them");
+			expect(resolve("pn0x7t1")).toContain("changed since you listed them");
 		}
 	});
 
@@ -84,17 +84,17 @@ describe("a page's tools, kept from the browser's events", () => {
 		const map = new PageToolMap();
 		map.added([add({ frameId: "f1" })]);
 		const { resolve } = listed(map, { frames: { f1: "https://shop.example/frame" } });
-		expect(typeof resolve("p7t1")).toBe("object");
-		expect(resolve("p7t1", { navigation: 1 })).toContain("changed");
-		expect(resolve("p7t1", { frames: { f1: "https://evil.example/" } })).toContain("changed");
+		expect(typeof resolve("pn0x7t1")).toBe("object");
+		expect(resolve("pn0x7t1", { navigation: 1 })).toContain("changed");
+		expect(resolve("pn0x7t1", { frames: { f1: "https://evil.example/" } })).toContain("changed");
 	});
 
 	it("a handle of another list, or no handle at all, is refused", () => {
 		const map = new PageToolMap();
 		map.added([add()]);
 		const { resolve } = listed(map);
-		expect(resolve("p6t1")).toContain("earlier list");
-		expect(resolve("p7t9")).toContain("not in your latest list");
+		expect(resolve("pn0x6t1")).toContain("earlier list");
+		expect(resolve("pn0x7t9")).toContain("not in your latest list");
 		expect(resolve("s7e1")).toContain("not a page tool's handle");
 	});
 
@@ -114,7 +114,7 @@ describe("a page's tools, kept from the browser's events", () => {
 			add({ toolId: "f", name: "refers", inputSchema: { $ref: "https://elsewhere.example/schema" } }),
 		]);
 		const { resolve } = listed(map, { frames: { x: "https://ads.example/", b: "about:blank" } });
-		const why = [1, 2, 3, 4, 5, 6, 7].map((n) => resolve(`p7t${n}`));
+		const why = [1, 2, 3, 4, 5, 6, 7].map((n) => resolve(`pn0x7t${n}`));
 		expect(why[0]).toContain("another site");
 		expect(why[1]).toContain("developers");
 		expect(why[2]).toContain("form");
@@ -124,7 +124,7 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(why[6]).toContain("refers elsewhere");
 		// the owner may allow calling by name on a browser without toolId
 		const byName = listed(map, { byName: true, frames: { x: "https://ads.example/", b: "about:blank" } });
-		expect(typeof byName.resolve("p7t5")).toBe("object");
+		expect(typeof byName.resolve("pn0x7t5")).toBe("object");
 	});
 
 	it("whatever the page says, nothing of it closes the fence, and a key it shows is a handle", () => {

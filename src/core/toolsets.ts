@@ -25,8 +25,6 @@ export const TOOLSETS: { readonly [name: string]: readonly string[] } = {
 		"browser_send",
 		"browser_hand_over",
 		"propose_key",
-		"browser_page_tools",
-		"browser_call_page_tool",
 	],
 };
 

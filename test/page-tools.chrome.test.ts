@@ -106,7 +106,7 @@ describe.skipIf(CHROME === undefined)("a page's own tools, in a real Chromium", 
 		},
 	});
 	const handleOf = (list: string, name: string) =>
-		new RegExp(`"handle": "(p\\d+t\\d+)",\\s*"name": "${name}"`).exec(list)?.[1] ?? "";
+		new RegExp(`"handle": "(p[0-9a-z]+x\\d+t\\d+)",\\s*"name": "${name}"`).exec(list)?.[1] ?? "";
 
 	it("lists the page's tools, calls one, and holds what another writes until it is let go", async () => {
 		await browser.act(1, { type: "navigate", url: `${origin}/` });

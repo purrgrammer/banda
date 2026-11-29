@@ -21,10 +21,11 @@
  *   the page's tools are listed as data and called by handle (`page-tools.ts`), each call an action like a click, its
  *   writes held as any other.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Cdp, CdpError, type CdpEvent } from "./cdp.ts";
 import {
 	answerText,
+	foreign,
 	INPUT_CHARS,
 	inputProblem,
 	type Listing,
@@ -270,6 +271,8 @@ const originOf = (address: string) => {
 };
 /** How long a paused request waits to hear from the renderer which document made it (`madeFrom`). */
 const HEARING_MS = 2_000;
+/** This process's nonce, in every page tool's handle: a handle from before a restart never names a tool listed now. */
+const BOOT = randomBytes(6).readUIntBE(0, 6).toString(36);
 const VIEWPORT = { width: 1280, height: 800 };
 
 /** The hash the proxy matches a write by: method, host and port, path with its query, and the body's bytes. */
@@ -1525,10 +1528,10 @@ export function openBrowser(options: BrowserOptions): Browser {
 	};
 
 	/**
-	 * A list of the page's tools starts a new generation of handles, from a number a browser started again (a restart)
-	 * is unlikely to reach, so a handle the model kept from before is refused rather than taken for another tool.
+	 * A list of the page's tools starts a new generation of handles: this process's nonce (`BOOT`, 48 random bits) and a
+	 * count, so a handle the model kept from before a restart is refused, never taken for another tool listed now.
 	 */
-	let toolGeneration = 1 + Math.floor(Math.random() * 9000);
+	let toolGeneration = 0;
 	const framesOf = (s: Session) => (id: string) => s.frames.get(id) ?? (id === s.topFrame ? s.url : undefined);
 	const offered = (s: Session) => {
 		if (s.webmcp === "off") throw new Refused("The page's own tools are off in this banda.");
@@ -1543,7 +1546,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 			frames: framesOf(s),
 			top: s.url,
 			navigation: s.navigations,
-			generation: ++toolGeneration,
+			generation: `${BOOT}x${++toolGeneration}`,
 			byName: options.webmcp?.byName === true,
 			keys: s.keys,
 		});
@@ -1565,14 +1568,12 @@ export function openBrowser(options: BrowserOptions): Browser {
 		signal: AbortSignal,
 	): Promise<string> => {
 		offered(s);
-		const tool = resolveHandle({
-			handle,
-			listing: s.listing,
-			map: s.tools,
-			frames: framesOf(s),
-			navigation: s.navigations,
-		});
+		const resolve = () =>
+			resolveHandle({ handle, listing: s.listing, map: s.tools, frames: framesOf(s), navigation: s.navigations });
+		const tool = resolve();
 		if (typeof tool === "string") throw new Refused(tool);
+		// the document the handle was listed for: it is checked again just before the browser is told
+		const navigation = s.listing?.handles.get(handle)?.navigation ?? -1;
 		const given = input ?? {};
 		if ((JSON.stringify(given) ?? "").length > INPUT_CHARS)
 			throw new Refused("That input is too long for a page tool.");
@@ -1586,19 +1587,31 @@ export function openBrowser(options: BrowserOptions): Browser {
 				`That tool is the page's at ${at.site}, where the owner is signed in, which this task may not open: nothing was called.`,
 			);
 		signal.throwIfAborted();
-		const navigation = s.navigations;
 		const before = s.nextWrite;
 		// known as started before the browser is told: a call cut short here is never sent again
 		await hooks.started();
 		fault("browser:page-tool:invoke");
+		// the page may have moved on while the start was kept (or the site was weighed): the same registration, the
+		// same document and frame address as checked, or nothing is sent. No await between this check and the send.
+		const now = resolve();
+		if (typeof now === "string" || now.seq !== tool.seq || s.navigations !== navigation)
+			throw new Refused(
+				"The page changed before its tool was called: nothing was called. List the page's tools again.",
+			);
+		if ((framesOf(s)(tool.frameId) ?? s.url) !== frame)
+			throw new Refused(
+				"The tool's frame moved on before it was called: nothing was called. List the page's tools again.",
+			);
+		signal.throwIfAborted();
 		const by = tool.toolId !== undefined ? { toolId: tool.toolId } : { toolName: tool.name };
 		let invocationId: string;
 		try {
-			({ invocationId } = await drive(s, signal).send<{ invocationId: string }>(
+			const sent = drive(s, signal).send<{ invocationId: string }>(
 				"WebMCP.invokeTool",
 				{ frameId: tool.frameId, ...by, input: given },
 				s.page,
-			));
+			);
+			({ invocationId } = await sent);
 		} catch (error) {
 			if (signal.aborted) throw signal.reason;
 			const message = error instanceof Error ? error.message : String(error);
@@ -1635,6 +1648,9 @@ export function openBrowser(options: BrowserOptions): Browser {
 				const went = free > 0 ? await hooks.free() : [];
 				free -= went.length;
 				lines.push(...went);
+				// it may have answered while its writes were let go
+				answer = s.answers.get(invocationId);
+				if (answer !== undefined) break;
 				if (went.length > 0) {
 					quiet = 0;
 					continue;
@@ -1652,8 +1668,17 @@ export function openBrowser(options: BrowserOptions): Browser {
 		}
 		s.answers.delete(invocationId);
 		if (answer === undefined) {
-			if (late) s.waiting.set(invocationId, `the page's tool ${JSON.stringify(tool.name.slice(0, 100))}`);
-			else void s.cdp.send("WebMCP.cancelInvocation", { invocationId }, s.page).catch(() => undefined);
+			if (late) {
+				// the page's name for its tool, as foreign as the rest: shown fenced-safe, outside any fence
+				s.waiting.set(
+					invocationId,
+					`the page's tool ${JSON.stringify(foreign(tool.name, 100)).replaceAll("<", "\\u003c")}`,
+				);
+				for (const old of s.waiting.keys()) {
+					if (s.waiting.size <= 8) break;
+					s.waiting.delete(old);
+				}
+			} else void s.cdp.send("WebMCP.cancelInvocation", { invocationId }, s.page).catch(() => undefined);
 		}
 		await settle(s, settleMs, signal);
 		signal.throwIfAborted();

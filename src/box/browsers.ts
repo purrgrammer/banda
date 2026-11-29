@@ -72,6 +72,11 @@ export function openBrowsers(options: BrowsersOptions): Browsers {
 	const tabs = new Map<string, { readonly agent: string; readonly chat: number; readonly browser: Browser }>();
 	/** A page's own tools, as the daemon's environment says (prototype): read once, as the browser's flags are. */
 	const webmcp = webmcpSetting();
+	if (webmcp?.byName === true)
+		options.log(
+			"browser: BANDA_WEBMCP=unsafe-by-name: page tools are called by name, which may run another registration " +
+				"than the one listed; for a developer's spike only",
+		);
 	const holders = new Map<string, { readonly agent: string; readonly chat: number; readonly owner: boolean }>();
 	const processes = new Map<string, { cdp: Promise<Cdp>; users: number; started?: Cdp }>();
 	let closed = false;
