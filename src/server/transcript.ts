@@ -59,7 +59,6 @@ import {
 	RoutineRuns,
 	type RoutineSaidData,
 	Routines,
-	routineRef,
 	TROUBLE,
 	type TroubleData,
 	WAKE,
@@ -240,7 +239,7 @@ export function receiptOf(tool: string, isError: boolean, details: unknown): Rec
 		// a receipt with no id is from before agents had folders, when every file a call wrote was a shared one
 		const id = typeof receipt.id === "string" ? receipt.id : name;
 		if (kind === "watch") return watchRef(id) === undefined ? undefined : { kind, id, name, sha, change };
-		return routineRef(id) === undefined ? undefined : { kind, id, name, sha, change };
+		return { kind, id, name, sha, change };
 	}
 	return undefined;
 }

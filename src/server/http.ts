@@ -238,8 +238,8 @@ export type FactAction =
 	| { readonly action: "delete"; readonly id: string };
 
 /**
- * What the owner does to a routine from the app. `id` is the routine's id as the body gives it, when it does: an app
- * of this build names the routine in the body as in the path (`requested` in server/routines.ts).
+ * What the owner does to a routine from the app. `id` is the routine's id as the body gives it, when it does: it must
+ * agree with the path's (`requested` in server/routines.ts).
  */
 export type RoutineAction = { readonly id?: string } & (
 	| {
@@ -681,7 +681,7 @@ export function handler(
 		if (routine !== null && req.method === "POST") {
 			const [, name = "", action] = routine;
 			const body = await json(req, JSON_BODY, action !== "accept");
-			// the routine named again, as an app of this build does; an older app's body has none
+			// the routine's id named again, when the app does; an older app's body has none
 			if (body.id !== undefined && typeof body.id !== "string")
 				return reply(res, 400, { error: "id is the routine's id, as the path names it" });
 			const named = body.id === undefined ? {} : { id: body.id };

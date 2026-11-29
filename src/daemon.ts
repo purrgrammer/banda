@@ -941,7 +941,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					routine: (path, act) =>
 						changingWorkspace(async () => {
 							const now = Date.now();
-							// which routine: the path's id, named again in the body by an app of this build
+							// which routine: the path's id, which the body may name again
 							const name = requestedRoutine(path, act.id);
 							if (act.action === "accept")
 								await acceptRoutine(

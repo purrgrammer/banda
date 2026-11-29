@@ -1,9 +1,9 @@
 /**
- * A routine's identity is the folder it is in and its name (DESIGN.md "Routines"): an agent's own are in
+ * Whose a routine is, is the folder its file is in (DESIGN.md "Routines"): an agent's own are in
  * `agents/<agent>/routines/`, shared ones in `routines/`. Two agents' routines of one name, and a shared one of it, are
- * separate routines: each its own file, card, approval, runs, history and pause, each running as its own agent. The
+ * separate routines: each its own file, id, card, approval, runs, history and pause, each running as its own agent. The
  * same agent writing the same name again changes its own. A home made before agents had folders keeps its routines
- * where they were, as shared ones, with their records, owner, history, pause and next due time.
+ * where they were, as shared ones, with their ids, records, owner, history, pause and next due time.
  */
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -16,7 +16,7 @@ import {
 	fauxToolCall,
 	type Context as ModelContext,
 } from "@earendil-works/pi-ai";
-import { createRegistry, type Harness, type SetTimer } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, type Harness, type SetTimer } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
@@ -24,12 +24,13 @@ import { retire } from "../src/core/archive.ts";
 import { pauseRoutine } from "../src/core/control.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import {
+	MINTED,
+	type RoutineRecord,
 	RoutineRuns,
 	Routines,
 	routineAgent,
 	routineOfPath,
 	routinePath,
-	routineRef,
 	WAKE,
 } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -45,20 +46,28 @@ import { blobStore, echoModels, FAUX_MODEL, FakeGateway, tempHome, until } from 
 const NAME = "weekly-summary-draft";
 const CURRO = "---\nname: Curro\ndescription: Drafts summaries\ntools: [read]\n---\nCURRO INSTRUCTIONS: be brief.\n";
 
-describe("a routine's id", () => {
-	it("is its agent's folder and its name; a shared one's is its name alone", () => {
-		expect(routinePath("curro/tea")).toBe("agents/curro/routines/tea.md");
-		expect(routinePath("tea")).toBe("routines/tea.md");
-		expect(routineOfPath("agents/curro/routines/tea.md")).toBe("curro/tea");
-		expect(routineOfPath("routines/tea.md")).toBe("tea");
+describe("a routine's file", () => {
+	it("is in its agent's folder under its name, or in the shared folder; the folder says whose it is", () => {
+		const own = routinePath({ agent: "curro", name: "tea" });
+		const shared = routinePath({ name: "tea" });
+		expect(own).toBe("agents/curro/routines/tea.md");
+		expect(shared).toBe("routines/tea.md");
+		expect(routineOfPath(own)).toEqual({ agent: "curro", name: "tea" });
+		expect(routineOfPath(shared)).toEqual({ name: "tea" });
 		// what is no routine names none, and an agent's own file is never read as a routine
-		for (const path of ["agents/curro.md", "agents/curro/tea.md", "routines/a/b.md", "agents/../routines/x.md"])
+		for (const path of [
+			"agents/curro.md",
+			"agents/curro/tea.md",
+			"routines/a/b.md",
+			"agents/../routines/x.md",
+			"agents/Curro/routines/tea.md",
+			"routines/Tea.md",
+		])
 			expect(routineOfPath(path), path).toBeUndefined();
-		for (const id of ["../x", "a/b/c", "Curro/tea", "/tea", "tea/"]) expect(routineRef(id), id).toBeUndefined();
 		// its folder says whose it is, whatever a record says; a shared one is its record's, else the lead's
-		expect(routineAgent("curro/tea", { agent: "sancho" })).toBe("curro");
-		expect(routineAgent("tea", { agent: "curro" })).toBe("curro");
-		expect(routineAgent("tea", {})).toBe("sancho");
+		expect(routineAgent({ path: own, agent: "sancho" })).toBe("curro");
+		expect(routineAgent({ path: shared, agent: "curro" })).toBe("curro");
+		expect(routineAgent({ path: shared })).toBe("sancho");
 	});
 });
 
@@ -79,9 +88,38 @@ function toolsOf(ctx: ModelContext): string[] {
 	return [...tools];
 }
 
-/** A daemon on a throwaway home whose model calls `schedule` as each message's words say. */
-async function daemon(plans: { [said: string]: object }) {
+/** A routine's id as a build from before ids were minted gave it: its file's place. */
+const placed = (path: string) => {
+	const ref = routineOfPath(path);
+	if (ref === undefined) throw new Error(`${path} holds no routine`);
+	return ref.agent === undefined ? ref.name : `${ref.agent}/${ref.name}`;
+};
+
+/** The routines' records as format 4 stored them: by their file's place, with no path. */
+const Placed = defineDoc<{ routines: { [id: string]: { agent?: string } } }>({
+	kind: "banda.routines",
+	version: 1,
+	scope: "session",
+	initial: () => ({ routines: {} }),
+	checkpointWhen: () => true,
+});
+
+/**
+ * A daemon on a throwaway home whose model calls `schedule` as each message's words say. `known` are routine files
+ * the home's store already has records for, as a build from before ids were minted left them (format 4): the daemon
+ * brings the home to its own format as it starts.
+ */
+async function daemon(plans: { [said: string]: object }, known: readonly string[] = []) {
 	const home = await tempHome();
+	if (known.length > 0) {
+		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
+		await store.commit(async (tx) => {
+			const { routines } = await tx.doc(Placed);
+			for (const path of known) routines[placed(path)] = {};
+		}, context);
+		await store.close(context);
+		await writeFile(join(home, "format"), "4\n");
+	}
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
 	const web = join(home, "web");
 	await mkdir(web, { recursive: true });
@@ -165,7 +203,13 @@ describe("two agents' routines of one name", () => {
 				["curro", "CURRO ASK: draft the weekly summary."],
 				["sancho", "SANCHO ASK: draft the weekly summary."],
 			]);
-			expect(both.map((each) => each.id)).toEqual([`curro/${NAME}`, `sancho/${NAME}`]);
+			// each has an id of its own, minted: neither its name nor its agent is part of it
+			const [curroId = "", sanchoId = ""] = both.map((each) => each.id);
+			expect(curroId).not.toBe(sanchoId);
+			for (const id of [curroId, sanchoId]) {
+				expect(id).toMatch(MINTED);
+				for (const part of [NAME, "curro", "sancho", "/"]) expect(id).not.toContain(part);
+			}
 			const workspace = join(home, "workspace");
 			expect(await readFile(join(workspace, "agents", "curro", "routines", `${NAME}.md`), "utf8")).toContain(
 				"CURRO ASK",
@@ -184,50 +228,51 @@ describe("two agents' routines of one name", () => {
 
 			// allowing Curro's allows only Curro's: Sancho's card still waits
 			const curro = both.find((each) => each.agent === "curro");
-			const afterCurro = await post<ControlView>(`/routines/curro/${NAME}/accept`, { sha: pendingSha(curro) });
+			const afterCurro = await post<ControlView>(`/routines/${curroId}/accept`, { sha: pendingSha(curro) });
 			const mine = (control: ControlView, agent: string) =>
-				control.routines.find((each) => each.id === `${agent}/${NAME}`);
+				control.routines.find((each) => each.id === (agent === "curro" ? curroId : sanchoId));
 			expect(mine(afterCurro, "curro")).toMatchObject({ state: "active", agent: "curro" });
 			expect(mine(afterCurro, "curro")?.change).toBeUndefined();
 			expect(mine(afterCurro, "sancho")).toMatchObject({ state: "allow", change: { kind: "added" } });
 			expect(mine(afterCurro, "sancho")?.accepted).toBeUndefined();
 			// declining Sancho's removes Sancho's file alone
-			await post(`/routines/sancho/${NAME}/decline`);
+			await post(`/routines/${sanchoId}/decline`);
 			expect(existsSync(join(workspace, "agents", "sancho", "routines", `${NAME}.md`))).toBe(false);
 			expect(existsSync(join(workspace, "agents", "curro", "routines", `${NAME}.md`))).toBe(true);
 			// Sancho writes it again, and it is allowed on its own
 			await say("sancho schedules", "agent:sancho");
-			const sancho = await until(async () =>
-				(await routines()).find((each) => each.id === `sancho/${NAME}` && each.change),
-			);
-			await post(`/routines/sancho/${NAME}/accept`, { sha: pendingSha(sancho) });
+			// written again at its path, it is the routine it was: the same id
+			const sancho = await until(async () => (await routines()).find((each) => each.id === sanchoId && each.change));
+			await post(`/routines/${sanchoId}/accept`, { sha: pendingSha(sancho) });
 
 			// each runs as its own agent, with its own ask
-			await post(`/routines/curro/${NAME}/run`, { key: "run-curro" });
+			await post(`/routines/${curroId}/run`, { key: "run-curro" });
 			const curroRun = await until(async () => requests.find((each) => each.text.includes("CURRO ASK")));
 			expect(curroRun.prompt).toContain("CURRO INSTRUCTIONS");
-			await until(async () => (await routines()).find((each) => each.id === `curro/${NAME}`)?.running !== true);
-			await post(`/routines/sancho/${NAME}/run`, { key: "run-sancho" });
+			await until(async () => (await routines()).find((each) => each.id === curroId)?.running !== true);
+			await post(`/routines/${sanchoId}/run`, { key: "run-sancho" });
 			const sanchoRun = await until(async () => requests.find((each) => each.text.includes("SANCHO ASK")));
 			expect(sanchoRun.prompt).not.toContain("CURRO INSTRUCTIONS");
 			// each one's history holds its own run alone
-			const history = (agent: string) =>
+			const history = (id: string) =>
 				until(async () => {
-					const page = await api<RoutineRunsPage>(`/routines/${agent}/${NAME}/runs`);
+					const page = await api<RoutineRunsPage>(`/routines/${id}/runs`);
 					return page.runs.length > 0 && page.runs.every((run) => run.state !== "waiting") ? page : undefined;
 				});
-			expect((await history("curro")).runs).toHaveLength(1);
-			expect((await history("sancho")).runs).toHaveLength(1);
+			expect((await history(curroId)).runs).toHaveLength(1);
+			expect((await history(sanchoId)).runs).toHaveLength(1);
 			expect(requests.filter((each) => each.text.includes("CURRO ASK"))).toHaveLength(1);
 			// pausing Curro's leaves Sancho's on
-			const paused = await post<ControlView>(`/routines/curro/${NAME}/pause`);
+			const paused = await post<ControlView>(`/routines/${curroId}/pause`);
 			expect(mine(paused, "curro")).toMatchObject({ state: "paused" });
 			expect(mine(paused, "sancho")).toMatchObject({ state: "active" });
 			expect(mine(paused, "sancho")?.next).toBeDefined();
 			// the bare name alone is an older app's, which may mean either: refused, told to update, never guessed
 			await expect(post(`/routines/${NAME}/run`, { key: "bare" })).rejects.toThrow(/400.*update the app/);
-			// named again in the body, it names only a shared routine, and there is none
+			// named again in the body, it is an id, and the store holds no routine under it
 			await expect(post(`/routines/${NAME}/run`, { key: "bare", id: NAME })).rejects.toThrow(/404/);
+			// nor is a routine reached by the place its file is in: that is no id
+			await expect(post(`/routines/curro/${NAME}/run`, { key: "placed" })).rejects.toThrow(/404/);
 		} finally {
 			await started.close();
 		}
@@ -251,35 +296,34 @@ describe("two agents' routines of one name", () => {
 			await mkdir(join(home, "workspace", "routines"), { recursive: true });
 			const sharedText = "---\ndescription: Shared summary\nevery: 1d\n---\nSHARED ASK.\n";
 			await writeFile(shared, sharedText);
-			const waiting = await until(async () => (await routines()).find((each) => each.id === NAME && each.change));
+			const waiting = await until(async () => (await routines()).find((each) => each.shared && each.change));
 			expect(waiting).toMatchObject({ shared: true, agent: "sancho", name: NAME });
-			await post(`/routines/${NAME}/accept`, { sha: pendingSha(waiting), id: NAME });
+			await post(`/routines/${waiting.id}/accept`, { sha: pendingSha(waiting), id: waiting.id });
 
 			await say("curro schedules", "agent:curro");
-			const first = await until(async () =>
-				(await routines()).find((each) => each.id === `curro/${NAME}` && each.change),
-			);
-			await post(`/routines/curro/${NAME}/accept`, { sha: pendingSha(first) });
+			const first = await until(async () => (await routines()).find((each) => !each.shared && each.change));
+			expect(first).toMatchObject({ agent: "curro", name: NAME });
+			await post(`/routines/${first.id}/accept`, { sha: pendingSha(first) });
 			await until(async () => results.length === 1);
 			// the shared one runs as Sancho: no twin of Curro's, so nothing to warn of
 			expect(results[0]).not.toContain("also runs as you");
-			expect((await routines()).find((each) => each.id === `curro/${NAME}`)?.twins).toBeUndefined();
+			expect((await routines()).find((each) => each.id === first.id)?.twins).toBeUndefined();
 
 			await say("curro changes it", "agent:curro");
 			const changed = await until(async () =>
-				(await routines()).find((each) => each.id === `curro/${NAME}` && each.change?.kind === "changed"),
+				(await routines()).find((each) => each.id === first.id && each.change?.kind === "changed"),
 			);
 			expect(changed.change && "routine" in changed.change ? changed.change.routine?.ask : "").toBe(
 				"CURRO AGAIN ASK: draft the weekly summary.",
 			);
 			// one routine of Curro's, still; the shared one as it was, in effect
 			const all = (await routines()).filter((each) => each.name === NAME);
-			expect(all.map((each) => each.id).sort()).toEqual([`curro/${NAME}`, NAME]);
+			expect(all.map((each) => each.id).sort()).toEqual([first.id, waiting.id].sort());
 			expect(await readFile(shared, "utf8")).toBe(sharedText);
-			expect(all.find((each) => each.id === NAME)).toMatchObject({ state: "active", shared: true });
+			expect(all.find((each) => each.id === waiting.id)).toMatchObject({ state: "active", shared: true });
 			// removing Curro's leaves the shared one
-			const removed = await post<ControlView>(`/routines/curro/${NAME}/remove`);
-			expect(removed.routines.filter((each) => each.name === NAME).map((each) => each.id)).toEqual([NAME]);
+			const removed = await post<ControlView>(`/routines/${first.id}/remove`);
+			expect(removed.routines.filter((each) => each.name === NAME).map((each) => each.id)).toEqual([waiting.id]);
 			expect(existsSync(shared)).toBe(true);
 		} finally {
 			await started.close();
@@ -306,20 +350,18 @@ describe("an agent's own routine beside a shared one that wakes it too", () => {
 				join(home, "workspace", "routines", `${NAME}.md`),
 				"---\ndescription: Old\nevery: 1d\n---\nOLD.\n",
 			);
-			const shared = await until(async () => (await routines()).find((each) => each.id === NAME && each.change));
-			await post(`/routines/${NAME}/accept`, { sha: pendingSha(shared), id: NAME });
+			const shared = await until(async () => (await routines()).find((each) => each.shared && each.change));
+			await post(`/routines/${shared.id}/accept`, { sha: pendingSha(shared), id: shared.id });
 			await say("sancho schedules", "agent:sancho");
-			const own = await until(async () =>
-				(await routines()).find((each) => each.id === `sancho/${NAME}` && each.change),
-			);
+			const own = await until(async () => (await routines()).find((each) => !each.shared && each.change));
 			await until(async () => results.length === 1);
 			expect(results[0]).toContain(
 				`The shared routines/${NAME}.md also runs as you and is unchanged: once this is allowed, both run.`,
 			);
 			// each says the other, the card warns from it; the shared one is never changed for it
-			expect(own.twins).toEqual([NAME]);
-			expect((await routines()).find((each) => each.id === NAME)).toMatchObject({
-				twins: [`sancho/${NAME}`],
+			expect(own.twins).toEqual([shared.id]);
+			expect((await routines()).find((each) => each.id === shared.id)).toMatchObject({
+				twins: [own.id],
 				state: "active",
 			});
 		} finally {
@@ -346,25 +388,23 @@ describe("what a routine file's path and text may claim", () => {
 			// a folder for an agent there is none of: shown, never allowed to run as anyone
 			await mkdir(join(agents, "ghost", "routines"), { recursive: true });
 			await writeFile(join(agents, "ghost", "routines", "probe.md"), routine);
-			const ghost = await until(async () =>
-				(await routines()).find((each) => each.id === "ghost/probe" && each.change),
-			);
-			await expect(post("/routines/ghost/probe/accept", { sha: pendingSha(ghost) })).rejects.toThrow(/409.*no agent/);
+			const ghost = await until(async () => (await routines()).find((each) => each.agent === "ghost" && each.change));
+			await expect(post(`/routines/${ghost.id}/accept`, { sha: pendingSha(ghost) })).rejects.toThrow(/409.*no agent/);
 			// the file's own words cannot say whose it is: an owner field is no field
 			await mkdir(join(agents, "sancho", "routines"), { recursive: true });
 			const forged = "---\ndescription: Forged\nagent: curro\nevery: 1d\n---\nFORGED.\n";
 			await writeFile(join(agents, "sancho", "routines", "forged.md"), forged);
-			const claimed = await until(async () => (await routines()).find((each) => each.id === "sancho/forged"));
+			const claimed = await until(async () => (await routines()).find((each) => each.name === "forged"));
 			expect(claimed.agent).toBe("sancho");
 			expect(claimed.change && "errors" in claimed.change ? claimed.change.errors?.join() : "").toMatch(
 				/"agent" is not a field/,
 			);
-			await expect(post("/routines/sancho/forged/accept", { sha: pendingSha(claimed) })).rejects.toThrow(/400/);
+			await expect(post(`/routines/${claimed.id}/accept`, { sha: pendingSha(claimed) })).rejects.toThrow(/400/);
 			// Curro's folder linked to Sancho's: none of it is read as Curro's, and Curro's tool writes nothing through it
 			await mkdir(join(agents, "curro"), { recursive: true });
 			await symlink(join(agents, "sancho", "routines"), join(agents, "curro", "routines"));
 			await new Promise((resolve) => setTimeout(resolve, 100));
-			expect((await routines()).filter((each) => each.id.startsWith("curro/"))).toEqual([]);
+			expect((await routines()).filter((each) => each.agent === "curro")).toEqual([]);
 			await say("curro schedules", "agent:curro");
 			await until(async () => results.length === 1);
 			expect(results[0]).toContain("Not written: agents/curro/routines is not a folder");
@@ -382,26 +422,30 @@ describe("a routine's folders are folders", () => {
 		const harness = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 		const workspace: Workspace = { env: () => box.env(), root: box.workspace, tools: () => [], known: () => true };
 		const text = "---\ndescription: Probe\nevery: 1d\n---\nPROBE.\n";
-		const ids = async () => (await routines(harness, workspace, Date.now())).map((each) => each.id).sort();
+		const found = async () => (await routines(harness, workspace, Date.now())).map((each) => [each.agent, each.name]);
 		try {
 			const agents = join(box.workspace, "agents");
 			await mkdir(join(agents, "curro", "routines"), { recursive: true });
 			await writeFile(join(agents, "curro", "routines", "probe.md"), text);
 			// an agent's folder that is a link to another's: its routines are that other's alone
 			await symlink(join(agents, "curro"), join(agents, "sancho"));
-			expect(await ids()).toEqual(["curro/probe"]);
+			expect(await found()).toEqual([["curro", "probe"]]);
+			const [probe] = await routines(harness, workspace, Date.now());
 			const reconcile = async () => {};
-			// a file reached through a link is nowhere: there is no such routine to allow
-			await expect(accept(harness, workspace, reconcile, "sancho/probe", shaOf(text), Date.now())).rejects.toThrow(
-				/there is no routine sancho\/probe/,
+			// a file reached through a link is nowhere, even for a routine the store knows there: none to allow
+			await harness.commit(async (tx) => {
+				(await tx.doc(Routines)).routines.linked = { path: routinePath({ agent: "sancho", name: "probe" }) };
+			}, context);
+			await expect(accept(harness, workspace, reconcile, "linked", shaOf(text), Date.now())).rejects.toThrow(
+				/there is no routine linked/,
 			);
 			// the agents folder itself a link: no agent's routine is read through it
 			const elsewhere = join(home, "elsewhere");
 			await rename(agents, elsewhere);
 			await symlink(elsewhere, agents);
-			expect(await ids()).toEqual([]);
-			await expect(accept(harness, workspace, reconcile, "curro/probe", shaOf(text), Date.now())).rejects.toThrow(
-				/there is no routine curro\/probe/,
+			expect(await found()).toEqual([]);
+			await expect(accept(harness, workspace, reconcile, probe?.id ?? "", shaOf(text), Date.now())).rejects.toThrow(
+				/there is no routine/,
 			);
 			expect(
 				Object.keys((await harness.snapshot(Accepted, context))?.files ?? {}).filter((path) =>
@@ -424,8 +468,16 @@ describe("the owner's own routine for an agent, cut short between the store and 
 		try {
 			// what createRoutine commits before it writes the box: accepted, and the box still owed it (base null)
 			await harness.commit(async (tx) => {
-				(await tx.doc(Accepted)).files[routinePath("sancho/brief")] = { sha: shaOf(text), text, at: 0 };
-				(await tx.doc(Routines)).routines["sancho/brief"] = { agent: "sancho", edit: { sha: shaOf(text), base: null } };
+				(await tx.doc(Accepted)).files[routinePath({ agent: "sancho", name: "brief" })] = {
+					sha: shaOf(text),
+					text,
+					at: 0,
+				};
+				(await tx.doc(Routines)).routines["sancho/brief"] = {
+					path: "agents/sancho/routines/brief.md",
+					agent: "sancho",
+					edit: { sha: shaOf(text), base: null },
+				};
 			}, context);
 			expect(existsSync(join(box.workspace, "agents", "sancho", "routines"))).toBe(false);
 			await finishEdits(harness, workspace);
@@ -477,10 +529,15 @@ function store(home: string) {
 		await core.reconcile(harness);
 		return harness;
 	};
+	/** Accept `written`, each routine among them under the id a build from before ids were minted gave it. */
 	const files = async (harness: Harness, written: { [path: string]: string }) => {
 		await harness.commit(async (tx) => {
 			const accepted = (await tx.doc(Accepted)).files;
-			for (const [path, text] of Object.entries(written)) accepted[path] = { sha: shaOf(text), text, at: clock.now };
+			const { routines } = await tx.doc(Routines);
+			for (const [path, text] of Object.entries(written)) {
+				accepted[path] = { sha: shaOf(text), text, at: clock.now };
+				if (routineOfPath(path) !== undefined) routines[placed(path)] ??= { path };
+			}
 		}, context);
 		await core.reconcile(harness);
 	};
@@ -514,11 +571,11 @@ describe("a home made before agents had folders", () => {
 		const home = await tempHome();
 		const s = store(home);
 		let harness = await s.open();
-		await s.files(harness, { "agents/curro.md": CURRO_FILE, [routinePath("legacy")]: tea("LEGACY ASK.") });
+		await s.files(harness, { "agents/curro.md": CURRO_FILE, [routinePath({ name: "legacy" })]: tea("LEGACY ASK.") });
 		// as the earlier build's `schedule` left it: the record by name, its writer's agent named in it
 		await harness.commit(async (tx) => {
 			const routines = (await tx.doc(Routines)).routines;
-			(routines.legacy as { agent?: string }).agent = "curro";
+			(routines.legacy as RoutineRecord).agent = "curro";
 		}, context);
 		s.clock.now += 10 * MINUTE;
 		await until(async () => (await wakes(harness)).length === 1);
@@ -551,7 +608,10 @@ describe("a home made before agents had folders", () => {
 		const home = await tempHome();
 		const s = store(home);
 		const harness = await s.open();
-		await s.files(harness, { "agents/curro.md": CURRO_FILE, [routinePath("unowned")]: tea("Curro: UNOWNED ASK.") });
+		await s.files(harness, {
+			"agents/curro.md": CURRO_FILE,
+			[routinePath({ name: "unowned" })]: tea("Curro: UNOWNED ASK."),
+		});
 		s.clock.now += 10 * MINUTE;
 		await until(async () => (await wakes(harness)).length === 1);
 		// its words name Curro, and it is still the lead's: a prompt's words are no owner
@@ -566,13 +626,13 @@ describe("a home made before agents had folders", () => {
 		const harness = await s.open();
 		await s.files(harness, {
 			"agents/curro.md": CURRO_FILE,
-			[routinePath("tea")]: tea("SHARED."),
-			[routinePath("curro/tea")]: tea("CURRO'S OWN."),
-			[routinePath("sancho/tea")]: tea("SANCHO'S OWN."),
+			[routinePath({ name: "tea" })]: tea("SHARED."),
+			[routinePath({ agent: "curro", name: "tea" })]: tea("CURRO'S OWN."),
+			[routinePath({ agent: "sancho", name: "tea" })]: tea("SANCHO'S OWN."),
 		});
 		// a record naming another agent does not move a routine out of its agent's folder
 		await harness.commit(async (tx) => {
-			((await tx.doc(Routines)).routines["curro/tea"] as { agent?: string }).agent = "sancho";
+			((await tx.doc(Routines)).routines["curro/tea"] as RoutineRecord).agent = "sancho";
 		}, context);
 		const { routines } = (await harness.snapshot(Routines, context))!;
 		expect(Object.keys(routines).sort()).toEqual(["curro/tea", "sancho/tea", "tea"]);
@@ -600,16 +660,21 @@ describe("a home made before agents had folders", () => {
 });
 
 describe("an app built when a routine's id was its name alone", () => {
-	it("is refused on a bare name, told to update, and nothing moves; an app of this build names the routine twice", async () => {
+	it("is refused on a bare name, told to update, and nothing moves; ids from before ids were minted act as they did", async () => {
+		// a home from before ids were minted: the shared routine is known by its name, Curro's by its folder and name
 		const {
 			home,
 			daemon: started,
 			post,
+			api,
 			say,
 			routines,
-		} = await daemon({
-			"curro schedules": plan("Curro", "30 9 * * *"),
-		});
+		} = await daemon(
+			{
+				"curro schedules": plan("Curro", "30 9 * * *"),
+			},
+			[routinePath({ name: NAME }), routinePath({ agent: "curro", name: NAME })],
+		);
 		try {
 			const workspace = join(home, "workspace");
 			// a shared routine of the name, and Curro's own: two routines, both waiting for the owner
@@ -680,6 +745,31 @@ describe("an app built when a routine's id was its name alone", () => {
 			expect(allowed.routines.find((each) => each.id === `curro/${NAME}`)).toMatchObject({ state: "active" });
 			const paused = await post<ControlView>(`/routines/curro/${NAME}/pause`);
 			expect(paused.routines.find((each) => each.id === `curro/${NAME}`)).toMatchObject({ state: "paused" });
+			// and every other action goes on under that id: resumed, moved, edited, run, read, removed
+			const curros = (control: ControlView) => control.routines.find((each) => each.id === `curro/${NAME}`);
+			const resumed = await post<ControlView>(`/routines/curro/${NAME}/resume`, { id: `curro/${NAME}` });
+			expect(curros(resumed)).toMatchObject({ state: "active" });
+			const moved = await post<ControlView>(`/routines/curro/${NAME}/when`, {
+				when: "every 3h",
+				sha: curros(resumed)?.accepted?.sha,
+			});
+			expect(curros(moved)?.accepted?.routine?.schedule).toBe("every 3h");
+			const edited = await post<ControlView>(`/routines/curro/${NAME}/edit`, {
+				ask: "Other.",
+				sha: curros(moved)?.accepted?.sha,
+			});
+			expect(curros(edited)?.accepted?.routine?.ask).toBe("Other.");
+			expect(await readFile(ownPath, "utf8")).toContain("Other.");
+			await post(`/routines/curro/${NAME}/run`, { key: "placed-click" });
+			const history = await until(async () => {
+				const page = await api<RoutineRunsPage>(`/routines/curro/${NAME}/runs`);
+				return page.runs.length > 0 && page.runs.every((run) => run.state !== "waiting") ? page : undefined;
+			});
+			expect(history.runs).toHaveLength(1);
+			await until(async () => curros(await api<ControlView>("/control"))?.running !== true);
+			const removed = await post<ControlView>(`/routines/curro/${NAME}/remove`);
+			expect(curros(removed)).toBeUndefined();
+			expect(existsSync(ownPath)).toBe(false);
 			// a well-formed id naming nothing: 404, never "changed since you saw it"
 			await expect(post("/routines/curro/nope/accept", { sha: "0".repeat(64) })).rejects.toThrow(
 				/404.*there is no routine curro\/nope/,

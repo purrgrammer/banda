@@ -8,7 +8,9 @@ skipped due time, the runs a day reached) is an error line that counts as unread
 a row opens the routine's detail in the same panel: Pause or Resume, Edit (the owner's own editor, in its place), and
 its runs. Each run is recorded on the routine's record in the commit that fired or skipped it, and the commit that
 ended its Turn says how it ended and where its wake is in the chat; what it said is read from the chat as the feed
-reads it, so a run that spoke opens its line there and a quiet one opens nothing. Watches have their own section ([Watches](watches.md)); monitors wait for their design (DESIGN.md "Open").
+reads it, so a run that spoke opens its line there and a quiet one opens nothing. A routine's id is minted in the
+store and says nothing of its file; its record holds the file's path, and nothing else joins the two (DESIGN.md
+"Routines"). Watches have their own section ([Watches](watches.md)); monitors wait for their design (DESIGN.md "Open").
 
 Entry points: ../src/core/routines.ts, ../src/core/schedule.ts, ../src/core/control.ts, ../src/server/routines.ts,
 ../web/src/app/routines.tsx and ../web/src/chat/RoutineEditor.tsx.
@@ -28,6 +30,8 @@ by asking and from the panel, leave, return to its event and reply, inspect its 
 
 ## Open work
 
+- [ ] Routine files stay an input anything in the box may write, and a file renamed or moved by hand is a new
+  routine: routines made by tools alone, and a move that keeps the id, are later work
 - [ ] Agents' own routines (`agents/<agent>/routines/`) through the app against a daemon at desktop and phone width:
   two agents' routines of one name, each card allowed or declined alone, the panel's rows and a shared twin marked
 - [ ] A shared routine an agent owns stays in `routines/`: moving one into its agent's folder is the owner's decision,

@@ -32,16 +32,14 @@ export type RoutineAct =
 	/** Run it once now; `key` names the click, so a click sent twice runs once. */
 	| { readonly action: "run"; readonly key: string };
 
-/** A routine's id as the daemon gives it: `<agent>/<name>`, or a shared one's `<name>`. */
-const ROUTINE_ID = /^(?:[a-z0-9-]+\/)?[a-z0-9-]+$/;
-
 /**
- * Do `act` to routine `id`; rejects with why when the daemon refuses. The body names the routine again (`id`): that is
- * how the daemon tells this app from one built when a routine's id was its name alone. A view with no id is from a
- * daemon older than this app, whose routines this app cannot act on: refused here, before any request, with what to do.
+ * Do `act` to routine `id` (`RoutineView.id`, sent whole, as given); rejects with why when the daemon refuses. The
+ * body names the routine again (`id`): that is how the daemon tells this app from one built when a routine's id was
+ * its name alone. A view with no id is from a daemon older than this app, whose routines this app cannot act on:
+ * refused here, before any request, with what to do.
  */
 export function actOnRoutine(id: string, act: RoutineAct): Promise<ControlView> {
-	if (typeof id !== "string" || !ROUTINE_ID.test(id))
+	if (typeof id !== "string" || id === "")
 		return Promise.reject(
 			new Refused(
 				"banda on this computer is older than this app and does not say which routine this is: update banda",
@@ -53,7 +51,7 @@ export function actOnRoutine(id: string, act: RoutineAct): Promise<ControlView> 
 }
 
 /**
- * Make a routine as the owner, for agent `agent` (its id): in effect at once. Its name, and the control view after.
+ * Make a routine as the owner, for agent `agent` (its id): in effect at once. Its id and name, and the control view after.
  */
 export const makeRoutine = (made: {
 	readonly agent: string;
@@ -62,7 +60,8 @@ export const makeRoutine = (made: {
 	readonly ask: string;
 	/** The IANA time zone its times are in: the owner's, as this browser says. */
 	readonly zone?: string;
-}) => api<{ name: string; control: ControlView }>("/routines", { method: "POST", body: JSON.stringify(made) });
+}) =>
+	api<{ id: string; name: string; control: ControlView }>("/routines", { method: "POST", body: JSON.stringify(made) });
 
 /** A new click's key. */
 export const clickKey = (): string =>
@@ -70,6 +69,6 @@ export const clickKey = (): string =>
 		? crypto.randomUUID()
 		: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-/** Routine `name`'s history, newest first: its runs before `before` (when one ran), or its newest. */
-export const routineRuns = (name: string, before?: number) =>
-	api<RoutineRunsPage>(`/routines/${name}/runs${before === undefined ? "" : `?before=${before}`}`);
+/** Routine `id`'s history, newest first: its runs before `before` (when one ran), or its newest. */
+export const routineRuns = (id: string, before?: number) =>
+	api<RoutineRunsPage>(`/routines/${id}/runs${before === undefined ? "" : `?before=${before}`}`);

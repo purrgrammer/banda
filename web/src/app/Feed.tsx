@@ -188,7 +188,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 					kind: "routine",
 					key: segment.key,
 					state,
-					id: name,
+					id: subject.routine.id,
 					name: subject.routine.name,
 					routine: subject.routine,
 				}}
@@ -646,6 +646,7 @@ export function FeedView({
 						state: "pending",
 						folder: "agents",
 						name: own.name,
+						path: `agents/${own.name}.md`,
 						subject: { agent: own },
 					}}
 				/>

@@ -658,22 +658,29 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
 
 ## Routines
 - **Routines are files**: the `schedule` tool and the app write them like any other workspace file, and
-  the accepted file is what runs; the store holds only each routine's task (its next due time, its runs). A promise
+  the accepted file is what runs; the store holds each routine's id, where its file is, and its task (its next due
+  time, its runs). A promise
   the agent makes ("I'll check tomorrow") is a routine or a Wait, so it is kept whether or not the model remembers it.
   A routine that stalls or fails is itself news, told once while it keeps failing the same way.
 - **A routine belongs to one agent and speaks in that agent's chat, but runs apart from it.** The agent writes one
   (a card in its chat the owner accepts) or the owner does from the panel, in effect at once. A `schedule` call is
   that card, never a tool row.
-- **A routine is its folder and its name.** An agent's own routines are in its folder, `agents/<agent>/routines/`
+- **A routine's folder says whose it is.** An agent's own routines are in its folder, `agents/<agent>/routines/`
   (its id, never its display name), and whose they are is that folder; `schedule` and the panel write only there. A
-  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Its id,
-  `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the store, its task, its wakes, its card, the API,
-  its history. Two agents' routines of one name, and a shared one of it, are separate routines; nothing resolves a
-  bare name to whichever exists: an action names its routine by id in its path and again in its body, and a bare name
-  without that is an older app's, refused with what to do (the daemon decides from the request, never from anything
-  the app would have to read). An action on a routine that is nowhere is an error, never a quiet success. Writing the
-  same name again changes the writer's own. A shared routine is never moved into an agent's folder by guessing whose
-  it is.
+  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Two agents'
+  routines of one name, and a shared one of it, are separate routines. Writing the same name again changes the
+  writer's own. A shared routine is never moved into an agent's folder by guessing whose it is.
+- **A routine's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  routine (a `schedule` call, the owner making one, a file found in the box), and its record alone joins it to a
+  file. The id names the routine everywhere: the store, its task, its wakes, its card, the API, its history. It is
+  opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app, so
+  where routine files live can change and no id does. An id given when ids were a file's place (`<agent>/<name>`, a
+  shared one's `<name>`) stays that string, as opaque as any. A file at a path the store knows no routine for is a
+  new routine; one removed and written again at its path is the routine it was. Nothing resolves a bare name to
+  whichever routine exists: an action names its routine by id in its path, a body that names it again must agree,
+  and a bare name the body does not repeat is an older app's, refused with what to do (the daemon decides from the
+  request, never from anything the app would have to read). An action on a routine that is nowhere is an error,
+  never a quiet success.
 - **A routine's card says what runs.** Whoever wrote the file, the card says who asks (the chat's agent) and whom it
   runs as (its folder's agent, or a shared one's), and whether it is that agent's own or shared; allowing it allows
   exactly that. Writing into another agent's folder is a request like any other change of a "before" file, the

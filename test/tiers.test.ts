@@ -613,7 +613,7 @@ describe("a routine's wake", () => {
 			await setCompanion(harness, { tier: "balanced" });
 			const text = "---\ndescription: Check\nevery: 10m\n---\nCheck.\n";
 			await harness.commit(async (tx) => {
-				(await tx.doc(Accepted)).files[routinePath("check")] = { sha: shaOf(text), text, at: time.now() };
+				(await tx.doc(Accepted)).files[routinePath({ name: "check" })] = { sha: shaOf(text), text, at: time.now() };
 			}, context);
 			await s.core.reconcile(harness);
 			time.clock.now += 10 * 60_000;

@@ -9,6 +9,7 @@ export function useViewContext(chat: number): ViewContext {
 	const { capabilities, agents, control, artifacts: library, memory, watches } = shell;
 	const routines = control?.routines;
 	const removed = control?.removed;
+	const routinesRemoved = control?.routinesRemoved;
 	// this chat's own tab, while it runs
 	const view = browserOf(shell, chat);
 	const browser = view !== undefined && (view.running || view.preparing) && view.chat === chat ? view : undefined;
@@ -21,8 +22,9 @@ export function useViewContext(chat: number): ViewContext {
 			...(browser === undefined ? {} : { browser }),
 			...(memory === undefined ? {} : { memory }),
 			...(removed === undefined ? {} : { removed }),
+			...(routinesRemoved === undefined ? {} : { routinesRemoved }),
 			...(capabilities === undefined ? {} : { capabilities }),
 		}),
-		[chat, agents, routines, watches, library, browser, memory, removed, capabilities],
+		[chat, agents, routines, watches, library, browser, memory, removed, routinesRemoved, capabilities],
 	);
 }

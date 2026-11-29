@@ -599,15 +599,16 @@ export type RoutineFileView = {
 
 /**
  * A routine: the version in effect, the change the box holds (allowed with `POST
- * /api/routines/:name/accept` and the `sha` shown, or null for a removal), and its state from the store.
+ * /api/routines/:id/accept` and the `sha` shown, or null for a removal), and its state from the store.
  */
 export type RoutineView = {
 	/**
-	 * Which routine: `<agent>/<name>` for one in its agent's folder (`agents/<agent>/routines/<name>.md`), `<name>` for
-	 * a shared one (`routines/<name>.md`). Every action on it, and its wakes, name it by this, never by its name alone:
-	 * an action's body carries it again as `id`, which is how the daemon tells an app of this build from one that named
-	 * routines by name alone (whose bare name it refuses, 400, rather than guess which routine of that name it meant).
-	 * An action on a routine that is in neither the store nor the box is refused, 404, and does nothing.
+	 * Which routine: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
+	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
+	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, and its wakes, name it by this,
+	 * never by its name alone; an action's body may carry it again as `id`, which must agree with the path's. A bare
+	 * name in the path with no `id` in the body is an older app's, refused, 400, rather than guessed at. An action on a
+	 * routine that is in neither the store nor the box is refused, 404, and does nothing.
 	 */
 	readonly id: string;
 	/** Its file's name, which two agents' routines, or an agent's and a shared one, may share. */
@@ -812,6 +813,8 @@ export type ControlView = {
 	 * one says it was removed since, not that it never took effect.
 	 */
 	readonly removed?: { readonly [path: string]: number };
+	/** Of those, the routines, by id (`RoutineView.id`): when. One removed is in `routines` no more, so it is said here. */
+	readonly routinesRemoved?: { readonly [id: string]: number };
 };
 
 /**

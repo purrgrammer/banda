@@ -1,7 +1,7 @@
 /**
  * A home is marked with the format of what it stores. A build brings an earlier home to its own format step by step
- * before the store opens, and refuses one from before the floor or from a newer build. No build has a real step yet,
- * so the steps here are the test-only ones of `fault/format-scenario.ts`; `home-format.faults.test.ts` kills the same
+ * before the store opens, and refuses one from before the floor or from a newer build. The runner is
+ * proved on the test-only steps of `fault/format-scenario.ts`, whatever the build's own steps do; `home-format.faults.test.ts` kills the same
  * runs, and `home-upgrade.test.ts` opens homes that released builds made.
  */
 import { existsSync } from "node:fs";
