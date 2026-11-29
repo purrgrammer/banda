@@ -12,8 +12,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels } from "@earendil-works/pi-ai";
-import { createRegistry, defineDoc, Harness, type JsonObject, type Storage } from "@earendil-works/pi-durable";
+import { createSession, defineDoc, type JsonObject, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 
 const Routines = defineDoc<{ routines: { [id: string]: { path?: string } } }>({
@@ -59,14 +58,9 @@ export async function routinePaths(
 	// a home marked and never opened stores nothing yet
 	if (!existsSync(file)) return;
 	const storage = wrap(await openNodeSqliteStorage(file));
-	const store = await Harness.open(
-		storage,
-		{ models: createModels(), registry: createRegistry() },
-		BACKGROUND_CONTEXT,
-	).catch(async (error: unknown) => {
-		await storage.close(BACKGROUND_CONTEXT).catch(() => undefined);
-		throw error;
-	});
+	// the store's documents alone, with no scheduler: a Harness would take every task a crash left running as cut off,
+	// and an upgrade is no restart of them
+	const store = createSession(storage);
 	try {
 		const accepted = Object.keys((await store.snapshot(Accepted, BACKGROUND_CONTEXT))?.files ?? {});
 		await store.commit(async (tx) => {
