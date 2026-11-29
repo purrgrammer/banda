@@ -91,11 +91,12 @@ async function setup(
 ) {
 	const cdp = new ScriptedCdp();
 	if (over.webmcp === false) cdp.webmcp = false;
+	const logs: string[] = [];
 	const browser: Browser = openBrowser({
 		setup: { command: async () => [], login: { username: "u", password: "p" } },
 		ensure: async () => {},
 		tell: async () => {},
-		log: () => {},
+		log: (line) => logs.push(line),
 		process: async () => ({ cdp: cdp as unknown as Cdp, release() {} }),
 		webmcp: { byName: over.byName === true },
 		...(over.weighing === undefined
@@ -127,7 +128,7 @@ async function setup(
 			return lines;
 		},
 	});
-	return { cdp, browser, hooks, order, freed };
+	return { cdp, browser, hooks, order, freed, logs };
 }
 
 describe("a page's own tools, at the browser", () => {
@@ -334,6 +335,43 @@ describe("a page's own tools, at the browser", () => {
 		expect(late.match(/<\/page-tool-output>/g)).toHaveLength(1);
 		expect(late.split("\n").filter((line) => line.startsWith("[banda]"))).toHaveLength(1);
 	});
+
+	it("past the cap, the oldest waiting call is cancelled and said to be, and late answers not kept are counted (R1)", async () => {
+		const s = await setup();
+		s.cdp.emit("WebMCP.toolsAdded", { tools: [ADD] });
+		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
+		const invocations: string[] = [];
+		s.cdp.onInvoke = (id) => {
+			invocations.push(id);
+			// each call's tool posts somewhere only browser_send lets go: each call ends waiting on a late answer
+			s.cdp.emit("Fetch.requestPaused", {
+				requestId: `r${id}`,
+				resourceType: "Fetch",
+				frameId: "top",
+				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: id },
+			});
+		};
+		for (let i = 0; i < 9; i++)
+			expect(await s.browser.callPageTool(1, handle, { a: i, b: 1 }, s.hooks())).toContain("still running");
+		// eight wait; the first stopped waiting and was told to stop
+		const cancelled = s.cdp.sent
+			.filter((one) => one.method === "WebMCP.cancelInvocation")
+			.map((one) => one.params.invocationId);
+		expect(cancelled).toEqual([invocations[0]]);
+		expect(s.logs.some((line) => line.includes("stopped waiting for its answer"))).toBe(true);
+		for (const id of invocations)
+			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: `paid ${id}` });
+		// told: the cancelled one, then four answers; the other four counted, never silently gone
+		const list = await s.browser.pageTools(1);
+		const told = list.split("\n").filter((line) => line.startsWith("[banda]"));
+		expect(told[0]).toContain("banda stopped waiting for");
+		expect(told.filter((line) => line.includes("answered after its call ended"))).toHaveLength(4);
+		expect(told.at(-1)).toContain("4 more late answers");
+		expect(list).not.toContain(`paid ${invocations[0]}`);
+		expect(s.logs.filter((line) => line.includes("late answer was not kept"))).toHaveLength(4);
+		// told once
+		expect(await s.browser.pageTools(1)).not.toContain("[banda]");
+	}, 60_000);
 
 	it("says so when the browser has no WebMCP, and invokes nothing", async () => {
 		const s = await setup({ webmcp: false });

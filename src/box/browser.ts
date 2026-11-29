@@ -271,6 +271,9 @@ const originOf = (address: string) => {
 };
 /** How long a paused request waits to hear from the renderer which document made it (`madeFrom`). */
 const HEARING_MS = 2_000;
+/** How many page tool calls may wait on a late answer at once, and how many late answers are kept to tell. */
+const LATE_WAITING = 8;
+const LATE_LINES = 5;
 /** This process's nonce, in every page tool's handle: a handle from before a restart never names a tool listed now. */
 const BOOT = randomBytes(6).readUIntBE(0, 6).toString(36);
 const VIEWPORT = { width: 1280, height: 800 };
@@ -405,6 +408,8 @@ type Session = {
 	readonly answers: Map<string, Record<string, unknown>>;
 	readonly waiting: Map<string, string>;
 	readonly late: string[];
+	/** Late answers not kept, past `LATE_LINES`: told as a count with the next list. */
+	lateDropped: number;
 };
 
 export function openBrowser(options: BrowserOptions): Browser {
@@ -626,6 +631,13 @@ export function openBrowser(options: BrowserOptions): Browser {
 		return;
 	};
 
+	/** Keep a late answer (or word of one) to tell with the next list; past `LATE_LINES`, counted and logged instead. */
+	const tellLate = (s: Session, line: string) => {
+		if (s.late.length < LATE_LINES) return void s.late.push(line);
+		s.lateDropped++;
+		log("browser: a page tool's late answer was not kept: too many were waiting to be told");
+	};
+
 	const onEvent = (s: Session, event: CdpEvent) => {
 		const p = event.params;
 		switch (event.method) {
@@ -785,7 +797,10 @@ export function openBrowser(options: BrowserOptions): Browser {
 				if (stopped !== undefined) {
 					// a call that stopped waiting: its answer is told with the next list of the page's tools
 					s.waiting.delete(id);
-					if (s.late.length < 5) s.late.push(`${stopped}: ${answerText(p, s.keys)}`);
+					tellLate(
+						s,
+						`[banda] A page tool you called earlier answered after its call ended: ${stopped}: ${answerText(p, s.keys)}`,
+					);
 					return;
 				}
 				// kept whoever's call it is: its answer may come before the call heard its own invocation id
@@ -954,6 +969,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 				answers: new Map(),
 				waiting: new Map(),
 				late: [],
+				lateDropped: 0,
 			};
 			// this tab hears its own page's events, and the browser's about pages its page opened; never another tab's
 			unhear = cdp.on((event) => {
@@ -1551,9 +1567,13 @@ export function openBrowser(options: BrowserOptions): Browser {
 			keys: s.keys,
 		});
 		s.listing = listed.listing;
-		const late = s.late
-			.splice(0)
-			.map((line) => `[banda] A page tool you called earlier answered after its call ended: ${line}`);
+		const late = s.late.splice(0);
+		if (s.lateDropped > 0)
+			late.push(
+				`[banda] ${s.lateDropped} more late answer${s.lateDropped === 1 ? "" : "s"} of the page's tools came and ` +
+					"were not kept. Take a snapshot to see the page.",
+			);
+		s.lateDropped = 0;
 		return [...late, listed.text].join("\n\n");
 	};
 
@@ -1674,9 +1694,17 @@ export function openBrowser(options: BrowserOptions): Browser {
 					invocationId,
 					`the page's tool ${JSON.stringify(foreign(tool.name, 100)).replaceAll("<", "\\u003c")}`,
 				);
-				for (const old of s.waiting.keys()) {
-					if (s.waiting.size <= 8) break;
+				// past the cap the oldest stops waiting: its tool is told to stop, and the model told it was
+				for (const [old, label] of s.waiting) {
+					if (s.waiting.size <= LATE_WAITING) break;
 					s.waiting.delete(old);
+					void s.cdp.send("WebMCP.cancelInvocation", { invocationId: old }, s.page).catch(() => undefined);
+					log("browser: a page tool's call stopped waiting for its answer: too many were waiting; it was cancelled");
+					tellLate(
+						s,
+						`[banda] A page tool you called earlier did not answer before more of the page's tools were waiting than ` +
+							`banda keeps: banda stopped waiting for ${label}, asked it to stop, and it may have partly run.`,
+					);
 				}
 			} else void s.cdp.send("WebMCP.cancelInvocation", { invocationId }, s.page).catch(() => undefined);
 		}
