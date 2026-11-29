@@ -166,22 +166,24 @@ describe("an action on a routine", () => {
 		// declined again: there is nothing to decline, and nothing is removed
 		expect((await refused(() => decline(harness!, s.workspace, requested(shared, 1)))).status).toBe(404);
 		expect(await s.boxText(routinePath({ agent: "curro", name: "tea" }))).toBe(OWN);
-		// the shared one is back, the routine it was; allowing Curro's allows Curro's alone
+		// the shared one written again is a new file, under an id of its own; allowing Curro's allows Curro's alone
 		await writeFile(join(s.box.workspace, routinePath({ name: "tea" })), SHARED);
+		const again = await s.idOf("tea", "shared");
+		expect(again).not.toBe(shared);
 		await accept(harness!, s.workspace, s.reconcile, own, shaOf(OWN), 2);
 		const { accepted } = await s.store();
 		expect(Object.keys(accepted)).toEqual([routinePath({ agent: "curro", name: "tea" })]);
 		expect(await s.boxText(routinePath({ name: "tea" }))).toBe(SHARED);
 		expect(await ids()).toEqual([
 			[own, "active"],
-			[shared, "allow"],
+			[again, "allow"],
 		]);
 		// removing Curro's removes Curro's alone: the shared one still waits, its file untouched
 		await remove(harness!, s.workspace, s.reconcile, own, 3);
 		expect(await s.boxText(routinePath({ agent: "curro", name: "tea" }))).toBeUndefined();
 		expect(Object.keys((await s.store()).accepted)).toEqual([]);
 		expect(await s.boxText(routinePath({ name: "tea" }))).toBe(SHARED);
-		expect(await ids()).toEqual([[shared, "allow"]]);
+		expect(await ids()).toEqual([[again, "allow"]]);
 	});
 
 	it("stale: a hash the box no longer holds is refused, 409, apart from a routine that is gone, 404", async () => {
