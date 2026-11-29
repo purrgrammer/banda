@@ -1,0 +1,221 @@
+/**
+ * A local MCP server as the owner gives it (DESIGN.md "Connections"): a command the daemon runs on this computer, its
+ * arguments, and the environment it is given, the stdio shape every MCP client takes (`command`, `args`, `env`). The
+ * values of `env` are the owner's secrets: they are checked here and kept as credentials, never in the store. Pure, so
+ * the app's form reads a pasted configuration with the same rules the daemon checks it by.
+ */
+
+/** A local server's configuration, checked. */
+export type LocalMcpConfig = {
+	readonly command: string;
+	readonly args: readonly string[];
+	readonly env: { readonly [name: string]: string };
+	readonly service: string;
+};
+
+/** How much a local server's configuration may hold. */
+export const LOCAL_LIMITS = { command: 1000, args: 100, arg: 4000, env: 50, name: 128, value: 16_384 } as const;
+
+/** An environment variable's name, as a shell takes one. */
+export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** What a single line may not hold: control and format characters, line and paragraph separators. */
+const NOT_A_LINE = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+
+const isObject = (value: unknown): value is { readonly [key: string]: unknown } =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The one server a pasted configuration names, and the name it was given there: `{"mcpServers": {"alby": {…}}}` (or
+ * VS Code's `servers`), `{"alby": {…}}`, or one bare entry. A configuration of more than one server is refused: each is
+ * a connection the owner adds on its own.
+ */
+export function pastedServer(input: unknown): {
+	readonly entry: { readonly [key: string]: unknown };
+	readonly key?: string;
+} {
+	if (!isObject(input)) throw new Error("Give an MCP configuration.");
+	const wrapper = Object.hasOwn(input, "mcpServers") ? "mcpServers" : Object.hasOwn(input, "servers") ? "servers" : "";
+	if (wrapper !== "") {
+		if (Object.keys(input).length !== 1) throw new Error(`Paste the "${wrapper}" object alone.`);
+		return oneOf(input[wrapper]);
+	}
+	if (Object.hasOwn(input, "command") || Object.hasOwn(input, "url")) return { entry: input };
+	const keys = Object.keys(input);
+	if (keys.length === 1 && isObject(input[keys[0] as string])) {
+		const inner = input[keys[0] as string] as { readonly [key: string]: unknown };
+		if (Object.hasOwn(inner, "command") || Object.hasOwn(inner, "url")) return oneOf(input);
+	}
+	return { entry: input };
+}
+
+function oneOf(servers: unknown): { readonly entry: { readonly [key: string]: unknown }; readonly key: string } {
+	if (!isObject(servers)) throw new Error("The configuration names no server.");
+	const keys = Object.keys(servers);
+	if (keys.length !== 1)
+		throw new Error(
+			keys.length === 0
+				? "The configuration names no server."
+				: `Paste one server at a time: this configuration names ${keys.length} (${keys.slice(0, 5).join(", ")}).`,
+		);
+	const key = keys[0] as string;
+	const entry = servers[key];
+	if (!isObject(entry)) throw new Error(`"${key}" is not a server's configuration.`);
+	return { entry, key };
+}
+
+/** The keys a local server's entry may have: `type: "stdio"` is said by some clients, and means this. */
+const LOCAL_KEYS = new Set(["command", "args", "env", "service", "type"]);
+
+/** A local server's entry, checked: what the daemon runs and the environment it gives it. `key` names it by default. */
+export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?: string): LocalMcpConfig {
+	if (Object.hasOwn(entry, "url")) throw new Error("Give a server's address or its command, not both.");
+	const extra = Object.keys(entry).filter((each) => !LOCAL_KEYS.has(each));
+	if (extra.length > 0)
+		throw new Error(
+			`A server's command takes command, args and env; ${extra.map((each) => `"${each}"`).join(", ")} is not one.`,
+		);
+	if (entry.type !== undefined && entry.type !== "stdio")
+		throw new Error(`"type": ${JSON.stringify(entry.type)} is not a command's: drop it, or give the server's address.`);
+	const command = typeof entry.command === "string" ? entry.command.trim() : "";
+	if (command === "" || command.length > LOCAL_LIMITS.command || NOT_A_LINE.test(command))
+		throw new Error("Give the command to run: one line, such as npx.");
+	const given = entry.args ?? [];
+	if (
+		!Array.isArray(given) ||
+		given.length > LOCAL_LIMITS.args ||
+		!given.every((arg) => typeof arg === "string" && arg.length <= LOCAL_LIMITS.arg && !arg.includes("\0"))
+	)
+		throw new Error(`Give the arguments as a list of at most ${LOCAL_LIMITS.args} words.`);
+	const args = given as string[];
+	const env = entry.env ?? {};
+	if (!isObject(env)) throw new Error("Give the environment as names, each with its value.");
+	const names = Object.keys(env);
+	if (names.length > LOCAL_LIMITS.env) throw new Error(`Give at most ${LOCAL_LIMITS.env} environment variables.`);
+	for (const name of names) {
+		if (name.length > LOCAL_LIMITS.name || !ENV_NAME.test(name))
+			throw new Error(
+				`"${name.slice(0, 40)}" is not a variable's name: letters, digits and underscores, not starting with a digit.`,
+			);
+		const value = env[name];
+		if (typeof value !== "string" || value.length > LOCAL_LIMITS.value || value.includes("\0"))
+			throw new Error(`Give ${name} a value of text.`);
+	}
+	const named = entry.service === undefined || entry.service === "" ? undefined : entry.service;
+	if (
+		named !== undefined &&
+		(typeof named !== "string" || !named.trim() || named.length > 80 || NOT_A_LINE.test(named))
+	)
+		throw new Error("Give the connection a short, single-line name.");
+	const service =
+		(named as string | undefined)?.trim() ?? (key === undefined ? serviceOfCommand(command, args) : serviceOfKey(key));
+	return { command, args: [...args], env: { ...(env as { [name: string]: string }) }, service };
+}
+
+/** A pasted server's own name as the owner reads it: "alby" is "Alby"; one they cased is theirs. */
+export function serviceOfKey(key: string): string {
+	const line = key.replace(NOT_A_LINE, "").trim().slice(0, 80);
+	if (line === "") return "Server";
+	return line === line.toLowerCase() ? line.charAt(0).toUpperCase() + line.slice(1) : line;
+}
+
+/** Commands that run a package by its name: the package names the server. */
+const RUNNERS = new Set(["npx", "bunx", "pnpx", "uvx", "pipx"]);
+/** Package managers whose first argument says they run a package. */
+const MANAGERS: { readonly [manager: string]: ReadonlySet<string> } = {
+	npm: new Set(["exec", "x"]),
+	pnpm: new Set(["dlx", "exec"]),
+	yarn: new Set(["dlx"]),
+	bun: new Set(["x"]),
+	pipx: new Set(["run"]),
+	uv: new Set(["run", "tool"]),
+};
+/** Interpreters: the script they run names the server. */
+const INTERPRETERS = new Set(["node", "python", "python3", "deno", "bun", "ruby", "php"]);
+/** Parts of a package's name that say it is a server, not whose. */
+const GENERIC = new Set(["mcp", "server", "mcp-server", "cli", "stdio"]);
+
+const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+
+/** The word a command names its server by: the package it runs, the script, else the command itself ("Getalby"). */
+export function serviceOfCommand(command: string, args: readonly string[]): string {
+	const tool = baseName(command).replace(/\.(exe|cmd|bat)$/i, "");
+	let rest = [...args];
+	const manager = MANAGERS[tool];
+	if (manager !== undefined && rest[0] !== undefined && manager.has(rest[0])) rest = rest.slice(1);
+	else if (!RUNNERS.has(tool) && !INTERPRETERS.has(tool)) return capitalised(wordOf(tool));
+	// "uv tool run", "pipx run": the further verb
+	if (rest[0] === "run") rest = rest.slice(1);
+	const subject = rest.find((arg) => !arg.startsWith("-"));
+	if (subject === undefined) return capitalised(wordOf(tool));
+	return capitalised(
+		INTERPRETERS.has(tool) ? wordOf(baseName(subject).replace(/\.[a-z]+$/i, "")) : packageWord(subject),
+	);
+}
+
+/** "@getalby/mcp@1.2" is getalby's: its name, else its scope when the name says only that it is a server. */
+function packageWord(spec: string): string {
+	const scoped = /^@([^/]+)\/([^@]+)/.exec(spec);
+	const [scope, name] =
+		scoped === null
+			? [undefined, spec.replace(/(.)@.*$/, "$1").replace(/[=<>].*$/, "")]
+			: [scoped[1], scoped[2] as string];
+	const word = wordOf(baseName(name ?? ""));
+	return word === "" ? wordOf(scope ?? "") || "server" : word;
+}
+
+/** A name without the parts that only say it is an MCP server: "mcp-server-github" is "github". */
+function wordOf(name: string): string {
+	const trimmed = name
+		.toLowerCase()
+		.replace(/^(mcp-server-|server-|mcp-)/, "")
+		.replace(/(-mcp-server|-mcp|-server)$/, "");
+	return GENERIC.has(trimmed) ? "" : trimmed;
+}
+
+const capitalised = (word: string) => (word === "" ? "Server" : word.charAt(0).toUpperCase() + word.slice(1));
+
+/**
+ * The words of a command line, split as a shell splits a simple one: spaces between words, '…' taken as it is, "…"
+ * with \" \\ \$ and \` escaped, a backslash outside quotes taking the next character. No expansion of any kind.
+ */
+export function splitCommandLine(line: string): string[] {
+	const words: string[] = [];
+	let word = "";
+	let started = false;
+	let quote: "'" | '"' | undefined;
+	for (let i = 0; i < line.length; i++) {
+		const char = line[i] as string;
+		if (quote === "'") {
+			if (char === "'") quote = undefined;
+			else word += char;
+			continue;
+		}
+		if (quote === '"') {
+			if (char === '"') quote = undefined;
+			else if (char === "\\" && i + 1 < line.length && '"\\$`'.includes(line[i + 1] as string)) word += line[++i];
+			else word += char;
+			continue;
+		}
+		if (/\s/.test(char)) {
+			if (started) words.push(word);
+			word = "";
+			started = false;
+			continue;
+		}
+		started = true;
+		if (char === "'" || char === '"') quote = char;
+		else if (char === "\\" && i + 1 < line.length) word += line[++i];
+		else word += char;
+	}
+	if (quote !== undefined) throw new Error(`A ${quote === "'" ? "single" : "double"} quote is not closed.`);
+	if (started) words.push(word);
+	return words;
+}
+
+/** A command and its arguments as one line a shell, and `splitCommandLine`, reads back as them. */
+export function commandLineOf(command: string, args: readonly string[]): string {
+	return [command, ...args].map(quoted).join(" ");
+}
+
+const quoted = (word: string) => (/^[A-Za-z0-9_@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`);
