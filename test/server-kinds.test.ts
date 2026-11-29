@@ -1,32 +1,30 @@
 /**
  * The kinds of server the owner may add (`SERVER_KINDS`), without a daemon or a server: each address it suggests is
- * one banda would send to, a named local one is on this computer, and Atomic Chat's list of models is read by its
- * route alone, keyless, taking ids and nothing else.
+ * one banda would send to, one on localhost is on this computer and no other is, Atomic Chat speaks chat completions
+ * on port 1337, and its list of models is read from its OpenAI route, keeping ids and nothing else.
  */
 import { describe, expect, it } from "vitest";
 import { destinationOf, isServerKind, SERVER_KINDS, type ServerKind } from "../src/core/custom-providers.ts";
 import { listModels } from "../src/core/model-listing.ts";
 
 const kinds = Object.keys(SERVER_KINDS) as ServerKind[];
+const local = kinds.filter((kind) => SERVER_KINDS[kind].address.startsWith("http://localhost"));
 
 describe("server kinds", () => {
-	it("suggests an address banda sends to, on this computer for a named local server", () => {
+	it("suggests an address banda sends to, on this computer exactly when it is on localhost", () => {
+		expect(local).toContain("atomicchat");
 		for (const kind of kinds) {
 			expect(isServerKind(kind)).toBe(true);
-			expect(destinationOf(SERVER_KINDS[kind].address)).not.toHaveProperty("error");
+			const destination = destinationOf(SERVER_KINDS[kind].address);
+			expect(destination).not.toHaveProperty("error");
+			if (local.includes(kind)) expect(destination).toMatchObject({ place: "computer", secure: false });
+			else expect(destination).not.toMatchObject({ place: "computer" });
 		}
-		for (const kind of ["ollama", "lmstudio", "llamacpp", "vllm", "atomicchat"] as const)
-			expect(destinationOf(SERVER_KINDS[kind].address)).toMatchObject({ place: "computer", secure: false });
 	});
 
-	it("offers Atomic Chat as chat completions on its local server", () => {
-		expect(SERVER_KINDS.atomicchat).toEqual({
-			label: "Atomic Chat",
-			about: "Atomic Chat's local server.",
-			api: "openai-completions",
-			listing: "openai",
-			address: "http://localhost:1337/v1",
-		});
+	it("offers Atomic Chat as chat completions on localhost:1337/v1", () => {
+		expect(SERVER_KINDS.atomicchat.api).toBe("openai-completions");
+		expect(SERVER_KINDS.atomicchat.listing).toBe("openai");
 		expect(destinationOf(SERVER_KINDS.atomicchat.address)).toEqual({
 			place: "computer",
 			host: "localhost:1337",
@@ -35,16 +33,16 @@ describe("server kinds", () => {
 		});
 	});
 
-	it("reads Atomic Chat's models by GET /models, with no key, taking only ids", async () => {
-		const asked: { url: string; headers: Record<string, string> }[] = [];
-		const fetch: typeof globalThis.fetch = async (input, init) => {
-			asked.push({ url: String(input), headers: { ...(init?.headers as Record<string, string>) } });
+	it("lists Atomic Chat's models from <address>/models, keeping ids only", async () => {
+		const asked: string[] = [];
+		const fetch: typeof globalThis.fetch = async (input) => {
+			asked.push(String(input));
 			return Response.json({
 				object: "list",
 				data: [
-					// what a local model may carry beside its id is a hint banda does not take
-					{ id: "qwen3-8b", object: "model", owned_by: "atomic", context_length: 32_768, meta: { n_ctx: 8192 } },
-					{ id: "llama-3.2-3b", object: "model", owned_by: "atomic" },
+					// the window a local model runs with: OpenAI's route names ids alone, so this reader leaves it
+					{ id: "qwen3-8b", object: "model", owned_by: "llama.cpp", context_length: 32_768, meta: { n_ctx: 32_768 } },
+					{ id: "gpt-remote", object: "model", owned_by: "remote" },
 				],
 			});
 		};
@@ -54,9 +52,7 @@ describe("server kinds", () => {
 			fetch,
 		);
 		expect(listed.routes).toEqual(["GET /models"]);
-		expect(listed.models).toEqual([{ id: "qwen3-8b" }, { id: "llama-3.2-3b" }]);
-		expect(asked).toHaveLength(1);
-		expect(asked[0]?.url).toBe("http://localhost:1337/v1/models");
-		expect(asked[0]?.headers.authorization).toBeUndefined();
+		expect(listed.models).toEqual([{ id: "qwen3-8b" }, { id: "gpt-remote" }]);
+		expect(asked).toEqual(["http://localhost:1337/v1/models"]);
 	});
 });

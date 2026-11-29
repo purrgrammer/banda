@@ -366,9 +366,9 @@ for a cloud's API. Its models are pi-ai's catalog, said to be a catalog: an acco
 may price them otherwise; a provider whose list pi-ai can read from the provider itself refreshes it when the owner
 asks. A server of the owner's speaks one of pi-ai's adapters that every request can be guarded on (chat completions,
 the Responses API, Anthropic's and Mistral's), never Gemini's, which takes no guard; its kind (Ollama, LM Studio,
-llama.cpp, vLLM, Atomic Chat, or one of those APIs) says where it listens and how it lists its models. Finding them is a route its
-server documents, which runs no model: asked as the form opens for a server on this computer that takes no key, else
-when the owner asks; nothing is promised free. What a route says of a model is the
+llama.cpp, vLLM, Atomic Chat, or one of those APIs) says where it listens and how it lists its models. Finding them is a
+route its server documents, which runs no model: asked as the form opens for a server on this computer that takes no
+key, else when the owner asks; nothing is promised free. What a route says of a model is the
 server's word and is shown as such; a model of the same id in pi-ai's catalog is offered beside it and never taken on
 its own, nor ever its price; whatever is still missing is asked only for a model the owner keeps. A model's context is
 what the server runs it with, never the most the model takes (Ollama and LM Studio run far less unless told, and cut a

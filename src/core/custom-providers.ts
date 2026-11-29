@@ -43,8 +43,8 @@ export type Listing = "openai" | "ollama" | "lmstudio" | "llamacpp" | "anthropic
 
 /**
  * The kinds of server the owner may add: which of pi-ai's adapters it speaks, which list of models banda may ask it
- * for, and where such a server usually answers. A named local server (Ollama, LM Studio, llama.cpp, vLLM, Atomic Chat) speaks
- * OpenAI's chat completions; its name only says where it listens and how it lists what it has.
+ * for, and where such a server usually answers. A named local server (Ollama, LM Studio, llama.cpp, vLLM, Atomic
+ * Chat) speaks OpenAI's chat completions; its name only says where it listens and how it lists what it has.
  */
 export const SERVER_KINDS = {
 	ollama: {
