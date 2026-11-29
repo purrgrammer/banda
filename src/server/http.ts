@@ -1167,7 +1167,6 @@ function reply(res: ServerResponse, code: number, body: unknown) {
 	res.writeHead(code, { "content-type": "application/json", "content-encoding": "gzip" }).end(gzipSync(text));
 }
 
-/** A request the daemon refuses as given: answered 400 with its message. */
 /** The API a request's client speaks (`x-banda-api`); one that says none, or no whole number, is a v0.1.0 app's: 0. */
 export function apiOf(header: string | string[] | undefined): number {
 	return typeof header === "string" && /^\d{1,9}$/.test(header) ? Number(header) : 0;
