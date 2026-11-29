@@ -62,6 +62,8 @@ const ICONS: Record<string, LucideIcon> = {
 	browser_screenshot: CameraIcon,
 	browser_send: SendIcon,
 	browser_hand_over: HandIcon,
+	browser_page_tools: MonitorIcon,
+	browser_call_page_tool: MousePointer2Icon,
 	propose_key: KeyRoundIcon,
 	remember: MemoryStickIcon,
 	recall: MemoryStickIcon,
@@ -145,6 +147,9 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 			break;
 		case "browser_click":
 			value = text("ref");
+			break;
+		case "browser_call_page_tool":
+			value = text("tool");
 			break;
 		case "browser_type":
 			value = text("ref", "text") + (args.submit ? " · submit" : "");

@@ -46,6 +46,8 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	browser_screenshot: ["Taking a screenshot", "Took a screenshot"],
 	browser_send: ["Sending from the browser", "Sent from the browser"],
 	browser_hand_over: ["Handing you the browser", "Handed you the browser"],
+	browser_page_tools: ["Reading the page's tools", "Read the page's tools"],
+	browser_call_page_tool: ["Using a tool of the page", "Used a tool of the page"],
 	remember: ["Remembering", "Remembered"],
 	recall: ["Recalling", "Recalled"],
 	forget: ["Forgetting", "Forgot"],
@@ -57,7 +59,7 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 /** Tools whose object is code: a path, a command. */
 const CODE = new Set(["read", "write", "edit"]);
 /** Tools whose preview says nothing the verb did not. */
-const BARE = new Set(["browser_snapshot", "browser_screenshot"]);
+const BARE = new Set(["browser_snapshot", "browser_screenshot", "browser_page_tools"]);
 
 /** An address as a person says it: no scheme, no `www.`, no trailing slash. Not an address, it stays itself. */
 export function prettyUrl(url: string): string {

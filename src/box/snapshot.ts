@@ -97,6 +97,23 @@ const KEY_PATTERN = new RegExp(
 	"g",
 );
 
+/**
+ * `text` with every key in it replaced by its handle, `[key kN]`: a key seen before keeps its handle in `keys`, a new
+ * one is added to it. For foreign text other than a snapshot's (a page tool's output), under the same handles.
+ */
+export function maskKeys(text: string, keys: Map<string, string>): string {
+	const byValue = new Map([...keys].map(([handle, value]) => [value, handle]));
+	return text.replace(KEY_PATTERN, (key) => {
+		let handle = byValue.get(key);
+		if (handle === undefined) {
+			handle = `k${keys.size + 1}`;
+			keys.set(handle, key);
+			byValue.set(key, handle);
+		}
+		return `[key ${handle}]`;
+	});
+}
+
 /** How long a snapshot may be: past it, the rest is cut and the agent told to scroll. */
 export const SNAPSHOT_CHARS = 24_000;
 

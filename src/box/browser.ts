@@ -17,9 +17,22 @@
  *   abandoned; when they give it back, every ref is stale. Stop aborts a call the same way, through its signal.
  * - **Nothing secret leaves.** Snapshots and screenshots never carry a sensitive field's value (`snapshot.ts`), a field
  *   the owner typed into included; a key the page shows is a handle only the daemon can turn into its value.
+ * - **A page's own tools (WebMCP, prototype).** With `webmcp` on, the tab hears the experimental `WebMCP` domain:
+ *   the page's tools are listed as data and called by handle (`page-tools.ts`), each call an action like a click, its
+ *   writes held as any other.
  */
 import { createHash } from "node:crypto";
 import { Cdp, CdpError, type CdpEvent } from "./cdp.ts";
+import {
+	answerText,
+	INPUT_CHARS,
+	inputProblem,
+	type Listing,
+	listPageTools,
+	PageToolMap,
+	type PageToolSupport,
+	resolveHandle,
+} from "./page-tools.ts";
 import {
 	type AxNode,
 	type Element,
@@ -176,7 +189,28 @@ export type Browser = {
 	input(input: OwnerInput): Promise<void>;
 	/** Forget the browser's session at `site` (its cookies, and its subdomains'), starting it if it is closed. */
 	forget(site: string): Promise<void>;
+	/** The page's own tools (WebMCP), listed as handles that replace every earlier list. */
+	pageTools(chat: number, signal?: AbortSignal): Promise<string>;
+	/**
+	 * Call the page's tool `handle` with `input`, once: `hooks.started` is awaited after every check and before the
+	 * browser is told, so a call that may have reached the page is known to have; `hooks.free` lets go what the page wrote
+	 * that acts as nobody while the tool waits on it. Its answer, and the page after.
+	 */
+	callPageTool(
+		chat: number,
+		handle: string,
+		input: unknown,
+		hooks: PageToolHooks,
+		signal?: AbortSignal,
+	): Promise<string>;
 	close(): void;
+};
+
+/** What a page tool's call is told to do around the browser: mark it started, and let free writes go. */
+export type PageToolHooks = {
+	readonly started: () => Promise<void>;
+	/** Let go the writes held that act as nobody; a line for each, none when none went. */
+	readonly free: () => Promise<readonly string[]>;
 };
 
 export type BrowserOptions = {
@@ -215,6 +249,13 @@ export type BrowserOptions = {
 	 * `signal` aborts when this tab closes during acquisition.
 	 */
 	readonly process?: (signal: AbortSignal) => Promise<BrowserProcess>;
+	/**
+	 * A page's own tools (WebMCP, prototype; the browser started with `--enable-features=WebMCP`): none, off. `byName`:
+	 * a browser whose protocol has no `toolId` may call tools by name, though a page can swap what runs under a name.
+	 */
+	readonly webmcp?: { readonly byName: boolean };
+	/** How long a page tool's call waits for its answer at most (default 30 seconds). */
+	readonly pageToolMs?: number;
 };
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -349,6 +390,18 @@ type Session = {
 	focusMoved: boolean;
 	/** Done with the page: its tab closed and the shared process let go, or its own process ended. */
 	readonly close: () => void;
+	/** The page's own tools, as the browser reported them, and what this browser can do with them. */
+	readonly tools: PageToolMap;
+	webmcp: PageToolSupport;
+	/** The top frame's id, and how many times it navigated: a page tool's handle holds for one document. */
+	topFrame?: string | undefined;
+	navigations: number;
+	/** The latest list of the page's tools, its handles. */
+	listing?: Listing | undefined;
+	/** Page tools' answers, by invocation, until their call reads them; answers of calls that stopped waiting. */
+	readonly answers: Map<string, Record<string, unknown>>;
+	readonly waiting: Map<string, string>;
+	readonly late: string[];
 };
 
 export function openBrowser(options: BrowserOptions): Browser {
@@ -681,6 +734,12 @@ export function openBrowser(options: BrowserOptions): Browser {
 					s.loaders.set(frame.id, frame.loaderId);
 					s.left.delete(frame.loaderId);
 				}
+				// a document's tools go with it: a frame's when it navigates, every one when the page does
+				if (frame.parentId === undefined) {
+					s.tools.clear();
+					s.topFrame = frame.id;
+					s.navigations++;
+				} else s.tools.frameGone(frame.id);
 				if (frame.parentId === undefined) {
 					s.main = frame.id;
 					// the frames of the page left behind go with it
@@ -705,6 +764,33 @@ export function openBrowser(options: BrowserOptions): Browser {
 					changed();
 				}
 				wakeAll(s);
+				return;
+			}
+			case "Page.frameDetached":
+				s.tools.frameGone(p.frameId as string);
+				return;
+			case "WebMCP.toolsAdded":
+				s.tools.added(Array.isArray(p.tools) ? p.tools : []);
+				return;
+			case "WebMCP.toolsRemoved":
+				s.tools.removed(p);
+				return;
+			case "WebMCP.toolResponded": {
+				const id = p.invocationId;
+				if (typeof id !== "string") return;
+				const stopped = s.waiting.get(id);
+				if (stopped !== undefined) {
+					// a call that stopped waiting: its answer is told with the next list of the page's tools
+					s.waiting.delete(id);
+					if (s.late.length < 5) s.late.push(`${stopped}: ${answerText(p, s.keys)}`);
+					return;
+				}
+				// kept whoever's call it is: its answer may come before the call heard its own invocation id
+				s.answers.set(id, p);
+				for (const old of s.answers.keys()) {
+					if (s.answers.size <= 32) break;
+					s.answers.delete(old);
+				}
 				return;
 			}
 			case "Page.javascriptDialogOpening":
@@ -859,6 +945,12 @@ export function openBrowser(options: BrowserOptions): Browser {
 				frames: new Map(),
 				openings: new Map(),
 				focusMoved: true,
+				tools: new PageToolMap(),
+				webmcp: "off",
+				navigations: 0,
+				answers: new Map(),
+				waiting: new Map(),
+				late: [],
 			};
 			// this tab hears its own page's events, and the browser's about pages its page opened; never another tab's
 			unhear = cdp.on((event) => {
@@ -881,6 +973,17 @@ export function openBrowser(options: BrowserOptions): Browser {
 				sessionId,
 			);
 			await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId).catch(() => undefined);
+			if (options.webmcp !== undefined) {
+				// the page's own tools, heard from now on: enabling reports those already registered
+				const enabled = await cdp.send("WebMCP.enable", {}, sessionId).then(
+					() => true,
+					(error: Error) => {
+						log(`browser: the page's own tools are not available: ${error.message}`);
+						return false;
+					},
+				);
+				s.webmcp = enabled ? "on" : "unsupported";
+			}
 			await cdp.send(
 				"Emulation.setDeviceMetricsOverride",
 				{ ...VIEWPORT, deviceScaleFactor: 1, mobile: false },
@@ -947,6 +1050,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 			await s.cdp.send("Page.navigate", { url: "about:blank" }, s.page).catch(() => undefined);
 			s.keys = new Map();
 			s.latest = undefined;
+			s.listing = undefined;
 			generation++;
 			changed();
 		}
@@ -1420,6 +1524,143 @@ export function openBrowser(options: BrowserOptions): Browser {
 		else if ([...input.key].length === 1) await s.cdp.send("Input.insertText", { text: input.key }, s.page);
 	};
 
+	/**
+	 * A list of the page's tools starts a new generation of handles, from a number a browser started again (a restart)
+	 * is unlikely to reach, so a handle the model kept from before is refused rather than taken for another tool.
+	 */
+	let toolGeneration = 1 + Math.floor(Math.random() * 9000);
+	const framesOf = (s: Session) => (id: string) => s.frames.get(id) ?? (id === s.topFrame ? s.url : undefined);
+	const offered = (s: Session) => {
+		if (s.webmcp === "off") throw new Refused("The page's own tools are off in this banda.");
+		if (s.webmcp === "unsupported")
+			throw new Refused("This browser does not offer the page's own tools: its DevTools have no WebMCP.");
+	};
+
+	const listTools = (s: Session): string => {
+		offered(s);
+		const listed = listPageTools({
+			tools: s.tools.all(),
+			frames: framesOf(s),
+			top: s.url,
+			navigation: s.navigations,
+			generation: ++toolGeneration,
+			byName: options.webmcp?.byName === true,
+			keys: s.keys,
+		});
+		s.listing = listed.listing;
+		const late = s.late
+			.splice(0)
+			.map((line) => `[banda] A page tool you called earlier answered after its call ended: ${line}`);
+		return [...late, listed.text].join("\n\n");
+	};
+
+	/** How many writes acting as nobody one page tool's call lets go while it waits on them, at most. */
+	const TOOL_FREE_WRITES = 3;
+
+	const callTool = async (
+		s: Session,
+		handle: string,
+		input: unknown,
+		hooks: PageToolHooks,
+		signal: AbortSignal,
+	): Promise<string> => {
+		offered(s);
+		const tool = resolveHandle({
+			handle,
+			listing: s.listing,
+			map: s.tools,
+			frames: framesOf(s),
+			navigation: s.navigations,
+		});
+		if (typeof tool === "string") throw new Refused(tool);
+		const given = input ?? {};
+		if ((JSON.stringify(given) ?? "").length > INPUT_CHARS)
+			throw new Refused("That input is too long for a page tool.");
+		const problem = inputProblem(tool.inputSchema, given);
+		if (problem !== undefined) throw new Refused(`That input does not fit the tool: ${problem}. Nothing was called.`);
+		// a frame of a signed-in site this task did not allow runs no tool: its page could not have opened there
+		const frame = framesOf(s)(tool.frameId) ?? s.url;
+		const at = await options.sessionAt?.(s.chat, frame, []);
+		if (at !== undefined && !(at.allowed || s.allowing === at.site))
+			throw new Refused(
+				`That tool is the page's at ${at.site}, where the owner is signed in, which this task may not open: nothing was called.`,
+			);
+		signal.throwIfAborted();
+		const navigation = s.navigations;
+		const before = s.nextWrite;
+		// known as started before the browser is told: a call cut short here is never sent again
+		await hooks.started();
+		fault("browser:page-tool:invoke");
+		const by = tool.toolId !== undefined ? { toolId: tool.toolId } : { toolName: tool.name };
+		let invocationId: string;
+		try {
+			({ invocationId } = await drive(s, signal).send<{ invocationId: string }>(
+				"WebMCP.invokeTool",
+				{ frameId: tool.frameId, ...by, input: given },
+				s.page,
+			));
+		} catch (error) {
+			if (signal.aborted) throw signal.reason;
+			const message = error instanceof Error ? error.message : String(error);
+			throw new Refused(
+				/not found/i.test(message)
+					? "The page's tool is gone (the page changed it): nothing was called. List the page's tools again."
+					: `The browser did not run the page's tool (${message}); it may not have run at all.`,
+			);
+		}
+		const lines: string[] = [];
+		let free = TOOL_FREE_WRITES;
+		let answer: Record<string, unknown> | undefined;
+		let ended: string | undefined;
+		let late = false;
+		const until = Date.now() + (options.pageToolMs ?? 30_000);
+		try {
+			let quiet = 0;
+			for (;;) {
+				answer = s.answers.get(invocationId);
+				if (answer !== undefined) break;
+				if (s.navigations !== navigation || s.cdp.closed !== undefined) {
+					ended = "The page moved on before its tool answered; the tool may have partly run.";
+					break;
+				}
+				if (Date.now() > until) {
+					ended = "The page's tool did not answer in time: it was cancelled, and may have partly run.";
+					break;
+				}
+				await sleep(100, signal);
+				quiet = s.inflight.size === 0 ? quiet + 1 : 0;
+				const held = [...s.writes.values()].some((write) => Number(write.id.slice(1)) > before);
+				if (!held || quiet < 4) continue;
+				// the tool waits on what the page wrote: what acts as nobody goes, as after a click
+				const went = free > 0 ? await hooks.free() : [];
+				free -= went.length;
+				lines.push(...went);
+				if (went.length > 0) {
+					quiet = 0;
+					continue;
+				}
+				ended =
+					"The page's tool is still running: it waits on a write the page holds, which only browser_send lets go. " +
+					"If it answers later, its answer comes with your next browser_page_tools.";
+				late = true;
+				break;
+			}
+		} catch (error) {
+			// stopped, or the owner took the browser: the tool is told to stop where it stands
+			void s.cdp.send("WebMCP.cancelInvocation", { invocationId }, s.page).catch(() => undefined);
+			throw error;
+		}
+		s.answers.delete(invocationId);
+		if (answer === undefined) {
+			if (late) s.waiting.set(invocationId, `the page's tool ${JSON.stringify(tool.name.slice(0, 100))}`);
+			else void s.cdp.send("WebMCP.cancelInvocation", { invocationId }, s.page).catch(() => undefined);
+		}
+		await settle(s, settleMs, signal);
+		signal.throwIfAborted();
+		const page = said(s, await read(s, true, signal));
+		return [answer === undefined ? (ended ?? "") : answerText(answer, s.keys), ...lines, "", page].join("\n");
+	};
+
 	return {
 		snapshot: (chat, stopped) =>
 			agent(stopped, async (signal) => {
@@ -1608,6 +1849,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 			}
 			generation++;
 			s.latest = undefined;
+			s.listing = undefined;
 			touch();
 			changed();
 			return view();
@@ -1651,6 +1893,17 @@ export function openBrowser(options: BrowserOptions): Browser {
 						.send("Storage.clearDataForOrigin", { origin: `${scheme}://${origin}`, storageTypes: "all" })
 						.catch(() => undefined);
 		},
+		pageTools: (chat, stopped) =>
+			agent(stopped, async () => {
+				const s = await take(chat);
+				return listTools(s);
+			}),
+		callPageTool: (chat, handle, input, hooks, stopped) =>
+			agent(stopped, async (signal) => {
+				const s = await take(chat);
+				fault("browser:action");
+				return callTool(s, handle, input, hooks, signal);
+			}),
 		close: stop,
 	};
 }
