@@ -2,6 +2,12 @@
 
 ## Current work
 
+X is a shipped connection over X's hosted MCP server, signed in to as banda's own X app (@banda_rocks's developer
+account, a Native App with loopback callbacks on 7787 and 7788). A real sign-in through the app on a throwaway home
+on port 7788 named the account @banda_rocks and listed X's tools in their groups. Cards for a post, mentions, a search
+and a person, and their watches, are tested against the X API's answer shapes; a live reading waits for prepaid
+credits on the app. Owner acceptance at desktop and phone width remains open ([Connections](connections.md)).
+
 0.1.0 is the first release, for Apple silicon Macs and Linux x64 (.deb), with both command-line archives, the
 Android APK, and the source and notice archives its tag run assembled; its candidate was 0.1.0-alpha.18 plus the
 fixes on main after it. `release acceptance` passed on alpha.18's published downloads: clean installs on a Mac
