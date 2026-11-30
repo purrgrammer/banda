@@ -189,9 +189,10 @@ const PLACEHOLDER = /\{([a-z_]{1,32})\}/g;
 const VALUE = "([A-Za-z0-9_][A-Za-z0-9_.-]{0,399})";
 /**
  * Words percent-encoded (a space as `+` or `%20`), never `/`, `?` or `#`: what a `text` placeholder captures; in an id,
- * matched whole, a space may stand as itself (`gmail/search/from:boss is:unread`).
+ * matched whole, they may also stand as a search is written, spaces, quotes and brackets as themselves
+ * (`x/search/x402 OR "Agentic Commerce Protocol" -is:retweet`).
  */
-const TEXT = (url: boolean) => `([A-Za-z0-9_.~!*'()%+:@$,;=${url ? "" : " "}-]{1,1500})`;
+const TEXT = (url: boolean) => `([A-Za-z0-9_.~!*'()%+:@$,;=${url ? "" : ' "&|<>\\[\\]{}^'}-]{1,1500})`;
 /** Words a `text` placeholder holds, decoded: plain, one line, bounded. */
 const TEXT_VALUE = /^[^\p{Cc}\p{Cf}]{1,500}$/u;
 const textOf = (raw: string): string | undefined => {

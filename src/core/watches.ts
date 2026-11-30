@@ -714,7 +714,20 @@ export async function cannotFollow(tx: Tx, object: string): Promise<string> {
 	const connections = await acceptedConnections(tx);
 	const [ref] = recognise(object, connections);
 	const connection = connections.find((each) => each.name === ref?.connection);
-	if (ref === undefined || connection === undefined) return "no connection you have recognises that link";
+	if (ref === undefined || connection === undefined) {
+		// what can be followed instead, as each kind is written: a model that guessed a form learns the right one
+		const forms = connections.flatMap((each) =>
+			Object.entries(each.objects ?? {})
+				.filter(([, kind]) => kind.follow !== undefined)
+				.map(
+					([name, kind]) =>
+						`${each.service}, ${kind.name.includes("{") ? name.replaceAll("_", " ") : kind.name}: ${[...kind.ids, ...kind.urls].slice(0, 2).join(" or ")}`,
+				),
+		);
+		return forms.length === 0
+			? "no connection you have recognises that link"
+			: `no connection you have recognises that link. What can be followed, as each is written: ${forms.slice(0, 24).join("; ")}`;
+	}
 	const kind = ref.kind.replaceAll("_", " ");
 	return `${connection.service} cannot follow a ${kind}`;
 }
