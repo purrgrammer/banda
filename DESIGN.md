@@ -501,7 +501,18 @@ Settings, never as a screen of its own.
 - **A read runs, a write is a draft.** A read runs when called, and its answer comes back framed as foreign data. A
   tool that runs many routes may read for some exact arguments only, `tool(arg=value)` in the file; any other call of
   it is a write. Every other tool is a write: a draft the owner approves, run once as approved; one the file puts on
-  the floor asks every time.
+  the floor asks every time. What a change answers reaches the model with how it was allowed (the owner approved it,
+  or a permission they gave covered it), so a model never takes a change it was allowed for one it made unasked.
+- **The owner's own app.** Where a service bills the owner of an app for what it reads and writes (X), banda ships no
+  app of its own: each owner makes one, funds it, and gives its client id where they sign in, beside the steps to make
+  it and the callback this banda takes. The id travels with the sign-in into that account's credentials and nowhere
+  else, and signing the account in again keeps it. A scope the definition asks for that none of its choices offers is
+  one every sign-in asks for, signing in again included: nothing the owner picks drops reading or renewal.
+- **Files a change sends.** A change whose service takes a file's bytes in an argument, or lists media it uploads
+  first, names in its definition where they go. The model names a file the chat holds, by its hash, never its bytes;
+  the draft shows that file as itself; and only the approved call carries the bytes, read from the blob store and
+  checked against the approved hash, each upload before the change it serves. A tool that sends a file is never a
+  read.
 - **Tools and accounts.** One tool set per connection. When an agent has more than one account of it, the daemon adds
   a required `account` parameter to each tool and names the accounts in the description; with one, nothing is added.
   Objects, events, drafts and permissions carry their account; a permission binds one account and never covers
