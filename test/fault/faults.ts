@@ -81,6 +81,10 @@ export type FaultPoint =
 	| "bring:accepted"
 	| "bring:agent"
 	| "server:before"
+	/** A server run by its command: before its environment is kept, once it is, and once it answered, before its record. */
+	| "local:before"
+	| "local:kept"
+	| "local:started"
 	| "server:added"
 	| "server:remove"
 	| "server:removed"

@@ -24,6 +24,7 @@ import { promisify } from "node:util";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { Connected } from "../src/core/connections.ts";
 import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
 import { routeKey } from "../src/core/gateway.ts";
@@ -100,6 +101,16 @@ describe("a home an earlier build left", () => {
 			expect(Object.fromEntries(Object.entries(watches).map(([id, { path }]) => [id, path]))).toEqual(
 				expected.watches ?? {},
 			);
+			if (expected.connected !== undefined) {
+				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it
+				const kept = expected.connected as { servers: unknown; public: unknown; versions: number };
+				const { servers, public: anonymous, versions } = (await store.snapshot(Connected, context))!;
+				expect({ servers, public: anonymous, versions }).toEqual({
+					servers: kept.servers,
+					public: kept.public,
+					versions: kept.versions,
+				});
+			}
 			const { routes } = (await store.snapshot(Routes, context))!;
 			for (const thread of threads) {
 				const origin = { gateway: "cli", peer: "owner", ...(thread === "" ? {} : { thread }) };
