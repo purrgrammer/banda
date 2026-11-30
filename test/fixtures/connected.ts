@@ -214,6 +214,7 @@ export function connectionDefinition({
 	objects,
 	groups,
 	ask,
+	words,
 }: {
 	url: string;
 	service?: string;
@@ -229,6 +230,8 @@ export function connectionDefinition({
 	objects?: unknown;
 	groups?: { readonly [group: string]: readonly string[] };
 	ask?: "always";
+	/** What its tools do, in the owner's words. */
+	words?: { readonly [tool: string]: string };
 }): string {
 	return JSON.stringify({
 		service,
@@ -244,6 +247,7 @@ export function connectionDefinition({
 		...(objects === undefined ? {} : { objects }),
 		...(groups === undefined ? {} : { groups }),
 		...(ask === undefined ? {} : { ask }),
+		...(words === undefined ? {} : { words }),
 	});
 }
 

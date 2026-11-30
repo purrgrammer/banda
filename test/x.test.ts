@@ -75,6 +75,8 @@ describe("the X definition", () => {
 		expect(connection.reads).toContain("get_posts_by_id");
 		expect(connection.reads).not.toContain("create_posts");
 		expect(connection.reads).not.toContain("users_id_block");
+		// what a draft says it does, in the owner's words, not X's tool name
+		expect(connection.words).toMatchObject({ create_posts: "Post on X", users_id_block: "Block someone on X" });
 	});
 });
 

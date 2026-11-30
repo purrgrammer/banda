@@ -113,6 +113,17 @@
 			"users_id_unblock"
 		]
 	},
+	"words": {
+		"create_posts": "Post on X",
+		"media_upload": "Upload media to X",
+		"create_users_bookmark": "Bookmark a post on X",
+		"delete_users_bookmark": "Remove a bookmark on X",
+		"create_users_bookmark_folder": "Make a bookmark folder on X",
+		"users_id_block": "Block someone on X",
+		"users_id_unblock": "Unblock someone on X",
+		"send_chat_message": "Send a chat message on X",
+		"article_create_draft": "Draft an Article on X"
+	},
 	"needs": {
 		"get_lists_by_id": [
 			"list.read"

@@ -949,6 +949,27 @@ describe("a server's own notes", () => {
 				.map(({ tool }) => [tool.name, tool.description]),
 		);
 
+	it("a tool's words in its definition open its description, so the model and its tool search find it by them", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		const s = await open(fake);
+		await define(
+			s,
+			"cal",
+			connectionDefinition({
+				url: fake.url,
+				reads: ["list_events", "whoami"],
+				words: { create_event: "Add to your calendar", list_events: "Read your calendar" },
+			}),
+		);
+		const told = descriptions(s);
+		expect(told["cal__create_event"]?.startsWith("Add to your calendar. ")).toBe(true);
+		expect(told["cal__list_events"]?.startsWith("Read your calendar. ")).toBe(true);
+		// a tool with no words goes by the server's description alone
+		expect(told["cal__whoami"]?.startsWith(". ")).toBe(false);
+		expect(told["cal__whoami"]).not.toContain("undefined");
+	});
+
 	it("reach the model once, framed as the server's, kept as first listed for the file it was allowed with", async () => {
 		const fake = await startFakeMcp();
 		fake.instructions = "Call whoami before anything else.";
