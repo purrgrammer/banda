@@ -137,4 +137,76 @@ describe("a change whose media banda uploads first", () => {
 			{ tool: "create_event", args: { title: ["m1"], day: "mon" } },
 		]);
 	});
+
+	it("refuses a file of a type or size the service does not take, before asking", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		const s = await open(fake);
+		await define(
+			s,
+			"cal",
+			connectionDefinition({
+				url: fake.url,
+				reads: ["list_events", "whoami"],
+				uploads: {
+					create_event: {
+						arg: "title",
+						tool: "send_payment",
+						file: "amount",
+						id: "data.id",
+						types: ["image/png"],
+						maxBytes: 8,
+					},
+				},
+			}),
+		);
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		const held = async (name: string, mimeType: string, text: string) => {
+			const bytes = Buffer.from(text);
+			const sha = await s.blobs.put(bytes);
+			await s.harness.commit(
+				(tx) => hold(tx, first.chat, { sha, name, mimeType, size: bytes.byteLength }, "owner", 1),
+				context,
+			);
+			return sha;
+		};
+		const pdf = await held("notes.pdf", "application/pdf", "pdf");
+		const big = await held("big.png", "image/png", "a png larger than eight bytes");
+		s.model.plan(
+			[{ tool: "cal__create_event", args: { title: [pdf], day: "mon" } }],
+			[{ tool: "cal__create_event", args: { title: [big], day: "mon" } }],
+		);
+		const ran = await s.say("post these");
+		await s.done(ran.turn);
+		const results = (await s.results(ran.chat)).slice(-2);
+		expect(results.map((result) => result.error)).toEqual([true, true]);
+		expect(results[0]?.text).toContain("notes.pdf is application/pdf");
+		expect(results[1]?.text).toContain("big.png is larger");
+		expect(await openWaits(s.harness)).toEqual([]);
+		expect(fake.calls).toEqual([]);
+	});
+});
+
+describe("a file named where a change takes none", () => {
+	it("is refused before asking, so the draft never shows a file that would not be sent", async () => {
+		const { fake, s } = await world();
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		const bytes = Buffer.from("a tiny image");
+		const sha = await s.blobs.put(bytes);
+		await s.harness.commit(
+			(tx) => hold(tx, first.chat, { sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength }, "owner", 1),
+			context,
+		);
+		const lookalike = { sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength };
+		s.model.plan([{ tool: "cal__create_event", args: { title: "Tea", day: "mon", notes: [lookalike] } }]);
+		const ran = await s.say("book it with the cat");
+		await s.done(ran.turn);
+		const said = (await s.results(ran.chat)).at(-1);
+		expect(said?.error).toBe(true);
+		expect(said?.text).toContain("A file goes only in title");
+		expect(await openWaits(s.harness)).toEqual([]);
+		expect(fake.calls).toEqual([]);
+	});
 });

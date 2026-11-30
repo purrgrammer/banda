@@ -698,8 +698,13 @@ function withValues(words: string, match: JsonObject): string {
  * ran within a permission they gave. Without it a model reading the service's answer alone may say it acted unasked.
  */
 export function allowedBy(result: ToolExecutionResult, by: "approval" | "permission"): ToolExecutionResult {
-	const note =
-		by === "approval"
+	// a change that failed did not run as allowed: it says it was allowed, and that it did not go through
+	const failed = (result as { isError?: boolean }).isError === true;
+	const note = failed
+		? by === "approval"
+			? "The owner approved this, but it did not go through: nothing was changed by this call as far as banda knows."
+			: "A permission the owner gave allowed this, but it did not go through."
+		: by === "approval"
 			? "The owner approved this before it ran, and it ran once, as approved."
 			: "It ran within a permission the owner gave for it, without asking again.";
 	return { ...result, output: [...(result.output ?? []), { type: "text", text: note }] };

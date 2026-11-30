@@ -243,6 +243,17 @@ export const Definition = Type.Object(
 							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$",
 							description: "Where the upload's answer says the id, by path (X's `data.id`)",
 						}),
+						types: Type.Optional(
+							Type.Array(Type.String({ pattern: "^[a-z]{1,20}/[a-z0-9.+-]{1,60}$" }), {
+								minItems: 1,
+								maxItems: 16,
+								uniqueItems: true,
+								description: "The media types the service takes",
+							}),
+						),
+						maxBytes: Type.Optional(
+							Type.Integer({ minimum: 1, maximum: 15 * 1024 * 1024, description: "The largest file it takes" }),
+						),
 					},
 					closed,
 				),

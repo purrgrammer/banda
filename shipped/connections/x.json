@@ -150,7 +150,9 @@
 			"with": {
 				"media_category": "tweet_image"
 			},
-			"id": "data.id"
+			"id": "data.id",
+			"types": ["image/png", "image/jpeg", "image/gif", "image/webp"],
+			"maxBytes": 5242880
 		}
 	},
 	"needs": {
@@ -526,6 +528,9 @@
 		"mentions": {
 			"card": "posts",
 			"name": "mentions of you on X",
+			"normalize": {
+				"user": "integer"
+			},
 			"ids": [
 				"x/mentions/{user}"
 			],

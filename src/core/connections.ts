@@ -200,6 +200,10 @@ export type Upload = {
 	readonly file: string;
 	readonly with?: { readonly [arg: string]: string };
 	readonly id: string;
+	/** The media types the service takes, refused while drafting when the file is another */
+	readonly types?: readonly string[];
+	/** The largest file the service takes, in bytes */
+	readonly maxBytes?: number;
 };
 
 export type ConnectionFields = {
@@ -765,7 +769,8 @@ export async function acceptedNames(tx: Tx): Promise<string[]> {
 
 /**
  * The tools connection `connection` names, so they come with its version, switched on: its reads and their rules, the
- * scopes' tools, the floors, the account's read, its kinds' reads and writes, and a built-in API's own tools. A tool a
+ * scopes' tools, the floors, the account's read, its kinds' reads and writes, the tools that send files or upload them,
+ * and a built-in API's own tools. A tool a
  * server lists that its definition does not name waits for the owner.
  */
 export function namedTools(connection: Connection): Set<string> {
@@ -776,6 +781,8 @@ export function namedTools(connection: Connection): Set<string> {
 		...Object.keys(connection.floors),
 		...(connection.account === undefined ? [] : [connection.account.tool]),
 		...(connection.api === undefined ? [] : REST_APIS[connection.api].tools.map((tool) => tool.name)),
+		...Object.keys(connection.files ?? {}),
+		...Object.entries(connection.uploads ?? {}).flatMap(([tool, upload]) => [tool, upload.tool]),
 	]);
 	for (const kind of Object.values(connection.objects ?? {})) {
 		for (const read of Object.values(kind.reads)) named.add(read.tool);
@@ -984,7 +991,9 @@ export const requiredOf = (connection: Pick<Connection, "api" | "scopes" | "acce
  * Whether `credentials` were given for `connection` as its definition says it now: the same URL, and for a sign-in,
  * the client it names, the scope every account asks for, and nothing beyond what the file lets an account ask for.
  * Each account asks for its own scopes: changing the definition's default leaves them be, while narrowing what may be asked
- * or changing the client needs a new sign-in; the old token is never stretched to cover it.
+ * or changing the client needs a new sign-in; the old token is never stretched to cover it. A scope every account asks
+ * for (`requiredOf`) that an account's sign-in did not ask for is one such change: adding it to a definition asks that
+ * account to sign in again.
  */
 export function fits(credentials: Credentials | undefined, connection: Connection): credentials is Credentials {
 	if (credentials === undefined || credentials.url !== connection.url) return false;

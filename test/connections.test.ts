@@ -21,7 +21,7 @@ import {
 } from "../src/core/connections.ts";
 import { readDefinition } from "../src/core/definitions.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { MAX_NOTES, notesOf } from "../src/core/mcp.ts";
+import { MAX_NOTES, notesOf, PAYMENT_WORDS } from "../src/core/mcp.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { publicAddress, publicFetch } from "../src/core/public-fetch.ts";
 import { openWaits } from "../src/core/status.ts";
@@ -70,6 +70,43 @@ describe("a remote connection", () => {
 		const said = (await s.results(ran.chat))[0]?.text ?? "";
 		expect(said.match(/<\/result>/g)).toHaveLength(1);
 		expect(said.endsWith("\n</result>")).toBe(true);
+	});
+
+	it("a refusal for payment is told in banda's words, outside the server's answer", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		fake.onCall = async () => ({
+			text: '{"detail":"credits depleted","status":402,"title":"Payment Required"}',
+			isError: true,
+		});
+		const s = await open(fake);
+		await define(s, "cal", connectionDefinition({ url: fake.url, reads: ["list_events"] }));
+		s.model.plan([{ tool: "cal__list_events", args: { day: "mon" } }]);
+		const ran = await s.say("what is on monday?");
+		await s.done(ran.turn);
+		const said = (await s.results(ran.chat))[0];
+		expect(said?.error).toBe(true);
+		expect(said?.text).toContain("credits depleted");
+		expect(said?.text.endsWith(`\n</result>\n${PAYMENT_WORDS}`)).toBe(true);
+	});
+
+	it("an approved write the service refused is told as approved but not done", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		fake.onCall = async (tool) =>
+			tool === "create_event" ? { text: "calendar is full", isError: true } : { text: `${tool} ok` };
+		const s = await open(fake);
+		await define(s, "cal", connectionDefinition({ url: fake.url, reads: ["list_events"] }));
+		s.model.plan([{ tool: "cal__create_event", args: { title: "Tea", day: "mon" } }]);
+		const ran = await s.say("book tea");
+		const wait = await until(async () => (await openWaits(s.harness)).find((w) => w.ask.type === "approval"));
+		await answer(s.harness, wait.key, "approve", web, "bearer");
+		await s.done(ran.turn);
+		const wrote = (await s.results(ran.chat))[0];
+		expect(wrote?.error).toBe(true);
+		expect(wrote?.text).toContain("calendar is full");
+		expect(wrote?.text).toContain("The owner approved this, but it did not go through");
+		expect(wrote?.text).not.toContain("it ran once, as approved");
 	});
 
 	it("a read runs, a write is a draft that runs once, approved; a chat already running gets its tools", async () => {

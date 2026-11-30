@@ -69,6 +69,20 @@ describe("signing in with the owner's own app", () => {
 		expect("url" in again && new URL(again.url).searchParams.get("client_id")).toBe("owners-x-app");
 	});
 
+	it("signs in through the browser with the owner's app even where the server offers a device code", async () => {
+		const fake = await startFakeMcp({ auth: "oauth", registeredClient: "owners-x-app", device: true });
+		fakes.push(fake);
+		const s = await open(fake);
+		await define(
+			s,
+			"social",
+			connectionDefinition({ url: fake.url, auth: "oauth", client: "x", scopes: ["calendar"], reads: ["whoami"] }),
+		);
+		await expect(s.capabilities.signIn("social", context, undefined, {})).rejects.toThrow(/give its client id/);
+		const started = await s.capabilities.signIn("social", context, undefined, { client: "owners-x-app" });
+		expect("url" in started && new URL(started.url).searchParams.get("client_id")).toBe("owners-x-app");
+	});
+
 	it("a developer's own default stands in when the owner gives none", async () => {
 		const { s } = await world();
 		process.env.BANDA_X_CLIENT_ID = "owners-x-app";

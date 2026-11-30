@@ -115,10 +115,15 @@ describe("the processes a forked store remembers", () => {
 
 	/** A home's store with the harness sessions installed, as its daemon opens it; nothing runs until `resume`. */
 	async function open(home: string) {
+		// the chats its sessions woke, each a turn on the owner's provider
+		const woke: number[] = [];
 		const made = defineHarnesses({
 			home,
 			definitions,
-			followUp: async () => 0,
+			followUp: async (_tx, chat) => {
+				woke.push(chat);
+				return 0;
+			},
 			log: () => {},
 			openMs: 20_000,
 		});
@@ -131,7 +136,7 @@ describe("the processes a forked store remembers", () => {
 				async (tx) => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id),
 				context,
 			);
-		return { harness, made, sessions, chat };
+		return { harness, made, sessions, chat, woke };
 	}
 
 	const forkOf = async (from: string) => {
@@ -284,13 +289,17 @@ describe("the processes a forked store remembers", () => {
 			const to = await forkOf(from);
 			const fork = await open(to);
 			try {
+				// ended by the fork itself, before its daemon runs anything: nothing to start, and no agent woken to hear it
+				const ended = (await fork.sessions())[task];
+				expect(ended?.state).toBe("stopped");
+				expect(ended?.ended).toEqual(expect.any(Number));
+				expect(ended?.asks ?? []).toEqual([]);
+				expect(ended?.marker).toBeUndefined();
+				await fork.made.reconcile(fork.harness, context);
 				fork.harness.resume();
-				const ended = await until(async () => {
-					const session = (await fork.sessions())[task];
-					return session?.ended === undefined ? undefined : session;
-				});
-				expect(ended.state).toBe("stopped");
-				expect(ended.asks ?? []).toEqual([]);
+				await new Promise((done) => setTimeout(done, 300));
+				expect(fork.woke).toEqual([]);
+				expect((await fork.sessions())[task]?.state).toBe("stopped");
 				expect(running(foreign.pid)).toBe(true);
 			} finally {
 				await fork.harness.close(context);

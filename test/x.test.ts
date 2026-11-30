@@ -134,6 +134,8 @@ describe("X's objects", () => {
 			"https://x.com/search?q=banda",
 			"https://x.com/settings/profile",
 			"https://x.com/notifications",
+			"https://x.com/communitynotes",
+			"https://x.com/rules",
 			"https://x.com/a_name_much_too_long_for_x",
 			"https://x.com/",
 		])
@@ -142,6 +144,9 @@ describe("X's objects", () => {
 
 	it("knows mentions, a search and a person by their ids", () => {
 		expect(refOf("x/mentions/2126960269783859200")).toMatchObject({ kind: "mentions" });
+		// a user's id is a number: written with leading zeros it is the same user, and a handle in its place is no id
+		expect(refOf("x/mentions/0042")).toMatchObject({ kind: "mentions", values: { user: "42" } });
+		expect(refOf("x/mentions/banda_rocks")).toBeUndefined();
 		expect(refOf("x/search/banda%20agents")).toMatchObject({ kind: "search", values: { query: "banda agents" } });
 		expect(refOf("x/user/ana_dev")).toMatchObject({ kind: "person", values: { username: "ana_dev" } });
 	});
@@ -269,26 +274,18 @@ describe("X's cards", () => {
 });
 
 describe("X's refusals", () => {
-	it("a read refused for credits says what the owner does, beside X's own words", async () => {
-		const { resultText, PAYMENT_WORDS } = await import("../src/core/mcp.ts");
+	it("only a problem with status 402 is a refusal for payment", async () => {
+		const { paymentRequired } = await import("../src/core/mcp.ts");
 		// as api.x.com/mcp answered a spike whose app had no credits
-		const refused = resultText({
-			content: [
-				{
-					type: "text",
-					text: '{"detail":"credits depleted","status":402,"title":"Payment Required","type":"https://api.x.com/2/problems/credits-depleted"}',
-				},
-			],
-			isError: true,
-		});
-		expect(refused.isError).toBe(true);
-		expect(refused.text).toContain("credits depleted");
-		expect(refused.text.endsWith(PAYMENT_WORDS)).toBe(true);
-		// the same words in an answer that is not an error, or another status, say nothing more
-		expect(resultText({ content: [{ type: "text", text: '{"status":402}' }] }).text).toBe('{"status":402}');
-		expect(resultText({ content: [{ type: "text", text: '{"status":403}' }], isError: true }).text).toBe(
-			'{"status":403}',
-		);
+		expect(
+			paymentRequired(
+				'{"detail":"credits depleted","status":402,"title":"Payment Required","type":"https://api.x.com/2/problems/credits-depleted"}',
+			),
+		).toBe(true);
+		expect(paymentRequired('{"status":403}')).toBe(false);
+		expect(paymentRequired('{"status":"402"}')).toBe(false);
+		expect(paymentRequired("status 402")).toBe(false);
+		expect(paymentRequired(`{"status":402,"pad":"${"x".repeat(5000)}"}`)).toBe(false);
 	});
 });
 

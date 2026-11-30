@@ -80,7 +80,8 @@ export async function forkHome(from: string, to: string, options: ForkOptions = 
 	}
 
 	// nothing runs on its own in the fork until the owner resumes it: routines paused, and every coding-agent session the
-	// source had open stopped, so the fork's daemon ends it at start rather than running it again in the source's folders
+	// source had open ended as stopped, so the fork's daemon neither runs it again in the source's folders nor wakes its
+	// agent to say it stopped (a turn on the owner's provider)
 	const harness = await openStore(to, { models: createModels(), registry: createRegistry() });
 	let stopped = 0;
 	try {
@@ -88,8 +89,16 @@ export async function forkHome(from: string, to: string, options: ForkOptions = 
 			const control = await tx.doc(Control);
 			control.paused ??= Date.now();
 			for (const session of Object.values((await tx.doc(Harnesses)).sessions))
-				if (session.ended === undefined && session.stop !== true) {
-					session.stop = true;
+				if (session.ended === undefined) {
+					session.state = "stopped";
+					session.ended = Date.now();
+					delete session.stop;
+					delete session.asks;
+					delete session.answers;
+					delete session.home;
+					delete session.marker;
+					delete session.groups;
+					session.steps = session.steps.filter((step) => step.kind !== "steered" || step.taken);
 					stopped += 1;
 				}
 		}, context);
