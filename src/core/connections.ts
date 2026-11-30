@@ -136,6 +136,12 @@ type ConnectionBase = {
 	 * a file this chat holds, the draft shows it, and the daemon puts its bytes in only as the approved call runs.
 	 */
 	readonly files?: { readonly [tool: string]: string };
+	/**
+	 * The changes that list media by id which banda uploads first (X's post and its `media.media_ids`): the model gives
+	 * files this chat holds, the draft shows them, and once approved each goes through `tool` (its bytes in `file`, with
+	 * `with`), and the id its answer gives at `id` takes the file's place before the change runs.
+	 */
+	readonly uploads?: { readonly [tool: string]: Upload };
 	/** The access the owner chooses among before signing in, in words: a definition banda ships says them. */
 	readonly access?: Access;
 };
@@ -187,9 +193,19 @@ const nameError = (name: string) =>
  * What a connection says, before the checks across its fields: from a definition banda ships (`definitions.ts`), whose
  * schema has checked each field's shape already, or from a server's record.
  */
+/** How a change's media is uploaded before it runs (`Connection.uploads`). */
+export type Upload = {
+	readonly arg: string;
+	readonly tool: string;
+	readonly file: string;
+	readonly with?: { readonly [arg: string]: string };
+	readonly id: string;
+};
+
 export type ConnectionFields = {
 	readonly words?: { readonly [tool: string]: string };
 	readonly files?: { readonly [tool: string]: string };
+	readonly uploads?: { readonly [tool: string]: Upload };
 	readonly service: string | undefined;
 	readonly url: string | undefined;
 	/** A local server's command: given instead of a url, by the owner alone. */
@@ -324,6 +340,10 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
+	for (const [tool, upload] of Object.entries(fields.uploads ?? {}))
+		for (const each of [tool, upload.tool])
+			if (reads.includes(each) || readsWhen[each] !== undefined)
+				errors.push(`"${each}" sends a file, so it is a change the owner approves, never a read: drop one`);
 	for (const tool of Object.keys(fields.files ?? {}))
 		if (reads.includes(tool) || readsWhen[tool] !== undefined)
 			errors.push(`"${tool}" sends a file, so it is a change the owner approves, never a read: drop one`);
@@ -367,6 +387,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			...(fields.groups === undefined ? {} : { groups: fields.groups }),
 			...(fields.words === undefined ? {} : { words: fields.words }),
 			...(fields.files === undefined ? {} : { files: fields.files }),
+			...(fields.uploads === undefined ? {} : { uploads: fields.uploads }),
 			...(objects === undefined ? {} : { objects }),
 			...(Object.keys(readsWhen).length === 0 ? {} : { readsWhen }),
 			reads,

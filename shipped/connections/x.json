@@ -142,6 +142,17 @@
 	"files": {
 		"media_upload": "media"
 	},
+	"uploads": {
+		"create_posts": {
+			"arg": "media.media_ids",
+			"tool": "media_upload",
+			"file": "media",
+			"with": {
+				"media_category": "tweet_image"
+			},
+			"id": "data.id"
+		}
+	},
 	"needs": {
 		"get_lists_by_id": [
 			"list.read"

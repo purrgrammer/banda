@@ -894,3 +894,36 @@ export function isHeldFile(value: unknown): value is HeldFile {
 		Object.keys(file).length === 4
 	);
 }
+
+/**
+ * A draft's arguments split into the files it sends, wherever they sit (a post's `media.media_ids`), and the rest: what
+ * the card draws as files, and what it lists as facts.
+ */
+export function splitHeld(args: { readonly [key: string]: unknown }): {
+	readonly held: readonly HeldFile[];
+	readonly rest: { [key: string]: unknown };
+} {
+	const held: HeldFile[] = [];
+	const strip = (value: unknown): unknown => {
+		if (isHeldFile(value)) {
+			held.push(value);
+			return undefined;
+		}
+		if (Array.isArray(value)) {
+			const kept = value.map(strip).filter((each) => each !== undefined);
+			return kept.length === 0 && value.length > 0 ? undefined : kept;
+		}
+		if (typeof value === "object" && value !== null) {
+			const kept = Object.fromEntries(
+				Object.entries(value).flatMap(([key, each]) => {
+					const next = strip(each);
+					return next === undefined ? [] : [[key, next]];
+				}),
+			);
+			return Object.keys(kept).length === 0 && Object.keys(value).length > 0 ? undefined : kept;
+		}
+		return value;
+	};
+	const rest = (strip(args) as { [key: string]: unknown } | undefined) ?? {};
+	return { held, rest };
+}

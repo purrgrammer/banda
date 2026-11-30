@@ -294,6 +294,26 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 const whereOf = (connection: Connection) =>
 	connection.local !== undefined ? "this computer" : new URL(connection.url).host;
 
+/** The value at a dotted path of a call's arguments. */
+function valueAt(args: JsonObject, path: string): unknown {
+	let value: unknown = args;
+	for (const part of path.split(".")) {
+		if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.hasOwn(value, part))
+			return undefined;
+		value = (value as JsonObject)[part];
+	}
+	return value;
+}
+
+/** A call's arguments with the value at a dotted path replaced, its parents copied. */
+function withValueAt(args: JsonObject, path: string, value: unknown): JsonObject {
+	const [first = "", ...rest] = path.split(".");
+	if (rest.length === 0) return { ...args, [first]: value as JsonObject[string] };
+	const inner = args[first];
+	const parent = typeof inner === "object" && inner !== null && !Array.isArray(inner) ? (inner as JsonObject) : {};
+	return { ...args, [first]: withValueAt(parent, rest.join("."), value) };
+}
+
 /** The most bytes of a chat file a connection's change sends (X takes an image up to 5 MB, a GIF up to 15 MB). */
 const MAX_SENT_FILE_BYTES = 15 * 1024 * 1024;
 
@@ -823,8 +843,29 @@ export function openCapabilities(options: CapabilityOptions) {
 	 */
 	const schemaOf = (tool: InEffect, accounts: readonly string[] | undefined): JsonObject => {
 		const fileArg = tool.connection.files?.[tool.tool];
-		if (accounts === undefined && fileArg === undefined) return tool.listed.schema;
+		const upload = tool.connection.uploads?.[tool.tool];
+		if (accounts === undefined && fileArg === undefined && upload === undefined) return tool.listed.schema;
 		const schema = JSON.parse(JSON.stringify(tool.listed.schema)) as JsonObject;
+		if (upload !== undefined) {
+			// the media list as files this chat holds: the path's last property, inside its parents' properties
+			let at: JsonObject | undefined = schema;
+			const parts = upload.arg.split(".");
+			for (const [i, part] of parts.entries()) {
+				const properties = at?.properties as JsonObject | undefined;
+				const next = properties?.[part] as JsonObject | undefined;
+				if (properties === undefined || next === undefined) break;
+				if (i === parts.length - 1)
+					properties[part] = {
+						type: "array",
+						items: { type: "string" },
+						maxItems: 4,
+						description:
+							"Images this chat holds, each by its sha256 (the 64 hex characters of its link). banda uploads them " +
+							"once the owner approves, and puts their ids here; never put a file's contents or an id here.",
+					};
+				else at = next;
+			}
+		}
 		schema.properties = {
 			...((schema.properties as JsonObject | undefined) ?? {}),
 			...(fileArg === undefined
@@ -1131,6 +1172,20 @@ export function openCapabilities(options: CapabilityOptions) {
 						expanded = { ...given, attachments: files };
 					}
 				}
+				// media it lists that banda uploads first: the files this chat holds, as the draft shows them
+				const upload = tool.connection.uploads?.[tool.tool];
+				const listed = upload === undefined ? undefined : valueAt(given, upload.arg);
+				if (upload !== undefined && listed !== undefined) {
+					if (!Array.isArray(listed) || listed.length === 0 || listed.length > 4)
+						return "Give one to four images, each by the sha256 link of a file this chat holds.";
+					const held: JsonObject[] = [];
+					for (const each of listed) {
+						const file = await chatFile(api, chat, each, ctx);
+						if (typeof file === "string") return file;
+						held.push(file);
+					}
+					expanded = withValueAt(expanded, upload.arg, held);
+				}
 				// a file it sends: the one this chat holds, as the draft shows it; its bytes go in only as the call runs
 				const fileArg = tool.connection.files?.[tool.tool];
 				if (fileArg !== undefined && given[fileArg] !== undefined) {
@@ -1181,10 +1236,38 @@ export function openCapabilities(options: CapabilityOptions) {
 							: [];
 					// a file it sends goes as the server takes it, base64, read from the blob the owner approved
 					const fileArg = tool.connection.files?.[tool.tool];
-					const sent =
+					let sent =
 						fileArg === undefined || approved[fileArg] === undefined
 							? approved
 							: { ...approved, [fileArg]: await approvedFileBase64(api, chat, approved[fileArg], ctx) };
+					// approved media uploaded first, each as its own call, its id in the file's place
+					const upload = tool.connection.uploads?.[tool.tool];
+					const media = upload === undefined ? undefined : valueAt(sent, upload.arg);
+					if (upload !== undefined && Array.isArray(media)) {
+						const ids: string[] = [];
+						for (const file of media) {
+							const bytes = await approvedFileBase64(api, chat, file, ctx);
+							const uploaded = await withServer(tool.connection, account, ctx, (client) =>
+								remoteCall(
+									client as McpClient,
+									upload.tool,
+									{ ...(upload.with ?? {}), [upload.file]: bytes },
+									ctx.abortSignal,
+								),
+							);
+							let id: unknown;
+							try {
+								id = valueAt(JSON.parse(uploaded.text) as JsonObject, upload.id);
+							} catch {}
+							if (uploaded.isError || (typeof id !== "string" && typeof id !== "number"))
+								return text(
+									`${tool.name} did not run: ${tool.connection.service} did not take ${(file as { name?: string }).name ?? "a file"}: ${uploaded.text.slice(0, 500)}`,
+									true,
+								);
+							ids.push(String(id));
+						}
+						sent = withValueAt(sent, upload.arg, ids);
+					}
 					result = await withServer(
 						tool.connection,
 						account,

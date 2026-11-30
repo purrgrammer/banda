@@ -96,3 +96,45 @@ describe("a change that sends a chat file", () => {
 		expect("errors" in read && read.errors.join()).toContain("sends a file");
 	});
 });
+
+describe("a change whose media banda uploads first", () => {
+	it("drafts the chat's files, and once approved uploads each and runs with the ids the uploads gave", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		fake.onCall = async (name) =>
+			name === "send_payment" ? { text: JSON.stringify({ data: { id: `m${fake.calls.length}` } }) } : { text: "ok" };
+		const s = await open(fake);
+		await define(
+			s,
+			"cal",
+			connectionDefinition({
+				url: fake.url,
+				reads: ["list_events", "whoami"],
+				uploads: {
+					create_event: { arg: "title", tool: "send_payment", file: "amount", with: { to: "x" }, id: "data.id" },
+				},
+			}),
+		);
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		const bytes = Buffer.from("an image");
+		const sha = await s.blobs.put(bytes);
+		await s.harness.commit(
+			(tx) => hold(tx, first.chat, { sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength }, "owner", 1),
+			context,
+		);
+		s.model.plan([{ tool: "cal__create_event", args: { title: [sha], day: "mon" } }]);
+		const ran = await s.say("post the cat");
+		const wait = await until(async () => (await openWaits(s.harness)).find((w) => w.ask.type === "approval"));
+		expect(wait.ask).toMatchObject({
+			args: { title: [{ sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength }], day: "mon" },
+		});
+		expect(fake.calls).toEqual([]);
+		await answer(s.harness, wait.key, "approve", web, "bearer");
+		await s.done(ran.turn);
+		expect(fake.calls).toEqual([
+			{ tool: "send_payment", args: { to: "x", amount: bytes.toString("base64") } },
+			{ tool: "create_event", args: { title: ["m1"], day: "mon" } },
+		]);
+	});
+});

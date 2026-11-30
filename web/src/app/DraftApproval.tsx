@@ -7,7 +7,7 @@ import { EditableText } from "../chat/EditableText.tsx";
 import { FileChanges } from "../chat/FileChanges.tsx";
 import { type Ask, answerWait, blobFile } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { argList, draftParts, type HeldFile, isHeldFile, wildcardWarning } from "../lib/chat.ts";
+import { argList, draftParts, type HeldFile, splitHeld, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
 import { scopeOf, scopesOf } from "../lib/permissions.ts";
 import { sizeOf } from "../lib/size.ts";
@@ -62,11 +62,9 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 	const readOnly = wait === undefined || interrupted;
 	const { fields, rest, details } = draftParts(ask);
 	const changes = fileChanges(rest);
-	// a file a change sends, as its draft names it (a chat's file by sha): drawn as the file, not as its fields
-	const held = Object.entries(changes.rest).filter((entry): entry is [string, HeldFile] => isHeldFile(entry[1]));
-	const facts = argList(
-		Object.fromEntries(Object.entries(changes.rest).filter(([key]) => !held.some(([name]) => name === key))),
-	);
+	// the files a change sends, as its draft names them (a chat's file by sha), wherever they sit: drawn as files
+	const { held, rest: unheld } = splitHeld(changes.rest);
+	const facts = argList(unheld);
 	const emailDraft = ask.tool === "gmail__send_message" && !interrupted;
 	const emailRecipient = emailDraft
 		? (edits.to ?? (typeof ask.args.to === "string" ? ask.args.to : "the chosen recipient"))
@@ -147,8 +145,8 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 					)}
 					{held.length === 0 ? null : (
 						<span className="flex flex-col gap-2">
-							{held.map(([name, file]) => (
-								<HeldFilePreview key={name} file={file} />
+							{held.map((file) => (
+								<HeldFilePreview key={file.sha} file={file} />
 							))}
 						</span>
 					)}

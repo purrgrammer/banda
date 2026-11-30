@@ -54,3 +54,18 @@ describe("a file a change sends", () => {
 		expect(isHeldFile("a".repeat(64))).toBe(false);
 	});
 });
+
+describe("the files a draft sends, wherever they sit", () => {
+	it("come out of the facts, nested in a list or an object, and the rest stays as it was", async () => {
+		const { splitHeld } = await import("../lib/chat.ts");
+		const file = { sha: "b".repeat(64), name: "cat.png", mimeType: "image/png", size: 10 };
+		const { held, rest } = splitHeld({
+			text: "banda has a face.",
+			media: { media_ids: [file] },
+			reply_settings: "following",
+		});
+		expect(held).toEqual([file]);
+		expect(rest).toEqual({ text: "banda has a face.", reply_settings: "following" });
+		expect(splitHeld({ media: file }).rest).toEqual({});
+	});
+});

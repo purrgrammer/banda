@@ -219,6 +219,7 @@ export function connectionDefinition({
 	ask,
 	words,
 	files,
+	uploads,
 }: {
 	url: string;
 	service?: string;
@@ -238,6 +239,8 @@ export function connectionDefinition({
 	words?: { readonly [tool: string]: string };
 	/** The changes that send a chat file, by the argument that carries it. */
 	files?: { readonly [tool: string]: string };
+	/** The changes whose media banda uploads first, as `Connection.uploads`. */
+	uploads?: { readonly [tool: string]: unknown };
 }): string {
 	return JSON.stringify({
 		service,
@@ -255,6 +258,7 @@ export function connectionDefinition({
 		...(ask === undefined ? {} : { ask }),
 		...(words === undefined ? {} : { words }),
 		...(files === undefined ? {} : { files }),
+		...(uploads === undefined ? {} : { uploads }),
 	});
 }
 

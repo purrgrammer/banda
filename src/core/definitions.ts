@@ -228,6 +228,27 @@ export const Definition = Type.Object(
 		),
 		needs: Type.Optional(map(Type.Array(Scope, { minItems: 1, maxItems: 16 }))),
 		words: Type.Optional(map(Type.String({ minLength: 1, maxLength: 60 }), "^[A-Za-z0-9_.-]{1,64}$")),
+		uploads: Type.Optional(
+			map(
+				Type.Object(
+					{
+						arg: Type.String({
+							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,2}$",
+							description: "Where the call lists media ids, by path (X's `media.media_ids`)",
+						}),
+						tool: ToolName,
+						file: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$", description: "The upload's argument for the bytes" }),
+						with: Type.Optional(map(Type.String({ maxLength: 100 }), "^[A-Za-z0-9_]{1,64}$")),
+						id: Type.String({
+							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$",
+							description: "Where the upload's answer says the id, by path (X's `data.id`)",
+						}),
+					},
+					closed,
+				),
+				"^[A-Za-z0-9_.-]{1,64}$",
+			),
+		),
 		files: Type.Optional(
 			map(
 				Type.String({
@@ -292,6 +313,7 @@ export function readDefinition(name: string, text: string): { connection: Shippe
 		...(value.groups === undefined ? {} : { groups: value.groups }),
 		...(value.words === undefined ? {} : { words: value.words }),
 		...(value.files === undefined ? {} : { files: value.files }),
+		...(value.uploads === undefined ? {} : { uploads: value.uploads }),
 		...(value.objects === undefined ? {} : { objects: value.objects }),
 		...(value.access === undefined ? {} : { access: value.access }),
 	});
