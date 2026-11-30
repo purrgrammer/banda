@@ -322,3 +322,39 @@ describe("X's answers as the live server gives them", () => {
 				if (read.args["post.fields"] !== undefined) expect(read.args["post.fields"]).toContain("display_text_range");
 	});
 });
+
+describe("a post's media", () => {
+	const kindsOf = () => definition("x").objects ?? {};
+	const ref = { connection: "x", kind: "post", values: { id: "40" } };
+	const answered = (media: unknown[], keys: string[]) => ({
+		post: {
+			data: { id: "40", author_id: "11", text: "Look", attachments: { media_keys: keys } },
+			includes: { users: [{ id: "11", username: "ana_dev", name: "Ana" }], media },
+		},
+	});
+
+	it("draws its first image by key, a video by its still, and only from X's image host", () => {
+		const photo = { media_key: "3_1", type: "photo", url: "https://pbs.twimg.com/media/a.jpg", alt_text: "A cat" };
+		const video = { media_key: "7_2", type: "video", preview_image_url: "https://pbs.twimg.com/ext/b.jpg" };
+		expect(cardOf(kindsOf().post!, ref, answered([video, photo], ["3_1", "7_2"]))).toMatchObject({
+			media: 2,
+			image: "https://pbs.twimg.com/media/a.jpg",
+			imageAlt: "A cat",
+		});
+		expect(cardOf(kindsOf().post!, ref, answered([video], ["7_2"]))).toMatchObject({
+			image: "https://pbs.twimg.com/ext/b.jpg",
+		});
+		const elsewhere = cardOf(
+			kindsOf().post!,
+			ref,
+			answered([{ ...photo, url: "https://evil.example/a.jpg" }], ["3_1"]),
+		);
+		expect(elsewhere).toMatchObject({ media: 1 });
+		expect(elsewhere).not.toHaveProperty("image");
+	});
+
+	it("uploads media as a chat file the owner approves, never as bytes the model writes", () => {
+		expect(definition("x").files).toEqual({ media_upload: "media" });
+		expect(definition("x").reads).not.toContain("media_upload");
+	});
+});

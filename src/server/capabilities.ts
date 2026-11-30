@@ -294,6 +294,9 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 const whereOf = (connection: Connection) =>
 	connection.local !== undefined ? "this computer" : new URL(connection.url).host;
 
+/** The most bytes of a chat file a connection's change sends (X takes an image up to 5 MB, a GIF up to 15 MB). */
+const MAX_SENT_FILE_BYTES = 15 * 1024 * 1024;
+
 /**
  * What a connection's tool does in the owner's words, as its definition says them ("Post on X"), before the server's
  * own description: what the model reads first, and what its tool search finds it by when the server's words alone
@@ -819,19 +822,87 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * its connection's accounts, an `account` argument naming them.
 	 */
 	const schemaOf = (tool: InEffect, accounts: readonly string[] | undefined): JsonObject => {
-		if (accounts === undefined) return tool.listed.schema;
+		const fileArg = tool.connection.files?.[tool.tool];
+		if (accounts === undefined && fileArg === undefined) return tool.listed.schema;
 		const schema = JSON.parse(JSON.stringify(tool.listed.schema)) as JsonObject;
 		schema.properties = {
 			...((schema.properties as JsonObject | undefined) ?? {}),
-			[accountArg(tool.listed.schema)]: {
-				type: "string",
-				description:
-					`The ${tool.connection.service} account to act as: ${accounts.join(" or ")}. ` +
-					"Needed when you may use more than one; with one, leave it out.",
-			},
+			...(fileArg === undefined
+				? {}
+				: {
+						[fileArg]: {
+							type: "string",
+							description:
+								"A file this chat holds, by its sha256 (the 64 hex characters of its link). banda sends its bytes " +
+								"once the owner approves; never put a file's contents here.",
+						},
+					}),
+			...(accounts === undefined
+				? {}
+				: {
+						[accountArg(tool.listed.schema)]: {
+							type: "string",
+							description:
+								`The ${tool.connection.service} account to act as: ${accounts.join(" or ")}. ` +
+								"Needed when you may use more than one; with one, leave it out.",
+						},
+					}),
 		};
 		return schema;
 	};
+
+	/**
+	 * A file this chat holds, as a change that sends it names it (its sha256, or `{sha}`): what its draft shows, or why
+	 * it cannot be sent. The bytes stay in the blob store until the approved call runs.
+	 */
+	async function chatFile(
+		api: ToolExecutionApi,
+		chat: number,
+		given: unknown,
+		ctx: Context,
+	): Promise<{ sha: string; name: string; mimeType: string; size: number } | string> {
+		const sha =
+			typeof given === "string"
+				? given.trim().toLowerCase()
+				: typeof given === "object" && given !== null
+					? (given as { sha?: unknown }).sha
+					: undefined;
+		if (typeof sha !== "string" || !/^[a-f0-9]{64}$/.test(sha))
+			return "Name the file by its sha256 link: a file this chat holds, never its contents.";
+		if (options.blobs === undefined) return "Files are unavailable here.";
+		return api.commit(async (tx) => {
+			const held = (await tx.doc(Blobs)).blobs[sha];
+			const source = held?.holders[String(chat)];
+			if (held === undefined || source === undefined) return "That file is not in this chat.";
+			if (held.size > MAX_SENT_FILE_BYTES)
+				return `${source.name} is larger than ${MAX_SENT_FILE_BYTES / 1024 / 1024} MB.`;
+			return { sha, name: source.name, mimeType: held.mimeType, size: held.size };
+		}, ctx);
+	}
+
+	/** An approved file's bytes, as base64, after checking they are still the chat's and still what was approved. */
+	async function approvedFileBase64(
+		api: ToolExecutionApi,
+		chat: number,
+		approved: unknown,
+		ctx: Context,
+	): Promise<string> {
+		const want = approved as { sha?: unknown; name?: unknown; size?: unknown; mimeType?: unknown } | undefined;
+		const held = await chatFile(api, chat, want, ctx);
+		if (
+			typeof held === "string" ||
+			held.name !== want?.name ||
+			held.size !== want?.size ||
+			held.mimeType !== want?.mimeType
+		)
+			throw new Error("The approved file changed or is no longer in this chat.");
+		const blobs = options.blobs;
+		if (blobs === undefined) throw new Error("Files are unavailable here.");
+		const bytes = await blobs.exclusive(() => blobs.read(held.sha));
+		if (bytes === undefined || bytes.byteLength !== held.size || !hasBlobHash(held.sha, bytes))
+			throw new Error("The approved file is incomplete.");
+		return Buffer.from(bytes).toString("base64");
+	}
 
 	/**
 	 * A remote server's read: it runs when called, while the store still has it as a read for those arguments in the
@@ -1060,6 +1131,13 @@ export function openCapabilities(options: CapabilityOptions) {
 						expanded = { ...given, attachments: files };
 					}
 				}
+				// a file it sends: the one this chat holds, as the draft shows it; its bytes go in only as the call runs
+				const fileArg = tool.connection.files?.[tool.tool];
+				if (fileArg !== undefined && given[fileArg] !== undefined) {
+					const held = await chatFile(api, chat, given[fileArg], ctx);
+					if (typeof held === "string") return held;
+					expanded = { ...expanded, [fileArg]: held };
+				}
 				if (!signed) return expanded;
 				const resolved = await api.commit(
 					(tx) => accountFor(tx, tool.connection, chat, { name: given[arg] }, tool.tool),
@@ -1101,6 +1179,12 @@ export function openCapabilities(options: CapabilityOptions) {
 						tool.connection.api === "gmail" && tool.tool === "send_message"
 							? await loadApprovedGmailFiles(approved, chat, api, ctx)
 							: [];
+					// a file it sends goes as the server takes it, base64, read from the blob the owner approved
+					const fileArg = tool.connection.files?.[tool.tool];
+					const sent =
+						fileArg === undefined || approved[fileArg] === undefined
+							? approved
+							: { ...approved, [fileArg]: await approvedFileBase64(api, chat, approved[fileArg], ctx) };
 					result = await withServer(
 						tool.connection,
 						account,
@@ -1116,12 +1200,7 @@ export function openCapabilities(options: CapabilityOptions) {
 										files,
 										key,
 									)
-								: remoteCall(
-										client as McpClient,
-										tool.tool,
-										signed ? without(args, arg) : (args as JsonObject),
-										ctx.abortSignal,
-									),
+								: remoteCall(client as McpClient, tool.tool, sent, ctx.abortSignal),
 						async () => {
 							const refused = await api.commit((tx) => allowedAs(tool, arg)(tx, args as JsonObject, chat), ctx);
 							if (refused !== undefined) throw new Error(refused);

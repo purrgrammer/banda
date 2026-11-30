@@ -2053,6 +2053,8 @@ export type XPost = {
 	readonly quotedHandle?: string | undefined;
 	readonly quoted?: string | undefined;
 	readonly media: number;
+	readonly image?: string | undefined;
+	readonly imageAlt?: string | undefined;
 	readonly url?: string | undefined;
 	readonly links?: readonly XLink[] | undefined;
 	readonly asOf?: string | undefined;
@@ -2203,10 +2205,24 @@ export function PostCard({ post, actions }: { post: XPost; actions?: ReactNode }
 					<PostText text={post.quoted} />
 				</blockquote>
 			)}
-			{post.media === 0 ? null : (
+			{xAvatar(post.image) === undefined ? null : (
+				<img
+					data-post-image=""
+					src={xAvatar(post.image)}
+					alt={post.imageAlt ?? ""}
+					referrerPolicy="no-referrer"
+					loading="lazy"
+					className="max-h-80 w-full rounded-md border border-line-soft object-cover"
+				/>
+			)}
+			{post.media === 0 || (post.media === 1 && xAvatar(post.image) !== undefined) ? null : (
 				<span className="inline-flex items-center gap-1 text-meta text-ink-2">
 					<ImageIcon aria-hidden="true" className="size-3.5" />
-					{post.media === 1 ? "1 image or video" : `${post.media} images or videos`}
+					{xAvatar(post.image) !== undefined
+						? `+${post.media - 1} more`
+						: post.media === 1
+							? "1 image or video"
+							: `${post.media} images or videos`}
 				</span>
 			)}
 			{counts.length === 0 && post.views === null ? null : (

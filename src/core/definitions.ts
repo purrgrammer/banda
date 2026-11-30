@@ -227,6 +227,15 @@ export const Definition = Type.Object(
 		),
 		needs: Type.Optional(map(Type.Array(Scope, { minItems: 1, maxItems: 16 }))),
 		words: Type.Optional(map(Type.String({ minLength: 1, maxLength: 60 }), "^[A-Za-z0-9_.-]{1,64}$")),
+		files: Type.Optional(
+			map(
+				Type.String({
+					pattern: "^[A-Za-z0-9_]{1,64}$",
+					description: "The argument the daemon fills with a chat file's bytes, base64, once the owner approved",
+				}),
+				"^[A-Za-z0-9_.-]{1,64}$",
+			),
+		),
 		groups: Type.Optional(
 			Type.Record(
 				Type.String({ minLength: 1, maxLength: 40 }),
@@ -281,6 +290,7 @@ export function readDefinition(name: string, text: string): { connection: Shippe
 		...(value.needs === undefined ? {} : { needs: value.needs }),
 		...(value.groups === undefined ? {} : { groups: value.groups }),
 		...(value.words === undefined ? {} : { words: value.words }),
+		...(value.files === undefined ? {} : { files: value.files }),
 		...(value.objects === undefined ? {} : { objects: value.objects }),
 		...(value.access === undefined ? {} : { access: value.access }),
 	});

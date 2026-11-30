@@ -1,0 +1,98 @@
+/**
+ * A connection's change that sends a file (X's `media_upload`, base64 in an argument): the model names a file the chat
+ * holds by its sha256, never its bytes; the draft shows that file; and only the approved call carries its bytes, read
+ * from the blob store and checked against its hash. A file the chat does not hold, or a definition that makes such a
+ * tool a read, is refused.
+ */
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { hold } from "../src/core/blobs.ts";
+import { readDefinition } from "../src/core/definitions.ts";
+import { openWaits } from "../src/core/status.ts";
+import { context } from "../src/core/store.ts";
+import { answer } from "../src/core/wait.ts";
+import { connectionDefinition, define } from "./fixtures/connected.ts";
+import { closeAll, fakes, open, web } from "./fixtures/connections-world.ts";
+import { startFakeMcp } from "./fixtures/mcp-server.ts";
+import { until } from "./helpers.ts";
+
+afterEach(closeAll);
+
+const world = async () => {
+	const fake = await startFakeMcp();
+	fakes.push(fake);
+	const s = await open(fake);
+	await define(
+		s,
+		"cal",
+		connectionDefinition({ url: fake.url, reads: ["list_events", "whoami"], files: { create_event: "title" } }),
+	);
+	return { fake, s };
+};
+
+describe("a change that sends a chat file", () => {
+	it("is offered by sha, drafted with the file, and runs with its bytes only once approved", async () => {
+		const { fake, s } = await world();
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		const bytes = Buffer.from("a tiny image, as far as anyone knows");
+		const sha = await s.blobs.put(bytes);
+		expect(sha).toBe(createHash("sha256").update(bytes).digest("hex"));
+		await s.harness.commit(
+			(tx) => hold(tx, first.chat, { sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength }, "owner", 1),
+			context,
+		);
+		s.model.plan([{ tool: "cal__create_event", args: { title: sha, day: "mon" } }]);
+		const ran = await s.say("upload the cat");
+		const wait = await until(async () => (await openWaits(s.harness)).find((w) => w.ask.type === "approval"));
+		// the draft shows the file, never its bytes, and nothing reached the server yet
+		expect(wait.ask).toMatchObject({
+			args: { title: { sha, name: "cat.png", mimeType: "image/png", size: bytes.byteLength }, day: "mon" },
+		});
+		expect(fake.calls).toEqual([]);
+		await answer(s.harness, wait.key, "approve", web, "bearer");
+		await s.done(ran.turn);
+		expect(fake.calls).toEqual([{ tool: "create_event", args: { title: bytes.toString("base64"), day: "mon" } }]);
+	});
+
+	it("refuses a file the chat does not hold, and a contents given in its place, before asking", async () => {
+		const { fake, s } = await world();
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		s.model.plan(
+			[{ tool: "cal__create_event", args: { title: "f".repeat(64), day: "mon" } }],
+			[{ tool: "cal__create_event", args: { title: "iVBORw0KGgoAAAANSUhEUg==", day: "mon" } }],
+		);
+		const ran = await s.say("upload these");
+		await s.done(ran.turn);
+		const results = (await s.results(ran.chat)).slice(-2);
+		expect(results.map((result) => result.error)).toEqual([true, true]);
+		expect(results[0]?.text).toContain("That file is not in this chat.");
+		expect(results[1]?.text).toContain("Name the file by its sha256 link");
+		expect(await openWaits(s.harness)).toEqual([]);
+		expect(fake.calls).toEqual([]);
+	});
+
+	it("the model is offered the argument as a file's sha, not the server's own words for it", async () => {
+		const { s } = await world();
+		const offered = s.registry
+			.snapshot()
+			.tools()
+			.find(({ tool }) => tool.name === "cal__create_event")?.tool.parameters as {
+			properties: { title: { description: string } };
+		};
+		expect(offered.properties.title.description).toContain("by its sha256");
+	});
+
+	it("a definition may not make a tool that sends a file a read", () => {
+		const read = readDefinition(
+			"cal",
+			connectionDefinition({
+				url: "https://cal.example/mcp",
+				reads: ["create_event"],
+				files: { create_event: "title" },
+			}),
+		);
+		expect("errors" in read && read.errors.join()).toContain("sends a file");
+	});
+});

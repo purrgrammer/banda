@@ -131,6 +131,11 @@ type ConnectionBase = {
 	readonly groups?: { readonly [group: string]: readonly string[] };
 	/** What its tools do, in the owner's words, as a definition says: a tool with none goes by its name. */
 	readonly words?: { readonly [tool: string]: string };
+	/**
+	 * The writes that send a file, by the argument that carries it base64 (X's `media_upload`, `media`): the model names
+	 * a file this chat holds, the draft shows it, and the daemon puts its bytes in only as the approved call runs.
+	 */
+	readonly files?: { readonly [tool: string]: string };
 	/** The access the owner chooses among before signing in, in words: a definition banda ships says them. */
 	readonly access?: Access;
 };
@@ -184,6 +189,7 @@ const nameError = (name: string) =>
  */
 export type ConnectionFields = {
 	readonly words?: { readonly [tool: string]: string };
+	readonly files?: { readonly [tool: string]: string };
 	readonly service: string | undefined;
 	readonly url: string | undefined;
 	/** A local server's command: given instead of a url, by the owner alone. */
@@ -318,6 +324,9 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
+	for (const tool of Object.keys(fields.files ?? {}))
+		if (reads.includes(tool) || readsWhen[tool] !== undefined)
+			errors.push(`"${tool}" sends a file, so it is a change the owner approves, never a read: drop one`);
 	if (needs !== undefined && builtIn !== undefined) {
 		const allowed: readonly string[] = builtIn.scopes;
 		const beyond = [...new Set(Object.values(needs).flat())].filter((scope) => !allowed.includes(scope));
@@ -353,6 +362,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			...(needs === undefined ? {} : { needs }),
 			...(fields.groups === undefined ? {} : { groups: fields.groups }),
 			...(fields.words === undefined ? {} : { words: fields.words }),
+			...(fields.files === undefined ? {} : { files: fields.files }),
 			...(objects === undefined ? {} : { objects }),
 			...(Object.keys(readsWhen).length === 0 ? {} : { readsWhen }),
 			reads,

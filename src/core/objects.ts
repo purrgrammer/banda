@@ -1176,6 +1176,9 @@ export type PostCard = {
 	readonly quoted?: string;
 	/** How many images or videos it carries. */
 	readonly media: number;
+	/** Its first image, or a video's still, from X's image host, and the words X keeps for it. */
+	readonly image?: string;
+	readonly imageAlt?: string;
 	/** Only X's own page for it. */
 	readonly url?: string;
 	/** The links its words show, each as the words say it and where it goes. */
@@ -1523,7 +1526,7 @@ const xUrl = (value: unknown) => {
 		? url
 		: undefined;
 };
-/** A face X serves, from its own image host and nowhere else. */
+/** An image X serves (a face, a post's photo), from its own image host and nowhere else. */
 const xAvatar = (value: unknown) => {
 	const url = webUrl(value);
 	return url !== undefined && new URL(url).hostname === "pbs.twimg.com" ? url : undefined;
@@ -1607,6 +1610,13 @@ function xPostCard(field: (name: string) => unknown): PostCard {
 	const quotedHandle = quotedPost === undefined ? "" : handleOf(userOf(quotedPost.author_id));
 	const replyTo = handleOf(userOf(post.in_reply_to_user_id));
 	const attachments = plain(post.attachments) ? post.attachments : {};
+	// its first image, or a video's still, found by key among the includes
+	const keys = Array.isArray(attachments.media_keys) ? attachments.media_keys : [];
+	const first = (Array.isArray(field("media")) ? (field("media") as unknown[]) : [])
+		.filter(plain)
+		.find((each) => typeof each.media_key === "string" && each.media_key === keys[0]);
+	const image = xAvatar(first?.type === "photo" ? first.url : first?.preview_image_url);
+	const imageAlt = plainLine(first?.alt_text, 300);
 	const avatar = xAvatar(author?.profile_image_url);
 	const url = xUrl(handle === "" ? undefined : `https://x.com/${handle.slice(1)}/status/${post.id}`);
 	const text = xText(post);
@@ -1628,7 +1638,8 @@ function xPostCard(field: (name: string) => unknown): PostCard {
 		...(quotedPost === undefined
 			? {}
 			: { ...(quotedHandle === "" ? {} : { quotedHandle }), quoted: plainLine(xText(quotedPost), 300) }),
-		media: Array.isArray(attachments.media_keys) ? Math.min(attachments.media_keys.length, 10) : 0,
+		media: Math.min(keys.length, 10),
+		...(image === undefined ? {} : { image, ...(imageAlt === "" ? {} : { imageAlt }) }),
 		...(url === undefined ? {} : { url }),
 		...(links.length === 0 ? {} : { links }),
 	};

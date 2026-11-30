@@ -47,6 +47,18 @@ const POSTS: readonly (readonly [string, XPost])[] = [
 		},
 	],
 	[
+		"A post with an image",
+		{
+			...POST,
+			text: "The band, assembled.",
+			author: "Banda",
+			handle: "@banda_rocks",
+			media: 2,
+			image: "https://pbs.twimg.com/profile_images/2126962967753187328/BC42ahUx_400x400.jpg",
+			imageAlt: "banda's face: a speech bubble with two eyes",
+		},
+	],
+	[
 		"A long post, a very long name, no counts",
 		{
 			...POST,

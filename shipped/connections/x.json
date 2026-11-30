@@ -124,6 +124,9 @@
 		"send_chat_message": "Send a chat message on X",
 		"article_create_draft": "Draft an Article on X"
 	},
+	"files": {
+		"media_upload": "media"
+	},
 	"needs": {
 		"get_lists_by_id": [
 			"list.read"
@@ -345,6 +348,13 @@
 							"username",
 							"name",
 							"profile_image_url"
+						],
+						"media.fields": [
+							"media_key",
+							"type",
+							"url",
+							"preview_image_url",
+							"alt_text"
 						]
 					}
 				},
@@ -378,7 +388,8 @@
 			"fields": {
 				"post": "post.data",
 				"users": "post.includes.users",
-				"posts": "post.includes.tweets"
+				"posts": "post.includes.tweets",
+				"media": "post.includes.media"
 			},
 			"writes": [
 				{
