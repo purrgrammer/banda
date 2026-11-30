@@ -15,16 +15,25 @@ import {
 	defineTool,
 	type JsonObject,
 	type TaskId,
+	type ToolExecutionApi,
 } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
-import { Accepted, agentPath, shaOf } from "../src/core/agents.ts";
+import { Accepted, AgentChats, agentPath, shaOf } from "../src/core/agents.ts";
 import { defaultAvatarFace } from "../src/core/avatar-face.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
-import { decidedText, PROPOSAL_DECIDED, PROPOSAL_ENTRY, type Proposal, Proposals } from "../src/core/proposals.ts";
+import {
+	decidedText,
+	makeProposal,
+	PROPOSAL_DECIDED,
+	PROPOSAL_ENTRY,
+	type Proposal,
+	Proposals,
+} from "../src/core/proposals.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, NUDGE, type TurnResult } from "../src/core/turn.ts";
+import { KEY } from "../src/core/wait.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import type { Deps } from "../src/server/routes/area.ts";
 import { proposals as proposalArea } from "../src/server/routes/proposals.ts";
@@ -309,6 +318,51 @@ describe("agent proposals", () => {
 		}
 	});
 
+	it("mints a proposal's id, and a tool call run again finds the one proposal it made", async () => {
+		const harness = await openStore(await tempHome(), { models: createModels(), registry: createRegistry() });
+		try {
+			const chat = await harness.commit(async (tx) => {
+				const reader = "---\nname: Reader\ndescription: Reads things\n---\nRead carefully.\n";
+				(await tx.doc(Accepted)).files[agentPath("reader")] = { text: reader, sha: shaOf(reader), at: 1 };
+				const made = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				(await tx.doc(AgentChats)).chats[String(made.id)] = "sancho";
+				return Number(made.id);
+			}, context);
+			const call = (taskId: number, callId: string) =>
+				({
+					commit: (run: never, ctx: never) => harness.commit(run, ctx),
+					conversationId: chat,
+					taskId,
+					callId,
+					now: () => 1,
+				}) as unknown as ToolExecutionApi;
+			const args = { name: "Research", members: ["sancho", "reader"] };
+			const proposals = async () => (await harness.snapshot(Proposals, context))?.proposals ?? {};
+			await makeProposal(call(7, "toolu_01Ab"), "group", args);
+			await makeProposal(call(7, "toolu_01Ab"), "group", args);
+			const [id, ...more] = Object.keys(await proposals());
+			expect(more).toEqual([]);
+			// the store's own: nothing of the task or the provider's call id is in it
+			expect(id).toMatch(new RegExp(`^p${KEY.source.slice(1, -1)}$`));
+			expect(id).not.toContain("toolu_01Ab");
+			expect((await proposals())[id!]).toMatchObject({ id, kind: "group", task: 7, call: "toolu_01Ab" });
+			// a call that recorded its proposal under a build from before ids were minted finds it by the id it got then
+			const before = { ...(await proposals())[id!], id: "8:toolu_02Cd", task: undefined, call: undefined };
+			await harness.commit(async (tx) => {
+				(await tx.doc(Proposals)).proposals["8:toolu_02Cd"] = JSON.parse(JSON.stringify(before));
+			}, context);
+			await makeProposal(call(8, "toolu_02Cd"), "group", args);
+			expect(Object.keys(await proposals()).sort()).toEqual([id, "8:toolu_02Cd"].sort());
+			const entries = await harness.commit(
+				(tx) => tx.scanEntries({ conversationId: chat as ConversationId, order: "descending" }, 10),
+				context,
+			);
+			expect(entries.items.filter((entry) => entry.kind === PROPOSAL_ENTRY)).toHaveLength(1);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
 	it("accepts a group proposal once, with group creation and its dedupe key in one commit", async () => {
 		const faux = fauxProvider();
 		const models = createModels();
@@ -328,6 +382,7 @@ describe("agent proposals", () => {
 			const reader = "---\nname: Reader\ndescription: Reads things\n---\nRead carefully.\n";
 			(await tx.doc(Accepted)).files[agentPath("reader")] = { text: reader, sha: shaOf(reader), at: 1 };
 			const chat = await tx.createConversation({ ownership: { kind: "ownerless" } });
+			// an id from before ids were minted, which a home may still hold: it resolves as any other
 			proposal = {
 				id: "task-1:call-1",
 				chat: Number(chat.id),
