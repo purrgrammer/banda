@@ -526,7 +526,7 @@ function OwnApp({
 }) {
 	const [copied, setCopied] = useState(false);
 	return (
-		<div data-own-app="" className="flex flex-col gap-2.5 rounded-md border border-line-soft p-3 text-meta">
+		<div data-own-app="" className="flex min-w-0 flex-col gap-2.5 rounded-md border border-line-soft p-3 text-meta">
 			<p className="text-ink">
 				{service} charges the app that reads and posts, so banda uses your own {service} app and your own credits.
 				{app.optional ? " This account already has one: leave this empty to keep it." : ""}
@@ -542,7 +542,7 @@ function OwnApp({
 				<li>In its authentication settings, pick Native app and add this callback:</li>
 			</ol>
 			<span className="flex min-w-0 items-center gap-2">
-				<code className="min-w-0 flex-1 truncate rounded bg-paper-2 px-2 py-1 font-mono text-meta text-ink">
+				<code className="min-w-0 flex-1 break-all rounded bg-paper-2 px-2 py-1 font-mono text-meta text-ink">
 					{app.callback}
 				</code>
 				<Button
