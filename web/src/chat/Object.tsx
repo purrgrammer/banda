@@ -59,6 +59,7 @@ import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
 import { PlainFile } from "./Files.tsx";
 import { INLINE_LINK, INLINE_TEXT } from "./inline.ts";
+import { looksLong, ReadMore } from "./ReadMore.tsx";
 
 export type PullRequest = {
 	readonly repo: string;
@@ -806,9 +807,11 @@ export function EmailCard({
 				{message.date}
 				{message.to ? ` · To ${message.to}` : ""}
 			</span>
-			<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
-				{message.body || message.snippet || "No plain text body"}
-			</p>
+			<ReadMore long={looksLong(message.body, 8, 600)}>
+				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
+					{message.body || message.snippet || "No plain text body"}
+				</p>
+			</ReadMore>
 			{attachments}
 		</Tile>
 	);
@@ -1050,6 +1053,10 @@ function slackWords(words: string, mentions: NonNullable<Messages["messages"][nu
 	});
 }
 
+/** A Slack bubble folds at six lines of body text, a quote beside it at three. */
+const SLACK_BUBBLE_REM = 6 * 1.4;
+const SLACK_QUOTE_REM = 3 * 1.4;
+
 /** Slack's words as a chat holds them: what it says in bubbles, what it quotes marked beside them, outside any bubble. */
 function SlackText({
 	text,
@@ -1061,15 +1068,16 @@ function SlackText({
 	return slackBlocks(slackEmoji(text)).map((block) => {
 		const words = block.lines.join("\n");
 		return block.quote ? (
-			<blockquote
-				key={words}
-				className="line-clamp-3 whitespace-pre-wrap border-l-2 border-line pl-2.5 text-body text-ink-2"
-			>
-				{slackWords(words, mentions)}
-			</blockquote>
+			<ReadMore key={words} rem={SLACK_QUOTE_REM} long={looksLong(words, 3, 240)}>
+				<blockquote className="whitespace-pre-wrap border-l-2 border-line pl-2.5 text-body text-ink-2">
+					{slackWords(words, mentions)}
+				</blockquote>
+			</ReadMore>
 		) : (
 			<Bubble key={words} mine={false}>
-				<p className="line-clamp-6 whitespace-pre-wrap">{slackWords(words, mentions)}</p>
+				<ReadMore rem={SLACK_BUBBLE_REM} long={looksLong(words, 6, 480)}>
+					<p className="whitespace-pre-wrap">{slackWords(words, mentions)}</p>
+				</ReadMore>
 			</Bubble>
 		);
 	});
@@ -1951,7 +1959,9 @@ export function FileCard({ file, actions }: { file: DriveFile; actions?: ReactNo
 				<span className="shrink-0">{actions}</span>
 			</div>
 			{file.description === "" ? null : (
-				<p className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">{file.description}</p>
+				<ReadMore rem={6} long={looksLong(file.description, 6, 360)}>
+					<p className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">{file.description}</p>
+				</ReadMore>
 			)}
 			{open === undefined ? null : (
 				<span className="flex flex-wrap items-center gap-2">
