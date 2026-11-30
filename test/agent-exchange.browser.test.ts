@@ -20,7 +20,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { ownerToken } from "../src/home.ts";
 import type { ChatRow, ExchangeView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, until, webServer } from "./helpers.ts";
+import { tempHome, until, webServer } from "./helpers.ts";
 import { hasChrome, withPage } from "./smoke/chrome.ts";
 
 const asText = (content: ModelContext["messages"][number]["content"]): string =>
@@ -68,7 +68,6 @@ it.skipIf(!hasChrome())(
 			return (await response.json()) as T;
 		};
 		try {
-			await skipShippedSkills(daemon.port, token);
 			await api("/agents/reader", { method: "PUT", body: JSON.stringify({ text: READER, base: null }) });
 			const idle = async () => (await api<ChatRow[]>("/chats")).every((row) => row.state === "idle");
 			for (const text of [FIRST, SECOND]) {
