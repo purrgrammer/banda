@@ -597,7 +597,10 @@
 			"ids": [
 				"x/user/{username}"
 			],
-			"urls": [],
+			"urls": [
+				"https://x.com/{username}",
+				"https://twitter.com/{username}"
+			],
 			"reads": {
 				"user": {
 					"tool": "get_users_by_username",
@@ -642,6 +645,9 @@
 				],
 				"ends": {},
 				"every": "6h"
+			},
+			"normalize": {
+				"username": "x-handle"
 			}
 		}
 	}

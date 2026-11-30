@@ -137,7 +137,44 @@ export type ObjectKinds = { readonly [kind: string]: ObjectKind };
  * `slack-ts`: a Slack message's timestamp, from a link's `p1700000000000100` or as Slack writes it, `1700000000.000100`;
  * in a URL, a `thread_ts` in its query names the thread the message is in, so a reply's link names its thread.
  */
-export const NORMALIZE = ["lowercase", "integer", "text", "slack-ts"] as const;
+export const NORMALIZE = ["lowercase", "integer", "text", "slack-ts", "x-handle"] as const;
+
+/**
+ * X's own pages at its top level, which `x.com/<name>` would otherwise read as a person: no account takes these names.
+ * An `x-handle` is a username X could give (1 to 15 letters, digits or underscores) that is none of them, lowercased.
+ */
+const X_PAGES = new Set([
+	"about",
+	"account",
+	"bookmarks",
+	"communities",
+	"compose",
+	"connect",
+	"download",
+	"explore",
+	"hashtag",
+	"help",
+	"home",
+	"i",
+	"intent",
+	"jobs",
+	"lists",
+	"login",
+	"logout",
+	"messages",
+	"notifications",
+	"oauth",
+	"privacy",
+	"premium",
+	"search",
+	"settings",
+	"share",
+	"signup",
+	"tos",
+	"topics",
+	"verified",
+	"who_to_follow",
+]);
 type Normalize = (typeof NORMALIZE)[number];
 
 /** One thing named: of which connection and kind, and the values its template matched. */
@@ -290,12 +327,12 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 		const normalize: { [placeholder: string]: Normalize } = {};
 		if (given.normalize !== undefined) {
 			if (typeof given.normalize !== "object" || given.normalize === null || Array.isArray(given.normalize))
-				errors.push(`${where}.normalize maps placeholders to lowercase, integer, text or slack-ts`);
+				errors.push(`${where}.normalize maps placeholders to lowercase, integer, text, slack-ts or x-handle`);
 			else
 				for (const [placeholder, rule] of Object.entries(given.normalize)) {
 					if (!named.has(placeholder) || reserved(placeholder) || !NORMALIZE.includes(rule as Normalize))
 						errors.push(
-							`${where}.normalize.${placeholder} must name a placeholder and use lowercase, integer, text or slack-ts`,
+							`${where}.normalize.${placeholder} must name a placeholder and use lowercase, integer, text, slack-ts or x-handle`,
 						);
 					else normalize[placeholder] = rule as Normalize;
 				}
@@ -761,6 +798,12 @@ function normalizeValues(
 				const stamp = slackTs(value);
 				if (stamp === undefined) return undefined;
 				normalized[name] = stamp;
+				break;
+			}
+			case "x-handle": {
+				const handle = value.replace(/^@/, "").toLowerCase();
+				if (!/^[a-z0-9_]{1,15}$/.test(handle) || X_PAGES.has(handle)) return undefined;
+				normalized[name] = handle;
 				break;
 			}
 			default:

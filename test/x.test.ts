@@ -90,7 +90,10 @@ describe("X's objects", () => {
 			"x/post/1890000000000000001",
 		])
 			expect(refOf(text), text).toMatchObject({ kind: "post", values: { id: "1890000000000000001" } });
-		expect(refOf("https://x.com/ana_dev")).toBeUndefined();
+		// a post's link is the post, never its author
+		expect(recognise("https://x.com/ana_dev/status/1890000000000000001", [{ name: "x", objects: kinds() }])).toEqual([
+			expect.objectContaining({ kind: "post" }),
+		]);
 		expect(refOf("https://evil.example/ana_dev/status/1")).toBeUndefined();
 	});
 
@@ -108,6 +111,27 @@ describe("X's objects", () => {
 		expect(readArgs(post.reads.replies!, ref, undefined)).toMatchObject({
 			query: "conversation_id:1890000000000000001",
 		});
+	});
+
+	it("knows a person by their profile's link, and none of X's own pages as one", () => {
+		for (const text of [
+			"https://x.com/Ana_Dev",
+			"https://twitter.com/ana_dev",
+			"https://x.com/ana_dev/likes",
+			"https://x.com/ana_dev?s=21",
+		])
+			expect(refOf(text), text).toMatchObject({ kind: "person", values: { username: "ana_dev" } });
+		for (const text of [
+			"https://x.com/home",
+			"https://x.com/explore",
+			"https://x.com/i/bookmarks",
+			"https://x.com/search?q=banda",
+			"https://x.com/settings/profile",
+			"https://x.com/notifications",
+			"https://x.com/a_name_much_too_long_for_x",
+			"https://x.com/",
+		])
+			expect(refOf(text), text).toBeUndefined();
 	});
 
 	it("knows mentions, a search and a person by their ids", () => {
