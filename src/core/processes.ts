@@ -13,8 +13,8 @@ export const MARKER = "BANDA_HARNESS";
  * The processes carrying `marker` in their environment: the harness and everything it started, its own process groups
  * included (Claude Code runs each command detached, in a group of its own), whatever their parents now are.
  */
-export function marked(marker: string): number[] {
-	const token = `${MARKER}=${marker}`;
+export function marked(marker: string, variable: string = MARKER): number[] {
+	const token = `${variable}=${marker}`;
 	const found: number[] = [];
 	if (process.platform === "linux") {
 		let pids: string[] = [];
@@ -51,14 +51,16 @@ export function marked(marker: string): number[] {
 }
 
 /** Kill every process a session started, by its marker: nothing it ran outlives it, nothing else is touched. */
-export function killMarked(marker: string | undefined): void {
-	if (marker === undefined) return;
-	for (const pid of marked(marker))
+export function killMarked(marker: string | undefined, variable: string = MARKER): number {
+	if (marker === undefined) return 0;
+	const found = marked(marker, variable);
+	for (const pid of found)
 		try {
 			process.kill(pid, "SIGKILL");
 		} catch {
 			// gone already
 		}
+	return found.length;
 }
 
 /** A group is identified by observed members and their start times, never its reusable number alone. */
@@ -122,9 +124,10 @@ export function treeGroups(root: number | undefined): ProcessGroup[] {
 /**
  * A still-live observed member anchors its group: while it exists that group number cannot be reused. A stale record
  * with no matching PID and start time authorizes no kill. Environment markers cover descendants no longer anchored.
+ * Returns how many groups it found alive and killed.
  */
-export function killGroups(groups: readonly ProcessGroup[] | undefined): void {
-	if (groups === undefined || groups.length === 0) return;
+export function killGroups(groups: readonly ProcessGroup[] | undefined): number {
+	if (groups === undefined || groups.length === 0) return 0;
 	const all = processes();
 	const wanted = new Set(
 		groups
@@ -145,4 +148,5 @@ export function killGroups(groups: readonly ProcessGroup[] | undefined): void {
 			} catch {
 				/* already gone */
 			}
+	return wanted.size;
 }

@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { Accepted, LEAD, shaOf } from "../../../src/core/agents.ts";
+import { Connected } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
 import { identify, Routines, routinePath } from "../../../src/core/routines.ts";
@@ -33,6 +34,8 @@ export type Expected = {
 	readonly routines?: { readonly [id: string]: string };
 	/** Each watch's file, by the id the build that made the home gave it. */
 	readonly watches?: { readonly [id: string]: string };
+	/** The connections, a server run by its command among them: from format 7. */
+	readonly connected?: unknown;
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
@@ -77,6 +80,7 @@ async function make(): Promise<void> {
 		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 		let permissions: unknown;
 		let devices: unknown;
+		let connected: unknown;
 		let routines: { [id: string]: string } = {};
 		let watches: { [id: string]: string } = {};
 		try {
@@ -109,6 +113,17 @@ async function make(): Promise<void> {
 					(await tx.doc(Accepted)).files[path] = { sha: shaOf(watched), text: watched, at: 1_700_000_000_000 };
 					identifyWatch(following.watches, path);
 				}
+				// a server run by its command, whose environment's value was never kept: nothing of it runs when it opens
+				const connections = await tx.doc(Connected);
+				connections.versions = 1;
+				connections.servers.tides = {
+					service: "Tides",
+					auth: "none",
+					local: { command: "banda-fixture-tides", args: ["--port", "Vigo"], env: ["TIDES_KEY"] },
+					version: 1,
+					at: 1_700_000_000_000,
+				};
+				connections.public.tides = [];
 			}, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
@@ -118,6 +133,7 @@ async function make(): Promise<void> {
 			watches = Object.fromEntries(
 				Object.entries((await store.snapshot(Watches, context))?.watches ?? {}).map(([id, { path }]) => [id, path]),
 			);
+			connected = await store.snapshot(Connected, context);
 		} finally {
 			await store.close(context);
 		}
@@ -127,7 +143,7 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices, routines, watches };
+		const expected: Expected = { said, permissions, devices, routines, watches, connected };
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {
