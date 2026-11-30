@@ -76,3 +76,42 @@ describe("signing in with the owner's own app", () => {
 		expect("url" in started && new URL(started.url).searchParams.get("client_id")).toBe("owners-x-app");
 	});
 });
+
+describe("changing an account's access", () => {
+	it("still asks for the defaults no choice offers: picking only a choice never drops reading or renewal", async () => {
+		const fake = await startFakeMcp({
+			auth: "oauth",
+			registeredClient: "owners-x-app",
+			scopes: ["read", "renew", "post"],
+		});
+		fakes.push(fake);
+		const s = await open(fake);
+		await define(
+			s,
+			"social",
+			JSON.stringify({
+				service: "Social",
+				about: "Posts",
+				url: fake.url,
+				auth: "oauth",
+				client: "x",
+				scopes: ["read", "renew"],
+				access: {
+					required: "Read posts",
+					choices: [{ label: "Post as you", scopes: ["post"] }],
+					note: "Changing access signs in again.",
+				},
+				account: "get_me.login",
+				reads: ["whoami"],
+				needs: { create_event: ["post"] },
+			}),
+		);
+		fake.user = "ana";
+		expect(
+			await signInAsOwner(s.capabilities, "social", { fake, choice: { client: "owners-x-app", scopes: ["post"] } }),
+		).toMatchObject({ ok: true });
+		const again = await s.capabilities.signIn("social", context, undefined, { account: "ana", scopes: ["post"] });
+		const asked = "url" in again ? new URL(again.url).searchParams.get("scope")?.split(" ") : [];
+		expect(asked).toEqual(expect.arrayContaining(["read", "renew", "post"]));
+	});
+});

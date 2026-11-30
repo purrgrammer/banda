@@ -343,8 +343,12 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			for (const scope of choice.scopes)
 				if (ceiling === undefined || !ceiling.includes(scope))
 					errors.push(`the access choice "${choice.label}" asks for ${scope}, which no account of it may ask for`);
-		if (access.required !== undefined && builtIn === undefined)
-			errors.push("a required access is the scopes every account asks for, which only a built-in API has");
+		// the words for the scopes every account asks for: a built-in API's, or a file's defaults that no choice offers
+		const fixed =
+			builtIn !== undefined ||
+			(scopes ?? []).some((scope) => !access.choices.some((choice) => choice.scopes.includes(scope)));
+		if (access.required !== undefined && !fixed)
+			errors.push("a required access names the scopes every account asks for: here every scope is a choice");
 	}
 	if (errors.length > 0 || (url === undefined && local === undefined)) return { errors };
 	const reached =
@@ -946,8 +950,14 @@ export function ceilingOf(connection: Pick<Connection, "scopes" | "needs">): rea
 }
 
 /** The scopes every account of `connection` asks for: a built-in API's required ones; none otherwise. */
-export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] =>
-	connection.api === undefined ? [] : REST_APIS[connection.api].required;
+export const requiredOf = (connection: Pick<Connection, "api" | "scopes" | "access">): readonly string[] =>
+	connection.api !== undefined
+		? REST_APIS[connection.api].required
+		: // a scope the file asks for by default that no choice offers cannot be left out: X's read and renewal
+			(connection.scopes ?? []).filter(
+				(scope) =>
+					connection.access !== undefined && !connection.access.choices.some((choice) => choice.scopes.includes(scope)),
+			);
 
 /**
  * Whether `credentials` were given for `connection` as its definition says it now: the same URL, and for a sign-in,

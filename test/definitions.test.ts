@@ -8,7 +8,7 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { GITHUB_OBJECTS } from "../scripts/github-objects.ts";
-import { type Connection, readItems } from "../src/core/connections.ts";
+import { type Connection, readItems, requiredOf } from "../src/core/connections.ts";
 import { type Definition, readDefinition, readDefinitions } from "../src/core/definitions.ts";
 import { FLOORS } from "../src/core/floor.ts";
 import { REST_APIS } from "../src/core/rest.ts";
@@ -74,12 +74,12 @@ describe("the definitions banda ships", () => {
 		expect("errors" in readDefinition("cal", JSON.stringify({ ...base, groups: { Events: [] } }))).toBe(true);
 	});
 
-	it("a built-in's required access names what every account of it asks for", () => {
+	it("a required access names what every account of it asks for: a built-in's, or defaults no choice offers", () => {
 		for (const name of NAMES) {
 			const read = readDefinition(name, text(name));
 			if ("errors" in read) throw new Error(read.errors.join("; "));
-			const { api, access } = read.connection;
-			expect(access?.required !== undefined, name).toBe(api !== undefined);
+			const { access } = read.connection;
+			expect(access?.required !== undefined, name).toBe(requiredOf(read.connection).length > 0);
 		}
 	});
 
@@ -137,7 +137,6 @@ describe("what a definition may not say", () => {
 	it("refuses an address that is not https, and a built-in API at another address, client or scope", () => {
 		expect(errorsOf("gmail", { ...gmail, url: "http://example.com/mcp", api: undefined })).toEqual([
 			'"url: http://example.com/mcp" is not an https address',
-			"a required access is the scopes every account asks for, which only a built-in API has",
 		]);
 		expect(errorsOf("gmail", { ...gmail, url: "https://example.com/gmail" })[0]).toMatch(/^a built-in API is one of/);
 		expect(errorsOf("gmail", { ...gmail, client: "banda-app" })[0]).toMatch(
@@ -210,7 +209,7 @@ describe("what a definition may not say", () => {
 		).toEqual(['the access choice "Everything" asks for https://mail.google.com/, which no account of it may ask for']);
 		const github = definition("github");
 		expect(errorsOf("github", { ...github, access: { ...github.access, required: "Repositories" } })).toEqual([
-			"a required access is the scopes every account asks for, which only a built-in API has",
+			"a required access names the scopes every account asks for: here every scope is a choice",
 		]);
 	});
 });

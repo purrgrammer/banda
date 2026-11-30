@@ -4,7 +4,7 @@
  * (`{data, includes}`), as a spike against api.x.com/mcp recorded them.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { accountField, ceilingOf } from "../src/core/connections.ts";
+import { accountField, ceilingOf, requiredOf } from "../src/core/connections.ts";
 import { begin, CLIENTS, clientNamed } from "../src/core/oauth.ts";
 import { cardOf, readArgs, recognise } from "../src/core/objects.ts";
 import { definition } from "./fixtures/shipped.ts";
@@ -35,6 +35,9 @@ describe("the X definition", () => {
 		for (const choice of connection.access?.choices ?? [])
 			for (const scope of choice.scopes) expect(ceilingOf(connection)).toContain(scope);
 		expect(connection.account).toEqual({ tool: "get_users_me", field: "data.username" });
+		// what no choice offers is asked for by every sign-in, signing in again included: reading and renewal
+		expect(requiredOf(connection)).toEqual(["tweet.read", "users.read", "offline.access"]);
+		expect(connection.access?.required).toBe("Read posts and who people are");
 		expect(clientNamed("x")).toBe("x");
 		expect(CLIENTS.x.ownApp).toBe(true);
 		expect(CLIENTS.x.client()).toEqual({ id: "" });
