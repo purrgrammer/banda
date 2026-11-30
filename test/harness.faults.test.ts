@@ -234,7 +234,7 @@ describe("a coding agent's session in a routine's run, and a dead daemon's left 
 						.find((task) => !Object.values(LEFT).includes(task)),
 				)
 			]?.state,
-		).toBe("done");
+		).toBe("closed");
 		const faults: Fault[] = [
 			{ point: "harness:spawn", hit: 1, kind: "kill" },
 			{ point: "harness:prompted", hit: 1, kind: "kill" },
