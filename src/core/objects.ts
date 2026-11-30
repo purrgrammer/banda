@@ -1486,8 +1486,20 @@ const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
  * to the post's own media dropped, since the card counts the media.
  */
 function xText(post: { readonly [key: string]: unknown }): string {
-	const note = plain(post.note_tweet) ? post.note_tweet : undefined;
+	// asked for as `note_post` (the MCP server's word), answered as the API names it; either is taken
+	const note = plain(post.note_tweet) ? post.note_tweet : plain(post.note_post) ? post.note_post : undefined;
 	let words = typeof note?.text === "string" ? note.text : typeof post.text === "string" ? post.text : "";
+	// the part X shows: a reply's leading handles left out, as X's own app leaves them (code points, as X counts)
+	const range = post.display_text_range;
+	if (
+		note === undefined &&
+		Array.isArray(range) &&
+		typeof range[0] === "number" &&
+		typeof range[1] === "number" &&
+		range[0] >= 0 &&
+		range[1] > range[0]
+	)
+		words = [...words].slice(range[0], range[1]).join("");
 	const entities = plain(note?.entities) ? note.entities : plain(post.entities) ? post.entities : undefined;
 	const urls = Array.isArray(entities?.urls) ? entities.urls.filter(plain) : [];
 	for (const each of urls) {
@@ -1495,7 +1507,8 @@ function xText(post: { readonly [key: string]: unknown }): string {
 		const said = typeof each.media_key === "string" ? "" : plainLine(each.display_url ?? each.expanded_url, 120);
 		words = words.split(each.url).join(said);
 	}
-	return plainBody(words.trim(), 1000);
+	// X escapes these three in a post's text, and only these
+	return plainBody(words.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").trim(), 1000);
 }
 
 /**

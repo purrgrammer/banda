@@ -317,21 +317,18 @@
 						"id": "{id}",
 						"expansions": [
 							"author_id",
-							"referenced_tweets.id",
-							"referenced_tweets.id.author_id",
+							"referenced_posts",
 							"in_reply_to_user_id",
 							"attachments.media_keys"
 						],
 						"post.fields": [
 							"created_at",
-							"author_id",
 							"public_metrics",
-							"referenced_tweets",
 							"entities",
-							"note_tweet",
+							"note_post",
 							"attachments",
-							"in_reply_to_user_id",
-							"conversation_id"
+							"conversation_id",
+							"display_text_range"
 						],
 						"user.fields": [
 							"username",
@@ -351,14 +348,12 @@
 						],
 						"post.fields": [
 							"created_at",
-							"author_id",
 							"public_metrics",
-							"referenced_tweets",
 							"entities",
-							"note_tweet",
+							"note_post",
 							"attachments",
-							"in_reply_to_user_id",
-							"conversation_id"
+							"conversation_id",
+							"display_text_range"
 						],
 						"user.fields": [
 							"username",
@@ -465,14 +460,12 @@
 						],
 						"post.fields": [
 							"created_at",
-							"author_id",
 							"public_metrics",
-							"referenced_tweets",
 							"entities",
-							"note_tweet",
+							"note_post",
 							"attachments",
-							"in_reply_to_user_id",
-							"conversation_id"
+							"conversation_id",
+							"display_text_range"
 						],
 						"user.fields": [
 							"username",
@@ -538,14 +531,12 @@
 						],
 						"post.fields": [
 							"created_at",
-							"author_id",
 							"public_metrics",
-							"referenced_tweets",
 							"entities",
-							"note_tweet",
+							"note_post",
 							"attachments",
-							"in_reply_to_user_id",
-							"conversation_id"
+							"conversation_id",
+							"display_text_range"
 						],
 						"user.fields": [
 							"username",

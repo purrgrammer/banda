@@ -98,8 +98,9 @@ describe("X's objects", () => {
 		if (ref === undefined || post === undefined) throw new Error("no post kind");
 		expect(readArgs(post.reads.post!, ref, undefined)).toMatchObject({
 			id: "1890000000000000001",
-			expansions: expect.arrayContaining(["author_id", "referenced_tweets.id.author_id"]),
-			"post.fields": expect.arrayContaining(["public_metrics", "note_tweet"]),
+			// X's hosted MCP server names these its own way ("post", not "tweet"): a name it does not list drops the list
+			expansions: expect.arrayContaining(["author_id", "referenced_posts", "in_reply_to_user_id"]),
+			"post.fields": expect.arrayContaining(["public_metrics", "note_post", "display_text_range"]),
 		});
 		expect(post.reads.replies).toMatchObject({ follow: true, tool: "search_posts_all" });
 		expect(readArgs(post.reads.replies!, ref, undefined)).toMatchObject({
@@ -254,5 +255,42 @@ describe("X's refusals", () => {
 		expect(resultText({ content: [{ type: "text", text: '{"status":403}' }], isError: true }).text).toBe(
 			'{"status":403}',
 		);
+	});
+});
+
+describe("X's answers as the live server gives them", () => {
+	const kindsOf = () => definition("x").objects ?? {};
+	it("a reply leaves out the handles it answers, and X's escaped text reads as written", () => {
+		// as get_posts_by_id answered for a reply by @XDevelopers (trimmed)
+		const card = cardOf(
+			kindsOf().post!,
+			{ connection: "x", kind: "post", values: { id: "2125003873849143718" } },
+			{
+				post: {
+					data: {
+						id: "2125003873849143718",
+						author_id: "2244994945",
+						text: "@kyletruong 🫂 🚀 Docs &amp; packages &lt;3",
+						display_text_range: [12, 41],
+						in_reply_to_user_id: "1",
+						referenced_tweets: [{ type: "replied_to", id: "2125002564722741743" }],
+						public_metrics: { reply_count: 0, retweet_count: 3, like_count: 10, quote_count: 1, impression_count: 525 },
+					},
+					includes: {
+						users: [
+							{ id: "2244994945", username: "XDevelopers", name: "Developers" },
+							{ id: "1", username: "kyletruong", name: "Kyle" },
+						],
+					},
+				},
+			},
+		);
+		expect(card).toMatchObject({ text: "🫂 🚀 Docs & packages <3", replyTo: "@kyletruong", views: 525 });
+	});
+
+	it("every read of a post asks for the range X shows", () => {
+		for (const kind of Object.values(kindsOf()))
+			for (const read of Object.values(kind.reads))
+				if (read.args["post.fields"] !== undefined) expect(read.args["post.fields"]).toContain("display_text_range");
 	});
 });
