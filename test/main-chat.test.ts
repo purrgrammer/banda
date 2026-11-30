@@ -144,4 +144,47 @@ describe("the main chat", () => {
 			await daemon.close();
 		}
 	}, 60_000);
+
+	it("below API 2, is named by the thread a released app wrote, and an agent alone names no chat", async () => {
+		const home = await tempHome();
+		await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
+		const { daemon, api } = await daemonAt(home);
+		try {
+			const dir = join(home, "workspace", "agents");
+			await mkdir(dir, { recursive: true });
+			await writeFile(
+				join(dir, "reader.md"),
+				"---\ndescription: Reads carefully\ntools: [read]\n---\nRead carefully.\n",
+			);
+			const change = await until(async () => {
+				const reader = (await api<AgentView[]>("/agents")).find((agent) => agent.name === "reader");
+				return reader?.change !== undefined && "sha" in reader.change ? reader.change : undefined;
+			});
+			await api("/agents/reader/accept", { method: "POST", body: JSON.stringify({ sha: change.sha }) });
+			for (const speaks of [undefined, "1"]) {
+				const headers: Record<string, string> = speaks === undefined ? {} : { "x-banda-api": speaks };
+				const post = async (body: Record<string, unknown>) =>
+					fetch(`http://127.0.0.1:${daemon.port}/api/messages`, {
+						method: "POST",
+						headers: { authorization: `Bearer ${(await readDaemonFile(home))!.token!}`, ...headers },
+						body: JSON.stringify({ id: randomUUID(), text: "hello", ...body }),
+					});
+				const chatOf = async (body: Record<string, unknown>) =>
+					((await (await post(body)).json()) as { chat: number }).chat;
+				const lead = await chatOf({ thread: "main" });
+				expect(await chatOf({ thread: "main", agent: "sancho" })).toBe(lead);
+				const reader = await chatOf({ thread: "agent:reader" });
+				expect(await chatOf({ thread: "agent:reader", agent: "reader" })).toBe(reader);
+				expect(reader).not.toBe(lead);
+				const side = await chatOf({ thread: randomUUID(), agent: "reader" });
+				expect([lead, reader]).not.toContain(side);
+				const alone = await post({ agent: "reader" });
+				expect(alone.status).toBe(400);
+				expect(await alone.json()).toEqual({ error: "thread must be a UUID, or an agent's main one" });
+				expect((await post({ thread: "agent:Reader" })).status).toBe(400);
+			}
+		} finally {
+			await daemon.close();
+		}
+	}, 60_000);
 });

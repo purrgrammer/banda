@@ -112,6 +112,13 @@ describe("band search", () => {
 				kind: "message",
 				label: "Lisbon train booked",
 			});
+			// a link a released build wrote into a transcript, by the agent the chat runs, still resolves
+			const entry = (found.results[0]!.source as { entry: number }).entry;
+			expect(await s.service.label(`#/a/mara?at=${entry}`, context)).toEqual({
+				kind: "message",
+				label: "Lisbon train booked",
+			});
+			expect(await s.service.label("#/a/mara", context)).toEqual({ kind: "message", label: "mara" });
 			expect(await s.service.label("#/a/mara?at=999999", context)).toBeUndefined();
 			expect(await s.service.label("https://example.com", context)).toBeUndefined();
 			const read = await s.service.read(found.results[0]!.source, 0, context);
@@ -137,6 +144,11 @@ describe("band search", () => {
 			expect(source).toMatchObject({ kind: "group", room: s.room });
 			expect((await s.service.read(source, 0, context)).text).toContain("Porto train is confirmed");
 			expect(await s.service.label(pages[0]!.results[0]!.href, context)).toEqual({
+				kind: "group",
+				label: "Porto train is confirmed",
+			});
+			const entry = (source as { entry: number }).entry;
+			expect(await s.service.label(`#/g/${s.room}?at=${entry}`, context)).toEqual({
 				kind: "group",
 				label: "Porto train is confirmed",
 			});
@@ -198,6 +210,10 @@ describe("band search", () => {
 			);
 			const source = { kind: "artifact" as const, id: "0000000000000001" };
 			expect(await s.service.label("#/artifact/0000000000000001", context)).toEqual({
+				kind: "artifact",
+				label: "Plan 1",
+			});
+			expect(await s.service.label("#/artifact/0000000000000001?v=1", context)).toEqual({
 				kind: "artifact",
 				label: "Plan 1",
 			});
