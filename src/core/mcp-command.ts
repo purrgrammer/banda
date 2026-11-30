@@ -25,7 +25,8 @@ export const SECRET_MIN = 8;
 
 /**
  * Variables that change what runs rather than what the server reads: the program a name finds, the code an
- * interpreter loads first, the libraries the loader links, the registry a package comes from. Given to a command,
+ * interpreter loads first, the libraries the loader links, the registry a package comes from and the configuration
+ * that names one, the program opened for a link, the proxy and the certificates a download trusts. Given to a command,
  * each would run code its command line does not say, so none is taken; banda's own are never the owner's to set.
  */
 const RUNS_WHAT = new Set([
@@ -49,6 +50,8 @@ const RUNS_WHAT = new Set([
 	"PYTHONSTARTUP",
 	"PYTHONUSERBASE",
 	"PYTHONEXECUTABLE",
+	"PYTHONWARNINGS",
+	"PYTHONPYCACHEPREFIX",
 	"PERL5OPT",
 	"PERL5LIB",
 	"PERLLIB",
@@ -70,14 +73,45 @@ const RUNS_WHAT = new Set([
 	"VISUAL",
 	"PIP_INDEX_URL",
 	"PIP_EXTRA_INDEX_URL",
+	"PIP_CONFIG_FILE",
+	"PIP_FIND_LINKS",
+	"PIP_TRUSTED_HOST",
+	"PIP_CERT",
+	"REQUESTS_CA_BUNDLE",
 	"UV_INDEX",
 	"UV_INDEX_URL",
 	"UV_EXTRA_INDEX_URL",
 	"UV_DEFAULT_INDEX",
+	"UV_CONFIG_FILE",
+	"UV_FIND_LINKS",
+	"UV_PYTHON",
+	"UV_INSECURE_HOST",
+	"UV_CACHE_DIR",
 	"BUN_CONFIG_REGISTRY",
+	"COREPACK_NPM_REGISTRY",
+	"XDG_CONFIG_HOME",
+	"XDG_DATA_HOME",
+	"XDG_CACHE_HOME",
+	"GIT_DIR",
+	"GIT_TEMPLATE_DIR",
+	"DOCKER_HOST",
+	"BROWSER",
+	"NODE_EXTRA_CA_CERTS",
+	"NODE_TLS_REJECT_UNAUTHORIZED",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
+	"DENO_CERT",
+	// the proxies a download goes through; a server's own (TELEGRAM_PROXY) reaches only its own traffic
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"ALL_PROXY",
+	"NO_PROXY",
 ]);
-/** Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, banda's own. */
-const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "BANDA_"];
+/**
+ * Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, git's configuration given
+ * by variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`…), banda's own.
+ */
+const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "GIT_CONFIG", "BANDA_"];
 
 /** Whether variable `name` changes what runs, and is never given to a command: names are matched in any case. */
 export function changesWhatRuns(name: string): boolean {
@@ -252,7 +286,7 @@ export function localMcpConfig(
 			throw new Error(`${name}'s value is shown, so it is plain text on one line: say it is secret, or give it so.`);
 		if (!draft && !shown.has(name) && value.length < SECRET_MIN)
 			throw new Error(
-				`${name}'s value is shorter than ${SECRET_MIN} characters, too short for banda to keep out of what your agents read: say it is not secret, or give the whole value.`,
+				`${name}'s value is shorter than ${SECRET_MIN} characters, and a value that short cannot be a secret: banda could not hide it from what the server answers. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it.`,
 			);
 	}
 	const named = entry.service === undefined || entry.service === "" ? undefined : entry.service;

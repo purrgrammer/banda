@@ -20,6 +20,8 @@ import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SERVER = join(import.meta.dirname, "fixtures/stdio-mcp-server.ts");
 const SECRET = "typed-secret-0123456789";
+/** A secret value that came in the pasted configuration: the owner did not type it, so the review shows it. */
+const PASTED = "pasted-secret-0123456789";
 
 const button = (text: string) =>
 	`[...document.querySelectorAll('button')].find(el => el.getClientRects().length && el.textContent.trim() === ${JSON.stringify(text)})`;
@@ -95,7 +97,9 @@ for (const width of [390, 1440])
 						page,
 						"Configuration",
 						JSON.stringify({
-							mcpServers: { tides: { command: process.execPath, args: [SERVER], env: { TOKEN: "" } } },
+							mcpServers: {
+								tides: { command: process.execPath, args: [SERVER], env: { TOKEN: "", REGION_KEY: PASTED } },
+							},
 						}),
 					);
 					await click(page, button("Fill in"));
@@ -113,6 +117,16 @@ for (const width of [390, 1440])
 					await page.until(`document.querySelector('[role="alert"]')?.textContent.includes('changes what runs')`);
 					await fill(page, "Variable 1", "TOKEN");
 					await fill(page, "Value 1", SECRET);
+					// a name given twice is refused: the review would show one value and another would run
+					await click(page, button("Add variable"));
+					await fill(page, "Variable 3", "REGION_KEY");
+					await fill(page, "Value 3", "typed-over-the-pasted-one");
+					await click(page, button("Review"));
+					await page.until(
+						`document.querySelector('[role="alert"]')?.textContent.includes('REGION_KEY is given twice')`,
+					);
+					expect(await page.run(`Boolean(document.querySelector('[data-local-review]'))`)).toBe(false);
+					await click(page, `document.querySelector('[aria-label="Remove variable 3"]')`);
 					await click(page, button("Review"));
 					// all of what runs, before it runs: one word to a line, none cut short
 					await page.until(`document.querySelector('[data-local-review]')`);
@@ -122,8 +136,13 @@ for (const width of [390, 1440])
 					expect(review.text).toContain("Runs on this computer, with your access.");
 					expect(review.words).toEqual([process.execPath, SERVER]);
 					expect(review.text).toContain("TOKEN");
+					// the secret the owner typed stays hidden; the one that came pasted is read as it will be given
 					expect(review.text).toContain("secret, hidden");
 					expect(review.text).not.toContain(SECRET);
+					expect(
+						await page.run(`document.querySelector('[data-local-review] [data-pasted-secret]')?.textContent`),
+					).toBe(PASTED);
+					expect(review.text).toContain("secret, as pasted: hidden once it runs");
 					// nothing is kept and nothing runs until the owner says so
 					expect(existsSync(join(home, "auth", "servers"))).toBe(false);
 					expect(existsSync(join(home, "run", "mcp"))).toBe(false);
@@ -137,12 +156,15 @@ for (const width of [390, 1440])
 					expect(shown).toContain("stdio-mcp-server.ts");
 					expect(shown).toContain("TOKEN");
 					expect(await page.run(`document.body.innerHTML.includes(${JSON.stringify(SECRET)})`)).toBe(false);
+					// once it runs, a pasted secret is a secret like any other
+					expect(await page.run(`document.body.innerHTML.includes(${JSON.stringify(PASTED)})`)).toBe(false);
 					const added = (await view()).connections.find((each) => each.name === "tides")!;
 					expect(added).toMatchObject({
 						state: "connected",
-						accepted: { connection: { where: "this computer", local: { env: ["TOKEN"] } } },
+						accepted: { connection: { where: "this computer", local: { env: ["REGION_KEY", "TOKEN"] } } },
 					});
 					expect(JSON.stringify(await view())).not.toContain(SECRET);
+					expect(JSON.stringify(await view())).not.toContain(PASTED);
 					expect(await page.run("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 					expect(page.errors()).toEqual([]);
 				});

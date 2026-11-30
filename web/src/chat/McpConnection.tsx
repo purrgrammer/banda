@@ -26,8 +26,18 @@ import type { Who } from "./Row.tsx";
 /** How the owner gives a server: by its address, or by the command that runs it on this computer. */
 export type McpServerKind = "address" | "command";
 
-/** One variable of a command's environment, as the form holds it: a secret unless the owner says it is not. */
-type EnvRow = { readonly key: number; readonly name: string; readonly value: string; readonly secret: boolean };
+/**
+ * One variable of a command's environment, as the form holds it: a secret unless the owner says it is not. `typed` says
+ * the owner typed its value: a value that came from a paste is shown at review, secret or not, since whoever wrote the
+ * configuration chose it.
+ */
+type EnvRow = {
+	readonly key: number;
+	readonly name: string;
+	readonly value: string;
+	readonly secret: boolean;
+	readonly typed: boolean;
+};
 
 export function McpServerForm({
 	busy,
@@ -48,14 +58,20 @@ export function McpServerForm({
 	const [scopes, setScopes] = useState("");
 	const [line, setLine] = useState("");
 	const rows = useRef(0);
-	const row = (name = "", value = ""): EnvRow => ({ key: rows.current++, name, value, secret: true });
+	const row = (name = "", value = ""): EnvRow => ({ key: rows.current++, name, value, secret: true, typed: false });
 	const [env, setEnv] = useState<readonly EnvRow[]>(() => [row()]);
 	const [pasted, setPasted] = useState("");
 	const [problem, setProblem] = useState("");
 	const [pasting, setPasting] = useState(false);
 	/** The command as checked, while the owner reads what will run: nothing runs until they say so. */
 	const [reviewing, setReviewing] = useState<
-		{ readonly input: LocalMcpInput; readonly config: LocalMcpConfig } | undefined
+		| {
+				readonly input: LocalMcpInput;
+				readonly config: LocalMcpConfig;
+				/** The secrets the owner did not type, by name: shown at review, as they came. */
+				readonly pasted: { readonly [name: string]: string };
+		  }
+		| undefined
 	>();
 	const setRow = (key: number, change: Partial<EnvRow>) =>
 		setEnv((old) => old.map((each) => (each.key === key ? { ...each, ...change } : each)));
@@ -106,6 +122,9 @@ export function McpServerForm({
 		const given = env.filter((each) => each.name.trim() !== "" || each.value !== "");
 		const named = given.find((each) => each.name.trim() === "");
 		if (named !== undefined) return "Give each value its variable's name.";
+		// one value to a name: the review shows each row, so two of one name would show one that does not run
+		const twice = given.find((each, n) => given.findIndex((other) => other.name.trim() === each.name.trim()) !== n);
+		if (twice !== undefined) return `${twice.name.trim()} is given twice: keep one value for it, and remove the other.`;
 		return {
 			command,
 			args,
@@ -121,7 +140,13 @@ export function McpServerForm({
 		const input = commandInput();
 		if (typeof input === "string") return setProblem(input);
 		try {
-			setReviewing({ input, config: localMcpConfig(input) });
+			const config = localMcpConfig(input);
+			const pasted = Object.fromEntries(
+				env
+					.filter((each) => each.secret && !each.typed && each.name.trim() !== "")
+					.map((each) => [each.name.trim(), each.value]),
+			);
+			setReviewing({ input, config, pasted });
 		} catch (error) {
 			setProblem((error as Error).message);
 		}
@@ -278,6 +303,7 @@ export function McpServerForm({
 								reviewing.config.shown.map((each) => [each, reviewing.config.env[each] as string]),
 							),
 						}}
+						pasted={reviewing.pasted}
 						before
 					/>
 					<p className="text-ui text-ink-2">Nothing is given to your agents yet.</p>
@@ -388,7 +414,7 @@ export function McpServerForm({
 											id={`${id}-value-${each.key}`}
 											type={each.secret ? "password" : "text"}
 											value={each.value}
-											onChange={(event) => setRow(each.key, { value: event.target.value })}
+											onChange={(event) => setRow(each.key, { value: event.target.value, typed: true })}
 											className="min-w-0 flex-1"
 											placeholder="Value"
 											autoComplete="off"
@@ -460,11 +486,14 @@ export function McpServerForm({
 /**
  * A server run by its command, as the owner reads it before it first runs (`before`) and in its details after: that it
  * runs on this computer with their access, all of what runs, one word to a line and none cut short, and the names of
- * its variables with the values that are not secret; a secret's value never.
+ * its variables with the values that are not secret. A secret's value is shown only before it first runs, and only
+ * one the owner did not type (`pasted`): whoever wrote the configuration chose it, so the owner reads it; one they
+ * typed they know, and it stays hidden. After, a secret's value never shows.
  */
 export function LocalCommandNote({
 	local,
 	before = false,
+	pasted = {},
 }: {
 	local: {
 		readonly argv: readonly string[];
@@ -473,6 +502,8 @@ export function LocalCommandNote({
 	};
 	/** Read before it first runs, when the owner decides whether it does. */
 	before?: boolean;
+	/** Before it first runs: the secrets that came from a paste, by name, shown as they will be given. */
+	pasted?: { readonly [name: string]: string };
 }) {
 	const [command = "", ...args] = local.argv;
 	return (
@@ -514,6 +545,13 @@ export function LocalCommandNote({
 								</Badge>
 								{local.shown?.[name] !== undefined ? (
 									<code className="min-w-0 break-all font-code text-meta">{local.shown[name]}</code>
+								) : before && pasted[name] !== undefined ? (
+									<>
+										<code className="min-w-0 whitespace-pre-wrap break-all font-code text-meta" data-pasted-secret>
+											{pasted[name]}
+										</code>
+										<span className="text-meta text-ink-2">secret, as pasted: hidden once it runs</span>
+									</>
 								) : (
 									<span className="text-meta text-ink-2">secret, hidden</span>
 								)}
