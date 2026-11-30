@@ -72,6 +72,11 @@ export function openBrowsers(options: BrowsersOptions): Browsers {
 	const tabs = new Map<string, { readonly agent: string; readonly chat: number; readonly browser: Browser }>();
 	/** A page's own tools, unless the daemon's environment turns them off: read once, as the browser's flags are. */
 	const webmcp = webmcpEnabled();
+	options.log(
+		webmcp
+			? "browser: a page's own tools (WebMCP) are on"
+			: "browser: a page's own tools (WebMCP) are off (BANDA_WEBMCP)",
+	);
 	const holders = new Map<string, { readonly agent: string; readonly chat: number; readonly owner: boolean }>();
 	const processes = new Map<string, { cdp: Promise<Cdp>; users: number; started?: Cdp }>();
 	let closed = false;

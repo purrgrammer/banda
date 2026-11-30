@@ -107,9 +107,16 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 	const handleOf = (list: string, name: string) =>
 		new RegExp(`"handle": "(p[0-9a-z]+x\\d+t\\d+)",\\s*"name": "${name}"`).exec(list)?.[1] ?? "";
 
-	it("lists the page's tools, calls one, and holds what another writes until it is let go", async () => {
+	/** Whether this Chrome has WebMCP in its DevTools: a Chrome without it skips, rather than fails, these. */
+	let webmcp = true;
+	it("lists the page's tools, calls one, and holds what another writes until it is let go", async (ctx) => {
 		await browser.act(1, { type: "navigate", url: `${origin}/` });
-		const list = await browser.pageTools(1);
+		const list = await browser.pageTools(1).catch((error: Error) => {
+			if (!/no WebMCP/.test(error.message)) throw error;
+			webmcp = false;
+			return "";
+		});
+		if (!webmcp) return ctx.skip("this Chrome's DevTools have no WebMCP");
 		expect(list).toContain("This page offers 4 tools of its own");
 		const added = await browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks());
 		expect(added).toContain('{\\"sum\\":5}');
@@ -119,7 +126,8 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		expect(posted).toEqual(["from a tool"]);
 	});
 
-	it("refuses a handle whose registration was swapped, and every handle once the page moved on", async () => {
+	it("refuses a handle whose registration was swapped, and every handle once the page moved on", async (ctx) => {
+		if (!webmcp) return ctx.skip("this Chrome's DevTools have no WebMCP");
 		const list = await browser.pageTools(1);
 		// the page's own JavaScript swaps what runs under the name "swap" (here: run by another of its tools)
 		await browser.callPageTool(1, handleOf(list, "reswap"), {}, hooks());
