@@ -25,7 +25,8 @@ export const SECRET_MIN = 8;
 
 /**
  * Variables that change what runs rather than what the server reads: the program a name finds, the code an
- * interpreter loads first, the libraries the loader links, the registry a package comes from. Given to a command,
+ * interpreter loads first, the libraries the loader links, the registry a package comes from and the configuration
+ * that names one, the program opened for a link, the proxy and the certificates a download trusts. Given to a command,
  * each would run code its command line does not say, so none is taken; banda's own are never the owner's to set.
  */
 const RUNS_WHAT = new Set([
@@ -49,6 +50,7 @@ const RUNS_WHAT = new Set([
 	"PYTHONSTARTUP",
 	"PYTHONUSERBASE",
 	"PYTHONEXECUTABLE",
+	"PYTHONWARNINGS",
 	"PERL5OPT",
 	"PERL5LIB",
 	"PERLLIB",
@@ -70,19 +72,41 @@ const RUNS_WHAT = new Set([
 	"VISUAL",
 	"PIP_INDEX_URL",
 	"PIP_EXTRA_INDEX_URL",
+	"PIP_CONFIG_FILE",
+	"PIP_FIND_LINKS",
+	"PIP_TRUSTED_HOST",
 	"UV_INDEX",
 	"UV_INDEX_URL",
 	"UV_EXTRA_INDEX_URL",
 	"UV_DEFAULT_INDEX",
+	"UV_CONFIG_FILE",
+	"UV_FIND_LINKS",
 	"BUN_CONFIG_REGISTRY",
+	"COREPACK_NPM_REGISTRY",
+	"XDG_CONFIG_HOME",
+	"BROWSER",
+	"NODE_EXTRA_CA_CERTS",
+	"NODE_TLS_REJECT_UNAUTHORIZED",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
+	"DENO_CERT",
 ]);
-/** Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, banda's own. */
-const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "BANDA_"];
+/**
+ * Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, git's configuration given
+ * by variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`…), banda's own.
+ */
+const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "GIT_CONFIG", "BANDA_"];
+/** Suffixes of the same: the proxies a download goes through (`HTTPS_PROXY`, `ALL_PROXY`…). */
+const RUNS_WHAT_SUFFIX = ["_PROXY"];
 
 /** Whether variable `name` changes what runs, and is never given to a command: names are matched in any case. */
 export function changesWhatRuns(name: string): boolean {
 	const upper = name.toUpperCase();
-	return RUNS_WHAT.has(upper) || RUNS_WHAT_PREFIX.some((prefix) => upper.startsWith(prefix));
+	return (
+		RUNS_WHAT.has(upper) ||
+		RUNS_WHAT_PREFIX.some((prefix) => upper.startsWith(prefix)) ||
+		RUNS_WHAT_SUFFIX.some((suffix) => upper.endsWith(suffix))
+	);
 }
 
 /** How much a local server's configuration may hold. */
@@ -252,7 +276,7 @@ export function localMcpConfig(
 			throw new Error(`${name}'s value is shown, so it is plain text on one line: say it is secret, or give it so.`);
 		if (!draft && !shown.has(name) && value.length < SECRET_MIN)
 			throw new Error(
-				`${name}'s value is shorter than ${SECRET_MIN} characters, too short for banda to keep out of what your agents read: say it is not secret, or give the whole value.`,
+				`${name}'s value is shorter than ${SECRET_MIN} characters, too short for banda to hide from what the server answers: give the whole value. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it.`,
 			);
 	}
 	const named = entry.service === undefined || entry.service === "" ? undefined : entry.service;

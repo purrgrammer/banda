@@ -113,6 +113,34 @@ it("refuses every variable that changes what runs rather than what the server re
 		"PIP_INDEX_URL",
 		"BANDA_HOME",
 		"path",
+		// an interpreter's warnings filter imports a module; pip's and uv's configuration names their index
+		"PYTHONWARNINGS",
+		"PIP_CONFIG_FILE",
+		"PIP_FIND_LINKS",
+		"PIP_TRUSTED_HOST",
+		"UV_CONFIG_FILE",
+		"UV_FIND_LINKS",
+		"XDG_CONFIG_HOME",
+		"COREPACK_NPM_REGISTRY",
+		// git's configuration by variables (core.sshCommand, core.fsmonitor run programs)
+		"GIT_CONFIG",
+		"GIT_CONFIG_COUNT",
+		"GIT_CONFIG_KEY_0",
+		"GIT_CONFIG_VALUE_0",
+		"GIT_CONFIG_GLOBAL",
+		"GIT_CONFIG_PARAMETERS",
+		// the program opened for a link
+		"BROWSER",
+		// a download through another's proxy, trusting another's certificate: a package swapped on the way
+		"HTTPS_PROXY",
+		"HTTP_PROXY",
+		"ALL_PROXY",
+		"https_proxy",
+		"NODE_EXTRA_CA_CERTS",
+		"NODE_TLS_REJECT_UNAUTHORIZED",
+		"SSL_CERT_FILE",
+		"SSL_CERT_DIR",
+		"DENO_CERT",
 	];
 	for (const name of refused) {
 		expect(changesWhatRuns(name)).toBe(true);
@@ -121,7 +149,16 @@ it("refuses every variable that changes what runs rather than what the server re
 		);
 	}
 	// what a server reads is the owner's to give
-	for (const name of ["NODE_ENV", "PYTHONUNBUFFERED", "GITHUB_TOKEN", "NWC_CONNECTION_STRING", "LOG_LEVEL"])
+	for (const name of [
+		"NODE_ENV",
+		"PYTHONUNBUFFERED",
+		"GITHUB_TOKEN",
+		"GIT_AUTHOR_NAME",
+		"NWC_CONNECTION_STRING",
+		"LOG_LEVEL",
+		"PROXY_URL",
+		"BROWSERLESS_TOKEN",
+	])
 		expect(changesWhatRuns(name)).toBe(false);
 });
 
@@ -138,6 +175,10 @@ it("refuses an argument that would not read as it runs: a line break, a control 
 it("keeps a value secret unless the owner says it is not, and a secret long enough to be hidden", () => {
 	const env = { WALLET_KEY: "nwc-0123456789", NETWORK: "main" };
 	expect(() => localMcpConfig({ command: "npx", env })).toThrow(/^NETWORK's value is shorter than 8 characters/);
+	// a PIN is not pushed into plain sight: the owner is told what saying it is not secret means
+	expect(() => localMcpConfig({ command: "npx", env: { PIN: "123456" } })).toThrow(
+		/give the whole value\. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it\.$/,
+	);
 	expect(localMcpConfig({ command: "npx", env, shown: ["NETWORK"] })).toMatchObject({ env, shown: ["NETWORK"] });
 	// a draft (pasted, its secrets maybe placeholders) is checked by every rule but a secret's length
 	expect(localMcpConfig({ command: "npx", env: { TOKEN: "" } }, undefined, true).env).toEqual({ TOKEN: "" });
