@@ -359,7 +359,12 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** The local servers' live processes, one per connection run by its command. */
 	const local: LocalServers =
 		options.local ??
-		openLocalServers({ home, log: say, ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }) });
+		openLocalServers({
+			home,
+			log: say,
+			fault,
+			...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
+		});
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */

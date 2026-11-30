@@ -166,6 +166,8 @@ export type LocalServersOptions = {
 	readonly env?: NodeJS.ProcessEnv;
 	/** Each process started, for tests. */
 	readonly started?: (name: string, pid: number) => void;
+	/** Fault injection at its effect boundaries (test/fault/): `local:marked`, its marker recorded, before the spawn. */
+	readonly fault?: (point: string) => void;
 };
 
 export type LocalServers = ReturnType<typeof openLocalServers>;
@@ -221,6 +223,7 @@ export function openLocalServers(options: LocalServersOptions) {
 		// recorded before it is spawned: a daemon killed at any moment after leaves a marker the next start finds
 		const marker = `${name}-${randomUUID()}`;
 		record(home, name, { marker, groups: [] });
+		options.fault?.("local:marked");
 		const keep = (pid: number) => {
 			const groups = treeGroups(pid).filter((group) => group.id === pid);
 			if (groups.length > 0) record(home, name, { marker, groups });

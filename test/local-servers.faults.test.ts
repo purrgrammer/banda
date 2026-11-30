@@ -1,9 +1,10 @@
 /**
  * Servers run by their command under kills (principle 10): the owner adds one that ignores its stdin closing, so a
  * daemon killed outright leaves it running, with a kill at every commit and at each of the add's effect boundaries (its
- * environment kept, its process answering, its record stored, its tools listed). Whatever was killed and when, the next
- * start stops what the killed one left (no process of it outlives the last daemon's close), the connection ends added
- * and listed once, its environment kept exactly when its record is, and its secret is never in the store.
+ * environment kept, its process's marker recorded before the spawn, its process answering, its record stored, its
+ * tools listed). Whatever was killed and when, the next start stops what the killed one left (no process of it
+ * outlives the last daemon's close), the connection ends added and listed once, its environment kept exactly when its
+ * record is, and its secret is never in the store.
  *
  * And the home's format step for them (format 6 to 7, `src/core/format.ts`): a SIGKILL at each boundary of the runner on
  * a kept format-6 home, after which the home settles in the build's format and opens with its connections as stored.
@@ -66,7 +67,14 @@ describe("servers run by their command under faults", () => {
 	it("sweep: one kill at every commit and at each boundary of adding one", async () => {
 		const clean = await run([]);
 		await check(clean);
-		const points: FaultPoint[] = ["local:before", "local:kept", "local:started", "server:added", "connect:listed"];
+		const points: FaultPoint[] = [
+			"local:before",
+			"local:kept",
+			"local:marked",
+			"local:started",
+			"server:added",
+			"connect:listed",
+		];
 		const faults: Fault[] = points.map((point) => ({ point, hit: 1, kind: "kill" }));
 		for (let hit = 1; hit <= clean.commits + PAST; hit++)
 			faults.push({ point: "commit:before", hit, kind: "kill" }, { point: "commit:after", hit, kind: "kill" });
@@ -75,6 +83,8 @@ describe("servers run by their command under faults", () => {
 			faults.map((fault) => async () => {
 				const killed = await run([[fault]]);
 				try {
+					// each boundary of adding one is reached: the kill there happened
+					if (points.includes(fault.point)) expect(killed.kills).toBe(1);
 					await check(killed);
 				} catch (error) {
 					throw new Error(`killed at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
