@@ -27,9 +27,9 @@ afterEach(async () => {
 	harness = undefined;
 });
 
-/** A store and a box on a throwaway home, Curro in effect; the box's files written as given. */
-async function opened(files: { [path: string]: string } = {}) {
-	const home = await tempHome();
+/** A store and a box on a throwaway home (or `home`, as it is), Curro in effect; the box's files written as given. */
+async function opened(files: { [path: string]: string } = {}, home?: string) {
+	home ??= await tempHome();
 	const box = openBox(hostBox(home), () => {});
 	const store = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 	harness = store;
@@ -274,6 +274,39 @@ describe("which watch a request means", () => {
 			expect(looked[0]).toBeUndefined();
 			expect(looked[1]).toMatchObject({ sha: shaOf(PR) });
 			expect((await control(s.store, s.workspace, 5)).watchesRemoved).toEqual({ [old]: 2 });
+		});
+
+	for (const how of ["removed by the owner", "its removal allowed"] as const)
+		it(`is never a later file's once ${how} by a build before \`gone\`: the upgrade marks it removed`, async () => {
+			// a home of format 7 as such a build left it: the record of a watch once in effect (its `sha`), with no
+			// `gone` and nothing in effect at its path; allowing the box's removal also kept when
+			const home = await tempHome();
+			const old = "wbcdefghjkm";
+			const before = await openStore(home, { models: echoModels().models, registry: createRegistry() });
+			await before.commit(async (tx) => {
+				(await tx.doc(Watches)).watches[old] = {
+					path: "watches/tea.md",
+					agent: "curro",
+					since: 1,
+					sha: shaOf(PR),
+					paused: "owner",
+				};
+				if (how === "its removal allowed") (await tx.doc(Accepted)).removed = { "watches/tea.md": 2 };
+			}, context);
+			await before.close(context);
+			await writeFile(join(home, "format"), "7\n");
+			const upgraded = Date.now();
+			const s = await opened({ "watches/tea.md": PR }, home);
+			const [again] = await watches(s.store, s.workspace, context);
+			expect(again?.id).toMatch(MINTED_WATCH);
+			expect(again?.id).not.toBe(old);
+			expect(again?.agent).not.toBe("curro");
+			const { gone } = (await records(s.store))[old] ?? {};
+			if (how === "its removal allowed") expect(gone).toBe(2);
+			else expect(gone).toBeGreaterThanOrEqual(upgraded);
+			expect(await refusal(() => accept(s.store, s.workspace, reconcile, baseline, old, shaOf(PR), 4))).toMatch(
+				/^404 /,
+			);
 		});
 
 	it("says a watch a build before `gone` removed by its file's removal, while nothing is in effect there", async () => {

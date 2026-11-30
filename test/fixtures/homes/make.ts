@@ -2,7 +2,8 @@
  * Makes a home as this build leaves one, to be kept under `test/fixtures/homes/<name>/` for every later build to open
  * (`test/home-upgrade.test.ts` says when one is due): `node test/fixtures/homes/make.ts [name]`, the name by default
  * the version in package.json. A real daemon, on pi-ai's faux provider and the host box, takes two chats from the CLI;
- * then a permission, a device, two routines and two watches are stored through the build's own definitions. All of it is invented: the repository
+ * then a permission, a device, routines and watches (two of each in effect, two of each removed) are stored through the
+ * build's own definitions. All of it is invented: the repository
  * is public. A fixture is made once and never again: it refuses a name that exists.
  */
 import { execFile } from "node:child_process";
@@ -13,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { Accepted, LEAD, shaOf } from "../../../src/core/agents.ts";
+import { Accepted, LEAD, shaOf, unaccept } from "../../../src/core/agents.ts";
 import { Connected } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
@@ -36,6 +37,11 @@ export type Expected = {
 	readonly watches?: { readonly [id: string]: string };
 	/** The connections, a server run by its command among them: from format 7. */
 	readonly connected?: unknown;
+	/** When each routine and watch the owner removed was, by id: from format 8. */
+	readonly gone?: {
+		readonly routines: { readonly [id: string]: number };
+		readonly watches: { readonly [id: string]: number };
+	};
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
@@ -83,6 +89,10 @@ async function make(): Promise<void> {
 		let connected: unknown;
 		let routines: { [id: string]: string } = {};
 		let watches: { [id: string]: string } = {};
+		const gone: { routines: { [id: string]: number }; watches: { [id: string]: number } } = {
+			routines: {},
+			watches: {},
+		};
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -113,6 +123,16 @@ async function make(): Promise<void> {
 					(await tx.doc(Accepted)).files[path] = { sha: shaOf(watched), text: watched, at: 1_700_000_000_000 };
 					identifyWatch(following.watches, path);
 				}
+				// a routine and a watch of the lead's the owner removed with Remove, and one each whose removal in the box
+				// they allowed (that one's time kept by path too): each record once in effect, now marked removed
+				const removed = { since: 1_700_000_000_000, sha: shaOf(text), gone: 1_700_000_200_000 };
+				for (const name of ["tide-old", "tide-gone"]) {
+					const routine = routinePath({ agent: LEAD, name });
+					const watch = watchPath({ agent: LEAD, name });
+					Object.assign(kept.routines[identify(kept.routines, routine)] ?? {}, removed);
+					Object.assign(following.watches[identifyWatch(following.watches, watch)] ?? {}, removed);
+					if (name === "tide-gone") for (const path of [routine, watch]) await unaccept(tx, path, removed.gone);
+				}
 				// a server run by its command, whose environment's value was never kept: nothing of it runs when it opens
 				const connections = await tx.doc(Connected);
 				connections.versions = 1;
@@ -127,12 +147,14 @@ async function make(): Promise<void> {
 			}, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
-			routines = Object.fromEntries(
-				Object.entries((await store.snapshot(Routines, context))?.routines ?? {}).map(([id, { path }]) => [id, path]),
-			);
-			watches = Object.fromEntries(
-				Object.entries((await store.snapshot(Watches, context))?.watches ?? {}).map(([id, { path }]) => [id, path]),
-			);
+			const routineRecords = (await store.snapshot(Routines, context))?.routines ?? {};
+			const watchRecords = (await store.snapshot(Watches, context))?.watches ?? {};
+			routines = Object.fromEntries(Object.entries(routineRecords).map(([id, { path }]) => [id, path]));
+			watches = Object.fromEntries(Object.entries(watchRecords).map(([id, { path }]) => [id, path]));
+			for (const [id, record] of Object.entries(routineRecords))
+				if (record.gone !== undefined) gone.routines[id] = record.gone;
+			for (const [id, record] of Object.entries(watchRecords))
+				if (record.gone !== undefined) gone.watches[id] = record.gone;
 			connected = await store.snapshot(Connected, context);
 		} finally {
 			await store.close(context);
@@ -143,7 +165,7 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices, routines, watches, connected };
+		const expected: Expected = { said, permissions, devices, routines, watches, connected, gone };
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {
