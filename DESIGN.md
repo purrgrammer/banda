@@ -177,6 +177,11 @@ one that gives them one more thing to manage stays out.
   paged, the image zoomed, text and code readable, a sheet as a table, with Download and Open in the device's apps.
   Previews are drawn by the daemon from the bytes, never by code the box wrote; a file the daemon cannot preview
   shows its card.
+- **Long text folds, never cuts.** A preview of someone else's words (an email's body, a Slack message or quote, a
+  file's description, a harness's words) stands at a bounded height, fading out at its foot, with "Read more" to open
+  the rest in place and "Show less" to fold it again. Whether it folds is measured at the width it is read at, so a text
+  that fits has no button; a link the fold hides opens it when the keyboard reaches it. A message in the chat, the text
+  of an approval and a change to accept are never folded: what is said or approved is shown whole.
 - **The composer** is ai-elements' `prompt-input`: text, attachments (previewed as above), send. It stays the
   same while the agent works: what is sent shows in the chat at once, as any message, until the run takes it (see
   Queue), so writing never waits on the agent or stops it. Send is offered only once there is something to send, words
