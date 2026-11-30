@@ -357,7 +357,11 @@ describe("agent proposals", () => {
 				(tx) => tx.scanEntries({ conversationId: chat as ConversationId, order: "descending" }, 10),
 				context,
 			);
-			expect(entries.items.filter((entry) => entry.kind === PROPOSAL_ENTRY)).toHaveLength(1);
+			const cards = entries.items.filter((entry) => entry.kind === PROPOSAL_ENTRY);
+			expect(cards).toHaveLength(1);
+			// the card the app reads is the proposal alone: the task and the provider's call id stay in the store's record
+			expect(cards[0]!.data).not.toHaveProperty("task");
+			expect(cards[0]!.data).not.toHaveProperty("call");
 		} finally {
 			await harness.close(context);
 		}
