@@ -447,14 +447,15 @@ Settings, never as a screen of its own.
   that code as the owner would by running it in a terminal, so nothing runs until the owner has read all of it and
   said run it. They read it on the computer banda runs on, never from a paired device: what it runs has the access
   of that computer's owner. What they read is what runs: the program and each argument on a line of its own, none cut
-  short, none holding a line break, a control or an invisible character, the names of its variables and every value
-  they did not type themselves, a secret one from a pasted configuration included (whoever wrote it chose it), and
-  for a runner that fetches a package as it starts (`npx`, `uvx`), that it does. A variable that changes what runs
-  rather than what the server reads (the search path, the home, what an interpreter loads first, the libraries the
-  loader links, the registry a package comes from and the configuration that names one, the program opened for a
-  link, the proxy and the certificates a download trusts, banda's own) is never given: refused when it is added, and
-  left out when it is started whatever a file says. It gets none of the daemon's variables but
-  the few a command needs to be found and run, and its working folder is the owner's home, never one the box wrote.
+  short, none holding a line break, a control or an invisible character, the names of its variables, each once,
+  every value that is not secret and every secret one that came in a pasted configuration (whoever wrote it chose
+  it), and for a runner that fetches a package as it starts (`npx`, `uvx`), that it does; only a secret the owner
+  typed stays hidden. A variable that changes what runs rather than what the server reads (the search path, the
+  home, what an interpreter loads first, the libraries the loader links, the registry a package comes from and the
+  configuration that names one, the folders its tools and caches live in, the program opened for a link, the proxy
+  and the certificates a download trusts, banda's own) is never given: refused when it is added, and left out when
+  it is started whatever a file says. It gets none of the daemon's variables but the few a command needs to be found
+  and run, and its working folder is the owner's home, never one the box wrote.
   A value is a secret unless the owner says it is not: a secret is kept as credentials are
   (`auth/servers/<connection>/env.json`), never in the store, and is at least 8 characters, the one length every
   secret banda keeps is hidden at, exactly, from what a server answers, what its process says and every error, since

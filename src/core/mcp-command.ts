@@ -51,6 +51,7 @@ const RUNS_WHAT = new Set([
 	"PYTHONUSERBASE",
 	"PYTHONEXECUTABLE",
 	"PYTHONWARNINGS",
+	"PYTHONPYCACHEPREFIX",
 	"PERL5OPT",
 	"PERL5LIB",
 	"PERLLIB",
@@ -75,38 +76,47 @@ const RUNS_WHAT = new Set([
 	"PIP_CONFIG_FILE",
 	"PIP_FIND_LINKS",
 	"PIP_TRUSTED_HOST",
+	"PIP_CERT",
+	"REQUESTS_CA_BUNDLE",
 	"UV_INDEX",
 	"UV_INDEX_URL",
 	"UV_EXTRA_INDEX_URL",
 	"UV_DEFAULT_INDEX",
 	"UV_CONFIG_FILE",
 	"UV_FIND_LINKS",
+	"UV_PYTHON",
+	"UV_INSECURE_HOST",
+	"UV_CACHE_DIR",
 	"BUN_CONFIG_REGISTRY",
 	"COREPACK_NPM_REGISTRY",
 	"XDG_CONFIG_HOME",
+	"XDG_DATA_HOME",
+	"XDG_CACHE_HOME",
+	"GIT_DIR",
+	"GIT_TEMPLATE_DIR",
+	"DOCKER_HOST",
 	"BROWSER",
 	"NODE_EXTRA_CA_CERTS",
 	"NODE_TLS_REJECT_UNAUTHORIZED",
 	"SSL_CERT_FILE",
 	"SSL_CERT_DIR",
 	"DENO_CERT",
+	// the proxies a download goes through; a server's own (TELEGRAM_PROXY) reaches only its own traffic
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"ALL_PROXY",
+	"NO_PROXY",
 ]);
 /**
  * Prefixes of the same: the dynamic loader's (Linux, macOS), npm's and yarn's configuration, git's configuration given
  * by variables (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_0`…), banda's own.
  */
 const RUNS_WHAT_PREFIX = ["LD_", "DYLD_", "NPM_CONFIG_", "YARN_", "GIT_CONFIG", "BANDA_"];
-/** Suffixes of the same: the proxies a download goes through (`HTTPS_PROXY`, `ALL_PROXY`…). */
-const RUNS_WHAT_SUFFIX = ["_PROXY"];
 
 /** Whether variable `name` changes what runs, and is never given to a command: names are matched in any case. */
 export function changesWhatRuns(name: string): boolean {
 	const upper = name.toUpperCase();
-	return (
-		RUNS_WHAT.has(upper) ||
-		RUNS_WHAT_PREFIX.some((prefix) => upper.startsWith(prefix)) ||
-		RUNS_WHAT_SUFFIX.some((suffix) => upper.endsWith(suffix))
-	);
+	return RUNS_WHAT.has(upper) || RUNS_WHAT_PREFIX.some((prefix) => upper.startsWith(prefix));
 }
 
 /** How much a local server's configuration may hold. */
@@ -276,7 +286,7 @@ export function localMcpConfig(
 			throw new Error(`${name}'s value is shown, so it is plain text on one line: say it is secret, or give it so.`);
 		if (!draft && !shown.has(name) && value.length < SECRET_MIN)
 			throw new Error(
-				`${name}'s value is shorter than ${SECRET_MIN} characters, too short for banda to hide from what the server answers: give the whole value. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it.`,
+				`${name}'s value is shorter than ${SECRET_MIN} characters, and a value that short cannot be a secret: banda could not hide it from what the server answers. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it.`,
 			);
 	}
 	const named = entry.service === undefined || entry.service === "" ? undefined : entry.service;

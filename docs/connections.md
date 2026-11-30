@@ -95,7 +95,10 @@ in a throwaway home, at desktop and phone width.
   notifications, resources or prompts
 - [ ] A server run by its command: no edit of its command or environment (remove it and add it again); no Windows
   process supervision; no backoff when it keeps failing to start, and no bound on its calls in flight; a secret is
-  hidden by exact match, so one the server prints encoded, cut or in part is not; owner acceptance with
+  hidden by exact match, so one the server prints encoded, cut or in part is not; the proxy and the certificates a
+  download trusts are neither given nor inherited (`HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`…), so
+  behind a corporate proxy or TLS inspection `npx` and `uvx` cannot fetch their package (a way out: inherit those
+  from the daemon's own environment, never from a paste); owner acceptance with
   `npx -y @getalby/mcp` and a real wallet's connection string at desktop and phone width
 - [ ] A server's notes reach the model as first listed; a disconnect forgets the listing
 - [ ] Reads by argument are exact values only; a prefix waits for a spike of how a real server routes it

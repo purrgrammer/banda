@@ -136,6 +136,19 @@ it("refuses every variable that changes what runs rather than what the server re
 		"HTTP_PROXY",
 		"ALL_PROXY",
 		"https_proxy",
+		"NO_PROXY",
+		"no_proxy",
+		"UV_PYTHON",
+		"UV_INSECURE_HOST",
+		"UV_CACHE_DIR",
+		"PIP_CERT",
+		"REQUESTS_CA_BUNDLE",
+		"XDG_DATA_HOME",
+		"XDG_CACHE_HOME",
+		"GIT_DIR",
+		"GIT_TEMPLATE_DIR",
+		"DOCKER_HOST",
+		"PYTHONPYCACHEPREFIX",
 		"NODE_EXTRA_CA_CERTS",
 		"NODE_TLS_REJECT_UNAUTHORIZED",
 		"SSL_CERT_FILE",
@@ -157,6 +170,9 @@ it("refuses every variable that changes what runs rather than what the server re
 		"NWC_CONNECTION_STRING",
 		"LOG_LEVEL",
 		"PROXY_URL",
+		"TELEGRAM_PROXY",
+		"OPENAI_PROXY",
+		"PYTHONIOENCODING",
 		"BROWSERLESS_TOKEN",
 	])
 		expect(changesWhatRuns(name)).toBe(false);
@@ -177,7 +193,7 @@ it("keeps a value secret unless the owner says it is not, and a secret long enou
 	expect(() => localMcpConfig({ command: "npx", env })).toThrow(/^NETWORK's value is shorter than 8 characters/);
 	// a PIN is not pushed into plain sight: the owner is told what saying it is not secret means
 	expect(() => localMcpConfig({ command: "npx", env: { PIN: "123456" } })).toThrow(
-		/give the whole value\. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it\.$/,
+		/a value that short cannot be a secret: banda could not hide it from what the server answers\. Say it is not secret only if it is not: then it is kept in plain sight, and your agents can read it\.$/,
 	);
 	expect(localMcpConfig({ command: "npx", env, shown: ["NETWORK"] })).toMatchObject({ env, shown: ["NETWORK"] });
 	// a draft (pasted, its secrets maybe placeholders) is checked by every rule but a secret's length

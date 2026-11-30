@@ -70,6 +70,8 @@ describe("servers run by their command under faults", () => {
 		const points: FaultPoint[] = [
 			"local:before",
 			"local:kept",
+			// between the marker recorded and the spawn: that the marker comes first, test/mcp-local.test.ts says
+			// ("records its marker before it is spawned"); here a kill at that moment leaves nothing behind
 			"local:marked",
 			"local:started",
 			"server:added",

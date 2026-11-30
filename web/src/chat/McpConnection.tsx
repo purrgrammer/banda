@@ -122,6 +122,9 @@ export function McpServerForm({
 		const given = env.filter((each) => each.name.trim() !== "" || each.value !== "");
 		const named = given.find((each) => each.name.trim() === "");
 		if (named !== undefined) return "Give each value its variable's name.";
+		// one value to a name: the review shows each row, so two of one name would show one that does not run
+		const twice = given.find((each, n) => given.findIndex((other) => other.name.trim() === each.name.trim()) !== n);
+		if (twice !== undefined) return `${twice.name.trim()} is given twice: keep one value for it, and remove the other.`;
 		return {
 			command,
 			args,

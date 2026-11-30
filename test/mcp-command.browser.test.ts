@@ -117,6 +117,16 @@ for (const width of [390, 1440])
 					await page.until(`document.querySelector('[role="alert"]')?.textContent.includes('changes what runs')`);
 					await fill(page, "Variable 1", "TOKEN");
 					await fill(page, "Value 1", SECRET);
+					// a name given twice is refused: the review would show one value and another would run
+					await click(page, button("Add variable"));
+					await fill(page, "Variable 3", "REGION_KEY");
+					await fill(page, "Value 3", "typed-over-the-pasted-one");
+					await click(page, button("Review"));
+					await page.until(
+						`document.querySelector('[role="alert"]')?.textContent.includes('REGION_KEY is given twice')`,
+					);
+					expect(await page.run(`Boolean(document.querySelector('[data-local-review]'))`)).toBe(false);
+					await click(page, `document.querySelector('[aria-label="Remove variable 3"]')`);
 					await click(page, button("Review"));
 					// all of what runs, before it runs: one word to a line, none cut short
 					await page.until(`document.querySelector('[data-local-review]')`);
