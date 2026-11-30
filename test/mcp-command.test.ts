@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import {
 	commandLineOf,
+	expandArgs,
 	localMcpConfig,
 	pastedServer,
 	serviceOfCommand,
@@ -47,4 +48,36 @@ it("finds the one server a pasted configuration names, and checks its command", 
 	expect(() => pastedServer({ mcpServers: { a: alby, b: alby } })).toThrow(/one server at a time/);
 	expect(localMcpConfig(alby, "alby")).toEqual({ ...alby, service: "Alby" });
 	expect(() => localMcpConfig({ ...alby, env: { "bad-name": "x" } })).toThrow(/not a variable's name/);
+});
+
+it("refuses an argument that holds a secret, and takes it named from the environment as ${NAME}", () => {
+	const refused = (args: string[]) => () => localMcpConfig({ command: "npx", args });
+	expect(refused(["-y", "server-postgres", "postgresql://me:hunter2-long@db/app"])).toThrow(/Argument 3 holds/);
+	expect(refused(["--api-key", "sk-0123456789"])).toThrow(/Argument 2 holds/);
+	expect(refused(["--token=abc"])).toThrow(/Argument 1 holds/);
+	expect(refused(["mcp-remote", "https://x.example/mcp", "--header", "Authorization:Bearer 0123456789ab"])).toThrow(
+		/Argument 4 holds/,
+	);
+	const named = localMcpConfig({
+		command: "npx",
+		args: ["-y", "server-postgres", "postgresql://me@db/app", "--api-key", "${API_KEY}", "--token-file", "/k"],
+		env: { API_KEY: "sk-0123456789" },
+	});
+	expect(named.args).toContain("${API_KEY}");
+	expect(expandArgs(named.args, named.env)).toContain("sk-0123456789");
+	expect(expandArgs(["${MISSING}"], {})).toEqual(["${MISSING}"]);
+});
+
+it("reads past what other clients keep beside a server, granting nothing by it", () => {
+	const config = localMcpConfig(
+		{ command: "npx", args: ["-y", "@getalby/mcp"], disabled: false, autoApprove: ["pay_invoice"], timeout: 60 },
+		"alby",
+	);
+	expect(config).toEqual({ command: "npx", args: ["-y", "@getalby/mcp"], env: {}, service: "Alby" });
+});
+
+it("refuses arguments too long to keep in the connections' record", () => {
+	expect(() => localMcpConfig({ command: "npx", args: Array.from({ length: 10 }, () => "x".repeat(1000)) })).toThrow(
+		/at most 8000 characters/,
+	);
 });

@@ -1471,13 +1471,7 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function reconcile(ctx: Context = context): Promise<void> {
 		await prunePending(home, now());
 		// an environment kept for a server no record names: an add killed before its commit, or a removal after it
-		for (const name of await serversWithEnv(home)) {
-			const named = await harness.commit(async (tx) => {
-				const server = (await tx.doc(Connected)).servers[name];
-				return server !== undefined && "local" in server;
-			}, ctx);
-			if (!named) await forgetServerEnv(home, name);
-		}
+		for (const name of await serversWithEnv(home)) await forgetLocal(name, ctx);
 		for (const [name, accounts] of Object.entries(await credentialed(home)))
 			await withCredentials(home, name, async (locked) => {
 				for (const account of accounts) {
@@ -1834,8 +1828,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			await locked.forget();
 		});
 		// a local server's process and the values of its environment go with its record
-		await local.stop(name);
-		await forgetServerEnv(home, name);
+		await forgetLocal(name, ctx);
 		stopDevice(name);
 		finished.delete(name);
 		problems.delete(name);
@@ -2611,6 +2604,23 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	// Setting up a server is serialized, so concurrent retries of the same address find one connection.
 	let addingServer: Promise<unknown> = Promise.resolve();
+
+	/**
+	 * Local server `name`'s process and the values of its environment, gone unless a record names it: in turn with the
+	 * adds, so an add of the same name between keeping its environment and its commit (the owner removing a server and
+	 * adding it again, or a start while one is added) never loses what it kept or the process it started.
+	 */
+	function forgetLocal(name: string, ctx: Context): Promise<void> {
+		return serialized(async () => {
+			const named = await harness.commit(async (tx) => {
+				const server = (await tx.doc(Connected)).servers[name];
+				return server !== undefined && "local" in server;
+			}, ctx);
+			if (named) return;
+			await local.stop(name);
+			await forgetServerEnv(home, name);
+		});
+	}
 	function serialized<T>(work: () => Promise<T>): Promise<T> {
 		const operation = addingServer.then(work);
 		addingServer = operation.catch(() => {});

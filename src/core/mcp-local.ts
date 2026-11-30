@@ -18,6 +18,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { type LocalCommand, scrub, serverEnvOf } from "./connections.ts";
+import { expandArgs } from "./mcp-command.ts";
 import { killGroups, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** What a local server's answer may weigh: as much as a remote one's (`mcp-remote.ts`). */
@@ -201,7 +202,8 @@ export function openLocalServers(options: LocalServersOptions) {
 			},
 			{
 				command: local.command,
-				args: local.args,
+				// a secret an argument needs is written as ${NAME} and comes from the environment kept for it
+				args: expandArgs(local.args, own),
 				// the owner's home, as a terminal opens in: never a folder anything in the box wrote
 				cwd: homedir(),
 				env: localEnv(own, options.env),
@@ -320,6 +322,8 @@ export function openLocalServers(options: LocalServersOptions) {
 	/** The daemon stops: every server closed, as its transport closes one (stdin, then SIGTERM, then SIGKILL). */
 	const close = async (): Promise<void> => {
 		closing = true;
+		// a start under way joins `live` once it settles: wait for it, or its process outlives the daemon's close
+		await Promise.allSettled(starting.values());
 		await Promise.all([...live.entries()].map(([name, entry]) => stopEntry(name, entry)));
 	};
 

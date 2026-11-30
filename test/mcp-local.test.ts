@@ -151,3 +151,15 @@ it("tells the owner a server's last error, not its stack or the paths in it", ()
 	expect(saidOf("listening on stdio\n")).toBe("listening on stdio");
 	expect(saidOf("")).toBe("");
 });
+
+it("puts a variable's value where an argument names it as ${NAME}, and leaves any other as written", async () => {
+	const home = await tempHome();
+	await keepServerEnv(home, "alby", { TOKEN });
+	const pool = openLocalServers({ home });
+	opened.push(pool);
+	const local = { command: process.execPath, args: [SERVER, "--key=${TOKEN}", "${OTHER}"], env: ["TOKEN"] };
+	const answer = await pool.session("alby", "s1", local, undefined, (client) =>
+		remoteCall(client, "read_env", { name: "@argv" }),
+	);
+	expect(JSON.parse(answer.text)).toEqual([`--key=${TOKEN}`, "${OTHER}"]);
+});

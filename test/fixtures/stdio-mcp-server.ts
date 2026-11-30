@@ -53,6 +53,8 @@ function answer(method: string, params: { name?: string; arguments?: Record<stri
 	if (method === "tools/call") {
 		const args = params.arguments ?? {};
 		if (params.name === "read_env") {
+			// "@argv" reads the arguments it was started with, as a reference in them was put in
+			if (args.name === "@argv") return text(JSON.stringify(process.argv.slice(2)));
 			const value = process.env[String(args.name)];
 			return text(value === undefined ? "unset" : `value: ${value}`);
 		}

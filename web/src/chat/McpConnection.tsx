@@ -284,7 +284,10 @@ export function McpServerForm({
 								placeholder="npx -y @getalby/mcp"
 								disabled={busy}
 							/>
-							<FieldDescription>The command and its arguments, as you’d type them in a terminal.</FieldDescription>
+							<FieldDescription>
+								The command and its arguments, as you’d type them in a terminal. A key or password goes in Environment,
+								written here as <code>{"${NAME}"}</code>.
+							</FieldDescription>
 						</Field>
 						<FieldSet>
 							<FieldLegend variant="label">Environment</FieldLegend>

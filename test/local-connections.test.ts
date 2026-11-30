@@ -173,6 +173,24 @@ describe("a server run by its command", () => {
 		expect(JSON.stringify(s.model.requests.at(-1)?.messages)).toContain(String(second));
 	});
 
+	it("keeps the environment an add kept before its commit when the start's pass for files no record names runs", async () => {
+		const s = await open();
+		const notes = join(s.home, "notes.txt");
+		const adding = s.capabilities.addMcp(alby(notes));
+		// the add kept its environment and is starting its server: no record names it yet
+		await until(() => existsSync(join(s.home, "auth", "servers", "alby", "env.json")));
+		await s.capabilities.reconcile();
+		const name = await adding;
+		expect(existsSync(join(s.home, "auth", "servers", name, "env.json"))).toBe(true);
+		await s.capabilities.switchAccount("sancho", name, undefined, true);
+		await allowReads(s, name, ["read_env"]);
+		s.model.plan([{ tool: `${name}__read_env`, args: { name: "NOTES" } }]);
+		const ran = await s.say("read it");
+		await s.done(ran.turn);
+		// the server read the value it was started with; what the model reads of it is hidden as a credential's
+		expect(JSON.stringify(s.model.requests.at(-1)?.messages)).toContain("value: [a credential, hidden]");
+	});
+
 	it("forgets at start an environment no record names, as an add killed before its commit leaves", async () => {
 		const s = await open();
 		const { keepServerEnv } = await import("../src/core/connections.ts");

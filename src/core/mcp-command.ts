@@ -14,7 +14,49 @@ export type LocalMcpConfig = {
 };
 
 /** How much a local server's configuration may hold. */
-export const LOCAL_LIMITS = { command: 1000, args: 100, arg: 4000, env: 50, name: 128, value: 16_384 } as const;
+export const LOCAL_LIMITS = {
+	command: 1000,
+	args: 100,
+	arg: 4000,
+	/** All the arguments together: they are stored in the connections' doc, written at every commit. */
+	argsBytes: 8000,
+	env: 50,
+	name: 128,
+	value: 16_384,
+} as const;
+
+/** A flag whose next argument is a secret: `--api-key`, `--token`, `-password`. */
+const SECRET_FLAG = /^--?[\w-]*(?:api[-_]?key|token|secret|password|passwd)$/i;
+/** An argument that holds a secret itself: `--api-key=…`, a URL with a password, an Authorization value. */
+const SECRET_ARG = [
+	/^--?[\w-]*(?:api[-_]?key|token|secret|password|passwd)=(?!\$\{)./i,
+	/^[a-z][a-z0-9+.-]*:\/\/[^/@\s:]*:[^/@\s$]+@/i,
+	/\b(?:Bearer|Basic)\s+(?!\$\{)\S{8,}/,
+];
+
+/** `${NAME}` in an argument: the value of the server's variable NAME, put in when it starts. */
+const REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
+
+/** `args` with each `${NAME}` that names one of `env`'s variables replaced by its value; any other kept as written. */
+export function expandArgs(args: readonly string[], env: { readonly [name: string]: string }): string[] {
+	return args.map((arg) =>
+		arg.replace(REFERENCE, (whole, name: string) => (Object.hasOwn(env, name) ? (env[name] as string) : whole)),
+	);
+}
+
+/**
+ * The first argument that holds a secret, by its number (1 is the first), or undefined. A command's arguments are kept
+ * in the store and shown on its connection, so a password, key or token belongs in its environment instead, whose
+ * values are kept as credentials; most servers read one, and a database URL's password has its own (`PGPASSWORD`).
+ */
+export function secretArgument(args: readonly string[]): number | undefined {
+	for (const [n, arg] of args.entries()) {
+		if (SECRET_ARG.some((pattern) => pattern.test(arg))) return n + 1;
+		const next = args[n + 1];
+		if (SECRET_FLAG.test(arg) && next !== undefined && !next.startsWith("${")) return n + 2;
+	}
+	return undefined;
+}
 
 /** An environment variable's name, as a shell takes one. */
 export const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -66,11 +108,16 @@ function oneOf(servers: unknown): { readonly entry: { readonly [key: string]: un
 
 /** The keys a local server's entry may have: `type: "stdio"` is said by some clients, and means this. */
 const LOCAL_KEYS = new Set(["command", "args", "env", "service", "type"]);
+/**
+ * Keys other clients keep beside a server (Cline's and Roo's `disabled` and `autoApprove`, a `timeout`), read past (a `cwd` is refused: it would change where the server runs):
+ * nothing a pasted configuration says switches a server on for an agent or lets a tool run without asking.
+ */
+const IGNORED_KEYS = new Set(["disabled", "autoApprove", "alwaysAllow", "timeout", "description"]);
 
 /** A local server's entry, checked: what the daemon runs and the environment it gives it. `key` names it by default. */
 export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?: string): LocalMcpConfig {
 	if (Object.hasOwn(entry, "url")) throw new Error("Give a server's address or its command, not both.");
-	const extra = Object.keys(entry).filter((each) => !LOCAL_KEYS.has(each));
+	const extra = Object.keys(entry).filter((each) => !LOCAL_KEYS.has(each) && !IGNORED_KEYS.has(each));
 	if (extra.length > 0)
 		throw new Error(
 			`A server's command takes command, args and env; ${extra.map((each) => `"${each}"`).join(", ")} is not one.`,
@@ -88,6 +135,13 @@ export function localMcpConfig(entry: { readonly [key: string]: unknown }, key?:
 	)
 		throw new Error(`Give the arguments as a list of at most ${LOCAL_LIMITS.args} words.`);
 	const args = given as string[];
+	if (new TextEncoder().encode(args.join("\0")).length > LOCAL_LIMITS.argsBytes)
+		throw new Error(`Give arguments of at most ${LOCAL_LIMITS.argsBytes} characters in all.`);
+	const secret = secretArgument(args);
+	if (secret !== undefined)
+		throw new Error(
+			`Argument ${secret} holds a password, key or token. Put it in an environment variable and write \${ITS_NAME} in its place: banda keeps variables as credentials and never shows them.`,
+		);
 	const env = entry.env ?? {};
 	if (!isObject(env)) throw new Error("Give the environment as names, each with its value.");
 	const names = Object.keys(env);
