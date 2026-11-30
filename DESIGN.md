@@ -1105,6 +1105,10 @@ valid stamp.
   the agent hands over the page, and a session signed in to lives in the browser's profile, a credential the owner
   chose to hand over for that site, listed in Settings with a way to sign it out. A bot check is not handed over: a
   site that checks for bots does not serve the agent's browser, whoever clicks, so the agent goes elsewhere or says so.
+- **It says what it is.** Its user agent is Chromium's own for desktop Linux, unmarked as headless so it agrees with the
+  client hints Chromium sends, and ends in `banda/<version>`, naming the agent. It never passes for a person's
+  browser: nothing else it is (its webdriver flag, its graphics, its screen, its TLS through the proxy) is disguised, so
+  a site that checks for bots still can tell, and a bot check is still not handed over.
 
 ## The workspace
 The workspace is the band's folder, in the box: `agents/`, `routines/`, `watches/`, `skills/`, `memory/`, and the files
