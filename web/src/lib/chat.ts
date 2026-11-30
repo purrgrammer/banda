@@ -873,3 +873,24 @@ const CORE_KINDS: ReadonlySet<string> = new Set<CoreSegment["kind"]>([
 
 /** Whether a segment is one of the daemon's kinds, not an area's. */
 export const isCore = (segment: Segment): segment is CoreSegment => CORE_KINDS.has(segment.kind);
+
+/** A chat's file as a change's draft names it: the daemon resolved it by sha before asking. */
+export type HeldFile = {
+	readonly sha: string;
+	readonly name: string;
+	readonly mimeType: string;
+	readonly size: number;
+};
+
+export function isHeldFile(value: unknown): value is HeldFile {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+	const file = value as Record<string, unknown>;
+	return (
+		typeof file.sha === "string" &&
+		/^[a-f0-9]{64}$/.test(file.sha) &&
+		typeof file.name === "string" &&
+		typeof file.mimeType === "string" &&
+		typeof file.size === "number" &&
+		Object.keys(file).length === 4
+	);
+}
