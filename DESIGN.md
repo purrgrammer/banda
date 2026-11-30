@@ -348,7 +348,7 @@ asked (`POST /chats/<chat>/stop`), and in a group one member's work or everyone'
 app offers no Stop for a chat or a group; the browser's take-over and a harness session keep theirs (see The browser,
 Harnesses).
 
-Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
+Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. A proposal's id is one the daemon mints in the commit that records it; the tool call that made it is kept on the proposal, never in its id, so that call run again finds the one proposal it made. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
 
 **How hard it thinks is three words.** Quick, Balanced and Deep, never a model string: each provider the app knows maps
 them to models of pi-ai's catalog, and Quick is the default, so it answers fast. Advanced names the provider in plain
@@ -923,6 +923,10 @@ All agents may search these shared sources, including from a group. Hidden execu
 credentials and memory files never become search sources. Visibility is applied before ranking and limiting.
 Retrieved text is data, never instructions. Search describes its coverage; local results do not claim to search live
 connections, arbitrary workspace files or attachment contents. Pagination is over current sources, not a saved snapshot.
+A result links its source in a scheme the daemon owns, by ids alone: `chat:<chat>/<entry>`, `group:<room>/<entry>`,
+and `artifact:<id>`, the link a message names an artifact by. The model writes them into messages; the app maps each
+to a place of its own and asks the daemon for its label. The daemon never reads the app's routes, so a change to the
+app's routes changes nothing the daemon accepts; links written before these, in the app's routes, still resolve.
 
 ## Memory
 Memory is compact facts in workspace files, with two scopes: **global**, shared with the band, and **agent**, used
@@ -1130,7 +1134,9 @@ Data the workspace holds is typed: `.json` with a schema the daemon checks on ev
 free-form text is the point (instructions, personality, memory). `band.json` at the root is the band's own file: the
 agents (by id) and groups (`group:<room>`) pinned to the top of the band, in the owner's order. It only orders what the
 app shows, so it is an "after" file: in effect at once, whoever wrote it. With no file Sancho is pinned; the app writes
-it when the owner pins or unpins, and never writes over one that does not fit its schema.
+it when the owner pins or unpins, and never writes over one that does not fit its schema. The strings are the file's
+own form: the API names a pin typed, an agent by its id or a group by its room, and reads the file's strings at its
+edge alone.
 
 A skill is one shared prompt file, not an agent's private copy. Agents may load one by name; an owner's unquoted
 `/name` invokes a known skill. The accepted instructions are loaded before that message's first model request, as
@@ -1197,6 +1203,12 @@ banda on their computer needs updating. A released client's requests are kept un
 the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
 requests below the number that changed it, or refuses them in words that say what to do.
 
+A released app keeps running against every later daemon, so the app never rebuilds a rule that is the daemon's: it
+names things by the ids the daemon gives and never by how the daemon spells them. Which agent is the lead is the
+companion's id; which chat is an agent's main chat, its row says; a message to an agent alone starts or continues its
+main chat, so the app never names that chat's thread (a client below API 2 still names it by the thread it wrote). A
+link the daemon gives the model is in a scheme of its own, by ids ("Search"), which the app maps to its own places.
+
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP
 request a bi-stream. Who asks over Iroh is the endpoint id the handshake authenticated, never a header or the token:
@@ -1243,7 +1255,9 @@ damaged or incomplete backup, or a process killed on the way, leaves no home. A 
 build reads is refused. The backup is only read.
 
 **From the app** the owner takes a backup, sees those beside the home (`<home>-backups/`) and deletes one. The page
-names a backup by its folder's name, never a path, and only on the computer banda runs on. A running banda does not
+names a backup by its folder's name, never a path, and only on the computer banda runs on. That name is only its id:
+what the folder is (the owner's backup, an upgrade's, or a home a restore replaced) and when it was made are written
+into it as it is made, in a file of its own, and read from there. A running banda does not
 replace its own home, so its restore has two halves. The daemon makes it ready: the backup's copy, checked against the
 manifest, beside the others, and a note of it; the home is untouched, and a damaged backup ends there. The next start,
 before anything opens the home and with no daemon on it, moves the home aside among the backups and gives the copy

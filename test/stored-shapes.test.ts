@@ -16,6 +16,7 @@ import { HOME_FORMAT } from "../src/core/format.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -116,6 +117,36 @@ it("reopens the exact pending owner publication and accepted bytes without a mig
 			state: { kind: "pending" },
 		});
 		expect((await after.snapshot(Accepted, context))?.files[agentPath(LEAD)]).toEqual(file);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens proposals as stored, each naming its tool call, and one from before ids were minted without", async () => {
+	const home = await tempHome();
+	const before = await open(home);
+	const group = { chat: 3, from: "sancho", kind: "group", name: "Research", members: ["sancho", "reader"] };
+	const proposals = {
+		// this build's: a minted id, and the tool call that made it (`task`, `call`), added to the record (Proposals 1)
+		pab3cd5ef7g: {
+			...group,
+			id: "pab3cd5ef7g",
+			memberNames: ["Sancho", "Reader"],
+			at: 2,
+			state: "pending",
+			task: 7,
+			call: "toolu_01Ab",
+		},
+		// an earlier build's: its id is the call's, and its record names none
+		"8:toolu_02Cd": { ...group, id: "8:toolu_02Cd", memberNames: ["Sancho", "Reader"], at: 1, state: "pending" },
+	};
+	await before.commit(async (tx) => {
+		(await tx.doc(Proposals)).proposals = JSON.parse(JSON.stringify(proposals));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Proposals, context))?.proposals).toEqual(proposals);
 	} finally {
 		await after.close(context);
 	}

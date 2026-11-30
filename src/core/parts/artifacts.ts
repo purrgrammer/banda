@@ -11,8 +11,9 @@
  */
 import { Type } from "@earendil-works/pi-ai";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import { ARTIFACT_ID, ARTIFACT_SCHEME, type Artifact, Artifacts, quoted } from "../artifacts.ts";
+import { ARTIFACT_ID, type Artifact, Artifacts, quoted } from "../artifacts.ts";
 import { callsOfRun } from "../runs.ts";
+import { ARTIFACT_SCHEME } from "../source-link.ts";
 import type { MessagePart } from "./part.ts";
 
 /** At most this many cards in one message. */

@@ -7,7 +7,7 @@ import { Artifacts } from "./artifacts.ts";
 import type { BlobStore } from "./blobs.ts";
 import { type defineGroups, Groups } from "./groups.ts";
 import type { ArtifactText, Hit, Search } from "./search.ts";
-import { sourceLink } from "./source-link.ts";
+import { sourceHref, sourceLink } from "./source-link.ts";
 import { Routes } from "./turn.ts";
 
 export const SEARCH_KINDS = ["message", "group", "artifact"] as const;
@@ -131,18 +131,12 @@ export function searchService({
 				: hit.kind === "group"
 					? (state.rooms.find((room) => room.room === hit.room)?.name ?? "Group")
 					: `Chat with ${agent}`;
-		const href =
-			hit.kind === "artifact"
-				? `#/artifact/${hit.id}`
-				: hit.kind === "group"
-					? `#/g/${hit.room}?at=${hit.entry}`
-					: `#/a/${agent}?at=${hit.entry}`;
 		return {
 			kind: hit.kind,
 			title: title.slice(0, 200),
 			excerpt: hit.text,
 			source,
-			href,
+			href: sourceHref(source),
 			...(hit.kind === "artifact"
 				? {}
 				: {
@@ -161,10 +155,13 @@ export function searchService({
 				if (target.kind === "artifact") {
 					label = state.texts.find((item) => item.id === target.id)?.title;
 				} else {
+					// a link written before ids named a chat by the agent it runs
 					const id =
 						target.kind === "group"
 							? target.room
-							: state.audience.chats.find((chat) => state.routes[chat]?.agent === target.agent);
+							: "chat" in target
+								? target.chat
+								: state.audience.chats.find((chat) => state.routes[chat]?.agent === target.agent);
 					if (id === undefined || !(target.kind === "group" ? state.audience.rooms : state.audience.chats).includes(id))
 						return undefined;
 					if (target.entry !== undefined) {
@@ -172,7 +169,9 @@ export function searchService({
 					} else if (target.kind === "group") {
 						label = state.rooms.find((room) => room.room === id)?.name;
 					} else {
-						label = (await harness().commit((tx) => acceptedAgent(tx, target.agent), ctx))?.name ?? target.agent;
+						const agent = "agent" in target ? target.agent : state.routes[id]?.agent;
+						if (agent === undefined) return undefined;
+						label = (await harness().commit((tx) => acceptedAgent(tx, agent), ctx))?.name ?? agent;
 					}
 				}
 				if (!label?.trim()) return undefined;

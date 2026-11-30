@@ -49,9 +49,14 @@ import type { RoutineRun, RoutineState } from "./api/routines.ts";
  * answers it in `GET /api/status`; a request without it is a v0.1.0 app's, API 0. It moves when a request comes to mean
  * something else for a client that speaks the number before: the daemon then keeps the old meaning for requests below
  * the new number, or refuses them in words that say what to do. Anything additive (a route, a field, an event) never
- * moves it.
+ * moves it. What each number moved:
+ * - 1: a routine's and a watch's actions name it by the id the store minted, in the path (`RoutineView.id`, `WatchView`).
+ * - 2: an agent's main chat is the daemon's to name, so `POST /api/messages` with `agent` alone starts or continues it
+ *   (below 2 that names no chat, and the thread the app wrote, `main` or `agent:<id>`, still names it); and a band pin
+ *   is typed, `{ agent }` or `{ room }` (`Pin`), in `GET /api/band`, `POST /api/band`, the shell's `band` event and
+ *   `POST /api/band/pin`'s body and answer (below 2 each is the string it was, `BandViewBelow2`).
  */
-export const API = 1;
+export const API = 2;
 
 /** `GET /api/status`: what each chat is doing, and the API the daemon speaks; a daemon older than `API` 1 says none. */
 export type StatusView = Status & { readonly api?: number };
@@ -339,6 +344,8 @@ export type ChatRow = {
 	readonly origin: Origin;
 	/** The agent it runs. */
 	readonly agent: string;
+	/** It is its agent's main chat, the one the app shows: the daemon says which, never the app from its origin. */
+	readonly main?: true;
 	/** The first message, as the chat's name. */
 	readonly title: string;
 	/** When it last heard or said something (epoch ms), for the list's relative time; absent before anything was said. */
@@ -465,19 +472,21 @@ export type Queued = {
 /** An open ask as the app shows it: an approval with what it would run, in words ("Allow running a command?"). */
 export type ShownWait = OpenWait & { readonly label?: string };
 
-/** `POST /api/messages`: a web message; `id` is the browser's, so a retried post starts nothing new. */
-/** `POST /api/messages`: to a new thread (starting a chat), or to a chat by its id. */
 /** A file already uploaded (`POST /api/blobs`), by its blob, and the name it goes by. */
 export type PostedFile = { readonly sha: string; readonly name: string };
 
-export type PostMessage = {
-	readonly id: string;
-	readonly text: string;
-	readonly files?: readonly PostedFile[];
-} /** A new thread runs `agent`, else the lead. */ & (
-	| { readonly thread: string; readonly agent?: string }
-	| { readonly chat: number }
-);
+/** A web message; `id` is the browser's, so a retried post starts nothing new. */
+type Words = { readonly id: string; readonly text: string; readonly files?: readonly PostedFile[] };
+
+/**
+ * `POST /api/messages`: to an agent's main chat by the agent alone, which its first message starts (API 2); to a chat
+ * by its id; or to a new thread, which runs `agent`, else the lead.
+ */
+export type PostMessage = Words &
+	({ readonly agent: string } | { readonly chat: number } | { readonly thread: string; readonly agent?: string });
+
+/** A web message once the daemon named the thread an agent's main chat is. */
+export type RoutedMessage = Words & ({ readonly thread: string; readonly agent?: string } | { readonly chat: number });
 
 /** An agent file's text as the store or the box holds it, and what it says, or why it says nothing. */
 export type AgentFileView = {
@@ -550,6 +559,8 @@ export type AnswerWait = {
  * `tier`. The models the tiers run on are `TiersView`'s (`GET /api/tiers`).
  */
 export type CompanionView = {
+	/** The lead's agent id: the app knows the lead by it, never by an id of its own. */
+	readonly id: string;
 	/** The tier new chats start on; the daemon always says, and a view without one reads as Quick. */
 	readonly tier?: import("../core/tiers.ts").Tier;
 	readonly name?: string;

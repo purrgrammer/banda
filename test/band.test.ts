@@ -12,6 +12,7 @@ const agents = [
 const chat = (agent: string, at: number, more: Partial<ChatRow> = {}): ChatRow => ({
 	chat: agent === "mara" ? 2 : 1,
 	origin: { gateway: "web", peer: "owner", thread: agent === "sancho" ? "main" : `agent:${agent}` },
+	main: true,
 	agent,
 	title: "",
 	state: "idle",

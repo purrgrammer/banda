@@ -15,6 +15,8 @@ const face = {
 	color: "#123456",
 };
 const original = agentFile({ name: "Otto", face: defaultAvatarFace() }, "Keep things clear.");
+/** The companion as the daemon says it: the lead is the agent it names. */
+const lead = { id: "sancho", face: defaultAvatarFace() };
 
 describe("avatar identity through the owner's APIs", () => {
 	beforeEach(() => vi.clearAllMocks());
@@ -44,18 +46,13 @@ describe("avatar identity through the owner's APIs", () => {
 	});
 
 	it("binds the first agent's face to the accepted revision the owner observed", async () => {
-		await saveEdit(
-			"sancho",
-			{ face },
-			[{ name: "sancho", accepted: { text: original, sha: "observed-sha" } }],
-			undefined,
-		);
+		await saveEdit("sancho", { face }, [{ name: "sancho", accepted: { text: original, sha: "observed-sha" } }], lead);
 		expect(changeCompanion).toHaveBeenCalledExactlyOnceWith({ face, base: "observed-sha" });
 		expect(saveAgent).not.toHaveBeenCalled();
 	});
 
 	it("does not submit a face without an observed accepted revision", async () => {
-		await expect(saveEdit("sancho", { face }, [], undefined)).rejects.toThrow("not in effect yet");
+		await expect(saveEdit("sancho", { face }, [], lead)).rejects.toThrow("not in effect yet");
 		expect(changeCompanion).not.toHaveBeenCalled();
 	});
 
@@ -82,7 +79,7 @@ describe("avatar identity through the owner's APIs", () => {
 	it("propagates save failures so the caller can report them, rather than pretending the face persisted", async () => {
 		vi.mocked(changeCompanion).mockRejectedValueOnce(new Error("Could not save"));
 		await expect(
-			saveEdit("sancho", { face }, [{ name: "sancho", accepted: { text: original, sha: "observed-sha" } }], undefined),
+			saveEdit("sancho", { face }, [{ name: "sancho", accepted: { text: original, sha: "observed-sha" } }], lead),
 		).rejects.toThrow("Could not save");
 	});
 
