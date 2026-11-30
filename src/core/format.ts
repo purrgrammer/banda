@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { open, readFile, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backupHome, MANIFEST } from "./backup.ts";
+import { markGone } from "./format-gone.ts";
 import { routinePaths } from "./format-routine-paths.ts";
 import { watchPaths } from "./format-watch-paths.ts";
 
@@ -40,6 +41,10 @@ export const MIGRATIONS: readonly Migration[] = [
 		// build from before it refuses the home at its start instead of reading such a record as an address it lacks.
 		what: "a server run by its command, beside those reached at an address",
 		run: async () => {},
+	},
+	{
+		what: "each routine and watch the owner removed is marked removed on its record",
+		run: (home) => markGone(home),
 	},
 ];
 
