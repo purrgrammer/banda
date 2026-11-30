@@ -1622,7 +1622,18 @@ function xPostCard(field: (name: string) => unknown): PostCard {
 	const referenced = (Array.isArray(post.referenced_tweets) ? post.referenced_tweets : []).filter(plain);
 	const quotedId = referenced.find((each) => each.type === "quoted")?.id;
 	const quotedPost = posts.find((each) => typeof quotedId === "string" && each.id === quotedId);
-	const quotedHandle = quotedPost === undefined ? "" : handleOf(userOf(quotedPost.author_id));
+	// the quoted post's author, when the server did not expand them: the link to it in the quoting post's entities
+	const quotedByLink = () => {
+		if (typeof quotedId !== "string") return "";
+		for (const each of xUrls(post)) {
+			const found = /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#]|$)/.exec(
+				typeof each.expanded_url === "string" ? each.expanded_url : "",
+			);
+			if (found !== null && found[2] === quotedId) return `@${found[1]}`;
+		}
+		return "";
+	};
+	const quotedHandle = quotedPost === undefined ? "" : handleOf(userOf(quotedPost.author_id)) || quotedByLink();
 	const replyTo = handleOf(userOf(post.in_reply_to_user_id));
 	const attachments = plain(post.attachments) ? post.attachments : {};
 	// its first image, or a video's still, found by key among the includes

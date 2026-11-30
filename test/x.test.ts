@@ -383,3 +383,51 @@ describe("a post's drafts", () => {
 		expect(draftedOn("x", "create_posts", { text: "Hello" }, kinds)).toBeUndefined();
 	});
 });
+
+describe("a quote, as X's hosted server answers it", () => {
+	it("leaves the quote's link out of its words and names the quoted author by that link when X does not expand them", () => {
+		// get_posts_by_id for a quote by @XDevelopers (trimmed): the quoted post's author is not among the users
+		const card = cardOf(
+			definition("x").objects!.post!,
+			{ connection: "x", kind: "post", values: { id: "2120289321693630734" } },
+			{
+				post: {
+					data: {
+						id: "2120289321693630734",
+						author_id: "2244994945",
+						text: "Your agent can no longer send an 𝕏 Chat to your ex by mistake https://t.co/oBb2FoixQD",
+						display_text_range: [0, 61],
+						entities: {
+							urls: [
+								{
+									url: "https://t.co/oBb2FoixQD",
+									display_url: "x.com/santiagomed/st…",
+									expanded_url: "https://twitter.com/santiagomed/status/2120282633334583387",
+									start: 62,
+									end: 85,
+								},
+							],
+						},
+						referenced_tweets: [{ type: "quoted", id: "2120282633334583387" }],
+					},
+					includes: {
+						users: [{ id: "2244994945", username: "XDevelopers", name: "Developers" }],
+						tweets: [
+							{
+								id: "2120282633334583387",
+								author_id: "1215441834412953600",
+								text: "X MCP now has a read-only mode…",
+								note_tweet: { text: "X MCP now has a read-only mode. Add ?read_only=true to your MCP URL." },
+							},
+						],
+					},
+				},
+			},
+		);
+		expect(card).toMatchObject({
+			text: "Your agent can no longer send an X Chat to your ex by mistake",
+			quotedHandle: "@santiagomed",
+			quoted: "X MCP now has a read-only mode. Add ?read_only=true to your MCP URL.",
+		});
+	});
+});
