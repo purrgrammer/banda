@@ -13,8 +13,14 @@ import type { ShellHandlers } from "../lib/shell.ts";
 let band: BandView | undefined;
 const listeners = new Set<() => void>();
 
+/**
+ * Show the band as the daemon sent it, keeping only typed pins: a daemon older than API 2 sends its pins as names,
+ * which the app does not read (it shows the owner that banda needs updating instead), and must not throw on.
+ */
 function showBand(next: BandView): void {
-	band = next;
+	const pinned: readonly unknown[] = Array.isArray(next.pinned) ? next.pinned : [];
+	const typed = pinned.filter((pin): pin is Pin => typeof pin === "object" && pin !== null);
+	band = typed.length === pinned.length ? next : { ...next, pinned: typed };
 	for (const listener of listeners) listener();
 }
 
