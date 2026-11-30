@@ -862,8 +862,16 @@ export type ControlView = {
 export type ConnectionSummary = {
 	readonly service: string;
 	readonly url?: string;
-	/** A server the daemon runs on this computer: its command line, and the names of the variables it is given. */
-	readonly local?: { readonly command: string; readonly env: readonly string[] };
+	/**
+	 * A server the daemon runs on this computer: its command line, the same as its words (`argv`, the command first),
+	 * the names of the variables it is given, and the values of those the owner said are not secret.
+	 */
+	readonly local?: {
+		readonly command: string;
+		readonly argv: readonly string[];
+		readonly env: readonly string[];
+		readonly shown?: { readonly [name: string]: string };
+	};
 	readonly where: string;
 	readonly auth: "none" | "key" | "oauth";
 	readonly reads: readonly string[];

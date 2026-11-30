@@ -489,14 +489,26 @@ it("reads connections stored before servers run by their command (Connected vers
 			doc.servers.wallet = {
 				service: "Wallet",
 				auth: "none",
-				local: { command: "npx", args: ["-y", "wallet-mcp"], env: ["WALLET_KEY"] },
+				local: {
+					command: "npx",
+					args: ["-y", "wallet-mcp"],
+					env: ["WALLET_KEY", "WALLET_NETWORK"],
+					shown: { WALLET_NETWORK: "mainnet" },
+				},
 				version: doc.versions,
 				at: 6,
 			};
 		}, context);
 		expect((await after.snapshot(Connected, context))?.servers).toEqual({
 			...stored?.servers,
-			wallet: expect.objectContaining({ local: { command: "npx", args: ["-y", "wallet-mcp"], env: ["WALLET_KEY"] } }),
+			wallet: expect.objectContaining({
+				local: {
+					command: "npx",
+					args: ["-y", "wallet-mcp"],
+					env: ["WALLET_KEY", "WALLET_NETWORK"],
+					shown: { WALLET_NETWORK: "mainnet" },
+				},
+			}),
 		});
 	} finally {
 		await after.close(context);

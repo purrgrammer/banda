@@ -1,9 +1,12 @@
 /**
  * The owner adds a server by its command through the app, against a real throwaway daemon and the fake stdio server
- * (test/fixtures/stdio-mcp-server.ts): a configuration pasted as other MCP clients write it fills the form, a value
- * typed for a variable reaches the server, and the review says it runs on this computer and names its variables,
- * never their values. No network, no live provider.
+ * (test/fixtures/stdio-mcp-server.ts): a configuration pasted as other MCP clients write it fills the form; a
+ * variable that changes what runs is refused before anything does; the owner reads all of what will run, one word to a
+ * line, before it runs, and nothing is kept or started until they say run it; a value typed for a variable reaches the
+ * server, and the details say it runs on this computer and name its variables, never their values. No network, no
+ * live provider.
  */
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -100,8 +103,33 @@ for (const width of [390, 1440])
 					expect(await page.run(`${labelled("Variable 1")}.value`)).toBe("TOKEN");
 					expect(await page.run(`${labelled("Name")}.value`)).toBe("Tides");
 					expect(await page.run(`${labelled("Value 1")}.type`)).toBe("password");
+					expect(
+						await page.run(`document.querySelector('[aria-label="Value 1 is secret"]').getAttribute('aria-pressed')`),
+					).toBe("true");
+					// a variable that changes what runs is refused at review, before anything runs
+					await fill(page, "Variable 1", "NODE_OPTIONS");
+					await fill(page, "Value 1", "--require /tmp/x.js");
+					await click(page, button("Review"));
+					await page.until(`document.querySelector('[role="alert"]')?.textContent.includes('changes what runs')`);
+					await fill(page, "Variable 1", "TOKEN");
 					await fill(page, "Value 1", SECRET);
-					await click(page, button("Check server"));
+					await click(page, button("Review"));
+					// all of what runs, before it runs: one word to a line, none cut short
+					await page.until(`document.querySelector('[data-local-review]')`);
+					const review = await page.run<{ text: string; words: string[] }>(
+						`(() => { const el = document.querySelector('[data-local-review]'); return { text: el.textContent, words: [...el.querySelectorAll('ol li')].map(li => li.textContent) }; })()`,
+					);
+					expect(review.text).toContain("Runs on this computer, with your access.");
+					expect(review.words).toEqual([process.execPath, SERVER]);
+					expect(review.text).toContain("TOKEN");
+					expect(review.text).toContain("secret, hidden");
+					expect(review.text).not.toContain(SECRET);
+					// nothing is kept and nothing runs until the owner says so
+					expect(existsSync(join(home, "auth", "servers"))).toBe(false);
+					expect(existsSync(join(home, "run", "mcp"))).toBe(false);
+					expect((await view()).connections.some((each) => each.name === "tides")).toBe(false);
+					expect(await page.run("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
+					await click(page, button("Run it and check"));
 					await phase(page, "review");
 					await page.until(`document.querySelector('[data-local-command]')`);
 					const shown = await page.run<string>(`document.querySelector('[data-local-command]').textContent`);

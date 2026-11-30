@@ -437,11 +437,34 @@ owner updated banda themselves. Its version is the hash of what was read, and wh
 that. A server the owner adds by its address is a record in the store, every tool asking first until they say it
 reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or
 over one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the
-owner gives by its command (`command`, `args`, `env`, as every MCP client takes it) runs on the daemon's computer with
-the owner's access, one process per connection shared by its calls; the values of its environment are kept as
-credentials, never in the store, and only their names are shown; an argument that would hold a secret is refused, and
-names a variable as `${NAME}` instead. It is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the hierarchy: it
-lives inside agents' settings and the app's Settings, never as a screen of its own.
+owner gives by its command is a record too (below). A connection is first class in the UI (a logo and a name on every
+card, event and draft of its) and secondary in the hierarchy: it lives inside agents' settings and the app's
+Settings, never as a screen of its own.
+- **Servers run by their command.** The owner gives one as every MCP client takes it (`command`, `args`, `env`), and
+  the daemon runs it on its computer with the owner's access: code outside the box, reaching the network without the
+  proxy, able to read and change whatever the owner can, banda's home included. Its tools still ask first and its
+  writes are drafts, but that says what the model may ask of it, not what the process does: adding one is trusting
+  that code as the owner would by running it in a terminal, so nothing runs until the owner has read all of it and
+  said run it. They read it on the computer banda runs on, never from a paired device: what it runs has the access
+  of that computer's owner. What they read is what runs: the program and each argument on a line of its own, none cut
+  short, none holding a line break, a control or an invisible character, the names of its variables and every value
+  that is not secret, and for a runner that fetches a package as it starts (`npx`, `uvx`), that it does. A variable
+  that changes what runs rather than what the server reads (the search path, the home, what an interpreter loads
+  first, the libraries the loader links, the registry a package comes from, banda's own) is never given: refused
+  when it is added, and left out when it is started whatever a file says. It gets none of the daemon's variables but
+  the few a command needs to be found and run, and its working folder is the owner's home, never one the box wrote.
+  A value is a secret unless the owner says it is not: a secret is kept as credentials are
+  (`auth/servers/<connection>/env.json`), never in the store, and is at least 8 characters, the one length every
+  secret banda keeps is hidden at, exactly, from what a server answers, what its process says and every error, since
+  a shorter one would hide text that is not it everywhere; a value that is not secret is part of the record, shown
+  with the command and never hidden. An argument that would hold a secret (a password in a URL, a key after its flag)
+  is refused, and names a variable as `${NAME}` instead, which the daemon fills from that variable as it starts the
+  server. What its process says on stderr reaches the model only as foreign data, framed
+  as its answers are. Its environment is bound to its record, not carried to another command: there is no edit, and
+  removing it forgets the environment with it. One process serves each connection's calls; before it is spawned a
+  marker is recorded under `run/mcp/` and set in its environment, which what it starts inherits, so a start after a
+  daemon that died kills what carries the marker, and the process group it recorded while a member is still the
+  process it was.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
   the URL they were given for, so a changed URL never carries them along. Its id is what the service calls the owner,
   read once after sign-in and shown ("@bandarra"). Each account has its own access: the definition's scopes are what a

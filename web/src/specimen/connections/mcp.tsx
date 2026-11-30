@@ -95,7 +95,12 @@ function connection(
 				service: "Ernesto",
 				...(local
 					? {
-							local: { command: "npx -y @ernesto/mcp --workspace '/Users/ana/My Notes'", env: ["ERNESTO_TOKEN"] },
+							local: {
+								command: "npx -y @ernesto/mcp --workspace '/Users/ana/My Notes'",
+								argv: ["npx", "-y", "@ernesto/mcp", "--workspace", "/Users/ana/My Notes"],
+								env: ["ERNESTO_REGION", "ERNESTO_TOKEN"],
+								shown: { ERNESTO_REGION: "eu-west" },
+							},
 							where: "this computer",
 						}
 					: { url: "https://ernesto.example/mcp", where: "ernesto.example" }),

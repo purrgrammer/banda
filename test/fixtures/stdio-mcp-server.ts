@@ -1,8 +1,9 @@
 /**
  * A fake MCP server over stdio, for tests of servers run by their command (`src/core/mcp-local.ts`): no network, no
  * dependency. Its tools: `read_env` answers the value of a variable it was given (or that it has none), `whoami`
- * its process id, `add_note` writes a note to `$NOTES` (a file), `crash` exits. On start it writes to stderr the value
- * of `$SAY_ON_START`, so a test sees what it says reach the owner with its environment's values hidden.
+ * its process id, `add_note` writes a note to `$NOTES` (a file), `crash` exits (with `silent`, at once, unanswered,
+ * after saying `$SAY_ON_CRASH` and its `$TOKEN` on stderr). On start it writes to stderr the value of `$SAY_ON_START`,
+ * so a test sees what it says reach the owner with its environment's values hidden.
  *
  * With `$PIDS`, it appends its process id to that file as it starts.
  *
@@ -64,6 +65,10 @@ function answer(method: string, params: { name?: string; arguments?: Record<stri
 			return text("noted");
 		}
 		if (params.name === "crash") {
+			if (args.silent === true) {
+				process.stderr.write(`${process.env.SAY_ON_CRASH ?? "crashing"} (token ${process.env.TOKEN})\n`);
+				process.exit(1);
+			}
 			process.stderr.write("crashing as asked\n");
 			setTimeout(() => process.exit(1), 5);
 			return text("bye");

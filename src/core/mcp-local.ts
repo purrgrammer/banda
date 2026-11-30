@@ -6,20 +6,24 @@
  * when the daemon stops.
  *
  * It gets no variable of the daemon's but the few a command needs to be found and run (its model keys stay out), and
- * the owner's own, read from where they are kept as credentials. What it says on stderr is kept, bounded, for the
- * owner's error, never with a value of its environment in it.
+ * the owner's own: the values they said are not secret, from its record, and its secrets, read from where they are
+ * kept as credentials. A variable that changes what runs is never given (`changesWhatRuns`). What it says on stderr
+ * is kept, bounded, for the owner's error, with every secret banda keeps hidden in it, as in a server's answers.
  *
- * Its process group is recorded under `run/mcp/` while it runs: a daemon killed outright closes nothing, and the next
- * start kills what is recorded there (`sweepLocalServers`), only while the process is the one recorded, so a number
- * the system gave to another process since is never killed.
+ * Before it is spawned, a marker is recorded under `run/mcp/` and set in its environment, which everything it starts
+ * inherits; once it runs, its process group is recorded beside the marker. A daemon killed outright closes nothing,
+ * and the next start kills what is recorded there (`sweepLocalServers`): the processes carrying the marker, and the
+ * group only while a recorded member is still the process it was, so a number the system gave to another process
+ * since is never killed.
  */
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
-import { type LocalCommand, scrub, serverEnvOf } from "./connections.ts";
-import { expandArgs } from "./mcp-command.ts";
-import { killGroups, type ProcessGroup, treeGroups } from "./processes.ts";
+import { type LocalCommand, scrub, secrets, serverEnvOf } from "./connections.ts";
+import { changesWhatRuns, expandArgs } from "./mcp-command.ts";
+import { killGroups, killMarked, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** What a local server's answer may weigh: as much as a remote one's (`mcp-remote.ts`). */
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
@@ -38,38 +42,49 @@ const START_MS = 120_000;
  */
 const PASSED = ["PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SHELL", "USER", "LOGNAME", "TMPDIR", "TZ"] as const;
 
-/** The environment a local server starts with: the daemon's few passed variables, then the owner's own. */
+/** The variable every process a local server starts carries, and its value: the marker its record names. */
+export const LOCAL_MARKER = "BANDA_MCP";
+
+/**
+ * The environment a local server starts with: the daemon's few passed variables, then the owner's own, never one that
+ * changes what runs (a record is checked when it is added; this holds whatever a file kept says), then its marker.
+ */
 export function localEnv(
 	own: { readonly [name: string]: string },
 	from: NodeJS.ProcessEnv = process.env,
+	marker?: string,
 ): { [name: string]: string } {
 	const env: { [name: string]: string } = { HOME: homedir() };
 	for (const name of PASSED) {
 		const value = from[name];
 		if (value !== undefined) env[name] = value;
 	}
-	return { ...env, ...own };
+	for (const [name, value] of Object.entries(own)) if (!changesWhatRuns(name)) env[name] = value;
+	return marker === undefined ? env : { ...env, [LOCAL_MARKER]: marker };
 }
+
+/** What `run/mcp/<connection>.json` says: the marker its processes carry, and the groups they were seen in. */
+type Recorded = { readonly marker: string; readonly groups: readonly ProcessGroup[] };
 
 const runDir = (home: string) => join(home, "run", "mcp");
 
 /** A file name for connection `name`'s record: names are lowercase words and dashes, so this is the name. */
 const recordPath = (home: string, name: string) => join(runDir(home), `${name}.json`);
 
-function record(home: string, name: string, groups: readonly ProcessGroup[]): void {
+/** Record connection `name`'s server, whole or not at all: written aside, then renamed over the last. */
+function record(home: string, name: string, recorded: Recorded): void {
 	mkdirSync(runDir(home), { recursive: true, mode: 0o700 });
 	const path = recordPath(home, name);
 	const temp = `${path}.${process.pid}.tmp`;
-	writeFileSync(temp, JSON.stringify(groups), { mode: 0o600 });
+	writeFileSync(temp, JSON.stringify(recorded), { mode: 0o600 });
 	renameSync(temp, path);
 }
 
-function unrecord(home: string, name: string, pid: number | undefined): void {
+function unrecord(home: string, name: string, marker: string): void {
 	const path = recordPath(home, name);
 	try {
-		const groups = JSON.parse(readFileSync(path, "utf8")) as ProcessGroup[];
 		// a newer process of the same connection recorded itself since: its record stays
-		if (pid !== undefined && !groups.some((group) => group.members.some((member) => member.pid === pid))) return;
+		if ((JSON.parse(readFileSync(path, "utf8")) as Recorded).marker !== marker) return;
 	} catch {
 		return;
 	}
@@ -87,19 +102,26 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 	} catch {
 		return;
 	}
-	const groups: ProcessGroup[] = [];
+	const found: Recorded[] = [];
 	for (const file of files) {
 		const path = join(runDir(home), file);
 		try {
-			if (file.endsWith(".json")) groups.push(...(JSON.parse(readFileSync(path, "utf8")) as ProcessGroup[]));
+			if (file.endsWith(".json")) {
+				const recorded = JSON.parse(readFileSync(path, "utf8")) as Recorded;
+				if (typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
+			}
 		} catch {
-			// half written by a killed daemon: it recorded nothing yet
+			// a temporary file a killed daemon left: the record it was to replace, if any, is read on its own
 		}
 		rmSync(path, { force: true });
 	}
+	const groups = found.flatMap((recorded) => recorded.groups);
+	// the groups first, by their members' start times; then whatever carries a marker and left its group
+	let killed = killGroups(groups);
+	for (const recorded of found) killed += killMarked(recorded.marker, LOCAL_MARKER);
 	// a server that closed when its daemon's end of stdin did leaves a record and nothing to stop
-	if (killGroups(groups) === 0) return;
-	log(`connections: stopped what ${groups.length === 1 ? "a local server" : "local servers"} left running`);
+	if (killed === 0) return;
+	log(`connections: stopped what ${found.length === 1 ? "a local server" : "local servers"} left running`);
 }
 
 /** A transport that says its process's id once it is spawned, before anything is sent to it. */
@@ -126,8 +148,10 @@ type Live = {
 	readonly transport: StdioTransport;
 	/** Settles once it answered `initialize`, or failed to. */
 	readonly ready: Promise<void>;
-	/** The values of its environment: what its error never says. */
+	/** Every secret banda keeps, its environment's among them: what its error never says. */
 	readonly secrets: readonly string[];
+	/** The marker its processes carry, which its record names. */
+	readonly marker: string;
 	busy: number;
 	idle?: NodeJS.Timeout;
 	closed: boolean;
@@ -175,25 +199,31 @@ export function openLocalServers(options: LocalServersOptions) {
 		clearTimeout(entry.idle);
 		if (entry.closed) return Promise.resolve();
 		entry.closed = true;
-		const pid = entry.transport.pid;
 		return entry.client
 			.close()
 			.catch(() => undefined)
-			.finally(() => unrecord(home, name, pid));
+			.finally(() => unrecord(home, name, entry.marker));
 	}
 
 	async function start(name: string, version: string, local: LocalCommand): Promise<Live> {
 		const kept = (await serverEnvOf(home, name)) ?? {};
-		const missing = local.env.filter((variable) => kept[variable] === undefined);
+		const shown = local.shown ?? {};
+		const missing = local.env.filter((variable) => shown[variable] === undefined && kept[variable] === undefined);
 		if (missing.length > 0)
 			throw new LocalServerError(
 				`the value of ${missing.join(", ")} is not kept: remove the connection and add it again`,
 			);
-		const own = Object.fromEntries(local.env.map((variable) => [variable, kept[variable] as string]));
-		const secrets = Object.values(own).filter((value) => value.length >= 3);
+		const own = Object.fromEntries(
+			local.env.map((variable) => [variable, (shown[variable] ?? kept[variable]) as string]),
+		);
+		// the same secrets, at the same length, a server's answers are cleaned of: its own, kept before it starts, too
+		const hidden = await secrets(home);
+		// recorded before it is spawned: a daemon killed at any moment after leaves a marker the next start finds
+		const marker = `${name}-${randomUUID()}`;
+		record(home, name, { marker, groups: [] });
 		const keep = (pid: number) => {
 			const groups = treeGroups(pid).filter((group) => group.id === pid);
-			if (groups.length > 0) record(home, name, groups);
+			if (groups.length > 0) record(home, name, { marker, groups });
 		};
 		const transport = new RecordedTransport(
 			(pid) => {
@@ -206,7 +236,7 @@ export function openLocalServers(options: LocalServersOptions) {
 				args: expandArgs(local.args, own),
 				// the owner's home, as a terminal opens in: never a folder anything in the box wrote
 				cwd: homedir(),
-				env: localEnv(own, options.env),
+				env: localEnv(own, options.env, marker),
 				inheritEnv: false,
 				stderr: "pipe",
 				maxMessageBytes: MAX_MESSAGE_BYTES,
@@ -229,7 +259,7 @@ export function openLocalServers(options: LocalServersOptions) {
 			const pid = transport.pid;
 			if (pid !== undefined && !entry.closed) keep(pid);
 		})();
-		entry = { version, client, transport, ready, secrets, busy: 0, closed: false };
+		entry = { version, client, transport, ready, secrets: hidden, marker, busy: 0, closed: false };
 		ready.catch(() => undefined);
 		// it stopped on its own, or failed: the next call starts it again
 		client.onClose(() => {
@@ -237,8 +267,8 @@ export function openLocalServers(options: LocalServersOptions) {
 			clearTimeout(entry.idle);
 			if (!entry.closed) {
 				entry.closed = true;
-				unrecord(home, name, transport.pid);
-				if (!closing) say(`connections: ${name}'s local server stopped${tailOf(transport, secrets)}`);
+				unrecord(home, name, marker);
+				if (!closing) say(`connections: ${name}'s local server stopped${tailOf(transport, hidden)}`);
 			}
 		});
 		client.onError(() => {});

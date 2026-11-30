@@ -59,16 +59,17 @@ describe("a server given by its command", () => {
 	};
 
 	it("reads one pasted the way other MCP clients write it, named for its key", () => {
-		expect(mcpConfig({ mcpServers: { alby } })).toEqual({ ...alby, service: "Alby" });
+		expect(mcpConfig({ mcpServers: { alby } })).toEqual({ ...alby, shown: [], service: "Alby" });
 		expect(mcpConfig({ servers: { "My Wallet": { type: "stdio", ...alby } } })).toEqual({
 			...alby,
+			shown: [],
 			service: "My Wallet",
 		});
-		expect(mcpConfig({ alby })).toEqual({ ...alby, service: "Alby" });
+		expect(mcpConfig({ alby })).toEqual({ ...alby, shown: [], service: "Alby" });
 	});
 
 	it("reads one bare entry, named for the package it runs", () => {
-		expect(mcpConfig(alby)).toEqual({ ...alby, service: "Getalby" });
+		expect(mcpConfig(alby)).toEqual({ ...alby, shown: [], service: "Getalby" });
 		expect(local({ command: "uvx", args: ["mcp-server-git", "--repository", "."] })).toMatchObject({
 			args: ["mcp-server-git", "--repository", "."],
 			env: {},
@@ -103,6 +104,9 @@ describe("a server given by its command", () => {
 			{ command: "npx", env: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`V${i}`, "x"])) },
 		],
 		["a value too long", { command: "npx", env: { TOKEN: "x".repeat(16_385) } }],
+		["a secret too short to hide", { command: "npx", env: { TOKEN: "1234567" } }],
+		["a variable that changes what runs", { command: "npx", env: { NODE_OPTIONS: "--require /tmp/x.js" } }],
+		["an argument of two lines", { command: "npx", args: ["-y", "a\nb"] }],
 		["a name of two lines", { command: "npx", service: "Alby\nauth: oauth" }],
 		["the wrapper beside something else", { mcpServers: { alby }, extra: true }],
 	] as const)
