@@ -1,7 +1,7 @@
 /** The app's places in the hash: read and written back the same; anything else is home. */
 import { describe, expect, it } from "vitest";
 import { sourceHref, sourceLink } from "../src/core/source-link.ts";
-import { hrefOf, isSourceHref, lastOf, parse, placeOf } from "../web/src/app/where.ts";
+import { hrefOf, isSourceHref, lastOf, mainChatAgent, parse, placeOf } from "../web/src/app/where.ts";
 
 describe("where", () => {
 	it("reads each place and writes it back", () => {
@@ -74,7 +74,11 @@ it("reads back each link the daemon writes, by ids alone", () => {
 });
 
 it("opens a source link at the app's own place, the daemon's ids mapped by the chat list", () => {
-	const agentOf = (chat: number) => (chat === 3 ? "mara" : undefined);
+	// chat 5 is one of mara's too, but not her main chat (a routine run's, say): the app has no page for it
+	const agentOf = mainChatAgent([
+		{ chat: 3, agent: "mara", main: true },
+		{ chat: 5, agent: "mara" },
+	]);
 	const open = (href: string) => {
 		const place = placeOf(sourceLink(href)!, agentOf);
 		return place === undefined ? undefined : hrefOf(place);
@@ -82,6 +86,8 @@ it("opens a source link at the app's own place, the daemon's ids mapped by the c
 	expect(open("chat:3/9")).toBe("#/a/mara?at=9");
 	expect(open("chat:3")).toBe("#/a/mara");
 	expect(open("chat:8/9")).toBeUndefined();
+	expect(open("chat:5/9")).toBeUndefined();
+	expect(open("chat:5")).toBeUndefined();
 	expect(open("group:4/17")).toBe("#/g/4?at=17");
 	expect(open("artifact:abcdef0123456789")).toBe("#/artifact/abcdef0123456789");
 	// a link written before ids opens where it always did

@@ -92,8 +92,18 @@ export function isSourceHref(href: string | undefined): boolean {
 }
 
 /**
- * Where a source link opens in the app: a chat's entry in the chat of the agent it runs (`agentOf` says which, from the
- * chat list), a group's at its entry, an artifact; nowhere for a chat the list does not have.
+ * The agent whose main chat a chat is, from the chat list. The app opens an agent's main chat alone, so a link into any
+ * other chat (a routine run's own, say) opens nowhere rather than at an entry of a chat it is not in.
+ */
+export function mainChatAgent(
+	rows: readonly { readonly chat: number; readonly agent?: string; readonly main?: true }[],
+): (chat: number) => string | undefined {
+	return (chat) => rows.find((row) => row.chat === chat && row.main === true)?.agent;
+}
+
+/**
+ * Where a source link opens in the app: a chat's entry in the agent's main chat it is (`agentOf` says which, from the
+ * chat list, see `mainChatAgent`), a group's at its entry, an artifact; nowhere for any other chat.
  */
 export function placeOf(source: SourceLink, agentOf: (chat: number) => string | undefined): Where | undefined {
 	if (source.kind === "artifact")

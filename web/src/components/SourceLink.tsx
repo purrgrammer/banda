@@ -13,7 +13,7 @@ import {
 	useState,
 } from "react";
 import { type SourceLink as Source, sourceLink } from "../../../src/core/source-link.ts";
-import { hrefOf, placeOf } from "../app/where.ts";
+import { hrefOf, mainChatAgent, placeOf } from "../app/where.ts";
 import { api } from "../lib/api.ts";
 import { useShellPart } from "../lib/shell.ts";
 
@@ -44,7 +44,7 @@ export function SourceReference({ href, children, ...props }: ComponentProps<"a"
 	const explicit = hasLabel(children);
 	const load = useContext(SourceLabels);
 	const rows = useShellPart("rows");
-	const agentOf = useContext(SourceAgents) ?? ((chat: number) => rows.find((row) => row.chat === chat)?.agent);
+	const agentOf = useContext(SourceAgents) ?? mainChatAgent(rows);
 	const place = placeOf(source, agentOf);
 	const [resolved, setResolved] = useState<{ href: string; label: string }>();
 	useEffect(() => {
