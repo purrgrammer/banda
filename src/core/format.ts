@@ -152,7 +152,7 @@ export async function backupBeforeUpgrade(
 	log: (line: string) => void = () => {},
 ): Promise<string> {
 	const to = `${resolve(home)}-backups/before-format-${from + 1}`;
-	if (!existsSync(join(to, MANIFEST))) await backupHome(home, to, { computer: false });
+	if (!existsSync(join(to, MANIFEST))) await backupHome(home, to, { computer: false, kind: "upgrade" });
 	log(`home: backed up to ${to} before its upgrade`);
 	return to;
 }

@@ -1219,7 +1219,9 @@ damaged or incomplete backup, or a process killed on the way, leaves no home. A 
 build reads is refused. The backup is only read.
 
 **From the app** the owner takes a backup, sees those beside the home (`<home>-backups/`) and deletes one. The page
-names a backup by its folder's name, never a path, and only on the computer banda runs on. A running banda does not
+names a backup by its folder's name, never a path, and only on the computer banda runs on. That name is only its id:
+what the folder is (the owner's backup, an upgrade's, or a home a restore replaced) and when it was made are written
+into it as it is made, in a file of its own, and read from there. A running banda does not
 replace its own home, so its restore has two halves. The daemon makes it ready: the backup's copy, checked against the
 manifest, beside the others, and a note of it; the home is untouched, and a damaged backup ends there. The next start,
 before anything opens the home and with no daemon on it, moves the home aside among the backups and gives the copy
