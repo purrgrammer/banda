@@ -59,7 +59,7 @@ import type {
 	RoutineView,
 } from "./api.ts";
 import { BadRequest } from "./http.ts";
-import { watchesRemoved } from "./watches.ts";
+import { removedById, watchesRemoved } from "./watches.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
 
@@ -812,7 +812,8 @@ export async function control(
 			...(serves === undefined ? {} : { serves }),
 		}),
 	);
-	const removed = (await harness.snapshot(Accepted, ctx))?.removed ?? {};
+	const accepted = (await harness.snapshot(Accepted, ctx)) ?? { files: {} };
+	const removed = accepted.removed ?? {};
 	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
 	return {
 		...(paused === undefined ? {} : { paused }),
@@ -820,9 +821,7 @@ export async function control(
 		activity,
 		permissions,
 		removed: { ...removed },
-		routinesRemoved: Object.fromEntries(
-			Object.entries(records).flatMap(([id, { path }]) => (removed[path] === undefined ? [] : [[id, removed[path]]])),
-		),
-		watchesRemoved: await watchesRemoved(harness, removed, ctx),
+		routinesRemoved: removedById(records, accepted),
+		watchesRemoved: await watchesRemoved(harness, accepted, ctx),
 	};
 }
