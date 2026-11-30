@@ -32,7 +32,8 @@
  *   bg <ms>                a background command (a timer, no process) that ends after ms
  *   monitor <ms>           a background tool call that ends after ms
  *   bgask <ms> <command>   a background command that, after ms, asks to run <command>, then ends
- *   withdraw <ms> <command> asks to run <command>, and withdraws the ask after ms ($/cancel_request), unanswered
+ *   withdraw <ms> <command> asks to run <command>, and withdraws the ask after ms ($/cancel_request), unanswered; 0
+ *                          withdraws it in the same tick as the ask
  *   task <ms>              background work of a kind with no cancel of its own (`_claude/task`): only close ends it
  *   bgfollow <ms> <text>   a background command that ends after ms, after which Claude Code's own follow-up run (on
  *                          its task notification) says <text>. By default in claude-agent-acp 0.100.0's order: the
@@ -333,7 +334,9 @@ async function run(sessionId: string, script: string): Promise<string> {
 					],
 				},
 			});
-			await sleep(Number(rest[0] ?? 0), sessionId);
+			// 0 withdraws it on the ask's heels, in the same tick: both lines reach the client together
+			const ms = Number(rest[0] ?? 0);
+			if (ms > 0) await sleep(ms, sessionId);
 			asked.delete(request);
 			send({ method: "$/cancel_request", params: { requestId: request } });
 			record({ withdrew: command });

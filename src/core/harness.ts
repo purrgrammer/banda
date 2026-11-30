@@ -1019,7 +1019,15 @@ export function defineHarnesses(options: HarnessOptions) {
 					await flush();
 					await runtime.commit(async (tx) => {
 						const session = (await tx.doc(Harnesses)).sessions[id];
-						if (session === undefined || session.ended !== undefined || session.stop === true || cancelled || closing) {
+						// one withdrawn while it was being recorded is no longer open: the owner never gets it
+						if (
+							session === undefined ||
+							session.ended !== undefined ||
+							session.stop === true ||
+							cancelled ||
+							closing ||
+							!open.has(ask.id)
+						) {
 							open.get(ask.id)?.resolve({ outcome: "cancelled" });
 							open.delete(ask.id);
 							return undefined;

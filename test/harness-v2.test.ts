@@ -151,6 +151,24 @@ describe("a harness session over ACP v2", () => {
 		expect((await s.logged()).some((entry) => entry.withdrew === "git push")).toBe(true);
 	});
 
+	it("an ask the harness withdraws before banda has it recorded never reaches the owner", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
+		// the withdrawal comes on the ask's heels, while banda still records it; background work keeps the session open
+		const task = await s.begin(`task 600000\nwithdraw 0 git push\nsay waiting`);
+		await until(async () => (await s.logged()).some((entry) => entry.withdrew === "git push"));
+		await until(async () => {
+			const one = (await s.sessions())[task];
+			return one?.background?.foreground === "idle" && one.background.running === 1;
+		});
+		// what either commit wrote is in by now: the turn ended after both
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		const open = (await s.sessions())[task];
+		expect(open?.asks ?? []).toEqual([]);
+		expect(open?.state).not.toBe("waiting");
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+	});
+
 	it("Stop with work that has no cancel of its own closes the session at once, not at its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		const task = await s.begin("task 600000\nsay waiting");
