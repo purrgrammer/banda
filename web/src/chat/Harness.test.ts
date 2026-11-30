@@ -260,10 +260,10 @@ describe("HarnessTranscript, as it opens", () => {
 		expect(html).not.toContain("cd /Users/sam/sancho"); // the raw command too: its row says the ask's kind in words
 		expect(html).not.toContain("git push"); // no part of a waiting command: whole once opened, never in a folded row
 	});
-	it("shows what was asked at three lines with Show all, with no click to see it", () => {
+	it("shows what was asked at three lines with Read more, with no click to see it", () => {
 		const html = renderToStaticMarkup(createElement(HarnessTranscript, { session }));
-		expect(html).toContain("line-clamp-3");
-		expect(html).toContain("Show all");
+		expect(html).toContain('data-read-more="folded"');
+		expect(html).toContain("Read more");
 		expect(html).toContain("Fix the auth test.");
 	});
 });

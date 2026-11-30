@@ -9,9 +9,8 @@ import { PlugIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DEFAULT_FACE } from "../../../src/core/choices.ts";
-import type { CompanionView, FactView } from "../../../src/server/api.ts";
-import { centreBand, pinRow, useBand } from "../areas/band.ts";
+import type { FactView } from "../../../src/server/api.ts";
+import { centreBand, pinChat, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
 import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
@@ -29,7 +28,7 @@ import { desktop } from "../lib/desktop.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
 import { setTheme, useTheme } from "../lib/prefs.ts";
-import { showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
+import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
 import { AgentPersonality, createPersonalityDrafts } from "./AgentPersonality.tsx";
@@ -157,7 +156,7 @@ function Main() {
 	// Debounce typing, but submit identity picks at once. Each agent's saves use the newest accepted file.
 	const latest = useRef(shell);
 	latest.current = shell;
-	const [personalityDrafts] = useState(createPersonalityDrafts);
+	const [personalityDrafts] = useState(() => createPersonalityDrafts(() => latest.current.companion?.id));
 	const [edit] = useState(() =>
 		ownerEdits((agent, change) =>
 			attempt("save the agent's changes", async () => {
@@ -205,10 +204,12 @@ function Main() {
 	const day = useMidnight();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a push, or the day turning, is what moves it
 	const pushedAt = useMemo(() => Date.now(), [shell.control, shell.watches, day]);
-	const companion: CompanionView = shell.companion ?? { face: DEFAULT_FACE };
+	const companion = shell.companion;
 	const agents = useMemo(() => chatAgents(shell.agents, companion), [shell.agents, companion]);
 	// archived agents leave the band, but a group's history and Settings still name them
 	const archived = useMemo(() => archivedAgents(shell.agents, companion), [shell.agents, companion]);
+	/** Who runs chat `chat`; nobody named before the daemon said who the companion is. */
+	const whoRuns = (chat: number) => whoOf(agents, chatAgentOf(shell, chat) ?? "");
 	// who wrote a fact, for the owner alone: the agent's context never carries it (DESIGN.md "Memory")
 	const originOf = (fact: FactView) => {
 		const from = fact.from;
@@ -369,7 +370,10 @@ function Main() {
 			rows={rows}
 			pinned={pinned}
 			centred={centred}
-			onPin={pinRow}
+			onPin={(id, on) => {
+				const to = rows.find((row) => row.id === id)?.to;
+				if (to !== undefined) pinChat(to, on);
+			}}
 			phone={phone}
 			selected={selected}
 			loading={!shell.loaded}
@@ -699,7 +703,7 @@ function Main() {
 					id={where.id}
 					phone={phone}
 					v={where.v}
-					nameOf={(chat) => whoOf(agents, agentOf(chat) ?? "sancho").name}
+					nameOf={(chat) => whoRuns(chat).name}
 					sourceOf={sourceOf}
 					onBack={(chat) => {
 						const source = chat === undefined ? undefined : sourceOf(chat);
@@ -924,7 +928,7 @@ function Main() {
 			{phone && where.name === "home" ? null : <main className="flex min-w-0 flex-1">{main}</main>}
 			{/* mounted while closed, so Esc or a click outside keeps a half-written agent */}
 			<NewSheet open={making} onOpenChange={setMaking} agents={agents} onGo={go} />
-			<BrowserDialog who={(chat) => whoOf(agents, shell.rows.find((each) => each.chat === chat)?.agent ?? "sancho")} />
+			<BrowserDialog who={whoRuns} />
 			<SearchDialog
 				open={searching}
 				onOpenChange={setSearching}

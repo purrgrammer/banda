@@ -16,6 +16,7 @@ import { HOME_FORMAT } from "../src/core/format.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -116,6 +117,36 @@ it("reopens the exact pending owner publication and accepted bytes without a mig
 			state: { kind: "pending" },
 		});
 		expect((await after.snapshot(Accepted, context))?.files[agentPath(LEAD)]).toEqual(file);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens proposals as stored, each naming its tool call, and one from before ids were minted without", async () => {
+	const home = await tempHome();
+	const before = await open(home);
+	const group = { chat: 3, from: "sancho", kind: "group", name: "Research", members: ["sancho", "reader"] };
+	const proposals = {
+		// this build's: a minted id, and the tool call that made it (`task`, `call`), added to the record (Proposals 1)
+		pab3cd5ef7g: {
+			...group,
+			id: "pab3cd5ef7g",
+			memberNames: ["Sancho", "Reader"],
+			at: 2,
+			state: "pending",
+			task: 7,
+			call: "toolu_01Ab",
+		},
+		// an earlier build's: its id is the call's, and its record names none
+		"8:toolu_02Cd": { ...group, id: "8:toolu_02Cd", memberNames: ["Sancho", "Reader"], at: 1, state: "pending" },
+	};
+	await before.commit(async (tx) => {
+		(await tx.doc(Proposals)).proposals = JSON.parse(JSON.stringify(proposals));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Proposals, context))?.proposals).toEqual(proposals);
 	} finally {
 		await after.close(context);
 	}
@@ -691,6 +722,102 @@ it("reads watches stored by their place (format 5) under the ids they had, each 
 		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
 	} finally {
 		await again.close(context);
+	}
+});
+
+it("marks the routines and watches a build before `gone` removed (format 7) removed, and no other record", async () => {
+	const home = await tempHome();
+	const text = "---\ndescription: Tea\nevery: 1d\n---\nTea.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	// as format 7 stored them: a removal left the record as it was, once in effect (its `sha`) and nothing there now
+	const records = (kind: "routines" | "watches") => ({
+		// removed by the owner's own Remove: no removal time kept
+		removed: { path: `${kind}/removed.md`, agent: "mara", since: 1, sha: file.sha },
+		// its removal in the box allowed: when, kept by path
+		allowed: { path: `${kind}/allowed.md`, agent: "mara", since: 1, sha: file.sha },
+		// in effect, though a file at its path was removed once
+		live: { path: `${kind}/live.md`, since: 1, sha: file.sha },
+		// a file the box proposed at a removed one's path, never allowed
+		proposed: { path: `${kind}/allowed.md` },
+		// already marked
+		marked: { path: `${kind}/marked.md`, sha: file.sha, gone: 3 },
+	});
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(Routines)).routines, records("routines"));
+		Object.assign((await tx.doc(Watches)).watches, records("watches"));
+		const accepted = await tx.doc(Accepted);
+		accepted.files["routines/live.md"] = file;
+		accepted.files["watches/live.md"] = file;
+		accepted.removed = {
+			"routines/allowed.md": 5,
+			"watches/allowed.md": 6,
+			"routines/live.md": 4,
+			"watches/live.md": 4,
+			"routines/marked.md": 2,
+		};
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "7\n");
+	const upgraded = Date.now();
+	const after = await open(home);
+	let routines: { [id: string]: { gone?: number } } = {};
+	let watches: { [id: string]: { gone?: number } } = {};
+	try {
+		routines = (await after.snapshot(Routines, context))?.routines ?? {};
+		watches = (await after.snapshot(Watches, context))?.watches ?? {};
+	} finally {
+		await after.close(context);
+	}
+	for (const [stored, allowed] of [
+		[routines, 5],
+		[watches, 6],
+	] as const) {
+		expect(stored.removed?.gone).toBeGreaterThanOrEqual(upgraded);
+		expect(stored.allowed?.gone).toBe(allowed);
+		expect(stored.marked?.gone).toBe(3);
+		expect(stored.live?.gone).toBeUndefined();
+		expect(stored.proposed?.gone).toBeUndefined();
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "7 to 8\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await again.snapshot(Watches, context))?.watches).toEqual(watches);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
+	}
+});
+
+it("reopens routine and watch records as stored now, a removed one's `gone` among them, without a migration", async () => {
+	const home = await tempHome();
+	const routines = {
+		// minted, in effect, an agent's
+		rabcdefghjk: { path: "agents/mara/routines/tea.md", agent: "mara", since: 5, sha: "a".repeat(64) },
+		// removed by the owner: its record stays, marked, for what its id still names
+		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
+		// one only a box file made
+		rxyz2345678: { path: "routines/standup.md" },
+	};
+	const watches = {
+		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
+		wmnpqrstuvw: { path: "agents/mara/watches/pr.md", agent: "mara", since: 2, gone: 4 },
+		wxyz2345678: { path: "watches/issue.md" },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(Routines)).routines, structuredClone(routines));
+		Object.assign((await tx.doc(Watches)).watches, structuredClone(watches));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
+	} finally {
+		await after.close(context);
 	}
 });
 

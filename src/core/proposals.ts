@@ -16,6 +16,7 @@ import { type AvatarFace, defaultAvatarFace, readAvatarFace } from "./avatar-fac
 import { GROUP_LIMIT_RANGE, Groups, groupLimitsIn, MAX_GROUP_NAME } from "./groups.ts";
 import { context } from "./store.ts";
 import type { ModelId, Tier } from "./tiers.ts";
+import { newKey } from "./wait.ts";
 
 export const PROPOSAL_ENTRY = "banda.meta-proposal";
 export const PROPOSAL_RESULT = "banda.meta-proposal-result";
@@ -89,6 +90,12 @@ export type ProposalText = (typeof PROPOSAL_TEXT)[number];
 /** The owner's text for a proposal, by field. */
 export type ProposalEdits = { readonly [field in ProposalText]?: string };
 
+/**
+ * Each proposal by its id: an opaque string the daemon mints as it records the proposal (`p` and ten characters of a
+ * Wait's key), which nothing takes apart. Its record also names the tool call that made it (`task`, `call`), so that
+ * call run again finds it instead of proposing twice; neither is ever part of the id. One recorded before ids were
+ * minted has neither, and keeps the id it was given then (`<task>:<call>`), as opaque.
+ */
 export const Proposals = defineDoc<{ proposals: { [id: string]: JsonObject } }>({
 	kind: "banda.meta-proposals",
 	version: 1,
@@ -255,9 +262,11 @@ export async function makeProposal(
 		const author = (await tx.doc(AgentChats)).chats[source];
 		if (author === undefined || (await tx.doc(Groups)).byExecution[source] !== undefined)
 			return result("Not proposed: proposals can be made only from a direct agent chat.", true);
-		const id = `${api.taskId}:${api.callId}`;
 		const doc = await tx.doc(Proposals);
-		if (doc.proposals[id] !== undefined) return result("Proposal sent to the owner for review.");
+		if (proposalOfCall(doc.proposals, api.taskId, api.callId) !== undefined)
+			return result("Proposal sent to the owner for review.");
+		let id = `p${newKey()}`;
+		while (doc.proposals[id] !== undefined) id = `p${newKey()}`;
 		let proposal: Proposal;
 		if (kind === "agent") {
 			const value = args as AgentProposalArgs;
@@ -398,10 +407,22 @@ export async function makeProposal(
 				...(value.instructions === undefined ? {} : { instructions: value.instructions.trim() }),
 			};
 		}
-		doc.proposals[id] = proposal as unknown as JsonObject;
+		doc.proposals[id] = { ...proposal, task: api.taskId, call: api.callId } as unknown as JsonObject;
 		await tx.appendEntry(source as ConversationId, { kind: PROPOSAL_ENTRY, data: proposal as unknown as JsonObject });
 		return result("Proposal sent to the owner for review.");
 	}, ctx);
+}
+
+/** The id of the proposal that call `call` of task `task` recorded, if it recorded one. */
+function proposalOfCall(
+	proposals: { readonly [id: string]: JsonObject },
+	task: number,
+	call: string,
+): string | undefined {
+	// a call that ran under a build from before ids were minted recorded its proposal under this id
+	const before = `${task}:${call}`;
+	if (proposals[before] !== undefined) return before;
+	return Object.keys(proposals).find((id) => proposals[id]?.task === task && proposals[id]?.call === call);
 }
 
 /**

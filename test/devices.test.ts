@@ -18,6 +18,7 @@ import {
 	revokeDevice,
 } from "../src/core/devices.ts";
 import { context, openStore } from "../src/core/store.ts";
+import { API } from "../src/server/api.ts";
 import { openDevices } from "../src/server/devices.ts";
 import { checkDeviceInvariants } from "./fault/invariants.ts";
 import { tempHome } from "./helpers.ts";
@@ -190,7 +191,7 @@ describe("pairing a device", () => {
 			changed: () => {},
 		});
 		expect(await idle.anyPaired()).toBe(false);
-		expect((await idle.area.shell?.())?.[0]).toMatchObject({ devices: { remote: "idle", endpoint: null } });
+		expect((await idle.area.shell?.(API))?.[0]).toMatchObject({ devices: { remote: "idle", endpoint: null } });
 		expect(await route(idle)).toMatchObject({ body: { ticket: "endpointticket" } });
 		expect(binds).toBe(1);
 		for (const state of ["off", "unavailable"] as const) {
