@@ -560,7 +560,10 @@ function OwnApp({
 				</Button>
 			</span>
 			<ol start={3} className="flex list-decimal flex-col gap-1 pl-4 text-ink-2">
-				<li>Add credits under Billing, then copy the OAuth 2.0 Client ID from Keys and tokens.</li>
+				<li>
+					Add credits under Billing, and set a spend cap there so agents and watches stop at a limit you choose. Then
+					copy the OAuth 2.0 Client ID from Keys and tokens.
+				</li>
 			</ol>
 			<span className="flex flex-col gap-1">
 				<label htmlFor="own-app-client-id" className="font-medium text-ink">

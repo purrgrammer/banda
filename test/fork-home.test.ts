@@ -85,6 +85,7 @@ it("forks a home's store and setup, pauses its routines, and leaves the source a
 			"auth/egress.json",
 			"auth/providers.json (linked)",
 			"routines paused",
+			expect.stringMatching(/^coding-agent sessions stopped \(\d+\)$/),
 		]);
 		expect(await control(to)).toMatchObject({ chat: 7, paused: expect.any(Number) });
 		expect(readFileSync(join(to, "blobs", "ab", "abcd"), "utf8")).toBe("bytes");
@@ -265,7 +266,7 @@ describe("the processes a forked store remembers", () => {
 		});
 	}
 
-	it("starts a session anew in the fork without taking on the groups its source recorded", async () => {
+	it("stops in the fork a session its source had open, so nothing runs in the source's folders, nor kills its processes", async () => {
 		const from = dir("banda-main-");
 		const folder = dir("banda-folder-");
 		const foreign = sleeper();
@@ -273,7 +274,7 @@ describe("the processes a forked store remembers", () => {
 		const main = await open(from);
 		try {
 			const chat = await main.chat();
-			// not yet sent to its harness: the fork's daemon starts it, and then records processes of its own
+			// not yet sent to its harness: a fork's daemon would start it, in the source's folder, on this computer
 			const task = await main.harness.commit(async (tx) => {
 				const id = await main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "ask npm test" });
 				Object.assign((await tx.doc(Harnesses)).sessions[id] ?? {}, { home: from, marker: "gone", groups });
@@ -284,14 +285,18 @@ describe("the processes a forked store remembers", () => {
 			const fork = await open(to);
 			try {
 				fork.harness.resume();
-				await until(async () => (await fork.sessions())[task]?.asks?.[0]);
-				const session = (await fork.sessions())[task];
-				expect(session?.home).toBe(to);
-				expect(session?.groups?.map((group) => group.id) ?? []).not.toContain(foreign.pid);
+				const ended = await until(async () => {
+					const session = (await fork.sessions())[task];
+					return session?.ended === undefined ? undefined : session;
+				});
+				expect(ended.state).toBe("stopped");
+				expect(ended.asks ?? []).toEqual([]);
 				expect(running(foreign.pid)).toBe(true);
 			} finally {
 				await fork.harness.close(context);
 			}
+			// the source's own session is as it was
+			expect((await main.sessions())[task]?.stop).toBeUndefined();
 		} finally {
 			await main.harness.close(context);
 		}

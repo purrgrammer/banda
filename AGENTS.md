@@ -115,7 +115,7 @@ A banda daemon may be running from another checkout, possibly the one you are ru
   no step of a manual run, only a deliberate cleanup, never while tests run.
 - To try the app with the owner's setup and conversations, fork the home instead of onboarding again:
   `npm run home:fork` copies the store (a consistent backup while its daemon runs), blobs, config, the owner's token,
-  proxy credentials and the box's volumes into a temporary home, links the provider sign-in, and pauses routines there;
+  proxy credentials and the box's volumes into a temporary home, links the provider sign-in, pauses routines there and stops every coding-agent session the source had open (a coding agent works in this computer's folders whatever the box);
   then serve it as it prints, on a port of its own. It only reads the source home. `--browser` also copies signed-in
   sites.
 - `npm run cache:audit -- --home <fork>` reports how a fork's real history used the prompt cache; `npm run cache:probe`
