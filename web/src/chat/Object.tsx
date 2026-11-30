@@ -7,7 +7,6 @@ import type { LucideIcon } from "lucide-react";
 import {
 	BookMarkedIcon,
 	CalendarIcon,
-	ChevronDownIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
 	CircleDotIcon,
@@ -42,7 +41,6 @@ import {
 import type { ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -807,7 +805,7 @@ export function EmailCard({
 				{message.date}
 				{message.to ? ` · To ${message.to}` : ""}
 			</span>
-			<ReadMore long={looksLong(message.body, 8, 600)}>
+			<ReadMore long={looksLong(message.body || message.snippet, 8, 600)}>
 				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
 					{message.body || message.snippet || "No plain text body"}
 				</p>
@@ -1053,10 +1051,6 @@ function slackWords(words: string, mentions: NonNullable<Messages["messages"][nu
 	});
 }
 
-/** A Slack bubble folds at six lines of body text, a quote beside it at three. */
-const SLACK_BUBBLE_REM = 6 * 1.4;
-const SLACK_QUOTE_REM = 3 * 1.4;
-
 /** Slack's words as a chat holds them: what it says in bubbles, what it quotes marked beside them, outside any bubble. */
 function SlackText({
 	text,
@@ -1068,14 +1062,14 @@ function SlackText({
 	return slackBlocks(slackEmoji(text)).map((block) => {
 		const words = block.lines.join("\n");
 		return block.quote ? (
-			<ReadMore key={words} rem={SLACK_QUOTE_REM} long={looksLong(words, 3, 240)}>
+			<ReadMore key={words} lines={3} long={looksLong(words, 3, 240)}>
 				<blockquote className="whitespace-pre-wrap border-l-2 border-line pl-2.5 text-body text-ink-2">
 					{slackWords(words, mentions)}
 				</blockquote>
 			</ReadMore>
 		) : (
 			<Bubble key={words} mine={false}>
-				<ReadMore rem={SLACK_BUBBLE_REM} long={looksLong(words, 6, 480)}>
+				<ReadMore lines={6} long={looksLong(words, 6, 480)}>
 					<p className="whitespace-pre-wrap">{slackWords(words, mentions)}</p>
 				</ReadMore>
 			</Bubble>
@@ -1405,17 +1399,9 @@ export function EventCard({ event, actions }: { event: CalendarEvent; actions?: 
 				</dl>
 			) : null}
 			{event.description === "" ? null : (
-				<Collapsible className="border-t border-line-soft pt-2">
-					<CollapsibleTrigger asChild>
-						<Button variant="ghost" size="xs" className="group -ml-2 text-ink-2">
-							Description
-							<ChevronDownIcon className="group-data-[state=open]:rotate-180" data-icon="inline-end" />
-						</Button>
-					</CollapsibleTrigger>
-					<CollapsibleContent>
-						<p className="whitespace-pre-wrap pt-1 text-body text-ink [overflow-wrap:anywhere]">{event.description}</p>
-					</CollapsibleContent>
-				</Collapsible>
+				<ReadMore lines={4} long={looksLong(event.description, 4, 320)} className="border-t border-line-soft pt-2">
+					<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{event.description}</p>
+				</ReadMore>
 			)}
 			{call === undefined && open === undefined ? null : (
 				<span className="flex flex-wrap items-center gap-2">
@@ -1959,7 +1945,7 @@ export function FileCard({ file, actions }: { file: DriveFile; actions?: ReactNo
 				<span className="shrink-0">{actions}</span>
 			</div>
 			{file.description === "" ? null : (
-				<ReadMore rem={6} long={looksLong(file.description, 6, 360)}>
+				<ReadMore lines={6} leading="meta" long={looksLong(file.description, 6, 360)}>
 					<p className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">{file.description}</p>
 				</ReadMore>
 			)}

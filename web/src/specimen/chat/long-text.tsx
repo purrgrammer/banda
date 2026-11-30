@@ -1,12 +1,13 @@
 /**
  * Long text, folded: an email, a Slack message and quote, a file's description and a harness's words, each short and
- * long. A short one shows whole with no button; a long one stands at its fold, fading out, with "Read more".
+ * long, and an event's description. A short one shows whole with no button; a long one stands at its fold, fading out, with "Read more".
  */
 import { HarnessTranscript } from "../../chat/Harness.tsx";
-import { EmailCard, FileCard, type Messages, MessagesCard } from "../../chat/Object.tsx";
+import { EmailCard, EventCard, FileCard, type Messages, MessagesCard } from "../../chat/Object.tsx";
 
 type Message = Messages["messages"][number];
 
+import { PLANNING } from "../connections/calendar.tsx";
 import { PLAN } from "../connections/drive.tsx";
 import { SLACK_THREAD } from "../connections/slack.tsx";
 import { Group, Section } from "../stage.tsx";
@@ -40,10 +41,13 @@ const LONG_SLACK =
 	"- the mobile build is waiting on the store review, which usually takes a day\n" +
 	"- we still need someone on call Thursday night\n" +
 	"- and the changelog needs a line for the partner API\n" +
-	"If nothing moves by tomorrow noon we ship Thursday as planned.";
+	"- the status page owner for the rollout is still open\n" +
+	"- and the retro may move to Monday\n" +
+	"If nothing moves by tomorrow noon we ship Thursday as planned, cc @ana";
 
 const LONG_QUOTE =
-	"> The partner API stays backwards compatible for the whole quarter, and any breaking change waits for the next major version, announced at least six weeks ahead in the developer changelog and by email to every partner's technical contact.";
+	"> The partner API stays backwards compatible for the whole quarter, and any breaking change waits for the next major version, announced at least six weeks ahead in the developer changelog and by email to every partner's technical contact.\n" +
+	"> Deprecated endpoints keep answering for two more quarters after that, with a warning header, and the partner dashboard lists every call that still uses one, so nobody learns about a removal from an outage.";
 
 const LONG_DESCRIPTION = Array.from(
 	{ length: 4 },
@@ -58,7 +62,7 @@ export function LongTextSection() {
 			note="A long preview stops at its fold and fades out; Read more opens the rest in place and Show less folds it again. A short one has no button."
 		>
 			<Group label="An email, short and long" className="flex-col flex-nowrap items-stretch">
-				<div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2" data-specimen="email">
+				<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2" data-specimen="email">
 					<EmailCard
 						message={{
 							from: "Ana García <ana@example.com>",
@@ -90,7 +94,12 @@ export function LongTextSection() {
 							...SLACK_THREAD,
 							total: 3,
 							messages: [
-								{ ...FIRST, id: "long-1", text: LONG_SLACK },
+								{
+									...FIRST,
+									id: "long-1",
+									text: LONG_SLACK,
+									mentions: [{ name: "@ana", url: "https://acme.slack.com/team/U0ANA" }],
+								},
 								{ ...SECOND, id: "long-2", text: `${LONG_QUOTE}\nAgreed with the above.` },
 								{ ...THIRD, id: "short-3", text: "Sounds good" },
 							],
@@ -99,9 +108,15 @@ export function LongTextSection() {
 				</div>
 			</Group>
 			<Group label="A file's description, short and long" className="flex-col flex-nowrap items-stretch">
-				<div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2" data-specimen="drive">
+				<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2" data-specimen="drive">
 					<FileCard file={PLAN} />
 					<FileCard file={{ ...PLAN, name: "Q1 rollout plan, annotated", description: LONG_DESCRIPTION }} />
+				</div>
+			</Group>
+			<Group label="An event's description, short and long" className="flex-col flex-nowrap items-stretch">
+				<div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-2" data-specimen="event">
+					<EventCard event={PLANNING} />
+					<EventCard event={{ ...PLANNING, description: `${PLANNING.description}\n\n${LONG_EMAIL}` }} />
 				</div>
 			</Group>
 			<Group label="A harness's words: what was asked, at three lines" className="flex-col flex-nowrap items-stretch">

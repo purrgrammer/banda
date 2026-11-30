@@ -76,14 +76,14 @@ for (const width of [390, 1440])
 				// a short email has no button and no fade; the long one stands at its fold
 				expect(await page.run(`${fold("email", 0)}.dataset.readMore`)).toBe("");
 				expect(await page.run(`${button("email", 0)}`)).toBe(null);
-				await folded(page, "email", 1, 12);
+				await folded(page, "email", 1, 8 * 1.4);
 				// by pointer: opens in place, then folds back
 				await page.click(button("email", 1));
 				await opened(page, "email", 1);
 				expect(await page.run(`${fold("email", 1)}.innerText.includes('Thanks,\\nMira')`)).toBe(true);
 				await page.click(button("email", 1));
 				await page.until(`${fold("email", 1)}.dataset.readMore === 'folded'`);
-				await page.until(`Math.abs(${clip("email", 1)}.getBoundingClientRect().height - 12 * ${rem}) <= 1`);
+				await page.until(`Math.abs(${clip("email", 1)}.getBoundingClientRect().height - 8 * 1.4 * ${rem}) <= 1`);
 				// by keyboard: Enter on the focused button
 				await page.run(`${button("email", 1)}.focus()`);
 				await page.input("Input.dispatchKeyEvent", {
@@ -103,10 +103,38 @@ for (const width of [390, 1440])
 				expect(await page.run(`document.activeElement === ${button("email", 1)}`)).toBe(true);
 
 				// Slack: the long bubble and the long quote fold; the short bubble does not
-				await folded(page, "slack", "Quick summary", 6 * 1.4);
 				await folded(page, "slack", "backwards compatible", 3 * 1.4);
 				expect(await page.run(`${button("slack", "Sounds good")}`)).toBe(null);
 				expect(await page.run(`${button("slack", "Agreed with the above")}`)).toBe(null);
+				// the keyboard never lands out of sight: Tab to the mention at the end of the folded bubble opens it
+				await folded(page, "slack", "Quick summary", 6 * 1.4);
+				const mention = `${fold("slack", "Quick summary")}.querySelector('a')`;
+				await page.run(`(() => {
+					const all = [...document.querySelectorAll('a[href], button:not([disabled])')];
+					all[all.indexOf(${mention}) - 1].focus();
+				})()`);
+				await page.input("Input.dispatchKeyEvent", {
+					type: "keyDown",
+					key: "Tab",
+					code: "Tab",
+					windowsVirtualKeyCode: 9,
+				});
+				await page.input("Input.dispatchKeyEvent", {
+					type: "keyUp",
+					key: "Tab",
+					code: "Tab",
+					windowsVirtualKeyCode: 9,
+				});
+				await page.until(`document.activeElement === ${mention}`);
+				await page.until(`${fold("slack", "Quick summary")}.dataset.readMore === ''`);
+				expect(await page.run(`${clip("slack", "Quick summary")}.scrollTop`)).toBe(0);
+				expect(await page.run(`${button("slack", "Quick summary")}.getAttribute('aria-expanded')`)).toBe("true");
+				await page.until(
+					`(() => { const r = ${mention}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`,
+				);
+				// an event's description: a short one whole, a long one folded
+				expect(await page.run(`${button("event", 0)}`)).toBe(null);
+				await folded(page, "event", 1, 4 * 1.4);
 				// Drive: a short description whole, a long one folded
 				expect(await page.run(`${button("drive", 0)}`)).toBe(null);
 				await folded(page, "drive", 1, 6);

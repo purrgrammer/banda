@@ -695,7 +695,7 @@ export function HarnessMenu({
 /** A harness's words at three lines of `text-ui`, the rest behind "Read more": folded, never cut. */
 function ClampedText({ text, muted = false }: { text: string; muted?: boolean }) {
 	return (
-		<ReadMore rem={3 * 1.125} long={looksLong(text, 3, 240)}>
+		<ReadMore lines={3} leading="ui" long={looksLong(text, 3, 240)}>
 			<p className={cn("text-ui whitespace-pre-wrap", muted ? "text-ink-2" : "text-ink")}>{text}</p>
 		</ReadMore>
 	);
