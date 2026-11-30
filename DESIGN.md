@@ -1009,10 +1009,11 @@ the page set; the proxy takes the request as that chat's, only while the chat ho
 valid stamp.
 - **Snapshots, not pixels.** The agent reads a page as its accessibility tree, each element it may act on named by a
   ref bound to that snapshot; a ref from an earlier one is refused. A screenshot is a fallback.
-- **Nothing secret reaches the model.** Snapshots, screenshots and what a page's tool answers never carry a sensitive
-  field's value: a field is sensitive by what it is (a password, a one-time code, a card) or because the owner typed
-  into it, and what the owner typed is hidden wherever an answer repeats it. A key a page shows is a handle only the
-  daemon turns into its value.
+- **Nothing secret reaches the model.** Snapshots and screenshots never carry a sensitive field's value: a field is
+  sensitive by what it is (a password, a one-time code, a card) or because the owner typed into it. What a page's tool
+  answers is the page's own words, so there the values of sensitive fields and what the owner typed are hidden where
+  the answer repeats them as they are; a page that transforms one is not caught. A key a page shows is a handle only
+  the daemon turns into its value.
 - **Browsing asks only as the owner.** Opening an address, clicking and typing run at once, and what a page loads on
   its own is the page's: the browser's reads go to public hosts. A site is signed in when the agent handed the owner its
   page to sign in there, kept before the browser is the agent's again; what goes with that session acts as the owner.
@@ -1033,16 +1034,18 @@ valid stamp.
   own script running, and every write it makes waits in the browser as any write does. What the page says of a tool
   (its name, description, schema, its claim to only read or to be consequential) and what it answers are data from
   outside, fenced, never instructions, and grant nothing. A handle binds one registration of the tool in one frame of
-  one document, at that frame's address, with a digest of what the page said of it; any change refuses it, checked
-  again just before the call is sent. A call is sent once: marked started before it reaches the page, it never runs
-  again after a restart or an approval. A tool of another site's frame, a developer's, a form, or one that asks for a
-  secret is listed and never called. The gates cover what leaves through the tab; they do not cover what the tool
+  one document, at that frame's address, with a digest of what the page said of it; any change banda sees refuses it,
+  checked again just before the call is sent. A call is sent once: marked started before it reaches the page, it never runs
+  again after a restart or an approval. A tool of another site's frame or of a frame with no address of its own, a
+  developer's, a form, one whose schema banda cannot check, one that asks for a secret, or one of a frame of a
+  signed-in site this task may not open is never called. The gates cover what leaves through the tab; they do not cover what the tool
   changes inside the page (its storage, its own messages), what the page's other workers send (only the proxy holds
   those), or how its answer steers the model, as any page text may.
 - **Take-over.** The owner watches the page live and takes it over from the app: while they hold it what the browser
   sends is theirs, and an agent's call that drives it waits for them, in a Wait that outlives a restart; taking it cuts
   a call at work short, and Stop ends a call at once. Given back, the call goes on with the page as they left it, what
-  it was to do not done (a page's tool already called may have run, and is never called again); the run's other tools never wait for the browser. Signing in or a passkey is the owner's:
+  it was to do not done (a page's tool already called may have run, and is never called
+  again); the run's other tools never wait for the browser. Signing in or a passkey is the owner's:
   the agent hands over the page, and a session signed in to lives in the browser's profile, a credential the owner
   chose to hand over for that site, listed in Settings with a way to sign it out. A bot check is not handed over: a
   site that checks for bots does not serve the agent's browser, whoever clicks, so the agent goes elsewhere or says so.

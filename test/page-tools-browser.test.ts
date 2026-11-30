@@ -19,6 +19,8 @@ class ScriptedCdp {
 	/** What `WebMCP.invokeTool` does: answers, fails, or leaves it to the test. */
 	onInvoke: (id: string, params: Record<string, unknown>) => void = () => {};
 	webmcp = true;
+	/** A password field's value on the page, which the owner never typed: none, no such field. */
+	field: string | undefined;
 	#n = 0;
 	on(listener: (event: CdpEvent) => void) {
 		this.#listeners.add(listener);
@@ -30,7 +32,19 @@ class ScriptedCdp {
 		if (method === "Target.attachToTarget") return { sessionId: "S" };
 		if (method === "Target.getTargetInfo") return { targetInfo: { title: "Shop", url: PAGE } };
 		if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "top", url: PAGE } } };
-		if (method === "Accessibility.getFullAXTree") return { nodes: [] };
+		if (method === "Accessibility.getFullAXTree")
+			return {
+				nodes:
+					this.field === undefined
+						? []
+						: [{ nodeId: "7", backendDOMNodeId: 7, role: { value: "textbox" }, name: { value: "Password" } }],
+			};
+		if (this.field !== undefined && method === "DOM.describeNode" && params.backendNodeId === 7)
+			return { node: { nodeName: "INPUT", attributes: ["type", "password"] } };
+		if (this.field !== undefined && method === "DOM.resolveNode" && params.backendNodeId === 7)
+			return { object: { objectId: "o7" } };
+		if (this.field !== undefined && method === "Runtime.callFunctionOn" && params.objectId === "o7")
+			return { result: { value: this.field } };
 		if (method === "Network.getCookies" || method === "Storage.getCookies") return { cookies: [] };
 		if (method === "WebMCP.enable" && !this.webmcp) throw new Error("'WebMCP.enable' wasn't found");
 		if (method === "WebMCP.invokeTool") {
@@ -399,6 +413,38 @@ describe("a page's own tools, at the browser", () => {
 		const late = await s.browser.pageTools(1);
 		expect(late).toContain("answered after its call ended");
 		expect(late).not.toContain("correct-horse-7");
+	});
+
+	it("hides a sensitive field's value the owner never typed, on time and in a late answer read afresh", async () => {
+		const s = await setup();
+		s.cdp.field = "pw-on-the-page-1";
+		s.cdp.emit("WebMCP.toolsAdded", { tools: [ADD] });
+		// the page as read: its password field is sensitive by what it is
+		expect(await s.browser.snapshot(1)).not.toContain("pw-on-the-page-1");
+		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
+		s.cdp.onInvoke = (id) =>
+			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: { pw: "pw-on-the-page-1" } });
+		const said = await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks());
+		expect(said).not.toContain("pw-on-the-page-1");
+		expect(said).toContain("[hidden: what the owner typed]");
+		// the field changes after that answer; a late answer reads it again before it is told
+		s.cdp.field = "pw-changed-later-2";
+		let invocation = "";
+		s.cdp.onInvoke = (id) => {
+			invocation = id;
+			s.cdp.emit("Fetch.requestPaused", {
+				requestId: "r8",
+				resourceType: "Fetch",
+				frameId: "top",
+				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
+			});
+		};
+		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain("still running");
+		s.cdp.field = "pw-changed-later-3";
+		s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "pw-changed-later-3" });
+		const late = await s.browser.pageTools(1);
+		expect(late).toContain("answered after its call ended");
+		expect(late).not.toContain("pw-changed-later-3");
 	});
 
 	it("says so when the browser has no WebMCP, and invokes nothing", async () => {

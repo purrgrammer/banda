@@ -220,6 +220,19 @@ export const BROWSER_TOOLS = [
 	"browser_call_page_tool",
 ] as const;
 
+/** A page's own tools (DESIGN.md "The browser"): registered unless the daemon turns them off (`BANDA_WEBMCP=0`). */
+export const PAGE_TOOLS = ["browser_page_tools", "browser_call_page_tool"] as const;
+
+/**
+ * The tools an agent's file may name, from those installed (`registered`): with the browser's, the page's tools too,
+ * on or off. Turned off they are known still, so a file that lists them (every new agent's does) saves and is accepted
+ * as ever, and the agent simply does not get them.
+ */
+export function knownTools(registered: readonly string[]): string[] {
+	const browser = registered.some((name) => (BROWSER_TOOLS as readonly string[]).includes(name));
+	return [...new Set([...registered, ...(browser ? PAGE_TOOLS : [])])];
+}
+
 const text = (value: string, isError = false): ToolExecutionResult => ({
 	output: [{ type: "text", text: value }],
 	...(isError ? { isError } : {}),

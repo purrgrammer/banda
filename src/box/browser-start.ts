@@ -13,11 +13,12 @@ const PREFERENCES = JSON.stringify({
 
 /**
  * Whether the browser offers a page's own tools (WebMCP, DESIGN.md "The browser"): Chromium started with its
- * `WebMCP` feature, the declarative (form) half kept off. On unless the daemon's environment says `BANDA_WEBMCP=0`,
- * the kill switch: then the browser starts without the feature and no agent has the two tools.
+ * `WebMCP` feature, the declarative (form) half kept off. On unless the daemon's environment turns it off with
+ * `BANDA_WEBMCP=0` (or `off`, `false`, `no`), the kill switch: then the browser starts without the feature and no
+ * agent gets the two tools.
  */
 export function webmcpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-	return env.BANDA_WEBMCP !== "0";
+	return !["0", "off", "false", "no"].includes((env.BANDA_WEBMCP ?? "").trim().toLowerCase());
 }
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;

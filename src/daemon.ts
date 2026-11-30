@@ -27,6 +27,7 @@ import {
 	giveBrowserBack,
 	type KeyPlace,
 	keepSignedIn,
+	knownTools,
 	openingAt,
 	SignedIn,
 } from "./box/browser-tools.ts";
@@ -563,12 +564,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const workspace: Workspace = {
 			env: () => agentBox.env(),
 			root: agentBox.workspace,
-			// the speaking tools come with every chat, so a file need not name them; message_group with every group, so none may
+			// the speaking tools come with every chat, so a file need not name them; message_group with every group, so none may;
+			// the page's tools are known even when turned off, so a file naming them still saves
 			tools: () =>
-				registry
-					.snapshot()
-					.tools()
-					.flatMap(({ tool }) => (isMessageTool(tool.name) ? [] : [tool.name])),
+				knownTools(
+					registry
+						.snapshot()
+						.tools()
+						.flatMap(({ tool }) => (isMessageTool(tool.name) ? [] : [tool.name])),
+				),
 			known: (model) => models.getModel(model.provider, model.modelId) !== undefined,
 		};
 		let capabilitiesChanged = () => {};

@@ -386,6 +386,8 @@ type Session = {
 	readonly late: string[];
 	/** Late answers not kept, past `LATE_LINES`: told as a count with the next list. */
 	lateDropped: number;
+	/** Late answers being made ready to tell (their secrets read): a list waits for them. */
+	lateWork: Promise<void>;
 };
 
 export function openBrowser(options: BrowserOptions): Browser {
@@ -666,10 +668,14 @@ export function openBrowser(options: BrowserOptions): Browser {
 				if (stopped !== undefined) {
 					// a call that stopped waiting: its answer is told with the next list of the page's tools
 					s.waiting.delete(id);
-					tellLate(
-						s,
-						`[banda] A page tool you called earlier answered after its call ended: ${stopped}: ${answerText(p, s.keys, [...s.ownerText, ...s.secrets])}`,
-					);
+					// the sensitive fields read again, as for an answer on time, before it is kept to tell
+					s.lateWork = s.lateWork.then(async () => {
+						const hidden = await secretsOf(s).catch(() => [...s.ownerText, ...s.secrets]);
+						tellLate(
+							s,
+							`[banda] A page tool you called earlier answered after its call ended: ${stopped}: ${answerText(p, s.keys, hidden)}`,
+						);
+					});
 					return;
 				}
 				// kept whoever's call it is: its answer may come before the call heard its own invocation id
@@ -852,6 +858,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 				waiting: new Map(),
 				late: [],
 				lateDropped: 0,
+				lateWork: Promise.resolve(),
 			};
 			// this tab hears its own page's events, and the browser's about pages its page opened; never another tab's
 			unhear = cdp.on((event) => {
@@ -1449,7 +1456,8 @@ export function openBrowser(options: BrowserOptions): Browser {
 			throw new Refused("This browser does not offer the page's own tools: its DevTools have no WebMCP.");
 	};
 
-	const listTools = (s: Session): string => {
+	const listTools = async (s: Session): Promise<string> => {
+		await s.lateWork;
 		offered(s);
 		const listed = listPageTools({
 			tools: s.tools.all(),
@@ -1525,7 +1533,6 @@ export function openBrowser(options: BrowserOptions): Browser {
 				s.page,
 			);
 			({ invocationId } = await sent);
-			fault("browser:page-tool:sent");
 		} catch (error) {
 			if (signal.aborted) throw signal.reason;
 			const message = error instanceof Error ? error.message : String(error);
@@ -1535,6 +1542,8 @@ export function openBrowser(options: BrowserOptions): Browser {
 					: `The browser did not run the page's tool (${message}); it may not have run at all.`,
 			);
 		}
+		// sent: from here the page may run it, whatever stops this call
+		fault("browser:page-tool:sent");
 		const lines: string[] = [];
 		let free = TOOL_FREE_WRITES;
 		let answer: Record<string, unknown> | undefined;
