@@ -2054,8 +2054,72 @@ export type XPost = {
 	readonly quoted?: string | undefined;
 	readonly media: number;
 	readonly url?: string | undefined;
+	readonly links?: readonly XLink[] | undefined;
 	readonly asOf?: string | undefined;
 };
+
+/** A link in a post's words: as they say it, and the page it goes to. */
+export type XLink = { readonly shown: string; readonly url: string };
+
+/** A link a post's words may go to: an https page, nothing else. */
+function postLinkUrl(value: string): string | undefined {
+	try {
+		const url = new URL(value);
+		return url.protocol === "https:" && url.username === "" && url.password === "" ? url.href : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A post's words as X shows them, with their links, @handles and #tags linked: a link to where it goes (only an https
+ * page the daemon kept), a handle to its profile, a tag to its search on X. The words are plain text; nothing of them
+ * is markup.
+ */
+export function PostText({ text, links = [] }: { text: string; links?: readonly XLink[] | undefined }) {
+	const kept = links.flatMap((link) => {
+		const url = postLinkUrl(link.url);
+		return url === undefined || link.shown === "" ? [] : [{ shown: link.shown, url }];
+	});
+	const pattern = new RegExp(
+		[
+			...kept.map((link) => escapeRegExp(link.shown)),
+			"(?<![\\w@])@[A-Za-z0-9_]{1,15}\\b",
+			"(?<![\\w#&])#[\\p{L}\\p{N}_]{1,100}",
+		].join("|"),
+		"gu",
+	);
+	const parts: ReactNode[] = [];
+	let at = 0;
+	for (const match of text.matchAll(pattern)) {
+		const start = match.index ?? 0;
+		if (start > at) parts.push(text.slice(at, start));
+		const said = match[0];
+		const link = kept.find((each) => each.shown === said);
+		const href =
+			link !== undefined
+				? link.url
+				: said.startsWith("@")
+					? `https://x.com/${said.slice(1)}`
+					: `https://x.com/hashtag/${encodeURIComponent(said.slice(1))}`;
+		parts.push(
+			<a
+				key={start}
+				href={href}
+				target="_blank"
+				rel="noopener noreferrer"
+				className="text-ink underline decoration-line underline-offset-2 hover:decoration-ink"
+			>
+				{said}
+			</a>,
+		);
+		at = start + said.length;
+	}
+	if (at < text.length) parts.push(text.slice(at));
+	return <>{parts}</>;
+}
 
 /** Only X's own page for a post opens from it; the daemon already kept it https. */
 export function xUrl(value: string | undefined): string | undefined {
@@ -2126,7 +2190,9 @@ export function PostCard({ post, actions }: { post: XPost; actions?: ReactNode }
 				</span>
 			)}
 			{post.text === "" ? null : (
-				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{post.text}</p>
+				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
+					<PostText text={post.text} links={post.links} />
+				</p>
 			)}
 			{post.quoted === undefined ? null : (
 				<blockquote
@@ -2134,7 +2200,7 @@ export function PostCard({ post, actions }: { post: XPost; actions?: ReactNode }
 					className="rounded-md border border-line px-3 py-2 text-meta text-ink [overflow-wrap:anywhere]"
 				>
 					{post.quotedHandle === undefined ? null : <span className="font-semibold">{post.quotedHandle} </span>}
-					{post.quoted}
+					<PostText text={post.quoted} />
 				</blockquote>
 			)}
 			{post.media === 0 ? null : (
@@ -2177,6 +2243,7 @@ export type XPostLine = {
 	readonly text: string;
 	readonly created: string;
 	readonly url?: string | undefined;
+	readonly links?: readonly XLink[] | undefined;
 };
 
 export type XPosts = {
@@ -2237,7 +2304,9 @@ export function PostsCard({ list, actions }: { list: XPosts; actions?: ReactNode
 											</span>
 										)}
 									</span>
-									<p className="line-clamp-3 text-meta text-ink [overflow-wrap:anywhere]">{post.text}</p>
+									<p className="line-clamp-3 text-meta text-ink [overflow-wrap:anywhere]">
+										<PostText text={post.text} links={post.links} />
+									</p>
 								</div>
 							</li>
 						);

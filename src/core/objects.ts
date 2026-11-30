@@ -1135,7 +1135,12 @@ export type PostCard = {
 	readonly media: number;
 	/** Only X's own page for it. */
 	readonly url?: string;
+	/** The links its words show, each as the words say it and where it goes. */
+	readonly links?: PostLink[];
 };
+
+/** A link in a post's words: as they say it, and the page it goes to. */
+export type PostLink = { readonly shown: string; readonly url: string };
 
 /** One post of a list on X, as the list says it. */
 export type PostLine = {
@@ -1146,6 +1151,7 @@ export type PostLine = {
 	readonly text: string;
 	readonly created: string;
 	readonly url?: string;
+	readonly links?: PostLink[];
 };
 
 /** Posts on X together: the owner's mentions, a search's, a post's replies; the newest few. */
@@ -1500,15 +1506,41 @@ function xText(post: { readonly [key: string]: unknown }): string {
 		range[1] > range[0]
 	)
 		words = [...words].slice(range[0], range[1]).join("");
-	const entities = plain(note?.entities) ? note.entities : plain(post.entities) ? post.entities : undefined;
-	const urls = Array.isArray(entities?.urls) ? entities.urls.filter(plain) : [];
-	for (const each of urls) {
+	for (const each of xUrls(post)) {
 		if (typeof each.url !== "string" || !each.url.startsWith("https://t.co/")) continue;
 		const said = typeof each.media_key === "string" ? "" : plainLine(each.display_url ?? each.expanded_url, 120);
 		words = words.split(each.url).join(said);
 	}
 	// X escapes these three in a post's text, and only these
 	return plainBody(words.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").trim(), 1000);
+}
+
+/** A post's link entities, from its note when it is a long one. */
+function xUrls(post: { readonly [key: string]: unknown }): { readonly [key: string]: unknown }[] {
+	const note = plain(post.note_tweet) ? post.note_tweet : plain(post.note_post) ? post.note_post : undefined;
+	const entities = plain(note?.entities) ? note.entities : plain(post.entities) ? post.entities : undefined;
+	return Array.isArray(entities?.urls) ? entities.urls.filter(plain) : [];
+}
+
+/** The most links a post's card links. */
+const MAX_POST_LINKS = 10;
+
+/**
+ * The links a post's words show, each as its words say it (`display_url`) and where it goes (`expanded_url`, an https
+ * page): what the card links in its text. A link to the post's own media, which its words leave out, is none.
+ */
+function xLinks(post: { readonly [key: string]: unknown }, text: string): PostLink[] {
+	const links: PostLink[] = [];
+	for (const each of xUrls(post)) {
+		if (typeof each.media_key === "string") continue;
+		const shown = plainLine(each.display_url ?? each.expanded_url, 120);
+		const url = webUrl(each.expanded_url) ?? webUrl(each.url);
+		if (shown === "" || url === undefined || !text.includes(shown) || links.some((link) => link.shown === shown))
+			continue;
+		links.push({ shown, url });
+		if (links.length === MAX_POST_LINKS) break;
+	}
+	return links;
 }
 
 /**
@@ -1536,6 +1568,7 @@ function xPostCard(field: (name: string) => unknown): PostCard {
 	const url = xUrl(handle === "" ? undefined : `https://x.com/${handle.slice(1)}/status/${post.id}`);
 	const text = xText(post);
 	if (text === "" && quotedPost === undefined) throw new Error("Incomplete object");
+	const links = xLinks(post, text);
 	return {
 		card: "post",
 		text,
@@ -1554,6 +1587,7 @@ function xPostCard(field: (name: string) => unknown): PostCard {
 			: { ...(quotedHandle === "" ? {} : { quotedHandle }), quoted: plainLine(xText(quotedPost), 300) }),
 		media: Array.isArray(attachments.media_keys) ? Math.min(attachments.media_keys.length, 10) : 0,
 		...(url === undefined ? {} : { url }),
+		...(links.length === 0 ? {} : { links }),
 	};
 }
 
@@ -1580,15 +1614,18 @@ function xPostsCard(ref: ObjectRef, field: (name: string) => unknown): PostsCard
 				typeof author?.username === "string" && X_HANDLE.test(author.username) ? `@${author.username}` : "";
 			const avatar = xAvatar(author?.profile_image_url);
 			const url = handle === "" ? undefined : xUrl(`https://x.com/${handle.slice(1)}/status/${post.id}`);
+			const text = plainLine(xText(post), 300);
+			const links = xLinks(post, text);
 			return [
 				{
 					id: post.id,
 					author: plainLine(author?.name, 100) || handle || "Someone on X",
 					handle,
 					...(avatar === undefined ? {} : { avatar }),
-					text: plainLine(xText(post), 300),
+					text,
 					created: plainLine(post.created_at, 40),
 					...(url === undefined ? {} : { url }),
+					...(links.length === 0 ? {} : { links }),
 				},
 			];
 		})

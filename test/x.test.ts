@@ -170,6 +170,8 @@ describe("X's cards", () => {
 			quoted: "What do you think?",
 			media: 1,
 			url: "https://x.com/ana_dev/status/30",
+			// the link its words show, to where it goes; the media link is none
+			links: [{ shown: "banda.rocks", url: "https://banda.rocks/" }],
 		});
 	});
 
