@@ -39,7 +39,7 @@ import { ChatReads } from "../core/chat-reads.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
-import { type Origin, type Outbound, OWNER } from "../core/gateway.ts";
+import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { Permissions } from "../core/permissions.ts";
@@ -496,6 +496,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			);
 			return {
 				...row,
+				...(isAgentMain(row.origin) ? { main: true as const } : {}),
 				unread: await unread(harness, row.chat, reads[row.chat] ?? 0, ctx),
 				read: reads[row.chat] ?? 0,
 				...(last === undefined

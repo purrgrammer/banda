@@ -27,6 +27,7 @@ export async function companion(harness: Harness, ctx: Context = context): Promi
 	const personality = lead === undefined ? undefined : personalityOf(lead.text);
 	const parsed = lead === undefined ? undefined : parseAgent(LEAD, lead.text);
 	return {
+		id: LEAD,
 		name: picks.name ?? DEFAULT_NAME,
 		face: parsed !== undefined && "agent" in parsed ? parsed.agent.face : DEFAULT_FACE,
 		...(personality === undefined ? {} : { personality }),

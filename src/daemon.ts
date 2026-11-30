@@ -77,7 +77,7 @@ import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, owne
 
 import { publicationHistory } from "./server/agent-publication.ts";
 import { accept, agents, create, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
-import type { ComputerView, OwnerInput, Posted, PostMessage, ViewEvent } from "./server/api.ts";
+import type { ComputerView, OwnerInput, Posted, RoutedMessage, ViewEvent } from "./server/api.ts";
 import { acceptedIconFace } from "./server/avatar-icon-face.ts";
 import { bringable, chooseBring } from "./server/bring.ts";
 import { type Capabilities, openCapabilities } from "./server/capabilities.ts";
@@ -729,7 +729,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 
 		// a message as the owner: the blobs are checked and the message that holds them received under one lock, so no
 		// sweep comes between
-		const post = async ({ id, text, files = [], ...to }: PostMessage): Promise<Posted> =>
+		const post = async ({ id, text, files = [], ...to }: RoutedMessage): Promise<Posted> =>
 			blobs.exclusive(async () => {
 				const attachments = [];
 				const seen = [];

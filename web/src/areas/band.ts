@@ -30,11 +30,12 @@ function subscribe(listener: () => void) {
 	return () => listeners.delete(listener);
 }
 
-/** The band's row for a pin, and the pin for a row: `sancho` is `a:sancho`, `group:3` is `g:3`. */
+/** The band's row for a pin, and the pin for a row: `mara` is `a:mara`, `group:3` is `g:3`. */
 export const rowOfPin = (pin: string): string => (pin.startsWith("group:") ? `g:${pin.slice(6)}` : `a:${pin}`);
 export const pinOfRow = (row: string): string => (row.startsWith("g:") ? `group:${row.slice(2)}` : row.slice(2));
 
-const FIRST: BandView = { pinned: ["sancho"], centred: false };
+/** Until the band is read, nothing is pinned: what a home with no band file pins is the daemon's to say. */
+const FIRST: BandView = { pinned: [], centred: false };
 
 /**
  * The band as the app shows it, once read (a band with no file until then): the pinned rows in order, and whether

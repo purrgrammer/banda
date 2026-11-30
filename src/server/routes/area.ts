@@ -19,7 +19,7 @@ import type {
 	ControlView,
 	MemoryView,
 	Posted,
-	PostMessage,
+	RoutedMessage,
 	SeenBy,
 	ShellEvent,
 } from "../api.ts";
@@ -57,7 +57,7 @@ export type Deps = Boot & {
 	readonly memory: () => Promise<MemoryView>;
 	readonly capabilities: () => Promise<CapabilitiesView>;
 	/** A message as the owner, as `POST /api/messages` takes it; throws `BadRequest` with why it was refused. */
-	readonly post: (message: PostMessage) => Promise<Posted>;
+	readonly post: (message: RoutedMessage) => Promise<Posted>;
 };
 
 /** A request under `/api`, authorized: the owner's. */

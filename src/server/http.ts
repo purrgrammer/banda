@@ -16,7 +16,7 @@ import { defaultAvatarFace } from "../core/avatar-face.ts";
 import { avatarIcons, avatarManifest, ICON_FILES, type IconPath } from "../core/avatar-icon.ts";
 import { type Attachment, safeName, sizeOf, tooBig } from "../core/blobs.ts";
 
-import { INLINE_IMAGES, mainAgentOf, mimeOf, OWNER } from "../core/gateway.ts";
+import { agentMainThread, INLINE_IMAGES, mainAgentOf, mimeOf, type Origin, OWNER } from "../core/gateway.ts";
 import type { PermissionScope } from "../core/permissions.ts";
 import { FULL, GLIMPSE, type Preview, preview } from "../core/preview.ts";
 import type { Status } from "../core/status.ts";
@@ -43,7 +43,7 @@ import {
 	type OwnerInput,
 	type Posted,
 	type PostedFile,
-	type PostMessage,
+	type RoutedMessage,
 	type ShellEvent,
 	type ViewEvent,
 } from "./api.ts";
@@ -89,7 +89,7 @@ export type Routes = {
 	/** The system prompt and tools the chat's model is sent; undefined when there is no such chat. */
 	readonly prompt: (chat: number, at?: number) => Promise<ChatPrompt | undefined>;
 	readonly live: (chat: number, write: (event: LiveEvent) => void, signal: AbortSignal) => Promise<boolean>;
-	readonly post: (message: PostMessage) => Promise<Posted>;
+	readonly post: (message: RoutedMessage) => Promise<Posted>;
 	/** What the daemon takes: how much one file may weigh, in bytes. */
 	readonly limits: () => { readonly fileBytes: number };
 	/** Store an uploaded file as a blob, for a message to name; one no message names is swept within hours. */
@@ -537,7 +537,7 @@ export function handler(
 			return download(res, { name: url.searchParams.get("name") ?? "file", mimeType: found.mimeType }, found.bytes);
 		}
 		if (route === "POST /messages") {
-			const { id, thread, chat, text, files: posted, agent } = await json(req);
+			const { id, thread: named, chat, text, files: posted, agent } = await json(req);
 			if (typeof id !== "string" || !UUID.test(id)) return reply(res, 400, { error: "id must be a UUID" });
 			const files = postedFiles(posted);
 			if (files === undefined) return reply(res, 400, { error: "files are up to ten {sha, name} of uploaded blobs" });
@@ -545,14 +545,23 @@ export function handler(
 				return reply(res, 400, { error: "text or files are required" });
 			const attached = files.length === 0 ? {} : { files };
 			if (chat !== undefined) {
-				if (thread !== undefined || typeof chat !== "number" || !Number.isSafeInteger(chat) || chat < 1)
+				if (named !== undefined || typeof chat !== "number" || !Number.isSafeInteger(chat) || chat < 1)
 					return reply(res, 400, { error: "chat is a chat's id, without a thread" });
 				return reply(res, 200, await routes.post({ id, chat, text, ...attached }));
+			}
+			// from API 2 the agent alone names its main chat, by the thread the daemon gives it; below, the app named it
+			let thread = named;
+			if (named === undefined && api >= 2) {
+				if (typeof agent !== "string" || mainAgentOf(webThread(agentMainThread(agent))) !== agent)
+					return reply(res, 400, {
+						error: "agent is the id of the agent whose main chat this is, or chat names a chat",
+					});
+				thread = agentMainThread(agent);
 			}
 			// a new thread is the browser's UUID or a permanent agent's stable main thread
 			if (typeof thread !== "string")
 				return reply(res, 400, { error: "thread must be a UUID, or an agent's main one" });
-			const mainAgent = mainAgentOf({ gateway: "web", peer: OWNER, thread });
+			const mainAgent = mainAgentOf(webThread(thread));
 			if (!UUID.test(thread) && mainAgent === undefined)
 				return reply(res, 400, { error: "thread must be a UUID, or an agent's main one" });
 			if (agent !== undefined && typeof agent !== "string")
@@ -1166,6 +1175,9 @@ function reply(res: ServerResponse, code: number, body: unknown) {
 		return void res.writeHead(code, { "content-type": "application/json" }).end(text);
 	res.writeHead(code, { "content-type": "application/json", "content-encoding": "gzip" }).end(gzipSync(text));
 }
+
+/** The owner's web thread `thread`, as the origin it names. */
+const webThread = (thread: string): Origin => ({ gateway: "web", peer: OWNER, thread });
 
 /** The API a request's client speaks (`x-banda-api`); one that says none, or no whole number, is a v0.1.0 app's: 0. */
 export function apiOf(header: string | string[] | undefined): number {

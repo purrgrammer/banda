@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { cn } from "@/lib/cn";
-import { LEAD } from "../../../src/core/agent-id.ts";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
 import { actOnRoutine, movedAway, movedFrom } from "../areas/routines.ts";
@@ -209,7 +208,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 /** An agent's name as the app says it, by its id: the lead's is the companion's. */
 function agentNameOf(shell: ReturnType<typeof useShell>, id: string): string {
 	const accepted = shell.agents.find((view) => view.accepted?.agent?.id === id)?.accepted?.agent;
-	if (id === LEAD) return shell.companion?.name ?? accepted?.name ?? "Sancho";
+	if (id === shell.companion?.id) return shell.companion.name ?? accepted?.name ?? "Sancho";
 	return accepted?.name ?? id;
 }
 
@@ -507,17 +506,9 @@ export function FeedView({
 	const shell = useShell();
 	const messageAuthor = (id: string) => {
 		const accepted = shell.agents.find((view) => view.accepted?.agent?.id === id)?.accepted?.agent;
-		if (accepted !== undefined)
-			return {
-				id,
-				name: id === "sancho" ? (shell.companion?.name ?? accepted.name) : accepted.name,
-				face: accepted.face,
-			};
-		return {
-			id,
-			name: id === "sancho" ? (shell.companion?.name ?? "Sancho") : id,
-			face: id === "sancho" ? (shell.companion?.face ?? defaultAvatarFace()) : defaultAvatarFace(),
-		};
+		const lead = id === shell.companion?.id ? shell.companion : undefined;
+		if (accepted !== undefined) return { id, name: lead?.name ?? accepted.name, face: accepted.face };
+		return { id, name: lead?.name ?? id, face: lead?.face ?? defaultAvatarFace() };
 	};
 	const failed = tryAgainAfter(segments);
 	let run: { side: "owner" | "agent"; items: ReactNode[]; at?: number | undefined; key: string } | undefined;
