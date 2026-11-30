@@ -84,11 +84,11 @@ object, a file found in the box) gets an id that says nothing of its file. The o
 step's fault sweep ran once locally; the walk through the app against a daemon, a home upgraded from format 5 among
 them, is open, as is an older released app against this daemon.
 
-The format numbers of both steps wait on the order of merge with #176 (`feat/mcp-stdio`), which adds its own step
-from format 4 and its own `test/fixtures/homes/format-5/`. Whichever lands second moves its steps one on: its entries
-in `MIGRATIONS`, the formats its steps' headers and this file name, the index its fault scenario swaps
-(`test/fault/routine-paths-scenario.ts`, `watch-paths-scenario.ts`), and its fixtures, made again with
-`test/fixtures/homes/make.ts` by the build of each step so that each says what that build left.
+The routine and watch steps are formats 5 and 6 on main. #176 (`feat/mcp-stdio`), which added its own step from
+format 4, moves on: its step becomes the one from format 6 to 7, last in `MIGRATIONS`, its header and any index its
+fault worker swaps (`test/fault/local-format-worker.ts`) say so, and its fixture is `test/fixtures/homes/format-7/`,
+made with `test/fixtures/homes/make.ts` by #176's own build on top of main (so it holds routines and watches with
+their paths), never its `format-5/` renamed; `make.ts`, which both changed, keeps both sets of seeds.
 
 ## Updating status
 
