@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { context, openStore } from "../src/core/store.ts";
-import { type Looked, MINTED_WATCH, Watches } from "../src/core/watches.ts";
+import { acceptedWatch, type Looked, MINTED_WATCH, Watches } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { BadRequest } from "../src/server/http.ts";
 import { control } from "../src/server/routines.ts";
@@ -264,5 +264,24 @@ describe("which watch a request means", () => {
 			);
 			expect(await refusal(() => decline(s.store, s.workspace, old))).toMatch(/^404 /);
 			expect(await readFile(join(s.box.workspace, "watches/tea.md"), "utf8")).toBe(PR);
+			// the new one allowed, its file in effect at the removed one's place: the removed id looks with nothing of it,
+			// and only it is said to be removed, when it was
+			await accept(s.store, s.workspace, reconcile, baseline, again?.id ?? "", shaOf(PR), 4);
+			const looked = await s.store.commit(
+				async (tx) => [await acceptedWatch(tx, old), await acceptedWatch(tx, again?.id ?? "")],
+				context,
+			);
+			expect(looked[0]).toBeUndefined();
+			expect(looked[1]).toMatchObject({ sha: shaOf(PR) });
+			expect((await control(s.store, s.workspace, 5)).watchesRemoved).toEqual({ [old]: 2 });
 		});
+
+	it("says a watch a build before `gone` removed by its file's removal, while nothing is in effect there", async () => {
+		const s = await opened();
+		await s.store.commit(async (tx) => {
+			(await tx.doc(Watches)).watches["curro/pr"] = { path: "agents/curro/watches/pr.md", agent: "curro" };
+			(await tx.doc(Accepted)).removed = { "agents/curro/watches/pr.md": 7 };
+		}, context);
+		expect((await control(s.store, s.workspace, 8)).watchesRemoved).toEqual({ "curro/pr": 7 });
+	});
 });

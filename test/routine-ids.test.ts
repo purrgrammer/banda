@@ -9,7 +9,7 @@ import { createRegistry, type Harness } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
-import { MINTED, Routines } from "../src/core/routines.ts";
+import { acceptedRoutine, MINTED, Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { BadRequest } from "../src/server/http.ts";
@@ -245,5 +245,24 @@ describe("a routine's id", () => {
 			expect(await refusal(() => accept(s.store, s.workspace, reconcile, old, shaOf(TEA), 4))).toMatch(/^404 /);
 			expect(await refusal(() => decline(s.store, s.workspace, old))).toMatch(/^404 /);
 			expect(await readFile(join(s.box.workspace, "routines/tea.md"), "utf8")).toBe(TEA);
+			// the new one allowed, its file in effect at the removed one's place: the removed id runs nothing of it, and
+			// only it is said to be removed, when it was
+			await accept(s.store, s.workspace, reconcile, again?.id ?? "", shaOf(TEA), 5);
+			const ran = await s.store.commit(
+				async (tx) => [await acceptedRoutine(tx, old), await acceptedRoutine(tx, again?.id ?? "")],
+				context,
+			);
+			expect(ran[0]).toBeUndefined();
+			expect(ran[1]).toMatchObject({ sha: shaOf(TEA) });
+			expect((await control(s.store, s.workspace, 6)).routinesRemoved).toEqual({ [old]: 2 });
 		});
+
+	it("says a routine a build before `gone` removed by its file's removal, while nothing is in effect there", async () => {
+		const s = await opened();
+		await s.store.commit(async (tx) => {
+			(await tx.doc(Routines)).routines["curro/tea"] = { path: "agents/curro/routines/tea.md", agent: "curro" };
+			(await tx.doc(Accepted)).removed = { "agents/curro/routines/tea.md": 7 };
+		}, context);
+		expect((await control(s.store, s.workspace, 8)).routinesRemoved).toEqual({ "curro/tea": 7 });
+	});
 });

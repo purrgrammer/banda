@@ -795,14 +795,33 @@ export async function checkNow(
 	}
 }
 
-/** The watches the owner took out of effect after accepting them, by id: when, as `removed` says of their files. */
+/**
+ * When each of `records` was taken out of effect, by id: its record's `gone`, which the commit that removed it wrote,
+ * so a later routine or watch at the same path is never said to be removed. A record a build before `gone` left has
+ * none: its file's removal (`removed`, by path) stands for it while no file is in effect at that path.
+ */
+export function removedById(
+	records: { readonly [id: string]: { readonly path: string; readonly gone?: number } },
+	accepted: {
+		readonly removed?: { readonly [path: string]: number };
+		readonly files?: { readonly [path: string]: unknown };
+	},
+): { [id: string]: number } {
+	const removed = accepted.removed ?? {};
+	const files = accepted.files ?? {};
+	return Object.fromEntries(
+		Object.entries(records).flatMap(([id, { path, gone }]) => {
+			const at = gone ?? (files[path] === undefined ? removed[path] : undefined);
+			return at === undefined ? [] : [[id, at]];
+		}),
+	);
+}
+
+/** The watches the owner took out of effect, by id: when (`removedById`). */
 export async function watchesRemoved(
 	harness: Harness,
-	removed: { readonly [path: string]: number },
+	accepted: Parameters<typeof removedById>[1],
 	ctx: Context = context,
 ): Promise<{ [id: string]: number }> {
-	const records = (await harness.snapshot(Watches, ctx))?.watches ?? {};
-	return Object.fromEntries(
-		Object.entries(records).flatMap(([id, { path }]) => (removed[path] === undefined ? [] : [[id, removed[path]]])),
-	);
+	return removedById((await harness.snapshot(Watches, ctx))?.watches ?? {}, accepted);
 }

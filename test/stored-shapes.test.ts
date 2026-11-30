@@ -609,6 +609,36 @@ it("reads watches stored by their place (format 5) under the ids they had, each 
 	}
 });
 
+it("reopens routine and watch records as stored now, a removed one's `gone` among them, without a migration", async () => {
+	const home = await tempHome();
+	const routines = {
+		// minted, in effect, an agent's
+		rabcdefghjk: { path: "agents/mara/routines/tea.md", agent: "mara", since: 5, sha: "a".repeat(64) },
+		// removed by the owner: its record stays, marked, for what its id still names
+		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
+		// one only a box file made
+		rxyz2345678: { path: "routines/standup.md" },
+	};
+	const watches = {
+		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
+		wmnpqrstuvw: { path: "agents/mara/watches/pr.md", agent: "mara", since: 2, gone: 4 },
+		wxyz2345678: { path: "watches/issue.md" },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(Routines)).routines, structuredClone(routines));
+		Object.assign((await tx.doc(Watches)).watches, structuredClone(watches));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
+	} finally {
+		await after.close(context);
+	}
+});
+
 it("reads auth/providers.json as stored: credentials by account, and the labels the owner gave accounts", async () => {
 	const home = await tempHome();
 	const shape = {
