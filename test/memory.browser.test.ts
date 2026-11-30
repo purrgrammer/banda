@@ -12,7 +12,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { MemoryView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, webServer } from "./helpers.ts";
+import { tempHome, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const button = (text: string) =>
@@ -64,7 +64,6 @@ for (const width of [390, 1440])
 			const daemon = await startDaemon({ home, port: 0, models, box: hostBox(home), log: () => {} });
 			const base = `http://127.0.0.1:${daemon.port}`;
 			const token = (await readDaemonFile(home))!.token!;
-			await skipShippedSkills(daemon.port, token);
 			const api = async <T>(path: string, method = "GET", body?: object): Promise<T> => {
 				const response = await fetch(`${base}/api${path}`, {
 					method,
@@ -162,7 +161,8 @@ for (const width of [390, 1440])
 					// a stale edit reports the conflict and keeps the draft, never overwriting newer words
 					const shared = (await api<MemoryView>("/memory")).facts.find((fact) => fact.scope === "global")!;
 					await api(`/memory/${shared.id}`, "PUT", { text: "Use metres" });
-					await page.until(`document.body.textContent.includes('Use metres')`);
+					// the fact keeps its id, so on the desktop its row stays the form being edited; the phone's list shows it
+					if (phone) await page.until(`document.body.textContent.includes('Use metres')`);
 					await click(page, button("Save"));
 					await page.until(`document.querySelector('[role="alert"]')?.textContent.includes('changed or was removed')`);
 					expect(await page.run(`${input("The fact")}.value`)).toBe("Use kilometres");

@@ -5,7 +5,13 @@ import { type Live, shown, view } from "../web/src/lib/chat.ts";
 describe("routines in the app", () => {
 	const idle: Live = { busy: false, running: [], thinking: false };
 	/** The receipt of the daemon's write of tea: the line names the routine by it. */
-	const wrote = { kind: "routine" as const, name: "tea", sha: "a".repeat(64), change: "added" as const };
+	const wrote = {
+		kind: "routine" as const,
+		id: "r2k9m4x7pqz",
+		name: "tea",
+		sha: "a".repeat(64),
+		change: "added" as const,
+	};
 	const call = (
 		id: number,
 		name: string,
@@ -23,7 +29,7 @@ describe("routines in the app", () => {
 				2,
 				"schedule",
 				{ name: "tea", description: "Tea time", every: "1d", ask: "Tea." },
-				{ error: false, text: "Wrote routines/tea.md.", receipt: wrote },
+				{ error: false, text: "Wrote agents/sancho/routines/tea.md.", receipt: wrote },
 			),
 			...call(
 				4,
@@ -37,6 +43,7 @@ describe("routines in the app", () => {
 		const routines: RoutineView[] = [
 			{
 				agent: "sancho",
+				id: wrote.id,
 				name: "tea",
 				state: "active",
 				accepted: {
@@ -79,12 +86,13 @@ describe("routines in the app", () => {
 			{ error: false, text: "Wrote", receipt: wrote },
 		);
 		const summary = { description: "Tea time", when: "Every day", schedule: "every 1d", runsADay: 2, ask: "Tea." };
-		const line = (routines: RoutineView[], removed?: { [path: string]: number }) =>
-			view(items, [], idle, { routines, ...(removed === undefined ? {} : { removed }) }).flatMap(shown);
+		const line = (routines: RoutineView[], routinesRemoved?: { [id: string]: number }) =>
+			view(items, [], idle, { routines, ...(routinesRemoved === undefined ? {} : { routinesRemoved }) }).flatMap(shown);
 		expect(
 			line([
 				{
 					agent: "sancho",
+					id: wrote.id,
 					name: "tea",
 					state: "allow",
 					change: { kind: "added", sha: "a".repeat(64), routine: summary },
@@ -96,6 +104,7 @@ describe("routines in the app", () => {
 			line([
 				{
 					agent: "sancho",
+					id: wrote.id,
 					name: "tea",
 					state: "active",
 					accepted,
@@ -103,19 +112,23 @@ describe("routines in the app", () => {
 				},
 			]),
 		).toEqual(["Routine change: Tea time · waiting for you"]);
-		expect(line([{ agent: "sancho", name: "tea", state: "active", accepted, change: { kind: "removed" } }])).toEqual([
-			"Remove routine Tea time? Waiting for you",
-		]);
-		expect(line([{ agent: "sancho", name: "tea", state: "active", accepted }])).toEqual([
+		expect(
+			line([{ agent: "sancho", id: wrote.id, name: "tea", state: "active", accepted, change: { kind: "removed" } }]),
+		).toEqual(["Remove routine Tea time? Waiting for you"]);
+		expect(line([{ agent: "sancho", id: wrote.id, name: "tea", state: "active", accepted }])).toEqual([
 			"Routine scheduled: Tea time",
 		]);
-		expect(line([{ agent: "sancho", name: "tea", state: "paused", accepted, paused: "owner" }])).toEqual([
+		expect(line([{ agent: "sancho", id: wrote.id, name: "tea", state: "paused", accepted, paused: "owner" }])).toEqual([
 			"Routine paused: Tea time",
 		]);
-		expect(line([{ agent: "sancho", name: "tea", state: "done", accepted, done: 5 }])).toEqual([
+		expect(line([{ agent: "sancho", id: wrote.id, name: "tea", state: "done", accepted, done: 5 }])).toEqual([
 			"Routine ran: Tea time",
 		]);
 		expect(line([])).toEqual(["Routine not set up: tea"]);
-		expect(line([], { "routines/tea.md": 9 })).toEqual(["Routine removed: tea"]);
+		// removed since, as the daemon says it by the routine's id; a file's path says nothing of a routine
+		expect(line([], { [wrote.id]: 9 })).toEqual(["Routine removed: tea"]);
+		expect(
+			view(items, [], idle, { routines: [], removed: { "agents/sancho/routines/tea.md": 9 } }).flatMap(shown),
+		).toEqual(["Routine not set up: tea"]);
 	});
 });

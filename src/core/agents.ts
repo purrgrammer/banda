@@ -19,6 +19,7 @@ import {
 	type ModelRef,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { LEAD } from "./agent-id.ts";
 import { type AvatarFace, readAvatarFace, writeAvatarFace } from "./avatar-face.ts";
 import { DEFAULT_FACE, DEFAULT_NAME, DEFAULT_PERSONALITY, type StoredAvatarFace } from "./choices.ts";
 import { Companion, nameLine } from "./companion.ts";
@@ -35,8 +36,8 @@ import {
 } from "./toolsets.ts";
 import { hiddenError, nfc } from "./visible.ts";
 
-/** The lead: every gateway's new chats run it unless the owner picks another. */
-export const LEAD = "sancho";
+/** The lead (defined beside agent ids, which the app reads too). */
+export { LEAD };
 
 /** An agent's name, which is its file's: lowercase words joined by `-`. */
 export const AGENT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -361,6 +362,9 @@ export function parseAgent(
 	};
 }
 
+/** The `name:` an agent file gives, when it gives one. */
+export const nameIn = (text: string): string | undefined => frontmatter(text, FIELDS)?.one("name");
+
 /** An agent as canonical file text. Its stable id stays in the file's name, never duplicated in its bytes. */
 export function agentText(agent: Agent): string {
 	const lines = [
@@ -480,7 +484,7 @@ export function archivedFile(name: string, file: AcceptedFile | undefined): bool
 export function activeAgents(files: { readonly [path: string]: AcceptedFile }): string[] {
 	return Object.entries(files)
 		.flatMap(([path, file]) => {
-			const id = /^agents\/(.+)\.md$/.exec(path)?.[1];
+			const id = /^agents\/([^/]+)\.md$/.exec(path)?.[1];
 			if (id === undefined) return [];
 			const parsed = parseAgent(id, file.text);
 			return "agent" in parsed && parsed.agent.state === "active" ? [id] : [];

@@ -169,7 +169,7 @@ export const artifacts: Segmenter = {
 				const version = told.get(segment.key);
 				if (version === undefined) return segment;
 				const artifact = library.get(version.id);
-				const restored = artifact?.versions[version.n - 1]?.restored;
+				const restored = artifact?.versions.find(({ n }) => n === version.n)?.restored;
 				return {
 					kind: "artifact",
 					key: segment.key,

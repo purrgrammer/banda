@@ -28,6 +28,7 @@ import {
 } from "../src/core/custom-providers.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { modelFor, TIERS } from "../src/core/tiers.ts";
+import type { UsageReport } from "../src/core/usage.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { ChatRow, Checked, CustomProvidersView, TiersView } from "../src/server/api.ts";
@@ -626,6 +627,32 @@ describe("the daemon", () => {
 			await s.api("/custom-providers", s.json("POST", { provider: priced, start: "small" }));
 			const kept = (await s.api<CustomProvidersView>("/custom-providers")).providers[0];
 			expect(kept).toMatchObject({ billing: "rates", models: [{ id: "small", cost: { input: 0.25, output: 1 } }] });
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("a provider added again by the name of one removed gets an id of its own: not the old one's usage", async () => {
+		const home = await tempHome();
+		const server = await serve();
+		const s = await start(home);
+		try {
+			await s.api("/custom-providers", s.json("POST", { provider: body(server.url), start: "small" }));
+			await s.api("/tiers", s.json("PUT", { provider: "custom-local" }));
+			await s.api("/messages", s.json("POST", { id: randomUUID(), thread: randomUUID(), text: "hello" }));
+			await until(async () => (await s.api<UsageReport>("/usage")).byProvider.some((row) => row.id === "custom-local"));
+			await s.api(
+				"/custom-providers",
+				s.json("POST", { provider: { ...body(server.url), name: "Other" }, start: "small" }),
+			);
+			await s.api("/tiers", s.json("PUT", { provider: "custom-other" }));
+			await until(async () => (await s.api<ChatRow[]>("/chats")).every((row) => row.state === "idle"));
+			await s.api("/custom-providers/custom-local", { method: "DELETE" });
+			const { id } = await s.api<{ id: string }>(
+				"/custom-providers",
+				s.json("POST", { provider: body(server.url), start: "small" }),
+			);
+			expect(id).toBe("custom-local-2");
 		} finally {
 			await s.daemon.close();
 		}

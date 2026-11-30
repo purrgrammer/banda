@@ -36,6 +36,7 @@ import {
 	problemsOf,
 } from "../../core/custom-providers.ts";
 import { listModels, Unreadable } from "../../core/model-listing.ts";
+import { providersNamed } from "../../core/named-providers.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { context } from "../../core/store.ts";
 import { usageRecorder } from "../../core/system-usage.ts";
@@ -219,7 +220,7 @@ async function stillOn(deps: Deps, id: string, models?: ReadonlySet<string>): Pr
 	else if (on(deps.config.model)) reasons.push("config.json names it as the band's model");
 	const files = (await deps.harness.snapshot(Accepted, context))?.files ?? {};
 	for (const [path, file] of Object.entries(files)) {
-		const agent = /^agents\/(.+)\.md$/.exec(path)?.[1];
+		const agent = /^agents\/([^/]+)\.md$/.exec(path)?.[1];
 		if (agent === undefined) continue;
 		const parsed = parseAgent(agent, file.text);
 		if ("agent" in parsed && on(parsed.agent.model))
@@ -323,8 +324,9 @@ export const customProviders: AreaModule = {
 				throw new BadRequest("Give its key, or say it needs none");
 			if (definition.key === "none" && key !== undefined) throw new BadRequest("It needs no key: leave the key out");
 			let kept: string | undefined;
+			const named = await providersNamed(deps.harness, context);
 			const id = await changeCustomProviders(deps.home, async (now) => {
-				const id = customId(definition.name, new Set(now.providers.map((each) => each.id)));
+				const id = customId(definition.name, new Set([...now.providers.map((each) => each.id), ...named]));
 				// the key first: a provider never stands registered without the key it said it takes, and a keyless one
 				// never inherits a key left under its id
 				await keep(id, key ?? null);

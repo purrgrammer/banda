@@ -1,7 +1,26 @@
-/** Owner-supplied remote MCP configuration. Credentials never belong in this shape. */
+/**
+ * Owner-supplied MCP configuration: a remote server by its address, or a local one by its command (`mcp-command.ts`).
+ * Credentials never belong in the remote shape; a local one's environment values are kept as credentials.
+ */
 import { remoteUrl } from "./connections.ts";
+import { type LocalMcpConfig, localMcpConfig, pastedServer, serviceOfKey } from "./mcp-command.ts";
 
-export type McpConfig = {
+export type { LocalMcpConfig } from "./mcp-command.ts";
+
+/** A server the owner gives, by its address or by its command. */
+export type McpConfig = RemoteMcpConfig | LocalMcpConfig;
+
+/** The fields of a server given by its command, before they are checked: what the app's form sends. */
+export type LocalMcpInput = {
+	readonly command: string;
+	readonly args?: readonly string[];
+	readonly env?: { readonly [name: string]: string };
+	/** The variables whose values are not secret; every other one is. */
+	readonly shown?: readonly string[];
+	readonly service?: string;
+};
+
+export type RemoteMcpConfig = {
 	readonly url: string;
 	readonly service: string;
 	readonly auth: "auto" | "oauth" | "key" | "none";
@@ -52,9 +71,23 @@ export function serviceOf(url: string): string {
 	return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
+/**
+ * The server `input` gives: the app's form, or a configuration pasted as other MCP clients write it (one server under
+ * `mcpServers`, or one bare entry), whose key names it by default.
+ */
 export function mcpConfig(input: unknown): McpConfig {
-	if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Give an MCP configuration.");
-	const value = input as Record<string, unknown>;
+	const { entry, key } = pastedServer(input);
+	if (Object.hasOwn(entry, "command")) return localMcpConfig(entry, key);
+	// a pasted remote entry says its transport, which is always HTTP here, and may be named by its key
+	const { type, ...rest } = entry;
+	if (type !== undefined && !["http", "streamable-http", "streamableHttp", "sse"].includes(String(type)))
+		throw new Error(`"type": ${JSON.stringify(type)} is not a server banda reaches: give its address or its command.`);
+	return remoteMcpConfig(
+		key !== undefined && rest.service === undefined ? { ...rest, service: serviceOfKey(key) } : rest,
+	);
+}
+
+function remoteMcpConfig(value: { readonly [key: string]: unknown }): RemoteMcpConfig {
 	if (Object.keys(value).some((key) => !Object.hasOwn(MCP_CONFIG_SCHEMA.properties, key)))
 		throw new Error("MCP configuration accepts url, service, auth, client and scopes. Enter credentials separately.");
 	if (typeof value.url !== "string" || value.url.length > 2000 || !remoteUrl(value.url.trim()))
@@ -85,7 +118,7 @@ export function mcpConfig(input: unknown): McpConfig {
 	return {
 		url,
 		service: service.trim(),
-		auth: auth as McpConfig["auth"],
+		auth: auth as RemoteMcpConfig["auth"],
 		...(value.client === undefined ? {} : { client: value.client as string }),
 		...(value.scopes === undefined ? {} : { scopes: [...new Set(value.scopes as string[])] }),
 	};

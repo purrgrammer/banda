@@ -42,7 +42,8 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # one sweep can take minutes on a CI runner, so the suite is split by file across runners side by side
+    # one sweep can take minutes on a CI runner, so the suite is split by file across runners side by side,
+    # balanced by each file's seconds on a runner (test/shard-sequencer.ts, test/fault/weights.json)
     strategy:
       fail-fast: false
       matrix:

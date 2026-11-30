@@ -1,8 +1,9 @@
 /** A routine's name as a title: pure, for the tests. */
 
 /**
- * A routine's file name (lowercase words joined by `-`) as words, each word as its description writes it, so a name
- * keeps its capital (call-ana and "remind you to call Ana" read Call Ana); the first word capitalised.
+ * A routine's file name (lowercase words joined by `-`, `RoutineView.name`) as words, each word as its description
+ * writes it, so a name keeps its capital (call-ana and "remind you to call Ana" read Call Ana); the first word
+ * capitalised. Never given an id: that says nothing of a routine's name.
  */
 export function routineTitle(name: string, description?: string): string {
 	// a word's casing where a sentence does not start with it; all lowercase anywhere wins

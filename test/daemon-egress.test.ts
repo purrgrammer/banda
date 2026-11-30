@@ -103,6 +103,8 @@ it.each(["direct", "finished routine"])(
 		};
 		const first = await startDaemon({ home, port: 0, models: echoModels().models, log: () => {}, box: hostBox(home) });
 		let chat: number;
+		// the routine's id, as its making answered
+		let routine = "";
 		try {
 			expect(await (await call(first, "/say", { text: "seed an idle chat" })).text()).toContain(
 				"re: seed an idle chat",
@@ -112,16 +114,17 @@ it.each(["direct", "finished routine"])(
 			chat = status.chats[0].chat;
 			expect(status.chats[0].state).toBe("idle");
 			if (kind === "finished routine") {
-				await call(first, "/routines", {
+				const made = await call(first, "/routines", {
 					agent: LEAD,
 					description: "Retained request",
 					when: "every 24h",
 					ask: "Check the receipt.",
 				});
-				await call(first, "/routines/retained-request/run", { key: "run-once" });
+				routine = ((await made.json()) as { id: string }).id;
+				await call(first, `/routines/${routine}/run`, { key: "run-once" });
 				const Runs = Type.Object({ runs: Type.Array(Type.Object({ state: Type.String() })) });
 				await until(async () => {
-					const value: unknown = await (await call(first, "/routines/retained-request/runs")).json();
+					const value: unknown = await (await call(first, `/routines/${routine}/runs`)).json();
 					assert.ok(Value.Check(Runs, value));
 					return value.runs.some((run) => run.state === "said");
 				});
@@ -139,7 +142,7 @@ it.each(["direct", "finished routine"])(
 				assert.ok(run);
 				chat = Number(run[0]);
 				parent = run[1].chat;
-				expect(run[1]).toMatchObject({ agent: LEAD, routine: "retained-request" });
+				expect(run[1]).toMatchObject({ agent: LEAD, routine });
 				expect((await stored.snapshot(AgentChats, context))?.chats[chat]).toBeUndefined();
 			} finally {
 				await stored.close(context);

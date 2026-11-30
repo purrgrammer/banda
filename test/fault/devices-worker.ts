@@ -46,6 +46,7 @@ const request = (method: string, path: string, body: Record<string, unknown> = {
 	method,
 	path,
 	url: new URL(`http://local/api${path}`),
+	api: 1,
 	json: async () => body,
 	signal: new AbortController().signal,
 });

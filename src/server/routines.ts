@@ -7,7 +7,17 @@
 import type { Context } from "@earendil-works/chord";
 import type { Harness, TaskId, Tx } from "@earendil-works/pi-durable";
 import { ActivityLog, log } from "../core/activity.ts";
-import { Accepted, activeAgents, agentWords, isArchived, shaOf, unaccept } from "../core/agents.ts";
+import {
+	Accepted,
+	AGENT_NAME,
+	acceptedAgent,
+	activeAgents,
+	agentPath,
+	agentWords,
+	isArchived,
+	shaOf,
+	unaccept,
+} from "../core/agents.ts";
 import { fileNameFor } from "../core/names.ts";
 import { openPermissions } from "../core/permissions.ts";
 import {
@@ -15,15 +25,22 @@ import {
 	Control,
 	DEFAULT_RUNS_A_DAY,
 	dueOf,
+	folderChain,
+	identify,
 	MAX_ROUTINE_BYTES,
+	MINTED,
+	onlyFound,
 	parseRoutine,
-	ROUTINE_NAME,
 	type Routine,
 	type RoutineRecord,
+	type RoutineRef,
 	RoutineRefused,
 	Routines,
 	routineAgent,
+	routineAt,
+	routineFolder,
 	routinePath,
+	routineRef,
 	routineText,
 	withAsk,
 	withDescription,
@@ -42,6 +59,7 @@ import type {
 	RoutineView,
 } from "./api.ts";
 import { BadRequest } from "./http.ts";
+import { watchesRemoved } from "./watches.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
 
@@ -61,7 +79,97 @@ const fileView = (name: string, sha: string, text: string): RoutineFileView => {
 	return { sha, ...("routine" in parsed ? { routine: summary(parsed.routine) } : { errors: parsed.errors }) };
 };
 
-const routineFiles = (workspace: Workspace, ctx: Context) => boxFiles(workspace, ctx, "routines", MAX_ROUTINE_BYTES);
+type BoxFile = { readonly text: string } | { readonly unreadable: string };
+
+/**
+ * Every routine file in the box, by its routine's id: the shared ones in `routines/`, and each agent's own in its
+ * folder, `agents/<agent>/routines/`; each folder a real one, never one reached through a link. A file the store knows no routine for gets its record, and so its id, here, in one commit that checks and writes:
+ * this is the one reader of the box's routine folders, so no file is named to anyone before the store holds its id,
+ * and two readers finding one file mint one. One that does not parse gets one too, so the owner sees what is wrong
+ * with it and can decline it.
+ *
+ * The same commit drops each record a box file made whose file is gone (`onlyFound`, in effect nowhere): what the store
+ * holds of what the box wrote is bounded by what the box holds now, however many files it wrote and removed. Only a
+ * record the store held before the box was read goes: one minted since was minted for a file another reader found.
+ */
+async function routineFiles(harness: Harness, workspace: Workspace, ctx: Context): Promise<Map<string, BoxFile>> {
+	const held = (await harness.snapshot(Routines, ctx))?.routines ?? {};
+	const found = new Map<string, BoxFile>();
+	if (await realFolder(workspace, "routines", ctx))
+		for (const [name, file] of (await boxFiles(workspace, ctx, "routines", MAX_ROUTINE_BYTES)).files)
+			found.set(routinePath({ name }), file);
+	for (const agent of await agentFolders(workspace, ctx)) {
+		const folder = routineFolder({ agent });
+		if (!(await realFolder(workspace, folder, ctx))) continue;
+		for (const [name, file] of (await boxFiles(workspace, ctx, folder, MAX_ROUTINE_BYTES)).files)
+			found.set(routinePath({ agent, name }), file);
+	}
+	const unheld = (routines: { readonly [id: string]: RoutineRecord }, accepted: { readonly [path: string]: unknown }) =>
+		Object.keys(held).filter((id) => {
+			const record = routines[id];
+			return (
+				record !== undefined &&
+				record.path === held[id]?.path &&
+				onlyFound(record) &&
+				!found.has(record.path) &&
+				accepted[record.path] === undefined
+			);
+		});
+	const paths = [...found.keys()];
+	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
+	const ids =
+		paths.some((path) => routineAt(records, path) === undefined) ||
+		unheld(records, (await harness.snapshot(Accepted, ctx))?.files ?? {}).length > 0
+			? await harness.commit(async (tx) => {
+					const { routines } = await tx.doc(Routines);
+					for (const id of unheld(routines, (await tx.doc(Accepted)).files)) delete routines[id];
+					return paths.map((path) => identify(routines, path));
+				}, ctx)
+			: paths.map((path) => routineAt(records, path) as string);
+	return new Map(paths.map((path, i) => [ids[i] as string, found.get(path) as BoxFile]));
+}
+
+/** The agents' folders in the box, by agent; none while `agents` is no real folder. */
+async function agentFolders(workspace: Workspace, ctx: Context): Promise<string[]> {
+	if (!(await realFolder(workspace, "agents", ctx))) return [];
+	const listed = await workspace.env().listDir(`${workspace.root}/agents`, ctx);
+	if (!listed.ok) {
+		if (listed.error.code === "not_found") return [];
+		throw listed.error;
+	}
+	return listed.value.flatMap((entry) =>
+		entry.kind === "directory" && AGENT_NAME.test(entry.name) ? [entry.name] : [],
+	);
+}
+
+/**
+ * Whether `folder` (relative to the workspace) is a folder itself, never a link: an agent's routines folder linked to
+ * another's would show one file as two agents' routines.
+ */
+async function realFolder(workspace: Workspace, folder: string, ctx: Context): Promise<boolean> {
+	const info = await workspace.env().fileInfo(`${workspace.root}/${folder}`, ctx);
+	if (!info.ok) {
+		if (info.error.code === "not_found") return false;
+		throw info.error;
+	}
+	return info.value.kind === "directory";
+}
+
+/** The file of the routine at `ref` in the box, read from its own folder alone; none while that is no real folder. */
+async function routineFile(workspace: Workspace, ref: RoutineRef, ctx: Context): Promise<BoxFile | undefined> {
+	for (const folder of folderChain(ref)) if (!(await realFolder(workspace, folder, ctx))) return undefined;
+	return (await boxFiles(workspace, ctx, routineFolder(ref), MAX_ROUTINE_BYTES)).files.get(ref.name);
+}
+
+/**
+ * Routine `id`'s record, as a request names it; refused, 404, when the store has no such routine, or the owner removed
+ * it: a file at its path since is another routine's, never acted on under this id.
+ */
+async function known(harness: Harness, id: string, ctx: Context): Promise<RoutineRecord> {
+	const record = (await harness.snapshot(Routines, ctx))?.routines[id];
+	if (record === undefined || record.gone !== undefined) throw none(id);
+	return record;
+}
 
 const DAY = 24 * 60 * 60_000;
 const lowerFirst = (words: string) => (words[0] ?? "").toLowerCase() + words.slice(1);
@@ -83,7 +191,10 @@ function stateOf(view: Omit<RoutineView, "state">, record: RoutineRecord): Routi
 	return "active";
 }
 
-/** Every routine, accepted or only in the box, with the change the box holds and its state; by name. */
+/**
+ * Every routine, accepted or only in the box, with the change the box holds and its state: each agent's own and the
+ * shared ones, by the id the store holds for each, a name shared by several being several routines.
+ */
 export async function routines(
 	harness: Harness,
 	workspace: Workspace,
@@ -91,23 +202,26 @@ export async function routines(
 	ctx: Context = context,
 ): Promise<RoutineView[]> {
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
-	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
 	const paused = (await harness.snapshot(Control, ctx))?.paused !== undefined;
-	let boxed: Map<string, { text: string } | { unreadable: string }> | undefined;
+	let boxed: Map<string, BoxFile> | undefined;
 	try {
-		boxed = (await routineFiles(workspace, ctx)).files;
+		boxed = await routineFiles(harness, workspace, ctx);
 	} catch {
 		// the box is down: what is in effect still shows
 	}
-	const names = new Set([
-		...Object.keys(accepted).flatMap((path) => /^routines\/(.+)\.md$/.exec(path)?.slice(1) ?? []),
-		...(boxed?.keys() ?? []),
-	]);
+	// read after the box: a file found there has its record by now
+	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
+	const ids = Object.keys(records).filter(
+		(id) =>
+			records[id]?.gone === undefined && (accepted[records[id]?.path ?? ""] !== undefined || boxed?.has(id) === true),
+	);
 	const views = await Promise.all(
-		[...names].map(async (name): Promise<RoutineView> => {
-			const file = accepted[routinePath(name)];
-			const box = boxed?.get(name);
-			const record: RoutineRecord = records[name] ?? {};
+		ids.map(async (id): Promise<RoutineView> => {
+			const record = records[id] as RoutineRecord;
+			const ref = routineRef(record);
+			const { name } = ref;
+			const file = accepted[record.path];
+			const box = boxed?.get(id);
 			const change: RoutineView["change"] =
 				boxed === undefined
 					? undefined
@@ -117,7 +231,7 @@ export async function routines(
 							? undefined
 							: { kind: "removed" }
 						: "unreadable" in box
-							? { kind: file === undefined ? "added" : "changed", errors: [`${routinePath(name)}: ${box.unreadable}`] }
+							? { kind: file === undefined ? "added" : "changed", errors: [`${record.path}: ${box.unreadable}`] }
 							: // the owner's own edit the box does not hold yet is no change of the box's
 								shaOf(box.text) === file?.sha || shaOf(box.text) === record.edit?.base
 								? undefined
@@ -133,6 +247,7 @@ export async function routines(
 			const turn = record.turn === undefined ? undefined : await harness.getTask(record.turn as TaskId, ctx);
 			const last = lastRun(record.last ?? record.wakes?.at(-1), record.failed);
 			const view = {
+				id,
 				name,
 				...(file === undefined ? {} : { accepted: fileView(name, file.sha, file.text) }),
 				...(change === undefined ? {} : { change }),
@@ -146,22 +261,87 @@ export async function routines(
 				...(turn !== undefined && turn.state.status !== "terminal" ? { running: true } : {}),
 
 				agent: routineAgent(record),
+				...(ref.agent === undefined ? { shared: true as const } : {}),
 				...(record.allowed?.length ? { allowed: [...record.allowed] } : {}),
 				...(record.edited?.length ? { edited: [...record.edited] } : {}),
 			};
 			return { ...view, state: stateOf(view, record) };
 		}),
 	);
-	return views.sort((a, b) => a.name.localeCompare(b.name));
+	const moved = movesOf(views, records);
+	// routines of one name that wake the same agent: each says the others, so neither runs beside the other unseen
+	const twinned = views.map((view) => {
+		const twins = views
+			.filter((each) => each.id !== view.id && each.name === view.name && each.agent === view.agent)
+			.map((each) => each.id);
+		const moves = moved.get(view.id);
+		return { ...view, ...(twins.length === 0 ? {} : { twins }), ...(moves === undefined ? {} : { moves }) };
+	});
+	// an id says nothing to order by: among routines of one name, by whose they are
+	return twinned.sort(
+		(a, b) => a.name.localeCompare(b.name) || a.agent.localeCompare(b.agent) || a.id.localeCompare(b.id),
+	);
 }
 
-const named = (name: string) => {
-	if (!ROUTINE_NAME.test(name)) throw new BadRequest(`"${name}" is not a routine's name`);
-	return name;
-};
+/**
+ * The moves the box shows, by the moved file's routine: the id of the routine whose file it is. A routine whose accepted
+ * file is gone from the box is the routine of a new file there that parses, that the store knows nothing of beyond its
+ * path, and that would run as the same agent, when each is the other's one match: a move that could be either of two
+ * is no move, and both show as they are.
+ */
+function movesOf(
+	views: readonly RoutineView[],
+	records: { readonly [id: string]: RoutineRecord },
+): Map<string, string> {
+	const pairs = views.flatMap((from) =>
+		from.change?.kind !== "removed"
+			? []
+			: views.flatMap((to) => (movable(from, to, records) ? [[from.id, to.id] as const] : [])),
+	);
+	const once = (id: string, side: 0 | 1) => pairs.filter((pair) => pair[side] === id).length === 1;
+	return new Map(pairs.filter(([from, to]) => once(from, 0) && once(to, 1)).map(([from, to]) => [to, from]));
+}
+
+/** Whether routine `to`'s box file could be routine `from`'s, moved. */
+function movable(
+	from: Pick<RoutineView, "id" | "change">,
+	to: Pick<RoutineView, "id" | "accepted" | "change">,
+	records: { readonly [id: string]: RoutineRecord },
+): boolean {
+	const was = records[from.id];
+	const record = records[to.id];
+	if (was === undefined || record === undefined || from.change?.kind !== "removed") return false;
+	if (to.accepted !== undefined || to.change?.kind !== "added" || to.change.routine === undefined) return false;
+	// a record `routineFiles` just minted: no run, wake, allowed version, pause or edit moves over anything of its own
+	if (!onlyFound(record)) return false;
+	// the agent it would run as at the new place, keeping its record: none of its chat or permissions changes hands
+	return routineAgent({ ...was, path: record.path }) === routineAgent(was);
+}
 
 /**
- * Allow the box's change to routine `name`, as the owner saw it: `sha` is the hash of the text shown, or null for a
+ * The routine a request acts on, `id` as its path names it, from a client that speaks `api`. Below API 1 a routine's id
+ * was its name alone (before agents had folders): a bare name from such a client may mean the shared routine of that
+ * name or an agent's own, and both may exist, so it is refused and told to update, never resolved to whichever exists
+ * (DESIGN.md "Routines"). A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one
+ * place an id's shape is read.
+ */
+export function requested(id: string, api: number): string {
+	if (api >= 1 || MINTED.test(id) || id.includes("/")) return id;
+	throw new BadRequest(
+		`this app names a routine by its name alone, ${id}, which may be a shared routine or an agent's own: update the app, then try again`,
+	);
+}
+
+/** Mark `record` removed by the owner, `at`: its id is done (`RoutineRecord.gone`). */
+function retire(record: RoutineRecord | undefined, at: number): void {
+	if (record !== undefined) record.gone ??= at;
+}
+
+/** Refused, 404: routine `id` is in neither the store nor the box, so nothing is done to anything. */
+const none = (id: string) => new BadRequest(`there is no routine ${id}: it is gone from the box and the store`, 404);
+
+/**
+ * Allow the box's change to routine `id`, as the owner saw it: `sha` is the hash of the text shown, or null for a
  * removal. A file changed since is refused, as is one that does not parse. Its task follows at once.
  *
  * `change` is the owner's edit of what the agent wrote, made before allowing it (what it is for, when it runs, what it
@@ -173,7 +353,7 @@ export async function accept(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	sha: string | null,
 	now: number,
 	ctx: Context = context,
@@ -181,28 +361,38 @@ export async function accept(
 	/** Tell the routine's agent, in the commit that allows it, which of its text the owner edited. */
 	told?: (tx: Tx, agent: string, fields: readonly string[]) => Promise<void>,
 ): Promise<void> {
-	const box = (await routineFiles(workspace, ctx)).files.get(named(name));
+	const { path } = await known(harness, id, ctx);
+	const ref = routineRef({ path });
+	const box = await routineFile(workspace, ref, ctx);
+	// nothing anywhere is no stale card: there is no routine to allow a change of
+	if (box === undefined && (await harness.snapshot(Accepted, ctx))?.files[path] === undefined) throw none(id);
 	if (sha === null) {
 		if (Object.keys(change).length > 0) throw new BadRequest("a removal has nothing to edit");
-		if (box !== undefined) throw new BadRequest(`${routinePath(name)} is back in the box: look again`, 409);
+		if (box !== undefined) throw new BadRequest(`${path} is back in the box: look again`, 409);
 		await harness.commit(async (tx) => {
-			await unaccept(tx, routinePath(name), now);
-			await log(tx, { at: now, routine: name, what: "You removed it" });
+			await unaccept(tx, path, now);
+			retire((await tx.doc(Routines)).routines[id], now);
+			await log(tx, { at: now, routine: id, what: "You removed it" });
 		}, ctx);
 	} else {
 		if (box === undefined || "unreadable" in box || shaOf(box.text) !== sha)
-			throw new BadRequest(`${routinePath(name)} changed since you saw it: look again`, 409);
-		const parsed = parseRoutine(name, box.text);
+			throw new BadRequest(`${path} changed since you saw it: look again`, 409);
+		const parsed = parseRoutine(ref.name, box.text);
 		if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
-		const { text, fields } = editedText(name, box.text, parsed.routine, change, now);
+		const { text, fields } = editedText(ref.name, box.text, parsed.routine, change, now);
 		const runs = shaOf(text);
 		await harness.commit(async (tx) => {
+			// a routine in an agent's folder runs as that agent: allowed only for one that is there to run it
+			const owner = ref.agent;
+			if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
+				throw new BadRequest(`${agentPath(owner)} is no agent: a routine in its folder has no one to run as`, 409);
+			if (owner !== undefined && (await isArchived(tx, owner)))
+				throw new BadRequest(`${await agentWords(tx, owner)} is archived: restore it first`, 409);
 			const files = (await tx.doc(Accepted)).files;
-			const known = files[routinePath(name)] !== undefined;
-			files[routinePath(name)] = { sha: runs, text, at: now };
-			const { routines } = await tx.doc(Routines);
-			routines[name] ??= {};
-			const record = routines[name] as RoutineRecord;
+			const before = files[path] !== undefined;
+			files[path] = { sha: runs, text, at: now };
+			const record = (await tx.doc(Routines)).routines[id];
+			if (record === undefined) throw none(id);
 			record.allowed = [...(record.allowed ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
 			if (runs !== sha) {
 				record.edited = [...(record.edited ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
@@ -211,10 +401,71 @@ export async function accept(
 			}
 			if (runs !== sha) await told?.(tx, routineAgent(record), fields);
 			const how = runs === sha ? "" : ", edited";
-			await log(tx, { at: now, routine: name, what: known ? `You allowed its change${how}` : `You allowed it${how}` });
+			await log(tx, { at: now, routine: id, what: before ? `You allowed its change${how}` : `You allowed it${how}` });
 		}, ctx);
-		if (runs !== sha) await finishEdit(harness, workspace, name, ctx);
+		if (runs !== sha) await finishEdit(harness, workspace, id, ctx);
 	}
+	await reconcile(harness, ctx);
+}
+
+/**
+ * Allow the box's routine `to` as routine `id`'s file moved, as the owner saw it (`sha`, the hash of `to`'s box file):
+ * `id` keeps its task, runs, allowed versions and pause, its record names the new place, and what runs is the box's file
+ * there, so an edit made with the move is allowed as any change is; the old place is a removal, and `to`'s record, which
+ * held nothing but that place, goes. One commit does it all, so a kill leaves both as they were or the move done.
+ * Refused, 409, unless the views show `to` as `id` moved (`RoutineView.moves`) and the box still holds what was shown.
+ */
+export async function move(
+	harness: Harness,
+	workspace: Workspace,
+	reconcile: Reconcile,
+	id: string,
+	to: string,
+	sha: string,
+	now: number,
+	ctx: Context = context,
+): Promise<void> {
+	const was = await known(harness, id, ctx);
+	const target = (await routines(harness, workspace, now, ctx)).find((view) => view.id === to);
+	if (target?.moves !== id) throw new BadRequest("it is no longer a move of this routine: look again", 409);
+	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
+	const from = was.path;
+	const path = records[to]?.path ?? "";
+	const ref = routineRef({ path });
+	const box = await routineFile(workspace, ref, ctx);
+	if (box === undefined || "unreadable" in box || shaOf(box.text) !== sha)
+		throw new BadRequest(`${path} changed since you saw it: look again`, 409);
+	const parsed = parseRoutine(ref.name, box.text);
+	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
+	const { text } = box;
+	await harness.commit(async (tx) => {
+		const owner = ref.agent;
+		if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
+			throw new BadRequest(`${agentPath(owner)} is no agent: a routine in its folder has no one to run as`, 409);
+		if (owner !== undefined && (await isArchived(tx, owner)))
+			throw new BadRequest(`${await agentWords(tx, owner)} is archived: restore it first`, 409);
+		const files = (await tx.doc(Accepted)).files;
+		const { routines } = await tx.doc(Routines);
+		const record = routines[id];
+		const moved = routines[to];
+		// what the views showed, as the store holds it still: the routine where it was, the new file known only by its place
+		if (
+			record?.path !== from ||
+			moved?.path !== path ||
+			Object.keys(moved).length !== 1 ||
+			files[from] === undefined ||
+			files[path] !== undefined
+		)
+			throw new BadRequest("it is no longer a move of this routine: look again", 409);
+		await unaccept(tx, from, now);
+		files[path] = { sha, text, at: now };
+		record.path = path;
+		record.allowed = [...(record.allowed ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
+		// an owner's edit not in the box yet was of the old place's file: what runs now is the box's at the new one
+		delete record.edit;
+		delete routines[to];
+		await log(tx, { at: now, routine: id, what: "You moved it" });
+	}, ctx);
 	await reconcile(harness, ctx);
 }
 
@@ -256,39 +507,55 @@ function editedText(
 	return fields.length === 0 ? { text, fields } : { text: next, fields };
 }
 
-/** Decline the box's change to routine `name`: the accepted file is written back, or a new one removed. */
-export async function decline(harness: Harness, workspace: Workspace, name: string, ctx: Context = context) {
-	const file = (await harness.snapshot(Accepted, ctx))?.files[routinePath(named(name))];
+/**
+ * Decline the box's change to routine `id`: the accepted file is written back, or a new one removed. A routine that is
+ * in neither the store nor the box is refused (404): a decline that removes nothing resolved nothing.
+ */
+export async function decline(harness: Harness, workspace: Workspace, id: string, ctx: Context = context) {
+	const record = await known(harness, id, ctx);
+	const file = (await harness.snapshot(Accepted, ctx))?.files[record.path];
 	const env = workspace.env();
-	const path = `${workspace.root}/${routinePath(name)}`;
+	const path = `${workspace.root}/${record.path}`;
 	if (file !== undefined) return write(env, workspace, path, file.text, ctx);
+	if ((await routineFile(workspace, routineRef(record), ctx)) === undefined) throw none(id);
 	const removed = await env.remove(path, { force: true }, ctx);
 	if (!removed.ok) throw removed.error;
 }
 
-/** Remove routine `name`, as the owner: its file goes from the box and the store, and it never runs again. */
+/**
+ * Remove routine `id`, as the owner: its file goes from the box and the store, and it never runs again. One that is in
+ * neither is refused (404): nothing was removed.
+ */
 export async function remove(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	now: number,
 	ctx: Context = context,
 ): Promise<void> {
-	const removed = await workspace.env().remove(`${workspace.root}/${routinePath(named(name))}`, { force: true }, ctx);
+	const { path } = await known(harness, id, ctx);
+	if (
+		(await harness.snapshot(Accepted, ctx))?.files[path] === undefined &&
+		(await routineFile(workspace, routineRef({ path }), ctx)) === undefined
+	)
+		throw none(id);
+	const removed = await workspace.env().remove(`${workspace.root}/${path}`, { force: true }, ctx);
 	if (!removed.ok) throw removed.error;
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
-		if (files[routinePath(name)] === undefined) return;
-		delete files[routinePath(name)];
-		await log(tx, { at: now, routine: name, what: "You removed it" });
+		// whatever was in effect, the id is done: a file written at its path again is a routine of its own
+		retire((await tx.doc(Routines)).routines[id], now);
+		if (files[path] === undefined) return;
+		delete files[path];
+		await log(tx, { at: now, routine: id, what: "You removed it" });
 	}, ctx);
 	await reconcile(harness, ctx);
 }
 
-/** The box's routine file `name` as it is now: its text, none, or unreadable. */
-async function boxText(workspace: Workspace, name: string, ctx: Context): Promise<string | undefined | null> {
-	const box = (await routineFiles(workspace, ctx)).files.get(name);
+/** The box's file of the routine at `ref` as it is now: its text, none, or unreadable. */
+async function boxText(workspace: Workspace, ref: RoutineRef, ctx: Context): Promise<string | undefined | null> {
+	const box = await routineFile(workspace, ref, ctx);
 	if (box === undefined) return undefined;
 	return "unreadable" in box ? null : box.text;
 }
@@ -333,7 +600,7 @@ export async function changeRoutine(
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	change: RoutineChange,
 	sha: string,
 	now: number,
@@ -341,16 +608,18 @@ export async function changeRoutine(
 ): Promise<void> {
 	const description = change.description === undefined ? undefined : descriptionOf(change.description);
 	const ask = change.ask === undefined ? undefined : askOf(change.ask);
-	const file = (await harness.snapshot(Accepted, ctx))?.files[routinePath(named(name))];
-	if (file === undefined) throw new BadRequest(`there is no routine named ${name}`, 404);
+	const { path } = (await harness.snapshot(Routines, ctx))?.routines[id] ?? {};
+	const file = path === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[path];
+	if (path === undefined || file === undefined) throw new BadRequest(`there is no routine ${id}`, 404);
+	const ref = routineRef({ path });
 	// the owner's times are on the wall the routine keeps: its zone stays as it was
-	const was = parseRoutine(name, file.text);
+	const was = parseRoutine(ref.name, file.text);
 	const zone = "routine" in was && !("every" in was.routine.when) ? was.routine.when.zone : undefined;
 	const schedule = change.when === undefined ? undefined : scheduleOf(change.when, now, zone);
 	if (file.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
-	const box = await boxText(workspace, name, ctx);
+	const box = await boxText(workspace, ref, ctx);
 	if (box === null) throw new BadRequest("it has a change waiting for you to allow it: answer that first", 409);
-	const pending = (await harness.snapshot(Routines, ctx))?.routines[name]?.edit;
+	const pending = (await harness.snapshot(Routines, ctx))?.routines[id]?.edit;
 	// the box holds what is in effect, or what was before an edit of the owner's it does not hold yet
 	const base = box === undefined ? null : shaOf(box);
 	if (base !== sha && !(pending?.sha === sha && pending.base === base))
@@ -359,7 +628,7 @@ export async function changeRoutine(
 	if (schedule !== undefined) text = withWhen(text, scheduleText(schedule));
 	if (description !== undefined && text !== undefined) text = withDescription(text, description);
 	if (ask !== undefined && text !== undefined) text = withAsk(text, ask);
-	const parsed = text === undefined ? undefined : parseRoutine(name, text);
+	const parsed = text === undefined ? undefined : parseRoutine(ref.name, text);
 	if (text === undefined || parsed === undefined || "errors" in parsed)
 		throw new BadRequest(
 			parsed !== undefined && "errors" in parsed ? parsed.errors.join("; ") : "it has no frontmatter",
@@ -373,28 +642,28 @@ export async function changeRoutine(
 	const edited = text;
 	await harness.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
-		if (files[routinePath(name)]?.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
-		files[routinePath(name)] = { sha: changed, text: edited, at: now };
-		const { routines } = await tx.doc(Routines);
-		routines[name] ??= {};
-		(routines[name] as RoutineRecord).edit = { sha: changed, base };
-		await log(tx, { at: now, routine: name, what });
+		if (files[path]?.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
+		files[path] = { sha: changed, text: edited, at: now };
+		const record = (await tx.doc(Routines)).routines[id];
+		if (record === undefined) throw none(id);
+		record.edit = { sha: changed, base };
+		await log(tx, { at: now, routine: id, what });
 	}, ctx);
-	await finishEdit(harness, workspace, name, ctx);
+	await finishEdit(harness, workspace, id, ctx);
 	await reconcile(harness, ctx);
 }
 
-/** Change when routine `name` runs, as the owner: `changeRoutine` with the schedule alone. */
+/** Change when routine `id` runs, as the owner: `changeRoutine` with the schedule alone. */
 export const changeWhen = (
 	harness: Harness,
 	workspace: Workspace,
 	reconcile: Reconcile,
-	name: string,
+	id: string,
 	when: string,
 	sha: string,
 	now: number,
 	ctx: Context = context,
-): Promise<void> => changeRoutine(harness, workspace, reconcile, name, { when }, sha, now, ctx);
+): Promise<void> => changeRoutine(harness, workspace, reconcile, id, { when }, sha, now, ctx);
 
 /** A routine's name from what it is for: its words, lowercase, joined by `-` ("Morning brief" is morning-brief). */
 export const nameFor = (description: string): string => fileNameFor(description, "routine");
@@ -410,10 +679,11 @@ export type NewRoutine = {
 };
 
 /**
- * Make a routine as the owner, from the panel: a file the daemon writes as the owner's own, in effect at once, for
- * agent `agent`, whose chat it wakes. Named after what it is for, a number added when that name is taken (in effect or
- * in the box). The store accepts it first and notes the box still needs it (`base` null: the box has no such file),
- * so a restart between the two finishes the box's copy. Its name.
+ * Make a routine as the owner, from the panel: a file the daemon writes as the owner's own, in effect at once, in the
+ * folder of agent `agent`, whose chat it wakes. Named after what it is for, a number added when that agent has a routine
+ * of that name (in effect or in the box): another agent's, or a shared one, takes no name from it. The store accepts it
+ * first and notes the box still needs it (`base` null: the box has no such file), so a restart between the two
+ * finishes the box's copy. Its id, which that commit mints, and its name.
  */
 export async function createRoutine(
 	harness: Harness,
@@ -422,7 +692,7 @@ export async function createRoutine(
 	made: NewRoutine,
 	now: number,
 	ctx: Context = context,
-): Promise<string> {
+): Promise<{ readonly id: string; readonly name: string }> {
 	if (made.zone !== undefined && !isZone(made.zone))
 		throw new BadRequest(`"${made.zone}" is not a time zone: an IANA name, such as Europe/Lisbon`);
 	const schedule = scheduleOf(made.when, now, made.zone);
@@ -430,10 +700,12 @@ export async function createRoutine(
 	const ask = askOf(made.ask);
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	if (!activeAgents(accepted).includes(made.agent)) throw new BadRequest(`there is no agent named ${made.agent}`, 404);
-	const boxed = (await routineFiles(workspace, ctx)).files;
+	const { agent } = made;
+	const boxed = (await boxFiles(workspace, ctx, routineFolder({ agent }), MAX_ROUTINE_BYTES)).files;
 	const base = nameFor(description);
 	let name = base;
-	for (let n = 2; accepted[routinePath(name)] !== undefined || boxed.has(name); n++) name = `${base}-${n}`;
+	for (let n = 2; accepted[routinePath({ agent, name })] !== undefined || boxed.has(name); n++) name = `${base}-${n}`;
+	const path = routinePath({ agent, name });
 	const field = scheduleField(scheduleText(schedule));
 	if (field === undefined) throw new BadRequest("that is not a schedule");
 	const text = routineText({
@@ -448,41 +720,48 @@ export async function createRoutine(
 	const parsed = parseRoutine(name, text);
 	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("; "));
 	const sha = shaOf(text);
-	await harness.commit(async (tx) => {
-		if (await isArchived(tx, made.agent))
-			throw new BadRequest(`${await agentWords(tx, made.agent)} is archived: restore it first`, 409);
+	const id = await harness.commit(async (tx) => {
+		if (await isArchived(tx, agent))
+			throw new BadRequest(`${await agentWords(tx, agent)} is archived: restore it first`, 409);
 		const files = (await tx.doc(Accepted)).files;
-		if (files[routinePath(name)] !== undefined) throw new BadRequest(`${name} was just made: look again`, 409);
-		files[routinePath(name)] = { sha, text, at: now };
+		if (files[path] !== undefined) throw new BadRequest(`${name} was just made: look again`, 409);
+		files[path] = { sha, text, at: now };
 		const { routines } = await tx.doc(Routines);
-		routines[name] = { agent: made.agent, edit: { sha, base: null } };
-		await log(tx, { at: now, routine: name, what: "You made it" });
+		// a routine removed from here is not found: this one is new, under an id of its own
+		const minted = identify(routines, path);
+		routines[minted] = { path, agent, edit: { sha, base: null } };
+		await log(tx, { at: now, routine: minted, what: "You made it" });
+		return minted;
 	}, ctx);
-	await finishEdit(harness, workspace, name, ctx);
+	await finishEdit(harness, workspace, id, ctx);
 	await reconcile(harness, ctx);
-	return name;
+	return { id, name };
 }
 
 /**
- * Write an owner's edit of routine `name` into the box, if one waits: the box gets the accepted text unless it changed
+ * Write an owner's edit of routine `id` into the box, if one waits: the box gets the accepted text unless it changed
  * to something else since (then that is a change of the box's own, which waits to be allowed), and the note goes.
  */
-async function finishEdit(harness: Harness, workspace: Workspace, name: string, ctx: Context): Promise<void> {
-	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
-	const edit = records[name]?.edit;
-	if (edit === undefined) return;
-	const file = (await harness.snapshot(Accepted, ctx))?.files[routinePath(name)];
-	const box = await boxText(workspace, name, ctx);
+async function finishEdit(harness: Harness, workspace: Workspace, id: string, ctx: Context): Promise<void> {
+	const found = (await harness.snapshot(Routines, ctx))?.routines[id];
+	const edit = found?.edit;
+	if (found === undefined || edit === undefined) return;
+	const ref = routineRef(found);
+	const file = (await harness.snapshot(Accepted, ctx))?.files[found.path];
+	const box = await boxText(workspace, ref, ctx);
 	const held = edit.base === null ? box === undefined : box !== undefined && box !== null && shaOf(box) === edit.base;
 	if (file?.sha === edit.sha && held) {
 		if (edit.base === null) {
-			const made = await workspace.env().createDir(`${workspace.root}/routines`, { recursive: true }, ctx);
+			const made = await workspace.env().createDir(`${workspace.root}/${routineFolder(ref)}`, { recursive: true }, ctx);
 			if (!made.ok) throw made.error;
 		}
-		await write(workspace.env(), workspace, `${workspace.root}/${routinePath(name)}`, file.text, ctx);
+		for (const folder of folderChain(ref))
+			if (!(await realFolder(workspace, folder, ctx)))
+				throw new Error(`${folder} is not a folder: the box keeps no copy`);
+		await write(workspace.env(), workspace, `${workspace.root}/${found.path}`, file.text, ctx);
 	}
 	await harness.commit(async (tx) => {
-		const record = (await tx.doc(Routines)).routines[name];
+		const record = (await tx.doc(Routines)).routines[id];
 		if (record?.edit?.sha === edit.sha) delete record.edit;
 	}, ctx);
 }
@@ -490,19 +769,19 @@ async function finishEdit(harness: Harness, workspace: Workspace, name: string, 
 /** Finish every owner's edit the box does not hold yet: on start, after a restart cut one short. */
 export async function finishEdits(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<void> {
 	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
-	for (const [name, record] of Object.entries(records))
-		if (record.edit !== undefined) await finishEdit(harness, workspace, name, ctx);
+	for (const [id, record] of Object.entries(records))
+		if (record.edit !== undefined) await finishEdit(harness, workspace, id, ctx);
 }
 
-/** Run routine `name` once now, as the owner; once per click `key`. */
+/** Run routine `id` once now, as the owner; once per click `key`. */
 export async function runNow(
-	run: (name: string, key: string) => Promise<"ran" | "already">,
-	name: string,
+	run: (id: string, key: string) => Promise<"ran" | "already">,
+	id: string,
 	key: string,
 ): Promise<void> {
 	if (!/^[A-Za-z0-9-]{1,64}$/.test(key)) throw new BadRequest("key names the click: letters, digits and dashes");
 	try {
-		await run(named(name), key);
+		await run(id, key);
 	} catch (error) {
 		if (error instanceof RoutineRefused) throw new BadRequest(error.message, error.status);
 		throw error;
@@ -533,11 +812,17 @@ export async function control(
 			...(serves === undefined ? {} : { serves }),
 		}),
 	);
+	const removed = (await harness.snapshot(Accepted, ctx))?.removed ?? {};
+	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
 	return {
 		...(paused === undefined ? {} : { paused }),
 		routines: await routines(harness, workspace, now, ctx),
 		activity,
 		permissions,
-		removed: { ...((await harness.snapshot(Accepted, ctx))?.removed ?? {}) },
+		removed: { ...removed },
+		routinesRemoved: Object.fromEntries(
+			Object.entries(records).flatMap(([id, { path }]) => (removed[path] === undefined ? [] : [[id, removed[path]]])),
+		),
+		watchesRemoved: await watchesRemoved(harness, removed, ctx),
 	};
 }

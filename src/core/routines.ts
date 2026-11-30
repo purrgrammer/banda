@@ -1,5 +1,6 @@
 /**
- * Routines (DESIGN.md "Routines"): `routines/<name>.md` in the workspace, a "before" file: when it is due (every so
+ * Routines (DESIGN.md "Routines"): `agents/<agent>/routines/<name>.md` in the workspace, in the folder of the agent it
+ * belongs to, or `routines/<name>.md`, shared by no agent's folder; a "before" file: when it is due (every so
  * long, once, or on a cron-like schedule, its times on the wall of its `zone`, else the daemon's computer's), how many
  * runs a day it may have, and what to ask. The accepted file is what
  * runs. A routine belongs to one agent and wakes in that agent's chat, never a chat of its own. Each routine has one
@@ -11,9 +12,12 @@
  * day (and so paused alone) each leave a trouble entry in the chat, in the commit that decides it: the chat draws it as
  * an error line, and it counts as unread.
  *
- * The facts a routine's file cannot hold live in the `Routines` doc, written in the commits that make them: whose it
- * is, when it was allowed, the due time it last fired, its newest run, its wakes of the last day, and whether the owner
- * paused it. Its task is only a timer over them, so a task can be dropped and made again (a changed file, a pause) and
+ * A routine's id is the store's, minted with its record (`identify`) and saying nothing of its file: the record alone
+ * says where that file is (`path`), so nothing reads a folder, a name or an agent out of an id.
+ *
+ * The facts a routine's file cannot hold live in the `Routines` doc, written in the commits that make them: its id and
+ * its file's path, whose it is, when it was allowed, the due time it last fired, its newest run, its wakes of the last
+ * day, and whether the owner paused it. Its task is only a timer over them, so a task can be dropped and made again (a changed file, a pause) and
  * the routine goes on where it was.
  */
 import type { Context } from "@earendil-works/chord";
@@ -45,12 +49,35 @@ import {
 	whenWords,
 } from "./schedule.ts";
 import { context } from "./store.ts";
+import { newKey } from "./wait.ts";
 
 /** A routine's name, which is its file's: lowercase words joined by `-`, as an agent's. */
 export const ROUTINE_NAME = AGENT_NAME;
 /** The kind of a routine's task: a timer over its record, whose waking and sleeping is no news to anyone. */
 export const ROUTINE_TASK = "banda.routine";
-export const routinePath = (name: string) => `routines/${name}.md`;
+
+/**
+ * Where a routine's file is: its name, and the agent whose folder holds it; none for one in the shared `routines/`.
+ * Two agents' routines of one name, and a shared one of it, are three routines.
+ */
+export type RoutineRef = { readonly agent?: string; readonly name: string };
+/** The folder a routine at `ref` is in, relative to the workspace. */
+export const routineFolder = (ref: Pick<RoutineRef, "agent">): string =>
+	ref.agent === undefined ? "routines" : `agents/${ref.agent}/routines`;
+/** The folders a routine at `ref` is in, outermost first: each must be a folder, never a link. */
+export const folderChain = (ref: Pick<RoutineRef, "agent">): string[] =>
+	ref.agent === undefined ? ["routines"] : ["agents", `agents/${ref.agent}`, routineFolder(ref)];
+/** The file of a routine at `ref`, relative to the workspace. */
+export const routinePath = (ref: RoutineRef): string => `${routineFolder(ref)}/${ref.name}.md`;
+/** Where the workspace file `path` puts a routine; undefined when it holds none. */
+export function routineOfPath(path: string): RoutineRef | undefined {
+	const shared = /^routines\/([^/]+)\.md$/.exec(path);
+	if (shared !== null) return ROUTINE_NAME.test(shared[1] ?? "") ? { name: shared[1] ?? "" } : undefined;
+	const own = /^agents\/([^/]+)\/routines\/([^/]+)\.md$/.exec(path);
+	if (own === null) return undefined;
+	const [, agent = "", name = ""] = own;
+	return AGENT_NAME.test(agent) && ROUTINE_NAME.test(name) ? { agent, name } : undefined;
+}
 export const MAX_ROUTINE_BYTES = 16 * 1024;
 
 /** Wakes a day a routine may have unless its file says otherwise (`runs_a_day`). */
@@ -187,11 +214,12 @@ export function withAsk(text: string, ask: string): string | undefined {
 }
 
 /**
- * What a `schedule` call wrote, in its result's details: the routine by name, the hash of the file, and
+ * What a `schedule` call wrote, in its result's details: the routine by id and name, the hash of the file, and
  * whether it made one (`added`), changed one in effect (`changed`), or found it in effect as written (`same`).
  */
 export type RoutineReceipt = {
 	readonly kind: "routine";
+	readonly id: string;
 	readonly name: string;
 	readonly sha: string;
 	readonly change: "added" | "changed" | "same";
@@ -199,9 +227,12 @@ export type RoutineReceipt = {
 
 /** What the store knows of a routine beyond its file. */
 export type RoutineRecord = {
+	/** Its file, relative to the workspace: the one place that joins its id to a file. */
+	path: string;
 	/**
-	 * The agent it belongs to, whose chat its wakes go to: the agent whose chat wrote it, or the one the owner made it
-	 * for; the lead when unset (a file the owner allowed that no `schedule` call wrote).
+	 * The agent a shared routine belongs to, whose chat its wakes go to: the agent whose chat wrote it, or the one the
+	 * owner made it for; the lead when unset (a file the owner allowed that no `schedule` call wrote). A routine in an
+	 * agent's folder is that agent's, whatever this says.
 	 */
 	agent?: string;
 	/** When it was first allowed: `every` counts from here. */
@@ -247,6 +278,11 @@ export type RoutineRecord = {
 	allowed?: string[];
 	/** Of those, the ones the owner edited before allowing them (at most `ALLOWED_KEPT`): what runs is their version. */
 	edited?: string[];
+	/**
+	 * When the owner removed it. Its id names the routine it was, whose runs and log stay under it, and never a later
+	 * file at its path: that is another routine, with an id of its own.
+	 */
+	gone?: number;
 };
 
 /**
@@ -284,7 +320,12 @@ export function addRun(record: RoutineRecord, run: RoutineRunRecord): void {
 /** How many allowed versions a routine's record remembers: a chat's line looks back at its own write, a few at most. */
 export const ALLOWED_KEPT = 8;
 
-export const Routines = defineDoc<{ routines: { [name: string]: RoutineRecord } }>({
+/**
+ * Each routine's record, by its id: an opaque string, which nothing takes apart. One minted here is `MINTED`; one from
+ * before ids were minted is its place as it then was (`<agent>/<name>`, or a shared one's `<name>`) and stays that
+ * string wherever its file is now.
+ */
+export const Routines = defineDoc<{ routines: { [id: string]: RoutineRecord } }>({
 	kind: "banda.routines",
 	version: 1,
 	scope: "session",
@@ -304,19 +345,49 @@ export const Control = defineDoc<{ paused?: number; chat?: number }>({
 	checkpointWhen: () => true,
 });
 
-/** The routine `name` as accepted, or undefined when there is none, or what was accepted does not parse. */
-export async function acceptedRoutine(tx: Tx, name: string): Promise<(Routine & { readonly sha: string }) | undefined> {
-	const file = (await tx.doc(Accepted)).files[routinePath(name)];
-	if (file === undefined) return undefined;
-	const parsed = parseRoutine(name, file.text);
-	return "routine" in parsed ? { ...parsed.routine, sha: file.sha } : undefined;
+/** A minted id: `r` and ten characters of a Wait's key. Only a request's check reads it (`requested`). */
+export const MINTED = /^r[2-9a-hjkmnp-z]{10}$/;
+
+/** The id of the routine whose file is `path`; undefined when the store knows none there. One removed is none. */
+export const routineAt = (routines: { readonly [id: string]: RoutineRecord }, path: string): string | undefined =>
+	Object.keys(routines).find((id) => routines[id]?.path === path && routines[id]?.gone === undefined);
+
+/**
+ * The id of the routine whose file is `path`, minted with its record when the store knows none there. `routines` is
+ * the doc's value inside a commit, so the check and the write are one transaction: two finders of one file mint one
+ * id. A routine the owner removed is not found: a file written again at its path mints a new id, and takes nothing of
+ * the removed one's (its pause, its runs, whose it was), as an agent's id is never another's.
+ */
+export function identify(routines: { [id: string]: RoutineRecord }, path: string): string {
+	const known = routineAt(routines, path);
+	if (known !== undefined) return known;
+	let id = `r${newKey()}`;
+	while (routines[id] !== undefined) id = `r${newKey()}`;
+	routines[id] = { path };
+	return id;
 }
 
-/** Every accepted routine's name. */
-export async function acceptedRoutines(tx: Tx): Promise<string[]> {
-	return Object.keys((await tx.doc(Accepted)).files).flatMap(
-		(path) => /^routines\/(.+)\.md$/.exec(path)?.slice(1) ?? [],
-	);
+/**
+ * Whether `record` is one only a box file made: the store knows nothing of it beyond its path, and no owner's choice,
+ * run or agent's write is under its id. Such a record goes once its file is gone from the box (`unheld`).
+ */
+export const onlyFound = (record: RoutineRecord): boolean => Object.keys(record).every((key) => key === "path");
+
+/** Where `record`'s file puts its routine; its path must hold one. */
+export function routineRef(record: Pick<RoutineRecord, "path">): RoutineRef {
+	const ref = routineOfPath(record.path);
+	if (ref === undefined) throw new Error(`${record.path} holds no routine`);
+	return ref;
+}
+
+/** The routine `id` as accepted, or undefined when there is none, or what was accepted does not parse. */
+export async function acceptedRoutine(tx: Tx, id: string): Promise<(Routine & { readonly sha: string }) | undefined> {
+	const record = (await tx.doc(Routines)).routines[id];
+	if (record === undefined) return undefined;
+	const file = (await tx.doc(Accepted)).files[record.path];
+	if (file === undefined) return undefined;
+	const parsed = parseRoutine(routineRef(record).name, file.text);
+	return "routine" in parsed ? { ...parsed.routine, sha: file.sha } : undefined;
 }
 
 /** When a routine is next due, from its file and its record; undefined when it never is again. */
@@ -325,7 +396,7 @@ export function dueOf(routine: Pick<Routine, "when">, record: RoutineRecord, now
 	return nextDue(routine.when, record.fired ?? since, since);
 }
 
-/** A wake's entry: the routine, and the due time it is for; or, run by the owner, when they asked. */
+/** A wake's entry: the routine (its id), and the due time it is for; or, run by the owner, when they asked. */
 export type WakeData = {
 	readonly routine: string;
 	readonly due: number;
@@ -391,7 +462,7 @@ export async function troubleIn(tx: Tx, chat: number, data: TroubleData): Promis
 }
 
 /** What the model reads when a routine wakes it; `owner`, when the owner ran it now. */
-function wakeText(routine: Routine, due: number, owner = false): string {
+export function wakeText(routine: Routine, due: number, owner = false): string {
 	const zone = "every" in routine.when ? hostZone() : (routine.when.zone ?? hostZone());
 	const words = whenWords(routine.when);
 	const when = `${localTime(due, zone)} ${zone}`;
@@ -404,8 +475,21 @@ function wakeText(routine: Routine, due: number, owner = false): string {
 		`${routine.description}. ${owner ? "" : "Nobody is waiting on this run, and "}` +
 		`${owner ? "The owner" : "the owner"} sees nothing you do not send with message_user.\n\n` +
 		routine.ask +
-		"\n\nSend only what is worth their attention: most runs need to say nothing."
+		WAKE_END
 	);
+}
+
+/** What every wake ends with, after the routine's own words. */
+const WAKE_END = "\n\nSend only what is worth their attention: most runs need to say nothing.";
+
+/**
+ * The routine's own words in a wake's text, as `wakeText` put them: what follows its first paragraph (one line: a
+ * description is one), up to what every wake ends with. Undefined for text that is no wake's.
+ */
+export function wakeAsk(text: string): string | undefined {
+	const start = text.indexOf("\n\n");
+	if (start < 0 || !text.endsWith(WAKE_END) || start + 2 > text.length - WAKE_END.length) return undefined;
+	return text.slice(start + 2, text.length - WAKE_END.length);
 }
 
 export type RoutinesOptions = {
@@ -430,11 +514,15 @@ export type RoutinesOptions = {
 type RoutineState = { phase: "wait" } | { phase: "fire"; due: number };
 type RoutineEnd = { readonly ended: string };
 
-/** The agent a routine belongs to: the one its record names, else the lead. */
-export const routineAgent = (record: RoutineRecord): string => record.agent ?? LEAD;
+/**
+ * The agent a routine belongs to: the one whose folder holds its file; for a shared one, the one its record names,
+ * else the lead.
+ */
+export const routineAgent = (record: Pick<RoutineRecord, "path" | "agent">): string =>
+	routineRef(record).agent ?? record.agent ?? LEAD;
 
-/** The agent `chat` runs. */
-const agentOf = async (tx: Tx, chat: number) => (await tx.doc(ChatAgent, chat as ConversationId)).agent?.id ?? LEAD;
+/** The agent `chat` runs; undefined when it records none, so nothing is written as an agent guessed at. */
+const agentOf = async (tx: Tx, chat: number) => (await tx.doc(ChatAgent, chat as ConversationId)).agent?.id;
 
 export function defineRoutines(options: RoutinesOptions) {
 	/** Drop `task` from its routine's record, if it is still the one there, and end it. */
@@ -444,6 +532,7 @@ export function defineRoutines(options: RoutinesOptions) {
 		return { status: "terminal" as const, outcome: { status: "completed" as const, result: { ended } } };
 	};
 
+	/** Its input's `name` is the routine's id. */
 	const Routine = defineTask<{ name: string }, RoutineState, RoutineEnd>({
 		name: ROUTINE_TASK,
 		version: 1,
@@ -579,7 +668,10 @@ export function defineRoutines(options: RoutinesOptions) {
 					const found = await tx.task(record.task as TaskId);
 					live.set(name, found !== undefined && found.state.status !== "terminal");
 				}
-			const names = await acceptedRoutines(tx);
+			// an accepted routine file the store knows no routine for gets its record here: none runs unnamed
+			const names = Object.keys((await tx.doc(Accepted)).files)
+				.filter((path) => routineOfPath(path) !== undefined)
+				.map((path) => identify(routines, path));
 			const control = await tx.doc(Control);
 			const old: number[] = [];
 			const drop = (name: string, record: RoutineRecord) => {
@@ -590,7 +682,6 @@ export function defineRoutines(options: RoutinesOptions) {
 			for (const [name, record] of Object.entries(routines)) if (!names.includes(name)) drop(name, record);
 			for (const name of names) {
 				const routine = await acceptedRoutine(tx, name);
-				routines[name] ??= {};
 				const record = routines[name];
 				if (record === undefined) continue;
 				if (routine === undefined) {
@@ -630,9 +721,11 @@ export function defineRoutines(options: RoutinesOptions) {
 	}
 
 	/**
-	 * Write a routine file into the box for the owner to allow, from a tool call, recording who wrote it. What it says, and
-	 * its receipt: the file it wrote, by name and hash, and whether that made a routine, changed one in effect, or was
-	 * already in effect as written.
+	 * Write a routine file into the box for the owner to allow, from a tool call, in the folder of the agent whose chat
+	 * calls it: `agents/<agent>/routines/<name>.md`. Its own routine of that name is changed; another agent's, or a shared
+	 * one, of the same name is another routine, never touched. What it says, and its receipt: the file it wrote, by id
+	 * and hash, and whether that made a routine, changed one in effect, or was already in effect as written. The
+	 * routine has its record, and so its id, before its file is written.
 	 */
 	async function propose(
 		api: Parameters<ToolRegistration["execute"]>[1],
@@ -648,28 +741,48 @@ export function defineRoutines(options: RoutinesOptions) {
 		if (root === undefined || api.env === undefined)
 			throw new Refused("Not written: there is no workspace to write to.");
 		const sha = shaOf(text);
-		const known = await api.commit(async (tx) => {
+		const found = await api.commit(async (tx) => {
 			const agent = await agentOf(tx, Number(api.conversationId));
-			const known = (await tx.doc(Accepted)).files[routinePath(name)]?.sha;
+			if (agent === undefined) return undefined;
+			const files = (await tx.doc(Accepted)).files;
+			const known = files[routinePath({ agent, name })]?.sha;
 			const { routines } = await tx.doc(Routines);
-			routines[name] ??= {};
-			const record = routines[name] as RoutineRecord;
-			// a new routine is its writer's, wherever it wrote it (its chat, or a group's); a change keeps whose it is
-			if (known === undefined) record.agent = agent;
-			return known;
+			// a shared routine of the same name that also wakes this agent: both run once this one is allowed
+			const shared = routinePath({ name });
+			const twin =
+				files[shared] !== undefined &&
+				routineAgent(routines[routineAt(routines, shared) ?? ""] ?? { path: shared }) === agent;
+			const id = identify(routines, routinePath({ agent, name }));
+			// its folder says whose it is; the record says it too, for whoever reads only the record
+			(routines[id] as RoutineRecord).agent = agent;
+			return { id, agent, known, twin };
 		}, ctx);
+		if (found === undefined) throw new Refused("Not written: this chat runs no agent a routine could belong to.");
+		const { id, agent, known, twin } = found;
 		const change = known === sha ? "same" : known === undefined ? "added" : "changed";
-		const made = await api.env.createDir(`${root}/routines`, { recursive: true }, ctx);
+		const path = routinePath({ agent, name });
+		const made = await api.env.createDir(`${root}/${routineFolder({ agent })}`, { recursive: true }, ctx);
 		if (!made.ok) throw new Refused(`Not written: ${made.error.message}`);
-		const written = await api.env.writeFile(`${root}/${routinePath(name)}`, text, ctx);
+		// its folder is a folder, never a link elsewhere: what is written there is read back as this agent's alone
+		for (const folder of folderChain({ agent })) {
+			const info = await api.env.fileInfo(`${root}/${folder}`, ctx);
+			if (!info.ok || info.value.kind !== "directory")
+				throw new Refused(`Not written: ${folder} is not a folder (a link, or a file); the owner can fix it.`);
+		}
+		const written = await api.env.writeFile(`${root}/${path}`, text, ctx);
 		if (!written.ok) throw new Refused(`Not written: ${written.error.message}`);
+		// the shared routine goes on as it is, and runs too: said, so a reschedule never runs twice unseen
+		const beside = twin
+			? ` The shared ${routinePath({ name })} also runs as you and is unchanged: once this is allowed, both run. ` +
+				"If this one replaces it, tell the owner; only they can remove the shared one."
+			: "";
 		return {
 			text:
-				change === "same"
-					? `${routinePath(name)} is already in effect, as written.`
-					: `Wrote ${routinePath(name)}. It runs once the owner allows it; until then it does nothing. They see it in ` +
-						"the chat as a card to set it up: do not ask them to approve it, nor say it is set.",
-			receipt: { kind: "routine", name, sha, change },
+				(change === "same"
+					? `${path} is already in effect, as written.`
+					: `Wrote ${path}. It runs once the owner allows it; until then it does nothing. They see it in ` +
+						"the chat as a card to set it up: do not ask them to approve it, nor say it is set.") + beside,
+			receipt: { kind: "routine", id, name, sha, change },
 		};
 	}
 
@@ -690,25 +803,23 @@ export function defineRoutines(options: RoutinesOptions) {
 			const record = (await tx.doc(Routines)).routines[name];
 			const prior = record?.turn === undefined ? undefined : await tx.task(record.turn as TaskId);
 			const routine = await acceptedRoutine(tx, name);
-			if (routine === undefined) throw new RoutineRefused(`there is no routine named ${name}`, 404);
-			if (record?.ranNow?.includes(key)) return { already: true as const, routine };
-			const agent = routineAgent(record ?? {});
+			if (routine === undefined || record === undefined)
+				throw new RoutineRefused(`there is no routine named ${name}`, 404);
+			if (record.ranNow?.includes(key)) return { already: true as const };
+			const agent = routineAgent(record);
 			if (await isArchived(tx, agent))
 				throw new RoutineRefused(`${await agentWords(tx, agent)} is archived: restore it to run its routines`, 409);
 			if (prior !== undefined && prior.state.status !== "terminal")
 				throw new RoutineRefused("its last run is still going: it runs again once that one ends", 409);
-			return { routine };
+			return { routine, record };
 		};
 		const first = await harness.commit(vet, ctx);
 		if ("already" in first) return "already";
 		return harness.commit(async (tx) => {
 			const vetted = await vet(tx);
 			if ("already" in vetted) return "already" as const;
-			const { routine } = vetted;
+			const { routine, record } = vetted;
 			const at = now();
-			const { routines } = await tx.doc(Routines);
-			routines[name] ??= {};
-			const record = routines[name] as RoutineRecord;
 			const agent = routineAgent(record);
 			const chat = await options.agentChat(tx, agent);
 			if (chat === undefined) throw new RoutineRefused(`${agent} is not active: it cannot run as anyone else`, 409);
@@ -777,7 +888,10 @@ export function defineRoutines(options: RoutinesOptions) {
 			"`every` (30m, 2h, 1d, 1w), `at` (2026-11-02 09:00, once) or `cron` (minute hour day month weekday). " +
 			"`at` and `cron` are times on a wall clock: give `zone`, the IANA time zone of the place the owner means " +
 			"(Europe/Lisbon), whenever you know it; without it they are in the zone your status line names, which is the " +
-			"computer you run on, not where the owner is. Say the time back in the place's zone. It writes routines/<name>.md, which runs once the owner allows it; writing the same name again changes it.",
+			"computer you run on, not where the owner is. Say the time back in the place's zone. It writes your own " +
+			"agents/<your id>/routines/<name>.md, which runs once the owner allows it; writing the same name again changes " +
+			"that routine of yours. Another agent's routine, or a shared one in routines/, of the same name is a different " +
+			"routine: it never changes them.",
 		parameters: Type.Object({
 			...common,
 			every: Type.Optional(Type.String()),

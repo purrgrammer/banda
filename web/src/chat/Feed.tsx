@@ -233,10 +233,10 @@ export function MessageActions({
  * size. It moves to the next line whole, and a name too long for the line ends in an ellipsis (`clip`, not `hidden`,
  * so the block keeps the name's baseline).
  */
-export function Mention({ who }: { who: Who & { readonly id?: string | undefined } }) {
+export function Mention({ who }: { who: Who & { readonly id: string } }) {
 	return (
 		<a
-			href={`#/a/${who.id ?? who.name.toLowerCase()}`}
+			href={`#/a/${who.id}`}
 			className="inline-block max-w-full overflow-x-clip text-ellipsis whitespace-nowrap align-baseline font-semibold text-ink no-underline hover:underline"
 		>
 			<Face face={who.face} name={who.name} size="text" className="mr-[0.25em]" />

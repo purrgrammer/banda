@@ -14,10 +14,7 @@ import type { ChatAgent } from "../../lib/navigation.ts";
 import { MARA, SANCHO } from "../fixtures.ts";
 import { Labelled, Section } from "../stage.tsx";
 
-const AGENTS: readonly ChatAgent[] = [
-	{ id: "sancho", ...SANCHO },
-	{ id: "mara", ...MARA },
-];
+const AGENTS: readonly ChatAgent[] = [SANCHO, MARA];
 
 type Row = [
 	title: string,
@@ -92,7 +89,12 @@ const VIEW: ConnectionView = {
 	},
 	tools: TOOLS,
 	groups: GROUPS,
-	accounts: [ACCOUNT, { ...ACCOUNT, account: "work", id: "work", label: "@work", agents: [], stale: true, scopes: [] }],
+	accounts: [
+		ACCOUNT,
+		{ ...ACCOUNT, account: "work", id: "work", label: "@work", agents: [], stale: true, scopes: [] },
+		// its access ran out and the service gave nothing to renew it with
+		{ ...ACCOUNT, account: "lab", id: "lab", label: "@lab", agents: [], stale: true, expired: true },
+	],
 	draws: [
 		{
 			kind: "pull_request",

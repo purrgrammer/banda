@@ -1,8 +1,8 @@
 /**
- * At first run on the desktop, in place of banda's own skills, what the owner's other harnesses on this computer have: Claude Code's, Codex's
+ * At first run on the desktop, what the owner's other harnesses on this computer have: Claude Code's, Codex's
  * and pi's skills, and Claude Code's subagents. The daemon reads them on the owner's computer, where it runs; nothing
  * is brought until the owner picks it, and what is picked is read again then, never taken from the request. A skill
- * is written into the workspace as it was found and accepted, as a shipped one is; an agent becomes a banda agent
+ * is written into the workspace as it was found and accepted; an agent becomes a banda agent
  * file (its name, description and instructions; its own tools and model are another harness's words) and is saved as
  * the owner's. Either way the step is not offered again.
  */
@@ -11,22 +11,14 @@ import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
 import type { Context } from "@earendil-works/chord";
 import type { Harness } from "@earendil-works/pi-durable";
-import {
-	Accepted,
-	AGENT_NAME,
-	agentPath,
-	agentText,
-	LEAD,
-	MAX_AGENT_BYTES,
-	parseAgent,
-	shaOf,
-} from "../core/agents.ts";
+import { Accepted, AGENT_NAME, agentText, LEAD, MAX_AGENT_BYTES, parseAgent, shaOf } from "../core/agents.ts";
 import { DEFAULT_FACE } from "../core/choices.ts";
 import { Companion } from "../core/companion.ts";
+import { freeId } from "../core/free-id.ts";
 import { acceptedSkills, MAX_SKILL_BYTES, parseSkill, SKILL_NAME, skillHeader } from "../core/skills.ts";
 import { context } from "../core/store.ts";
 import { hiddenError } from "../core/visible.ts";
-import { type AgentChanged, save, type Workspace, write } from "./agents.ts";
+import { type AgentChanged, agentIdsTaken, save, type Workspace, write } from "./agents.ts";
 import { BadRequest } from "./http.ts";
 import { acceptSkills, MAX_ACCEPTED_AT_ONCE } from "./skills.ts";
 
@@ -283,14 +275,17 @@ async function agentsIn(source: Source): Promise<FoundAgent[]> {
 /**
  * What banda has already, by name: accepted skills and agents (and the lead). A skill folder or agent file in the box
  * that was never accepted is not banda's yet: bringing one of that name supersedes it, as the owner's saved agent
- * does, so a bring cut between its write and its accept is finished by bringing it again.
+ * does, so a bring cut between its write and its accept is finished by bringing it again. An agent brought under
+ * another id (its name was a removed agent's) is known by its text.
  */
 async function present(harness: Harness, ctx: Context) {
 	const files = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	const skills = new Set(acceptedSkills(files).map(({ name }) => name));
-	const agents = new Set(Object.keys(files).flatMap((path) => /^agents\/([a-z0-9-]+)\.md$/.exec(path)?.[1] ?? []));
+	const accepted = Object.entries(files).filter(([path]) => /^agents\/[a-z0-9-]+\.md$/.test(path));
+	const agents = new Set(accepted.map(([path]) => path.slice("agents/".length, -".md".length)));
 	agents.add(LEAD);
-	return { skills, agents };
+	const texts = new Set(accepted.map(([, file]) => file.text));
+	return { skills, agents, brought: (agent: FoundAgent) => "text" in agent && texts.has(agent.text) };
 }
 
 const offer = (found: FoundSkill | FoundAgent, added: boolean): BringOffer => ({
@@ -320,7 +315,9 @@ export async function bringable(
 			service: source.service,
 			folder: fromHome(folders.home, source.root),
 			skills: (await skillsIn(source)).map((skill) => offer(skill, there.skills.has(skill.name))),
-			agents: (await agentsIn(source)).map((agent) => offer(agent, there.agents.has(agent.name))),
+			agents: (await agentsIn(source)).map((agent) =>
+				offer(agent, there.agents.has(agent.name) || there.brought(agent)),
+			),
 		});
 	}
 	return { chosen: (await harness.snapshot(Companion, ctx))?.bringChosen === true, harnesses };
@@ -328,9 +325,9 @@ export async function bringable(
 
 /**
  * The owner's picks at first run, each read again from its harness's folder now: the skills written into the
- * workspace and accepted together, then each agent saved as the owner's. One already in the workspace by that name is
- * left as it is. Empty picks skip, and banda's own skills are offered next; anything brought, and they are not. Either
- * way the step is not offered again.
+ * workspace and accepted together, then each agent saved as the owner's. One already in the workspace by that name, or
+ * brought before under another id, is left as it is; one whose name a removed agent had comes under the next free id.
+ * Empty picks skip. Either way the step is not offered again.
  */
 export async function chooseBring(
 	harness: Harness,
@@ -375,7 +372,7 @@ export async function chooseBring(
 		if (found === undefined)
 			throw new BadRequest(`${pick.harness} has no agent named ${pick.name} now: look again`, 409);
 		if ("problem" in found) throw new BadRequest(`${pick.name}: ${found.problem}`);
-		agents.push(found);
+		if (!there.brought(found)) agents.push(found);
 	}
 	for (const skill of skills)
 		for (const [path, body] of skill.files)
@@ -390,17 +387,14 @@ export async function chooseBring(
 			ctx,
 		);
 	fault("bring:accepted");
-	for (const agent of agents)
-		if ((await harness.snapshot(Accepted, ctx))?.files[agentPath(agent.name)] === undefined) {
-			await save(harness, workspace, agent.name, agent.text, null, changed, ctx);
-			fault("bring:agent");
-		}
+	for (const agent of agents) {
+		// its name, unless a removed agent had it: then the next free one
+		const id = freeId(agent.name, await agentIdsTaken(harness, workspace, ctx, { box: false }));
+		await save(harness, workspace, id, agent.text, null, changed, ctx);
+		fault("bring:agent");
+	}
 	await harness.commit(async (tx) => {
-		const doc = await tx.doc(Companion);
-		doc.bringChosen = true;
-		// the owner brought their own (picked, though a cut attempt may already have written them all): banda's skills are
-		// not offered after
-		if (picks.skills.length + picks.agents.length > 0) doc.skillsChosen = true;
+		(await tx.doc(Companion)).bringChosen = true;
 	}, ctx);
 	return bringable(harness, workspace, { folders }, ctx);
 }

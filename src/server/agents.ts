@@ -7,6 +7,7 @@ import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord";
 import type { Harness, ModelRef, Tx } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { agentId } from "../core/agent-id.ts";
 import {
 	Accepted,
 	type AcceptedFile,
@@ -15,11 +16,14 @@ import {
 	agentPath,
 	LEAD,
 	MAX_AGENT_BYTES,
+	nameIn,
 	parseAgent,
 	shaOf,
 	unaccept,
 } from "../core/agents.ts";
 import { sizeOf } from "../core/blobs.ts";
+import { freeId } from "../core/free-id.ts";
+import { Proposals } from "../core/proposals.ts";
 
 import { context } from "../core/store.ts";
 import {
@@ -117,6 +121,45 @@ const check = (workspace: Workspace, name: string, text: string) =>
 	parseAgent(name, text, { tools: workspace.tools(), known: workspace.known });
 
 /**
+ * The ids of the agents the owner removed. `Accepted.removed` keeps each for good, and what still names one (a group
+ * it was in, its chats, a grant) would be another agent's if its id were: no agent is made under one again.
+ */
+const removedIds = (removed: { readonly [path: string]: number } | undefined): Set<string> =>
+	new Set(Object.keys(removed ?? {}).flatMap((path) => /^agents\/([^/]+)\.md$/.exec(path)?.slice(1) ?? []));
+
+const wasRemoved = (name: string) =>
+	`${name} was the id of an agent that was removed, and what it was in still names it: choose another name`;
+
+/**
+ * Every id a new agent must not take: the agents accepted and those removed, the ids of the agents pending proposals
+ * would make (but `except`'s), and, with `box`, the files the box holds that nobody accepted.
+ */
+export async function agentIdsTaken(
+	harness: Harness,
+	workspace: Workspace,
+	ctx: Context,
+	{ box = true, except }: { readonly box?: boolean; readonly except?: string } = {},
+): Promise<Set<string>> {
+	const doc = await harness.snapshot(Accepted, ctx);
+	const taken = removedIds(doc?.removed);
+	taken.add(LEAD);
+	for (const path of Object.keys(doc?.files ?? {})) {
+		const name = /^agents\/([^/]+)\.md$/.exec(path)?.[1];
+		if (name !== undefined) taken.add(name);
+	}
+	for (const [id, proposal] of Object.entries((await harness.snapshot(Proposals, ctx))?.proposals ?? {}))
+		if (
+			id !== except &&
+			proposal.kind === "agent" &&
+			proposal.state === "pending" &&
+			typeof proposal.agentId === "string"
+		)
+			taken.add(proposal.agentId);
+	if (box) for (const name of (await boxFiles(workspace, ctx)).files.keys()) taken.add(name);
+	return taken;
+}
+
+/**
  * Refuse a change that would leave no active agent (`text`: agent `name`'s file after it, undefined once removed): the
  * app opens in a chat, so the last active agent cannot be archived. Read in the commit that makes the change.
  */
@@ -149,13 +192,14 @@ const view = (workspace: Workspace, name: string, file: AcceptedFile) => {
 export async function agents(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<AgentView[]> {
 	const doc = await harness.snapshot(Accepted, ctx);
 	const accepted = doc?.files ?? {};
+	const removed = removedIds(doc?.removed);
 	let available = true;
 	const { files: boxed } = await boxFiles(workspace, ctx).catch(() => {
 		available = false;
 		return { files: new Map<string, Read>() };
 	});
 	const names = new Set([
-		...Object.keys(accepted).flatMap((path) => /^agents\/(.+)\.md$/.exec(path)?.slice(1) ?? []),
+		...Object.keys(accepted).flatMap((path) => /^agents\/([^/]+)\.md$/.exec(path)?.slice(1) ?? []),
 		...boxed.keys(),
 	]);
 	const rows = await Promise.all(
@@ -177,11 +221,15 @@ export async function agents(harness: Harness, workspace: Workspace, ctx: Contex
 							? undefined
 							: (() => {
 									const parsed = check(workspace, name, box.text);
+									const errors = [
+										...(file === undefined && removed.has(name) ? [`agents/${name}.md: ${wasRemoved(name)}`] : []),
+										...("errors" in parsed ? parsed.errors : []),
+									];
 									return {
 										kind: file === undefined ? ("added" as const) : ("changed" as const),
 										sha: shaOf(box.text),
 										text: box.text,
-										...("errors" in parsed ? { errors: parsed.errors } : { agent: parsed.agent }),
+										...(errors.length > 0 ? { errors } : "agent" in parsed ? { agent: parsed.agent } : {}),
 									};
 								})();
 			const publication = await agentPublicationView(harness, workspace, name, ctx);
@@ -221,13 +269,16 @@ export async function accept(
 				throw new BadRequest(`agents/${name}.md changed since you saw it: look again`, 409);
 			await keepOneActive(tx, name, undefined);
 			await supersedeAgentPublication(tx, name);
-			await unaccept(tx, agentPath(name), Date.now());
+			// only an agent that was in effect is removed: its id is never another's
+			if (base !== null) await unaccept(tx, agentPath(name), Date.now());
 			await changed(tx, name);
 		}, ctx);
 		return agents(harness, workspace, ctx);
 	}
 	if (box === undefined || "unreadable" in box || shaOf(box.text) !== sha)
 		throw new BadRequest(`agents/${name}.md changed since you saw it: look again`, 409);
+	if (base === null && removedIds((await harness.snapshot(Accepted, ctx))?.removed).has(name))
+		throw new BadRequest(`agents/${name}.md: ${wasRemoved(name)}`, 409);
 	const parsed = check(workspace, name, box.text);
 	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
 	await harness.commit(async (tx) => {
@@ -309,10 +360,12 @@ export async function save(
 		throw new BadRequest(`the file is ${sizeOf(bytes)}; an agent file may be ${sizeOf(MAX_AGENT_BYTES)}`);
 	const parsed = check(workspace, name, text);
 	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
-	const accepted = (await harness.snapshot(Accepted, ctx))?.files[agentPath(name)];
+	const doc = await harness.snapshot(Accepted, ctx);
+	const accepted = doc?.files[agentPath(name)];
 	const boxSha = await agentWorkingBase(workspace, name, ctx);
 	if (base === null) {
 		if (accepted !== undefined) throw new BadRequest(`there is already an agent named ${name}`, 409);
+		if (removedIds(doc?.removed).has(name)) throw new BadRequest(wasRemoved(name), 409);
 		// no accepted file: the box may hold an unaccepted proposal, which the owner's reviewed version supersedes
 	} else if ((accepted?.sha ?? null) !== base || boxSha !== base)
 		throw new BadRequest(`agents/${name}.md changed since you opened it: copy your text, and look again`, 409);
@@ -325,6 +378,25 @@ export async function save(
 	}, ctx);
 	await finishAgentPublication(harness, workspace, name, ctx);
 	return agents(harness, workspace, ctx);
+}
+
+/**
+ * Make a new agent from the owner's reviewed `text`, as `save` does with no base, under an id the daemon mints from the
+ * file's `name:`: the first of its slug, `-2`, `-3`… that `agentIdsTaken` leaves free.
+ */
+export async function create(
+	harness: Harness,
+	workspace: Workspace,
+	text: string,
+	changed: AgentChanged,
+	ctx: Context = context,
+): Promise<{ readonly id: string; readonly agents: AgentView[] }> {
+	const parsed = check(workspace, "agent", text);
+	if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
+	const name = nameIn(text);
+	if (name === undefined) throw new BadRequest(`give the agent a "name:", which is what the owner calls it`);
+	const id = freeId(agentId(name), await agentIdsTaken(harness, workspace, ctx));
+	return { id, agents: await save(harness, workspace, id, text, null, changed, ctx) };
 }
 
 /**
@@ -360,7 +432,7 @@ export async function seed(harness: Harness, workspace: Workspace, ctx: Context 
 	};
 	const unwritten: string[] = [];
 	for (const [path, file] of Object.entries(doc?.files ?? {})) {
-		const name = /^agents\/(.+)\.md$/.exec(path)?.[1];
+		const name = /^agents\/([^/]+)\.md$/.exec(path)?.[1];
 		if (name === undefined || boxed.has(name)) continue;
 		// a write the box refused is still this one, tried again above: never one more operation for each attempt
 		if ((await pending(name))?.file?.sha !== file.sha) {

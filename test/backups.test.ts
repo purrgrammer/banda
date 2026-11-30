@@ -371,6 +371,7 @@ describe("backups through the API", () => {
 			method,
 			path,
 			url: new URL(`http://x/api${path}`),
+			api: 1,
 			json: async () => ({}),
 			signal: new AbortController().signal,
 			...(device === undefined ? {} : { device }),

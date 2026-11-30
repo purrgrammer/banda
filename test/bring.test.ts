@@ -124,8 +124,6 @@ describe("bringing from the other harnesses at first run", () => {
 			);
 			expect(view.chosen).toBe(true);
 			expect((await harness.snapshot(Companion, context))?.bringChosen).toBe(true);
-			// they brought their own: banda's skills are not offered after
-			expect((await harness.snapshot(Companion, context))?.skillsChosen).toBe(true);
 			const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
 			expect(acceptedSkills(accepted).map(({ name }) => name)).toEqual(["linked", "review", "shared"]);
 			const skills = join(box.workspace, "skills");
@@ -141,6 +139,27 @@ describe("bringing from the other harnesses at first run", () => {
 			const after = await bringable(harness, workspace, { folders });
 			expect(after.harnesses[0]?.skills.find(({ name }) => name === "review")?.added).toBe(true);
 			expect(after.harnesses[0]?.agents.find(({ name }) => name === "code-reviewer")?.added).toBe(true);
+		} finally {
+			await close();
+		}
+	});
+
+	it("brings an agent whose name a removed agent had under the next free id, and knows it brought it", async () => {
+		const { harness, workspace, folders, changed, onChanged, close } = await setup();
+		try {
+			await harness.commit(async (tx) => {
+				(await tx.doc(Accepted)).removed = { [agentPath("code-reviewer")]: 1 };
+			}, context);
+			const picks = { skills: [], agents: [{ harness: "claude-code", name: "code-reviewer" }] };
+			await chooseBring(harness, workspace, picks, onChanged, { folders });
+			const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
+			expect(accepted[agentPath("code-reviewer")]).toBeUndefined();
+			expect(accepted[agentPath("code-reviewer-2")]?.text).toContain("You review code.");
+			const after = await bringable(harness, workspace, { folders });
+			expect(after.harnesses[0]?.agents.find(({ name }) => name === "code-reviewer")?.added).toBe(true);
+			// bringing it again, as after a bring cut short, makes no other
+			await chooseBring(harness, workspace, picks, onChanged, { folders });
+			expect(changed).toEqual(["code-reviewer-2"]);
 		} finally {
 			await close();
 		}
@@ -191,8 +210,6 @@ describe("bringing from the other harnesses at first run", () => {
 			await expect(stat(join(box.workspace, "skills", "review"))).rejects.toThrow();
 			expect((await harness.snapshot(Companion, context))?.bringChosen).toBeUndefined();
 			expect((await choose([])).chosen).toBe(true);
-			// nothing brought: banda's own skills come next
-			expect((await harness.snapshot(Companion, context))?.skillsChosen).toBeUndefined();
 		} finally {
 			await close();
 		}

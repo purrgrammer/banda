@@ -32,7 +32,7 @@ import {
 import { agentOfChat } from "../core/permissions.ts";
 import { MAX_SLACK_FILE_BYTES } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
-import { parseWatch, Watches, watchAgent, watchPath } from "../core/watches.ts";
+import { parseWatch, Watches, watchAgent, watchRef } from "../core/watches.ts";
 import type { Capabilities } from "./capabilities.ts";
 import { BadRequest } from "./http.ts";
 
@@ -291,13 +291,10 @@ export function openObjects({
 				ends: Object.keys(kind.follow.ends),
 				// a watch is its accepted file: one stopped (its file gone) follows nothing, whatever record it left
 				by: Object.entries(records)
-					.filter(
-						([watch, record]) =>
-							record.key === key && record.done === undefined && files[watchPath(watch)] !== undefined,
-					)
+					.filter(([, record]) => record.key === key && record.done === undefined && files[record.path] !== undefined)
 					.map(([watch, record]) => {
-						const file = files[watchPath(watch)] as (typeof files)[string];
-						const parsed = parseWatch(watch, file.text);
+						const file = files[record.path] as (typeof files)[string];
+						const parsed = parseWatch(watchRef(record).name, file.text);
 						const until = "watch" in parsed ? parsed.watch.until : record.until;
 						return { watch, agent: watchAgent(record), ...(until === undefined ? {} : { until }) };
 					}),

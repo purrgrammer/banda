@@ -144,10 +144,12 @@ export class Search {
 			const hash = sha(text);
 			if (known.get(path) === hash) continue;
 			const facts = parseFacts(path, text);
-			const before = (
-				this.#db.prepare("SELECT key FROM rows WHERE kind = 'fact' AND path = ?").all(path) as { key: string }[]
-			).map((row) => row.key);
-			if (before.some((key) => !facts.some((fact) => fact.id === key))) removed = true;
+			// by what a row holds, not its key: an edit keeps a fact's id and takes its old words away
+			const after = new Set(facts.map((fact) => JSON.stringify(fact)));
+			const before = this.#db.prepare("SELECT meta FROM rows WHERE kind = 'fact' AND path = ?").all(path) as {
+				meta: string;
+			}[];
+			if (before.some((row) => !after.has(row.meta))) removed = true;
 			this.#transaction(() => {
 				this.#db.prepare("DELETE FROM rows WHERE kind = 'fact' AND path = ?").run(path);
 				const insert = this.#db.prepare("INSERT INTO rows (text, kind, key, path, meta) VALUES (?, 'fact', ?, ?, ?)");

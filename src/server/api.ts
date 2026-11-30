@@ -1,4 +1,7 @@
-/** The shapes the HTTP API speaks, shared with the web UI (`web/`), which imports this file for its types alone. */
+/**
+ * The shapes the HTTP API speaks, shared with the web UI (`web/`), which imports this file for its types and for `API`
+ * alone: nothing here runs.
+ */
 import type { AgentBrowserView } from "../box/browsers.ts";
 import type { Agent } from "../core/agents.ts";
 import type { AvatarFace } from "../core/avatar-face.ts";
@@ -10,7 +13,7 @@ export type { AvatarFace } from "../core/avatar-face.ts";
 
 import type { Origin, Received } from "../core/gateway.ts";
 import type { Floor, PermissionScope, Serves } from "../core/permissions.ts";
-import type { OpenWait, Parked, State } from "../core/status.ts";
+import type { OpenWait, Parked, State, Status } from "../core/status.ts";
 import type { Classed, Setting } from "../core/tool-kinds.ts";
 import type { Answer, WaitEnded } from "../core/wait.ts";
 
@@ -40,6 +43,18 @@ import type { DevicesShellEvent } from "./api/devices.ts";
 import type { GroupsShellEvent } from "./api/groups.ts";
 import type { HarnessesShellEvent } from "./api/harnesses.ts";
 import type { RoutineRun, RoutineState } from "./api/routines.ts";
+
+/**
+ * The API this build speaks (DESIGN.md "Clients"). The app sends it on every request (`x-banda-api`) and the daemon
+ * answers it in `GET /api/status`; a request without it is a v0.1.0 app's, API 0. It moves when a request comes to mean
+ * something else for a client that speaks the number before: the daemon then keeps the old meaning for requests below
+ * the new number, or refuses them in words that say what to do. Anything additive (a route, a field, an event) never
+ * moves it.
+ */
+export const API = 1;
+
+/** `GET /api/status`: what each chat is doing, and the API the daemon speaks; a daemon older than `API` 1 says none. */
+export type StatusView = Status & { readonly api?: number };
 
 /** A tool call in an answer: what the model asked to run, with its arguments. */
 export type ToolCall = {
@@ -77,6 +92,8 @@ export type Receipt =
 	/** A `schedule` call's file: the routine, its hash, and whether it made, changed or kept one. */
 	| {
 			readonly kind: "routine";
+			/** The routine's id (`RoutineView.id`); `name` is its file's name. */
+			readonly id: string;
 			readonly name: string;
 			readonly sha: string;
 			readonly change: "added" | "changed" | "same";
@@ -84,6 +101,8 @@ export type Receipt =
 	/** A `watch` call's file: the watch, its hash, and whether it made, changed or kept one. */
 	| {
 			readonly kind: "watch";
+			/** The watch's id (`WatchView.id`); `name` is its file's name. */
+			readonly id: string;
 			readonly name: string;
 			readonly sha: string;
 			readonly change: "added" | "changed" | "same";
@@ -260,6 +279,8 @@ export type Item =
 			readonly routine: string;
 			readonly text: string;
 			readonly owner?: true;
+			/** In the run's own conversation: the routine's words, as the run read them. */
+			readonly ask?: string;
 			readonly at?: number;
 	  }
 	/**
@@ -479,6 +500,12 @@ export type AgentView = {
 	readonly publication?: AgentPublicationView;
 };
 
+/** `POST /api/agents`: a new agent, its file as the owner reviewed it; the daemon names it from the file's `name:`. */
+export type CreateAgent = { readonly text: string };
+
+/** What `POST /api/agents` answers: the id the daemon gave the new agent, never one an agent held before, and the agents. */
+export type AgentCreated = { readonly id: string; readonly agents: readonly AgentView[] };
+
 export type RetainedAgentFile =
 	| { readonly kind: "text"; readonly path: string; readonly text: string; readonly sha: string }
 	| { readonly kind: "unreadable"; readonly path: string; readonly message: string };
@@ -593,12 +620,34 @@ export type RoutineFileView = {
 
 /**
  * A routine: the version in effect, the change the box holds (allowed with `POST
- * /api/routines/:name/accept` and the `sha` shown, or null for a removal), and its state from the store.
+ * /api/routines/:id/accept` and the `sha` shown, or null for a removal), and its state from the store.
  */
 export type RoutineView = {
+	/**
+	 * Which routine: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
+	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
+	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, and its wakes, name it by this
+	 * in the path, never by its name alone; no body carries it. From a client below API 1 (`x-banda-api` absent or 0),
+	 * a path naming a bare name (no `/`, and no minted id) is that older app's name for it, refused, 400, rather than
+	 * guessed at. An action on a routine that is in neither the store nor the box, or that the owner removed, is
+	 * refused, 404, and does nothing.
+	 */
+	readonly id: string;
+	/** Its file's name, which two agents' routines, or an agent's and a shared one, may share. */
 	readonly name: string;
+	/** It is in the shared `routines/`, in no agent's folder; it runs as `agent` all the same. */
+	readonly shared?: true;
+	/** The other routines of its name that wake the same agent (its own and a shared one): each runs on its own. */
+	readonly twins?: readonly string[];
 	readonly accepted?: RoutineFileView;
 	readonly change?: ({ readonly kind: "added" | "changed" } & Partial<RoutineFileView>) | { readonly kind: "removed" };
+	/**
+	 * The id of the routine this one's file is that one's moved (renamed, or into another folder): its file is gone from
+	 * the box, this one's is new there, nothing is known of this one yet, and it runs as the same agent. While the owner
+	 * has not answered, `change` stays `added` here and `removed` there; `POST /api/routines/<that id>/move` with
+	 * `{ id: <that id>, to: <this id>, sha }` allows it as a move, and the routine keeps that id and its history.
+	 */
+	readonly moves?: string;
 	/** How it stands. */
 	readonly state: RoutineState;
 	/** When it next runs, while it is scheduled. */
@@ -627,6 +676,7 @@ export type RoutineView = {
 /** One thing a routine, an effect within a permission, or the owner in the control room, did; where, to open it. */
 export type ActivityView = {
 	readonly at: number;
+	/** The routine's id. */
 	readonly routine?: string;
 	readonly watch?: string;
 	readonly what: string;
@@ -679,15 +729,52 @@ export type WatchFileView = {
  */
 export type WatchState = "allow" | "active" | "paused" | "failing" | "done";
 
+/** What a watch file follows, to show: the object in words, its card's reference when known, and the account. */
+export type WatchTargetView = { readonly name: string; readonly ref?: string; readonly account?: string };
+
 /**
  * A watch (DESIGN.md "Watches"): the version in effect, the change the box holds (allowed with `POST
- * /api/watches/:name/accept` and the `sha` shown, or null for a removal), what it follows as the store resolved it,
- * and how it stands. `POST /api/watches/:name/check` looks now; `/pause`, `/resume` and `/remove` as routines.
+ * /api/watches/:id/accept` and the `sha` shown, or null for a removal), what it follows as the store resolved it,
+ * and how it stands. `POST /api/watches/:id/check` looks now; `/pause`, `/resume` and `/remove` as routines.
  */
 export type WatchView = {
+	/**
+	 * Which watch: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
+	 * agent, and never changes; a client keeps it whole and never takes it apart. One from before ids were minted is
+	 * `<agent>/<name>` or a shared one's `<name>`, and is as opaque. Every action on it, its wakes and its history name
+	 * it by this in the path, never by its name alone; no body carries it. From a client below API 1 (`x-banda-api`
+	 * absent or 0), a path naming a bare name (no `/`, and no minted id) is that older app's name for it, refused, 400,
+	 * rather than guessed at. An action on a watch the store does not hold, or that the owner removed, is refused, 404.
+	 */
+	readonly id: string;
+	/** Its file's name, which two agents' watches, or an agent's and a shared one, may share. */
 	readonly name: string;
+	/** Its file, relative to the workspace, as the store records it: what the owner opens to read or edit it by hand. */
+	readonly path: string;
+	/** It is in the shared `watches/`, in no agent's folder; it runs as `agent` all the same. */
+	readonly shared?: true;
 	readonly accepted?: WatchFileView;
-	readonly change?: ({ readonly kind: "added" | "changed" } & Partial<WatchFileView>) | { readonly kind: "removed" };
+	/**
+	 * The change the box holds, waiting for the owner. `asked` when its agent's own `watch` tool wrote exactly these
+	 * bytes; without it, something else wrote them (a command, another agent writing into this folder), and nobody may
+	 * be said to have asked: it would still wake `agent`.
+	 */
+	readonly change?:
+		| ({
+				readonly kind: "added" | "changed";
+				readonly asked?: true;
+				/**
+				 * The change would make it follow another object, or as another account: what it follows now and what it
+				 * would, each by its card's name, else its canonical id (never a label every object of its kind shares).
+				 */
+				readonly retarget?: { readonly from: WatchTargetView; readonly to: WatchTargetView };
+		  } & Partial<WatchFileView>)
+		| { readonly kind: "removed" };
+	/**
+	 * Other watches of the same agent that follow the same object as the same account, by id: each wakes on its own, so
+	 * the owner is told rather than one hiding another.
+	 */
+	readonly twins?: readonly string[];
 	readonly state: WatchState;
 	/** The agent it belongs to, by id: its wakes happen in that agent's chat. */
 	readonly agent: string;
@@ -761,16 +848,30 @@ export type ControlView = {
 	 * one says it was removed since, not that it never took effect.
 	 */
 	readonly removed?: { readonly [path: string]: number };
+	/** Of those, the routines, by id (`RoutineView.id`): when. One removed is in `routines` no more, so it is said here. */
+	readonly routinesRemoved?: { readonly [id: string]: number };
+	/** Of those, the watches, by id (`WatchView.id`): when. One removed is in the watches no more, so it is said here. */
+	readonly watchesRemoved?: { readonly [id: string]: number };
 };
 
 /**
  * A connection as the owner reads it (DESIGN.md "Connections"): the service in their words, where it is (a host, or
- * the companion's own computer for a server it built), how banda signs in, what it says only reads, what is on the
- * floor, and why the companion wants it; for a server in its computer, the command it runs.
+ * this computer for a server run by its command), how banda signs in, what it says only reads and what is on the
+ * floor. A remote server has its `url`; one run on this computer has `local`, never the values of its environment.
  */
 export type ConnectionSummary = {
 	readonly service: string;
-	readonly url: string;
+	readonly url?: string;
+	/**
+	 * A server the daemon runs on this computer: its command line, the same as its words (`argv`, the command first),
+	 * the names of the variables it is given, and the values of those the owner said are not secret.
+	 */
+	readonly local?: {
+		readonly command: string;
+		readonly argv: readonly string[];
+		readonly env: readonly string[];
+		readonly shown?: { readonly [name: string]: string };
+	};
 	readonly where: string;
 	readonly auth: "none" | "key" | "oauth";
 	readonly reads: readonly string[];
@@ -886,7 +987,8 @@ export type ConnectionView = {
 
 /**
  * An account of a connection: one sign-in, named by what the service calls the owner ("@bandarra"), the agents that may
- * use it, and whether its credentials no longer fit the connection's definition (it signs in again).
+ * use it, and whether it signs in again: its credentials no longer fit the connection's definition, or they ran out
+ * with nothing to renew them.
  */
 export type AccountView = {
 	/** Its key in the API's paths. */
@@ -898,6 +1000,8 @@ export type AccountView = {
 	readonly at: number;
 	readonly agents: readonly string[];
 	readonly stale?: boolean;
+	/** Why it is stale: its access token's time is past and the server gave no refresh token to renew it. */
+	readonly expired?: boolean;
 	/** The scopes this account was given (as the service said, else as it asked): its own, whatever the others'. */
 	readonly scopes?: readonly string[];
 	/** Scopes it may ask for that a tool needs and it was not given, one per tool: "needs Send email". */

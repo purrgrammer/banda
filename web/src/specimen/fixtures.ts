@@ -15,16 +15,19 @@ import type { RoutineRowView, WatchRowView } from "../chat/Panel.tsx";
 import type { RowView, Who } from "../chat/Row.tsx";
 import { type ScopeChoices, scopeChoicesOf } from "../lib/connect.ts";
 
+/** An agent as the specimen shows one: its face and name, and the id its mentions link to. */
+type Agent = Who & { readonly id: string };
+
 export function sampleFace(shape: string, color: string) {
 	const definition = getExample(shape);
 	if (!definition) throw new Error(`Missing specimen shape: ${shape}`);
 	return { definition, color };
 }
-export const SANCHO: Who = { face: defaultAvatarFace(), name: "Sancho" };
-export const MARA: Who = { face: sampleFace("mug", "#e48c54"), name: "Mara" };
-export const OCTO: Who = { face: sampleFace("controller", "#8b85d0"), name: "Octo" };
-export const ATLAS: Who = { face: sampleFace("lightbulb", "#d4ae47"), name: "Atlas" };
-export const OTTO: Who = { face: sampleFace("sprout", "#56a875"), name: "Otto" };
+export const SANCHO: Agent = { id: "sancho", face: defaultAvatarFace(), name: "Sancho" };
+export const MARA: Agent = { id: "mara", face: sampleFace("mug", "#e48c54"), name: "Mara" };
+export const OCTO: Agent = { id: "octo", face: sampleFace("controller", "#8b85d0"), name: "Octo" };
+export const ATLAS: Agent = { id: "atlas", face: sampleFace("lightbulb", "#d4ae47"), name: "Atlas" };
+export const OTTO: Agent = { id: "otto", face: sampleFace("sprout", "#56a875"), name: "Otto" };
 
 const svg = (body: string, w = 640, h = 420) =>
 	`data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${body}</svg>`)}`;
@@ -134,19 +137,6 @@ export const PROVIDERS = [
 	{ id: "xai", name: "xAI", by: "key" },
 ] as const;
 
-/** The skills step of first run: one already in the workspace, one with a note, one off. */
-export const SKILL_OFFERS = [
-	{ name: "bro", about: "Say that again, in plain words.", added: false },
-	{ name: "in-your-own-words", about: "Check the agent understood what you're after.", added: true },
-	{ name: "catch-me-up", about: "What happened since your last message, and what waits on you.", added: false },
-	{
-		name: "diagram-design",
-		about: "Clear diagrams and charts, as pages.",
-		note: "Its pages load fonts from Google.",
-		added: false,
-	},
-] as const;
-
 export const ROUTINES: readonly RoutineRowView[] = [
 	{ id: "umbrella", name: "Umbrella check", when: "Weekdays at 9:00", waiting: "set up" },
 	{
@@ -167,7 +157,8 @@ export const ROUTINES: readonly RoutineRowView[] = [
 ];
 
 /**
- * What Mara watches: a pull request until it merges, one waiting for the owner, one it cannot reach, one behind (its
+ * What Mara watches: a pull request until it merges, one waiting for the owner, one waiting that she did not ask for,
+ * a shared one following what her own does, one it cannot reach, one behind (its
  * newest wake had a gap), one that paused itself at its wakes a day, one done, and one ended when its account was
  * switched off.
  */
@@ -181,6 +172,34 @@ export const WATCHES: readonly WatchRowView[] = [
 		saw: "Saw today 09:10: ana approved, lint failed",
 	},
 	{ id: "banda-150", name: "purrgrammer/banda #150", service: "GitHub", until: "until closed", waiting: "set up" },
+	// written into Mara's folder by a command or another agent, not by her own watch tool: nobody is said to ask
+	{
+		id: "mara/banda-151-0c1d2e3f4a5b",
+		name: "purrgrammer/banda #151",
+		service: "GitHub",
+		until: "until merged",
+		waiting: "set up",
+		unasked: true,
+	},
+	// a change written into her folder that would make her watch on #ops-b follow another channel: both are named
+	{
+		id: "mara/slack-channel-0c1d2e3f4a5b6c7d8e9f0a1b",
+		name: "#ops-b",
+		service: "Slack",
+		waiting: "change",
+		unasked: true,
+		retarget: { from: "#ops-b as U0MARA", to: "slack/C0TESTOPSC as U0MARA" },
+	},
+	// a shared watch from before agents had folders and her own follow #142 as the same account: each wakes alone
+	{
+		id: "banda-142-shared",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		twins: 1,
+		shared: true,
+	},
 	{
 		id: "banda-98",
 		name: "purrgrammer/banda #98",
@@ -237,7 +256,9 @@ export const WATCHES: readonly WatchRowView[] = [
 
 /** Mara's watch on #142 as the daemon sends it, which its detail opens on. */
 export const WATCH_VIEW: WatchView = {
+	id: "wq7mfx3k2pd",
 	name: "banda-142",
+	path: "agents/mara/watches/banda-142.md",
 	accepted: {
 		sha: "0".repeat(64),
 		watch: {
@@ -262,7 +283,9 @@ export const WATCH_VIEW: WatchView = {
 
 /** Mara's watch on a contact, which nothing ends: its detail says so and its editor has no end to pick. */
 export const WATCH_CONTACT_VIEW: WatchView = {
+	id: "wc4hzr8n6ty",
 	name: "ana-garcia",
+	path: "agents/mara/watches/ana-garcia.md",
 	accepted: {
 		sha: "1".repeat(64),
 		watch: {

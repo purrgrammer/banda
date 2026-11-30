@@ -263,8 +263,11 @@ export async function makeProposal(
 			const value = args as AgentProposalArgs;
 			if (!AGENT_NAME.test(value.id))
 				return result("Not proposed: use a lowercase agent id with words joined by dashes.", true);
-			if ((await tx.doc(Accepted)).files[`agents/${value.id}.md`] !== undefined)
+			const accepted = await tx.doc(Accepted);
+			if (accepted.files[`agents/${value.id}.md`] !== undefined)
 				return result("Not proposed: an agent already has that id.", true);
+			if (accepted.removed?.[`agents/${value.id}.md`] !== undefined)
+				return result("Not proposed: a removed agent had that id; choose another.", true);
 			const name = value.name.trim();
 			const description = value.description.trim();
 			const instructions = value.instructions.trim();

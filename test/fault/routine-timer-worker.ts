@@ -84,9 +84,9 @@ await harness.commit(async (tx) => {
 	const accepted = (await tx.doc(Accepted)).files;
 	const { routines } = await tx.doc(Routines);
 	for (const [name, text] of Object.entries(files)) {
-		if (accepted[routinePath(name)] !== undefined) continue;
-		accepted[routinePath(name)] = { sha: shaOf(text), text, at: START };
-		routines[name] = { ...routines[name], since: START };
+		if (accepted[routinePath({ name })] !== undefined) continue;
+		accepted[routinePath({ name })] = { sha: shaOf(text), text, at: START };
+		routines[name] = { ...routines[name], path: routinePath({ name }), since: START };
 	}
 }, context);
 // as the daemon does on start

@@ -63,7 +63,9 @@ import {
 	type TroubleData,
 	WAKE,
 	type WakeData,
+	wakeAsk,
 } from "../core/routines.ts";
+import { type RunEntry, startsRun } from "../core/runs.ts";
 import { localTime } from "../core/schedule.ts";
 import { openWaits, status } from "../core/status.ts";
 import { context } from "../core/store.ts";
@@ -231,8 +233,12 @@ export function receiptOf(tool: string, isError: boolean, details: unknown): Rec
 		typeof receipt.name === "string" &&
 		typeof receipt.sha === "string" &&
 		(receipt.change === "added" || receipt.change === "changed" || receipt.change === "same")
-	)
-		return { kind, name: receipt.name, sha: receipt.sha, change: receipt.change };
+	) {
+		const { name, sha, change } = receipt;
+		// a receipt with no id is from before agents had folders, when every file a call wrote was a shared one
+		const id = typeof receipt.id === "string" ? receipt.id : name;
+		return { kind, id, name, sha, change };
+	}
 	return undefined;
 }
 
@@ -250,6 +256,13 @@ export function turnUsage(usage: Usage | undefined): TurnUsage {
 		...(usage?.reasoning === undefined ? {} : { reasoning: usage.reasoning }),
 		cost: usage?.cost?.total ?? 0,
 	};
+}
+
+/** What an entry of a chat says of its runs, as the app draws it: an item that starts one (`startsRun`), its calls. */
+export function chatRunEntry(entry: EntryRecord): RunEntry | undefined {
+	const item = itemOf(entry);
+	if (item === undefined) return undefined;
+	return { starts: startsRun(item), calls: item.role === "assistant" ? (item.calls ?? []).map((call) => call.id) : [] };
 }
 
 export function itemOf(entry: EntryRecord): Item | undefined {
@@ -337,12 +350,15 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		};
 	if (entry.kind === WAKE) {
 		const data = entry.data as unknown as WakeData;
+		const ask = message === undefined ? undefined : wakeAsk(textOf(message.content));
 		return {
 			id,
 			role: "wake",
 			routine: data.routine,
 			text: data.description,
 			...(data.owner === true ? { owner: true as const } : {}),
+			// in its run's own conversation the wake is what the model read: the routine's words are in it
+			...(ask === undefined ? {} : { ask }),
 			// a run apart from the chat draws its line with no model message: it says when it was due
 			at: message ? message.timestamp : data.due,
 		};

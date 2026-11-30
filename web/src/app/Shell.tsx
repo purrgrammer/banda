@@ -13,9 +13,9 @@ import { DEFAULT_FACE } from "../../../src/core/choices.ts";
 import type { CompanionView, FactView } from "../../../src/server/api.ts";
 import { centreBand, pinRow, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
-import { actOnRoutine, clickKey } from "../areas/routines.ts";
+import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
-import { Band, BandNotice } from "../chat/Band.tsx";
+import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -48,9 +48,9 @@ import { McpSetup } from "./McpSetup.tsx";
 import { NewSheet } from "./NewSheet.tsx";
 import { useAskNotifications, useNotify } from "./notify.ts";
 import { FollowedObject } from "./Objects.tsx";
-import { Onboarding, SkillsOnboarding, useShippedSkills } from "./Onboarding.tsx";
+import { Onboarding } from "./Onboarding.tsx";
 import { ownerEdits } from "./owner-edits.ts";
-import { EditRoutine, RoutineHistory, routineRows } from "./routines.tsx";
+import { EditRoutine, pauseRoutine, RoutineHistory, routineRows, runRoutineNow } from "./routines.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { SettingsBackups } from "./SettingsBackups.tsx";
 import { SettingsCustomProviders } from "./SettingsCustomProviders.tsx";
@@ -120,7 +120,6 @@ const usePanelBeside = () => useMedia("(min-width: 62rem)");
 
 export function Shell() {
 	const tiers = useTiers();
-	const [shipped, setShipped] = useShippedSkills();
 	const [brought, setBrought] = useBring();
 	// first run until the band can think: a provider with a credential, and not one from outside banda that the owner
 	// never picked (a stale ANTHROPIC_API_KEY would otherwise skip this screen and fail every answer)
@@ -131,26 +130,16 @@ export function Shell() {
 				<Onboarding />
 			</div>
 		);
-	// right after the provider, once: in the desktop app, what the other harnesses on this computer have; when the owner
-	// brings nothing from them (or there are none), the skills banda ships
-	if (brought === undefined || shipped === undefined) return <div className="h-svh bg-paper" />;
+	// right after the provider, once, in the desktop app: what the other harnesses on this computer have
+	if (brought === undefined) return <div className="h-svh bg-paper" />;
 	if (!brought.view.chosen)
 		return (
 			<div className="h-svh bg-paper">
 				<BringOnboarding
 					view={brought.view}
 					harnesses={brought.harnesses}
-					onChosen={(next, brought) => {
-						if (brought) setShipped({ ...shipped, chosen: true });
-						setBrought({ view: next });
-					}}
+					onChosen={(next) => setBrought({ view: next })}
 				/>
-			</div>
-		);
-	if (!shipped.chosen)
-		return (
-			<div className="h-svh bg-paper">
-				<SkillsOnboarding view={shipped} onChosen={setShipped} />
 			</div>
 		);
 	return <Main />;
@@ -235,8 +224,8 @@ function Main() {
 		onAdd: async (fact: NewFactSpec) => {
 			showMemory(await actOnFact({ action: "add", ...fact }));
 		},
-		onEdit: async (id: string, text: string) => {
-			showMemory(await actOnFact({ action: "edit", id, text }));
+		onEdit: async (id: string, text: string, was: string) => {
+			showMemory(await actOnFact({ action: "edit", id, text, was }));
 		},
 		onForget: async (id: string) => {
 			showMemory(await actOnFact({ action: "delete", id }));
@@ -247,8 +236,9 @@ function Main() {
 	const waiting = useMemo(() => {
 		const words = (name: string, description?: string) => routineTitle(name, description);
 		return [
-			...(shell.control?.routines ?? []).flatMap((routine) =>
-				routine.change === undefined
+			...(shell.control?.routines ?? []).flatMap((routine, _, all) =>
+				// a routine whose file moved is asked once, as the moved file
+				routine.change === undefined || movedAway(all, routine)
 					? []
 					: [
 							{
@@ -256,9 +246,11 @@ function Main() {
 								words:
 									routine.change.kind === "removed"
 										? `stop ${words(routine.name, routine.accepted?.routine?.description)}?`
-										: routine.change.kind === "changed"
-											? `change ${words(routine.name, routine.change.routine?.description)}?`
-											: `set up ${words(routine.name, routine.change.routine?.description)}?`,
+										: routine.moves !== undefined
+											? `move ${words(routine.name, routine.change.routine?.description)}?`
+											: routine.change.kind === "changed"
+												? `change ${words(routine.name, routine.change.routine?.description)}?`
+												: `set up ${words(routine.name, routine.change.routine?.description)}?`,
 							},
 						],
 			),
@@ -381,7 +373,11 @@ function Main() {
 			selected={selected}
 			loading={!shell.loaded}
 			{...(phone ? { className: "w-full" } : {})}
-			{...(shell.offline ? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> } : {})}
+			{...(shell.offline
+				? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> }
+				: shell.older
+					? { notice: <OlderBanda /> }
+					: {})}
 			onSelect={(id) => {
 				const row = rows.find((each) => each.id === id);
 				if (row !== undefined) go(row.to);
@@ -462,12 +458,12 @@ function Main() {
 				setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
 			};
 			const openWatch =
-				editing?.watch === undefined ? undefined : shell.watches?.find((each) => each.name === editing.watch);
+				editing?.watch === undefined ? undefined : shell.watches?.find((each) => each.id === editing.watch);
 			// a routine gone since it was opened (deleted, or its removal allowed) leaves the list
 			const openRoutine =
 				editing?.routine === undefined
 					? undefined
-					: shell.control?.routines.find((each) => each.name === editing.routine && each.accepted !== undefined);
+					: shell.control?.routines.find((each) => each.id === editing.routine && each.accepted !== undefined);
 			const editor =
 				editing?.agent !== where.id ? undefined : openWatch !== undefined ? (
 					<WatchDetail
@@ -486,7 +482,7 @@ function Main() {
 						routine={openRoutine}
 						now={pushedAt}
 						// saved, deleted or Back: its detail again, or the list once it is gone
-						onDone={() => setEditing({ agent: where.id, routine: openRoutine.name })}
+						onDone={() => setEditing({ agent: where.id, routine: openRoutine.id })}
 					/>
 				) : (
 					<RoutineHistory
@@ -497,9 +493,9 @@ function Main() {
 						focusRun={editing.run}
 						allPaused={shell.control?.paused !== undefined}
 						onBack={backToRoutines}
-						onEdit={() => setEditing({ agent: where.id, routine: openRoutine.name, edit: true })}
+						onEdit={() => setEditing({ agent: where.id, routine: openRoutine.id, edit: true })}
 						onOpenRun={(at, entry) => {
-							setEditing({ agent: where.id, routine: openRoutine.name, run: at });
+							setEditing({ agent: where.id, routine: openRoutine.id, run: at });
 							runLine.current = entry;
 							// on the phone the sheet closes so the chat shows; the detail waits beneath for it to open again
 							if (phone) setSheet(false);
@@ -553,10 +549,8 @@ function Main() {
 										onAdd={() => setEditing({ agent: where.id })}
 										onOpen={(id) => setEditing({ agent: where.id, routine: id })}
 										onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
-										onRunNow={(id) => void actOnRoutine(id, { action: "run", key: clickKey() }).then(showControl)}
-										onPause={(id, paused) =>
-											void actOnRoutine(id, { action: paused ? "pause" : "resume" }).then(showControl)
-										}
+										onRunNow={(id) => void runRoutineNow(id)}
+										onPause={(id, paused) => void pauseRoutine(id, paused)}
 									/>
 									<Watching
 										agent={who.name}

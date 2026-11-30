@@ -5,17 +5,18 @@
  * the agent, whose reply follows the event line. No live provider or network.
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentMainThread } from "../src/core/gateway.ts";
+import { MINTED_WATCH } from "../src/core/watches.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { CapabilitiesView, WatchView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { fakeSlack } from "./fixtures/slack.ts";
-import { skipShippedSkills, tempHome, webServer } from "./helpers.ts";
+import { shellWatches, tempHome, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_SLACK_SHOTS;
@@ -111,7 +112,6 @@ for (const width of [390, 1440])
 			const post = (ts: string, user: string, text: string) =>
 				slack.history.C0GENERAL?.unshift({ type: "message", ts, user, team: "T0ACME", text });
 			try {
-				await skipShippedSkills(daemon.port, token);
 				await api("/agents/mara", "PUT", {
 					base: null,
 					text: "---\nname: Mara\ndescription: Works in Slack\nconnections: [slack]\n---\nHelp the owner in Slack.\n",
@@ -157,13 +157,21 @@ for (const width of [390, 1440])
 					await click(page, item("Follow"));
 					await page.until(shows("Following"));
 					await shot("2-following");
-					// the watch is named after what it follows, and its first look (the baseline) came before it was live
-					const name = "a-channel-in-slack";
+					// the watch is in Mara's folder, named by its connection, kind and what it follows, never by the channel's
+					// name, which can change; its first look (the baseline) came before it was live
+					const [file] = (await readdir(join(home, "workspace/agents/mara/watches"))).filter((each) =>
+						each.endsWith(".md"),
+					);
+					expect(file).toMatch(/^slack-channel-[0-9a-f]{24}\.md$/);
+					const watched = await shellWatches(base, token);
+					const id = watched.find((each) => each.path === `agents/mara/watches/${file}`)?.id as string;
+					expect(id).toMatch(MINTED_WATCH);
 					const check = async () => {
-						const { watches } = await api<{ watches: WatchView[] }>(`/watches/${name}/check`, "POST", {
+						const { watches } = await api<{ watches: WatchView[] }>(`/watches/${id}/check`, "POST", {
+							id,
 							key: randomUUID(),
 						});
-						return watches.find((each) => each.name === name);
+						return watches.find((each) => each.id === id);
 					};
 
 					post("1700000500.000600", "U0BOB", "lunch at one?");

@@ -36,6 +36,8 @@ export type FaultPoint =
 	/** The owner's change of when a routine runs, written into the box: before its bytes go, and once they are there. */
 	| "when:before"
 	| "when:after"
+	/** The owner's move of a routine, read in the views and about to be sent: before the daemon has it. */
+	| "move"
 	/** A watch's look: its reads made, before the commit that keeps the reading and the wake. */
 	| "watch:read"
 	/** A memory file written into the box: before its bytes go, and once they are there. */
@@ -79,6 +81,14 @@ export type FaultPoint =
 	| "bring:accepted"
 	| "bring:agent"
 	| "server:before"
+	/**
+	 * A server run by its command: before its environment is kept, once it is, its process's marker recorded before the
+	 * spawn, and once it answered, before its record.
+	 */
+	| "local:before"
+	| "local:kept"
+	| "local:marked"
+	| "local:started"
 	| "server:added"
 	| "server:remove"
 	| "server:removed"

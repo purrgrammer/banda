@@ -269,12 +269,12 @@ export type RoutineRowView = {
 	readonly last?: string | undefined;
 	readonly paused?: boolean | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
-	readonly waiting?: "set up" | "change" | "stop" | undefined;
+	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
 
-const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it" } as const;
+const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it", move: "Move it" } as const;
 
 /** The agent's routines, the one section always present: rows, or one example of what a routine can be. */
 export function Routines({
@@ -598,6 +598,18 @@ function WatchRow({
 						{watch.until === undefined ? "" : `${watch.until} · `}Waiting for you to{" "}
 						{watch.waiting === "set up" ? "set it up" : `${watch.waiting} it`}
 					</span>
+					{watch.retarget === undefined ? null : (
+						<span className="text-meta text-ink [overflow-wrap:anywhere]" data-watch-retarget>
+							Would follow {watch.retarget.to} instead of {watch.retarget.from}
+						</span>
+					)}
+					{watch.unasked === true ? (
+						<span className="text-meta text-danger">
+							{agent} didn't ask for this: it was written{" "}
+							{watch.shared === true ? "in the shared watches" : "in its folder"} some other way.
+							{watch.waiting === "stop" ? "" : ` Allowed, it wakes ${agent}.`}
+						</span>
+					) : null}
 				</span>
 				<span className="flex gap-1.5">
 					<Button variant={watch.waiting === "stop" ? "destructive" : "default"} size="xs" onClick={watch.onAllow}>
@@ -620,7 +632,9 @@ function WatchRow({
 				? "Paused"
 				: watch.behind === true
 					? "Behind"
-					: null;
+					: watch.twins !== undefined
+						? "Followed twice"
+						: null;
 	const failing = watch.failing === true && watch.done !== true;
 	const subline = failing
 		? watch.saw
