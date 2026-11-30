@@ -148,6 +148,8 @@ describe("before files", () => {
 					const path = join(s.box.workspace, "agents", `${name}.md`);
 					let box: string | undefined;
 					let accepted: string | undefined;
+					// an agent once removed keeps its id: no agent is made under it again
+					let removed = false;
 					const markers: string[] = [];
 					const fresh = (tools: readonly string[], malformed: boolean) => {
 						const marker = `mark-${name}-${markers.length}-x`;
@@ -169,8 +171,12 @@ describe("before files", () => {
 								// the owner accepts what they saw: the box's bytes now, or a version the box has since replaced
 								const sha = box === undefined ? null : step.stale ? shaOf(`${box}stale`) : shaOf(box);
 								const ok = await succeeds(() => accept(s.harness, s.workspace, name, sha, s.core.agentChanged));
-								const expected = sha === null ? true : !step.stale && box !== undefined && parses(box);
+								const expected =
+									sha === null
+										? true
+										: !step.stale && box !== undefined && parses(box) && (accepted !== undefined || !removed);
 								expect(ok).toBe(expected);
+								if (ok && sha === null && accepted !== undefined) removed = true;
 								if (ok) accepted = sha === null ? undefined : box;
 								break;
 							}
@@ -184,9 +190,11 @@ describe("before files", () => {
 								const ok = await succeeds(() => save(s.harness, s.workspace, name, written, base, s.core.agentChanged));
 								const boxSha = box === undefined ? null : shaOf(box);
 								const acceptedSha = accepted === undefined ? null : shaOf(accepted);
-								// base null is a new agent: refused only when one is already accepted, and otherwise supersedes an
-								// unaccepted proposal the box wrote; base set must still match both the accepted and the box bytes
-								const allowed = base === null ? accepted === undefined : acceptedSha === base && boxSha === base;
+								// base null is a new agent: refused when one is already accepted or one was removed, and otherwise
+								// supersedes an unaccepted proposal the box wrote; base set must still match both the accepted and the
+								// box bytes
+								const allowed =
+									base === null ? accepted === undefined && !removed : acceptedSha === base && boxSha === base;
 								expect(ok).toBe(parses(written) && allowed);
 								if (ok) box = accepted = written;
 								break;

@@ -302,7 +302,12 @@ answered by a control, never by typing its id.
 
 ## Agents
 An agent file is frontmatter plus its personality. Its filename is its stable id; the owner sees its editable name
-and face, never the id:
+and face, never the id. The daemon mints a new agent's id from its name, and an id once an agent's is never another's:
+a removed agent's id is still named by what it was in (a group, its chats, its grants), so a new agent, a proposed or
+imported one, or a file the box writes never takes it. Every id the daemon mints for a thing the owner can remove (a
+provider account, a server of the owner's, a coding agent the owner added) skips the ids the home still names the same
+way: the usage ledger, the tiers' models, agent files and stored sessions. The one exception is a backend's first
+account, its plain provider id: it is the backend's own, whatever credential it holds.
 
 | Field | Meaning |
 |---|---|
@@ -661,22 +666,36 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
 
 ## Routines
 - **Routines are files**: the `schedule` tool and the app write them like any other workspace file, and
-  the accepted file is what runs; the store holds only each routine's task (its next due time, its runs). A promise
+  the accepted file is what runs; the store holds each routine's id, where its file is, and its task (its next due
+  time, its runs). A promise
   the agent makes ("I'll check tomorrow") is a routine or a Wait, so it is kept whether or not the model remembers it.
   A routine that stalls or fails is itself news, told once while it keeps failing the same way.
 - **A routine belongs to one agent and speaks in that agent's chat, but runs apart from it.** The agent writes one
   (a card in its chat the owner accepts) or the owner does from the panel, in effect at once. A `schedule` call is
   that card, never a tool row.
-- **A routine is its folder and its name.** An agent's own routines are in its folder, `agents/<agent>/routines/`
+- **A routine's folder says whose it is.** An agent's own routines are in its folder, `agents/<agent>/routines/`
   (its id, never its display name), and whose they are is that folder; `schedule` and the panel write only there. A
-  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Its id,
-  `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the store, its task, its wakes, its card, the API,
-  its history. Two agents' routines of one name, and a shared one of it, are separate routines; nothing resolves a
-  bare name to whichever exists: an action names its routine by id in its path and again in its body, and a bare name
-  without that is an older app's, refused with what to do (the daemon decides from the request, never from anything
-  the app would have to read). An action on a routine that is nowhere is an error, never a quiet success. Writing the
-  same name again changes the writer's own. A shared routine is never moved into an agent's folder by guessing whose
-  it is.
+  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Two agents'
+  routines of one name, and a shared one of it, are separate routines. Writing the same name again changes the
+  writer's own. A shared routine is never moved into an agent's folder by guessing whose it is.
+- **A routine's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  routine (a `schedule` call, the owner making one, a file found in the box), and its record alone joins it to a
+  file. The id names the routine everywhere: the store, its task, its wakes, its card, the API, its history. It is
+  opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app, so
+  where routine files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a routine's is never
+  another's, as an agent's is not: a file at a path the store knows no routine for is a new routine, and so is one
+  written at the path of a routine the owner removed, which takes nothing of the removed one's (its pause, its runs,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. A file renamed or moved by hand is a
+  new routine unless the owner allows it as a move: while a routine's file is gone from the box and exactly one new
+  file there, which the store knows nothing of yet, would run as the same agent, its card asks to move that routine,
+  and allowed, the routine keeps its id, and with it its runs, allowed versions and pause; what runs is the moved file,
+  as any change. Nothing resolves a bare name to
+  whichever routine exists: an action names its routine by id in its path, and a bare name from a client below API 1
+  (see "Clients") is an older app's, refused with what to do. An action on a routine that is nowhere is an error,
+  never a quiet success.
 - **A routine's card says what runs.** Whoever wrote the file, the card says who asks (the chat's agent) and whom it
   runs as (its folder's agent, or a shared one's), and whether it is that agent's own or shared; allowing it allows
   exactly that. Writing into another agent's folder is a request like any other change of a "before" file, the
@@ -720,13 +739,12 @@ or not the model remembers it.
   accepts: "Follow banda#142 until merged?") or by the owner from an object's card or the panel, in effect at once;
   the accepted file is what runs. The file names the object (a link the connection recognises), the account it looks
   with and what ends it; its body says what matters and what to do about it, words the agent gets at every wake. The
-  store holds only the watch's task: its reading, its health and its wakes.
+  store holds the watch's id, where its file is, and its task: its reading, its health and its wakes.
 - **A watch is what it follows, never what it is called.** Its identity is its agent, the connection, the object as
   that connection canonically names it (a link, an id and the canonical words for one object are one) and the account
   it looks with, resolved (named or the agent's one, by the service's id for it, never a credential). Its file's name is
   its connection and kind and a hash of that identity, nothing a label or card says, so the same object again is the
-  same file, changed, and any other is another, however alike or changed their words; its id, `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the
-  store, its task, its wakes, its cursor, its card, the API and its history. One agent's watch on an object as one
+  same file, changed, and any other is another, however alike or changed their words. One agent's watch on an object as one
   account is found among its files in effect and waiting by what each actually follows, never by its name, a shared one
   included, so asking again never makes a second; a file that follows something else is never written over, by the
   tool or the owner's follow, whatever its name; a
@@ -738,6 +756,20 @@ or not the model remembers it.
   whom it wakes, own or shared, and answers only the bytes it showed. A folder that names no active agent wakes
   nobody: allowing a watch there is refused. A watch's folders are folders, never links: a linked one is read as
   nothing and written through by no tool. Two live watches of one agent on one object as one account each say so.
+- **A watch's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  watch (a `watch` call, the owner following an object, a file found in the box), and its record alone joins it to a
+  file. The id names the watch everywhere: the store, its task, its wakes, its cursor, its card, the API, its history.
+  It is opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app,
+  so where watch files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a watch's is never
+  another's, as an agent's is not: a file at a path the store knows no watch for is a new watch, and so is one
+  written at the path of a watch the owner removed, which takes nothing of the removed one's (its pause, its cursor,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. Nothing resolves a bare name to whichever
+  watch exists: an action names its watch by id in its path, and a bare name from a client below API 1 ("Clients") is
+  an older app's, refused with what to do. An action on a watch the store does not know is an error, never a quiet
+  success.
 - **A connection says how each kind of object is followed**, in that kind's entry beside the read that fetches it,
   the fields its card shows and the writes that act on it, as data, never code: the further reads a following needs
   (only tools listed under `reads`), how each list in the reading is keyed (comments by id; check runs by name, since
@@ -877,12 +909,17 @@ Both scopes are small enough to carry in context, with a fixed budget for each. 
 is refused without discarding facts; the agent shortens or forgets something before retrying. Progress stays in chat,
 work products in artifacts, and future promises in routines and watches: memory is neither a second transcript nor a
 scheduler.
-A correction names the exact old fact and stays in its scope, so a stale edit cannot overwrite newer words.
+A correction names the fact by its id and stays in its scope; it changes the words and keeps the id, so whatever names
+the fact (a chat's line, a later correction) still finds it. The owner's edit also names the words it started from, so
+a stale edit cannot overwrite newer words. The same words saved again in a scope are the fact already there.
 Replaying an interrupted save or deletion never undoes a later owner change, even when the owner restores the old words.
 
 A fact is one line and may name its source in the line itself; a box-written source is context, not proof of origin.
-Its id binds its file and words. Shared facts and the current agent's facts render into a prompt section; a change
-reaches every affected chat at its next model boundary without resetting the chat. Facts are context, never permission
+Its id is in its line and names neither its file nor its words: the daemon writes a new fact's line with a random id,
+and a line without one, written by hand, takes the hash of its file and words until the daemon writes it. An id names
+its first line in a file; in two files, a change by id takes the global file's first. Shared facts and the current agent's facts
+render into a prompt section; a change reaches every affected chat at its next model boundary without resetting the
+chat. Facts are context, never permission
 or an accepted change to personality. The owner reads, adds, edits and deletes facts in the agent's Memory controls;
 Settings shows the same shared facts, not a copy. Who wrote a fact is the owner's to see; the agent never reads it. A
 deletion removes the fact from its file and the derived search
@@ -1121,6 +1158,13 @@ talk HTTP on loopback: Host and Origin checked, the owner's token on every API r
 public code and need no token. The token lives in `auth/token` and survives restarts; `serve` and `status` print the
 app's link, which carries it in the URL fragment, so it never reaches a request or a log. Reads come from the harness
 (entries paged, doc snapshots, task graph); live updates are SSE.
+
+A client says the API it speaks on every request, one number (`x-banda-api`); one that says none is a v0.1.0 app, API
+0, and `GET /api/status` answers the daemon's. The number moves only when a request comes to mean something else; an
+added route, field or event never moves it. An app reaching a daemon that speaks less than it does tells the owner that
+banda on their computer needs updating. A released client's requests are kept under `test/fixtures/clients/`, each with
+the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
+requests below the number that changed it, or refuses them in words that say what to do.
 
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP

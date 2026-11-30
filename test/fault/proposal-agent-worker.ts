@@ -124,6 +124,7 @@ async function setup(): Promise<Running> {
 			method: "POST",
 			path: "/proposals/change",
 			url: new URL("http://localhost/api/proposals/change"),
+			api: 1,
 			json: async () => ({ action: "accept" }),
 			signal: AbortSignal.abort(),
 		},

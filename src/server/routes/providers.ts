@@ -20,6 +20,7 @@ import type { AuthPrompt } from "@earendil-works/pi-ai";
 import { accountsOf, registerAccount } from "../../core/account-provider.ts";
 import { redact } from "../../core/custom-provider.ts";
 import { isCustomProvider } from "../../core/custom-providers.ts";
+import { providersNamed } from "../../core/named-providers.ts";
 import {
 	accountSlug,
 	backendOf,
@@ -30,6 +31,7 @@ import {
 } from "../../core/provider-accounts.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { answersOf, PROVIDER_FORMS } from "../../core/provider-forms.ts";
+import { context } from "../../core/store.ts";
 import { PRESETS, presetOf } from "../../core/tiers.ts";
 import { deviceId } from "../../home.ts";
 import type { ModelsListView } from "../api/custom-providers.ts";
@@ -379,19 +381,26 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			};
 			/**
 			 * Add an account to `backend` labelled as the owner says: the plain id while it has no credential at all,
-			 * else an id of its own. It signs in as `connect` does.
+			 * else an id of its own, never one the home still names. The plain id is pi-ai's provider, the backend's
+			 * whatever credential it holds (an ambient one included), and `connect` signs it in directly: it is never
+			 * minted, so it is the one id that comes back. It signs in as `connect` does.
 			 */
 			const add = async (backend: string, body: Record<string, unknown>) => {
 				if (!supportedIn(deps, backend) || deps.models.getProvider(backend) === undefined)
 					throw new BadRequest("that provider is not available in banda");
 				const label = await labelOf(deps, backend, body.label, adding);
-				const accounts = accountsOf(deps.models, backend);
+				const taken = [...accountsOf(deps.models, backend), ...(await providersNamed(deps.harness, context))];
 				const id =
 					(await deps.models.checkAuth(backend).catch(() => undefined)) === undefined
 						? backend
 						: formatAccount({
 								provider: backend,
-								account: accountSlug(label, new Set(accounts.flatMap((each) => parseAccount(each).account ?? []))),
+								account: accountSlug(
+									label,
+									new Set(
+										taken.flatMap((each) => (backendOf(each) === backend ? (parseAccount(each).account ?? []) : [])),
+									),
+								),
 							});
 				if (isClone(id)) registerAccount(deps.models, id);
 				adding.set(id, label);

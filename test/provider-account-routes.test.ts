@@ -142,6 +142,34 @@ describe("provider accounts in the app", () => {
 		}
 	});
 
+	it("an account added again by the label of one signed out of gets an id of its own: not the old one's models", async () => {
+		const home = await tempHome();
+		const s = await start(home);
+		try {
+			await s.api("/providers/anthropic", post({ type: "api_key", key: "sk-one" }));
+			await s.api("/providers/anthropic/accounts", post({ label: "Work", type: "api_key", key: "sk-two" }));
+			expect((await s.api<TiersView>("/tiers")).provider.id).toBe(WORK);
+			// the owner picks another model for one tier of it, and a chat thinks with it
+			await s.api("/tiers", {
+				method: "PUT",
+				body: JSON.stringify({ override: { tier: "quick", modelId: ANTHROPIC.models.deep } }),
+			});
+			await s.api("/messages", post({ id: randomUUID(), thread: randomUUID(), text: "hi" }));
+			await until(() => s.requests.length >= 2);
+			await s.api(`/providers/${encodeURIComponent(WORK)}`, { method: "DELETE" });
+			const again = await s.api<{ id: string }>(
+				"/providers/anthropic/accounts",
+				post({ label: "Work", type: "api_key", key: "sk-three" }),
+			);
+			expect(again.id).toBe("anthropic@work-2");
+			const tiers = await s.api<TiersView>("/tiers");
+			expect(tiers.provider.id).toBe(again.id);
+			expect(tiers.models.quick).toEqual({ id: ANTHROPIC.models.quick, name: expect.any(String) });
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
 	it("adds the backend's first account when it has none, and leaves nothing of one it refused", async () => {
 		const home = await tempHome();
 		const s = await start(home);

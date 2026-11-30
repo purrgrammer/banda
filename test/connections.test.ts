@@ -1540,6 +1540,7 @@ describe("connections banda ships", () => {
 			const text = "---\nobject: cal:event:day\n---\nTell me.\n";
 			(await tx.doc(Accepted)).files["watches/day.md"] = { sha: shaOf(text), text, at: 1 };
 			(await tx.doc(Watches)).watches.day = {
+				path: "watches/day.md",
 				agent: "sancho",
 				since: 1,
 				connection: "cal",
@@ -2511,7 +2512,13 @@ describe("accounts", () => {
 			for (const [name, [agent, account]] of Object.entries(seeded)) {
 				const text = `---\nobject: cal:event:${name}\n---\nTell me.\n`;
 				files[`watches/${name}.md`] = { sha: shaOf(text), text, at: 1 };
-				watches[name] = { agent, since: 1, connection: "cal", key: `cal/${account}/event:${name}` };
+				watches[name] = {
+					path: `watches/${name}.md`,
+					agent,
+					since: 1,
+					connection: "cal",
+					key: `cal/${account}/event:${name}`,
+				};
 			}
 		}, context);
 		const done = async () => {

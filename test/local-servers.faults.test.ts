@@ -5,8 +5,8 @@
  * start stops what the killed one left (no process of it outlives the last daemon's close), the connection ends added
  * and listed once, its environment kept exactly when its record is, and its secret is never in the store.
  *
- * And the home's format step for them (format 4 to 5, `src/core/format.ts`): a SIGKILL at each boundary of the runner on
- * a kept format-4 home, after which the home settles in the build's format and opens with its connections as stored.
+ * And the home's format step for them (format 6 to 7, `src/core/format.ts`): a SIGKILL at each boundary of the runner on
+ * a kept format-6 home, after which the home settles in the build's format and opens with its connections as stored.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { cp } from "node:fs/promises";
@@ -86,12 +86,12 @@ describe("servers run by their command under faults", () => {
 
 describe("the format step for servers run by their command", () => {
 	const points = ["format:before", "format:marked", "format:migrated", "format:settled"] as const;
-	it("settles a format-4 home after a kill at every boundary of its runner", async () => {
+	it("settles a format-6 home after a kill at every boundary of its runner", async () => {
 		await pool(
 			2,
 			points.map((point) => async () => {
 				const home = await tempHome();
-				await cp(join(import.meta.dirname, "fixtures/homes/format-4"), home, { recursive: true });
+				await cp(join(import.meta.dirname, "fixtures/homes/format-6"), home, { recursive: true });
 				const { last, kills } = await runWorker(
 					"test/fault/local-format-worker.ts",
 					[home],

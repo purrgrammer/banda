@@ -30,10 +30,7 @@ const PHASES: readonly (readonly [McpPhase, string])[] = [
 	["review", "Review"],
 	["done", "Connected"],
 ];
-const AGENTS: readonly ChatAgent[] = [
-	{ id: "sancho", ...SANCHO },
-	{ id: "mara", ...MARA },
-];
+const AGENTS: readonly ChatAgent[] = [SANCHO, MARA];
 const URL_WORDS = "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.";
 const tool = (
 	title: string,

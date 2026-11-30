@@ -49,7 +49,7 @@ export function ArtifactPart({
 	// one string, so a message draws again only when its own artifact changed
 	const [versions = "", sha = ""] = useShellPick((shell) => {
 		const artifact = kind === "image" ? shell.artifacts?.find((one) => one.id === id) : undefined;
-		const version = artifact?.versions[(n ?? artifact.versions.length) - 1];
+		const version = n === undefined ? artifact?.versions.at(-1) : artifact?.versions.find((one) => one.n === n);
 		return artifact === undefined || version === undefined ? "" : `${artifact.versions.length}:${version.sha}`;
 	}).split(":");
 	const bytes = useLoad(sha === "" ? undefined : sha, () => blobFile(sha));

@@ -14,10 +14,7 @@ import type { ChatAgent } from "../../lib/navigation.ts";
 import { MARA, SANCHO } from "../fixtures.ts";
 import { Labelled, Section } from "../stage.tsx";
 
-const AGENTS: readonly ChatAgent[] = [
-	{ id: "sancho", ...SANCHO },
-	{ id: "mara", ...MARA },
-];
+const AGENTS: readonly ChatAgent[] = [SANCHO, MARA];
 
 type Row = [
 	title: string,

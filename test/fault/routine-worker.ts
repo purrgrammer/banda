@@ -18,7 +18,7 @@ import { boxEnv, boxTools } from "../../src/box/tools.ts";
 import { Accepted, shaOf } from "../../src/core/agents.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
-import { Routines, routineId, routineOfPath, routinePath, WAKE, type WakeData } from "../../src/core/routines.ts";
+import { Routines, routineAt, routineOfPath, routinePath, WAKE, type WakeData } from "../../src/core/routines.ts";
 import { status } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
@@ -57,10 +57,10 @@ const gateway: Gateway = {
 };
 
 const box = openBox(hostBox(home), () => {});
-const path = `${box.workspace}/${routinePath("tea")}`;
+const path = `${box.workspace}/${routinePath({ name: "tea" })}`;
 /** The owner's own routine for the lead, from the panel: in the lead's folder, `agents/sancho/routines/brief.md`. */
-const BRIEF = routineId({ agent: "sancho", name: "brief" });
-const briefPath = `${box.workspace}/${routinePath(BRIEF)}`;
+const BRIEF = routinePath({ agent: "sancho", name: "brief" });
+const briefPath = `${box.workspace}/${BRIEF}`;
 const workspace: Workspace = {
 	// the owner's edit reaching the box passes `when:before` and `when:after`
 	env: () =>
@@ -106,13 +106,13 @@ const harness = await openStore(home, {
 harness.resume();
 
 // the routine, allowed once: its file in the box and the store, and it speaks now
-if ((await harness.snapshot(Accepted, context))?.files[routinePath("tea")] === undefined) {
+if ((await harness.snapshot(Accepted, context))?.files[routinePath({ name: "tea" })] === undefined) {
 	const env = box.env();
 	await env.createDir(`${box.workspace}/routines`, { recursive: true }, context);
 	await env.writeFile(path, OLD, context);
 	await harness.commit(async (tx) => {
-		(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(OLD), text: OLD, at: NOW };
-		(await tx.doc(Routines)).routines.tea = { since: NOW };
+		(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = { sha: shaOf(OLD), text: OLD, at: NOW };
+		(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: NOW };
 	}, context);
 }
 // as the daemon does on start
@@ -120,12 +120,12 @@ await core.reconcile(harness);
 await finishEdits(harness, workspace);
 
 // the owner moves it, while the version they see is still the old one
-if ((await harness.snapshot(Accepted, context))?.files[routinePath("tea")]?.sha === shaOf(OLD))
+if ((await harness.snapshot(Accepted, context))?.files[routinePath({ name: "tea" })]?.sha === shaOf(OLD))
 	await changeWhen(harness, workspace, core.reconcile, "tea", EDIT, shaOf(OLD), NOW);
 // and runs it now: the same click, sent again after a kill
 await core.runRoutine(harness, "tea", "k1");
 // and makes one of their own from the panel, unless the store holds it already
-if ((await harness.snapshot(Accepted, context))?.files[routinePath(BRIEF)] === undefined)
+if ((await harness.snapshot(Accepted, context))?.files[BRIEF] === undefined)
 	await createRoutine(
 		harness,
 		workspace,
@@ -163,15 +163,18 @@ const turns = await harness.commit(async (tx) => {
 	} while (cursor !== undefined);
 	return found.map((task) => (task.state as { outcome?: { status: string; result?: TurnResult } }).outcome);
 }, context);
-const record = (await harness.snapshot(Routines, context))?.routines.tea ?? {};
+const records = (await harness.snapshot(Routines, context))?.routines ?? {};
+const record = records.tea;
+if (record === undefined) throw new Error("the routine has no record");
 const task = record.task === undefined ? undefined : await harness.getTask(record.task as TaskId, context);
 console.log(
 	JSON.stringify({
-		accepted: (await harness.snapshot(Accepted, context))?.files[routinePath("tea")]?.text,
+		accepted: (await harness.snapshot(Accepted, context))?.files[routinePath({ name: "tea" })]?.text,
 		brief: {
-			accepted: (await harness.snapshot(Accepted, context))?.files[routinePath(BRIEF)]?.text,
+			accepted: (await harness.snapshot(Accepted, context))?.files[BRIEF]?.text,
 			box: readFileSync(briefPath, "utf8"),
-			record: (await harness.snapshot(Routines, context))?.routines[BRIEF],
+			// the id its making minted, found as the store finds it: by its file
+			record: records[routineAt(records, BRIEF) ?? ""],
 			// every routine file the store holds, shared or in an agent's folder
 			names: Object.keys((await harness.snapshot(Accepted, context))?.files ?? {}).filter(
 				(each) => routineOfPath(each) !== undefined,

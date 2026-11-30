@@ -47,30 +47,8 @@
 		"invites": {},
 		"requests": {}
 	},
-	"connected": {
-		"epoch": 0,
-		"connections": {},
-		"off": {},
-		"accounts": {},
-		"on": {},
-		"public": {
-			"tides": []
-		},
-		"added": {},
-		"servers": {
-			"tides": {
-				"service": "Tides",
-				"auth": "none",
-				"local": {
-					"command": "banda-fixture-tides",
-					"args": ["--port", "Vigo"],
-					"env": ["TIDES_KEY"]
-				},
-				"version": 1,
-				"at": 1700000000000
-			}
-		},
-		"reads": {},
-		"versions": 1
+	"routines": {
+		"rm3hnecaquh": "agents/sancho/routines/tide-tables.md",
+		"rh7djj4t4tg": "routines/tide-tables.md"
 	}
 }

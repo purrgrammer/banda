@@ -66,7 +66,7 @@ describe("what a run left in its chat", () => {
 	});
 
 	it("keeps a routine's newest runs, at most RUNS_KEPT", () => {
-		const record: RoutineRecord = {};
+		const record: RoutineRecord = { path: "routines/tea.md" };
 		for (let i = 0; i < RUNS_KEPT + 7; i++) addRun(record, { at: i, skipped: "running" });
 		expect(record.runs).toHaveLength(RUNS_KEPT);
 		expect(record.runs?.[0]?.at).toBe(7);
@@ -120,8 +120,8 @@ describe("a routine's history from the store", () => {
 		harness.resume();
 		const text = "---\ndescription: Tea\ncron: 0 16 * * *\n---\nSay tea.\n";
 		await harness.commit(async (tx) => {
-			(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(text), text, at: START };
-			(await tx.doc(Routines)).routines.tea = { since: START };
+			(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = { sha: shaOf(text), text, at: START };
+			(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: START };
 		}, context);
 		await core.reconcile(harness);
 		/** Run it now as click `key`, a minute after the last, and wait for that run to end. */
@@ -210,8 +210,9 @@ describe("a routine's history from the store", () => {
 		const third = await routineRuns(harness, "tea", second?.earlier);
 		expect(third?.runs.map((each) => each.at)).toEqual([START + 3 * MINUTE, START + 2 * MINUTE, START + MINUTE]);
 		expect(third?.earlier).toBeUndefined();
+		// an id the store holds no routine under, whatever its shape
 		expect(await routineRuns(harness, "coffee", undefined)).toBeUndefined();
-		await expect(routineRuns(harness, "../x", undefined)).rejects.toThrow(/not a routine's id/);
+		expect(await routineRuns(harness, "../x", undefined)).toBeUndefined();
 		await harness.close(context);
 	});
 });

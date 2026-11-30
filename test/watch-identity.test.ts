@@ -8,15 +8,18 @@
  * the others, and their cards and approvals folded into one.
  */
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createModels } from "@earendil-works/pi-ai";
 import {
 	createRegistry,
-	type Harness,
+	defineDoc,
+	Harness,
 	type JsonObject,
 	type ToolExecutionApi,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, ChatAgent, shaOf } from "../src/core/agents.ts";
@@ -30,16 +33,27 @@ import {
 	identityName,
 	type Looked,
 	MAX_WATCH_BYTES,
+	MINTED_WATCH,
 	Watches,
 	type WatchReceipt,
 	watchAgent,
 	watchOfPath,
 	watchPath,
-	watchRef,
 } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import type { WatchView } from "../src/server/api.ts";
-import { accept, changeWatch, createWatch, pause, remove, watches } from "../src/server/watches.ts";
+import { control } from "../src/server/routines.ts";
+import {
+	accept,
+	changeWatch,
+	checkNow,
+	createWatch,
+	decline,
+	pause,
+	remove,
+	requested,
+	watches,
+} from "../src/server/watches.ts";
 import { watchState } from "../web/src/lib/segments/watches.ts";
 import { watchRows } from "../web/src/lib/watches.ts";
 import { byMethod, GITHUB, world } from "./fault/watch-scenario.ts";
@@ -138,12 +152,16 @@ async function setUp(home: string) {
 	};
 	const boxed = (path: string) => readFile(join(box.workspace, path), "utf8");
 	const views = () => watches(harness, workspace, context);
+	/** The file the store says watch `id` is, relative to the workspace. */
+	const pathOf = async (id: string) => (await harness.snapshot(Watches, context))?.watches[id]?.path as string;
+	/** The id of the watch whose file is `path`, as a client gets it: from the views. */
+	const idAt = async (path: string) => (await views()).find((each) => each.path === path)?.id as string;
 	const look = (h: Harness, id: string) => core.lookWatch(h, id, context);
 	const close = async () => {
 		await harness.close(context);
 		await box.close();
 	};
-	return { box, core, harness, workspace, watchAs, receipt, boxed, views, look, close };
+	return { box, core, harness, workspace, watchAs, receipt, boxed, views, pathOf, idAt, look, close };
 }
 
 const reconcile = async () => {};
@@ -151,18 +169,25 @@ const baseline = async (): Promise<Looked> => ({ outcome: "baseline" });
 const ask = "Tell me what is asked of me there.";
 
 describe("a watch's id", () => {
-	it("is its agent's folder and its name, a shared one's its name alone; nothing else names one", () => {
-		expect(watchPath("curro/general-0123456789ab")).toBe("agents/curro/watches/general-0123456789ab.md");
-		expect(watchPath("banda-142")).toBe("watches/banda-142.md");
-		expect(watchOfPath("agents/curro/watches/general.md")).toBe("curro/general");
-		expect(watchOfPath("watches/banda-142.md")).toBe("banda-142");
-		for (const path of ["agents/curro.md", "agents/curro/routines/x.md", "watches/a/b.md", "agents/../watches/x.md"])
+	it("names no file: the record's path is its agent's folder and its name, a shared one's its name alone", () => {
+		expect(watchPath({ agent: "curro", name: "general-0123456789ab" })).toBe(
+			"agents/curro/watches/general-0123456789ab.md",
+		);
+		expect(watchPath({ name: "banda-142" })).toBe("watches/banda-142.md");
+		expect(watchOfPath("agents/curro/watches/general.md")).toEqual({ agent: "curro", name: "general" });
+		expect(watchOfPath("watches/banda-142.md")).toEqual({ name: "banda-142" });
+		for (const path of [
+			"agents/curro.md",
+			"agents/curro/routines/x.md",
+			"watches/a/b.md",
+			"agents/../watches/x.md",
+			"agents/Curro/watches/x.md",
+		])
 			expect(watchOfPath(path), path).toBeUndefined();
-		for (const id of ["../x", "a/b/c", "Curro/x", "/x", "x/", "curro/../x"]) expect(watchRef(id), id).toBeUndefined();
 		// its folder says whose it is, whatever a record says; a shared one is its record's, else the lead's
-		expect(watchAgent("curro/x", { agent: "sancho" })).toBe("curro");
-		expect(watchAgent("x", { agent: "curro" })).toBe("curro");
-		expect(watchAgent("x", {})).toBe("sancho");
+		expect(watchAgent({ path: "agents/curro/watches/x.md", agent: "sancho" })).toBe("curro");
+		expect(watchAgent({ path: "watches/x.md", agent: "curro" })).toBe("curro");
+		expect(watchAgent({ path: "watches/x.md" })).toBe("sancho");
 	});
 
 	it("names the identity, not the words: another connection, account or object is another name", () => {
@@ -183,7 +208,7 @@ describe("a watch's id", () => {
 
 describe("an agent's watch call", () => {
 	it("three Slack channels named alike are three watches: three files, records, cards and approvals", async () => {
-		const { receipt, boxed, views, harness, workspace, close } = await setUp(await tempHome());
+		const { receipt, boxed, views, pathOf, harness, workspace, close } = await setUp(await tempHome());
 		try {
 			const wrote = [];
 			for (const channel of CHANNELS)
@@ -191,10 +216,12 @@ describe("an agent's watch call", () => {
 			const ids = wrote.map((each) => each.id);
 			expect(new Set(ids).size).toBe(3);
 			for (const [i, id] of ids.entries()) {
-				expect(id).toMatch(/^curro\/slack-channel-[0-9a-f]{24}$/);
+				expect(id).toMatch(MINTED_WATCH);
+				expect(wrote[i]?.name).toMatch(/^slack-channel-[0-9a-f]{24}$/);
+				expect(await pathOf(id)).toBe(`agents/curro/watches/${wrote[i]?.name}.md`);
 				expect(wrote[i]?.change).toBe("added");
 				// each file follows its own channel, none written over by another
-				expect(await boxed(watchPath(id))).toContain(`object: slack/${CHANNELS[i]}`);
+				expect(await boxed(await pathOf(id))).toContain(`object: slack/${CHANNELS[i]}`);
 			}
 			const shown = (await views()).filter((each) => ids.includes(each.id));
 			expect(shown).toHaveLength(3);
@@ -216,7 +243,8 @@ describe("an agent's watch call", () => {
 			await accept(harness, workspace, reconcile, baseline, first.id, first.sha, NOW, context);
 			await accept(harness, workspace, reconcile, baseline, third.id, third.sha, NOW, context);
 			const files = (await harness.snapshot(Accepted, context))?.files ?? {};
-			expect(ids.map((id) => files[watchPath(id)]?.text.match(/object: (.*)/)?.[1])).toEqual(
+			const paths = await Promise.all(ids.map(pathOf));
+			expect(paths.map((path) => files[path]?.text.match(/object: (.*)/)?.[1])).toEqual(
 				CHANNELS.map((channel) => `slack/${channel}`),
 			);
 			const records = (await harness.snapshot(Watches, context))?.watches ?? {};
@@ -227,7 +255,7 @@ describe("an agent's watch call", () => {
 	});
 
 	it("the same channel by link, id or canonical words, the account said or left to its one, is one watch", async () => {
-		const { receipt, boxed, close } = await setUp(await tempHome());
+		const { receipt, boxed, pathOf, close } = await setUp(await tempHome());
 		try {
 			const [channel] = CHANNELS;
 			const forms = [
@@ -241,9 +269,10 @@ describe("an agent's watch call", () => {
 			for (const [i, form] of forms.entries())
 				ids.push((await receipt("sancho", { ...form, ask: `${ask} (${i})` } as JsonObject)).id);
 			expect(new Set(ids).size).toBe(1);
-			expect(ids[0]).toMatch(/^sancho\/slack-channel-[0-9a-f]{24}$/);
+			expect(ids[0]).toMatch(MINTED_WATCH);
+			expect(await pathOf(ids[0] as string)).toMatch(/^agents\/sancho\/watches\/slack-channel-[0-9a-f]{24}\.md$/);
 			// the newest write is the definition, the account always written as the service names it
-			const text = await boxed(watchPath(ids[0] as string));
+			const text = await boxed(await pathOf(ids[0] as string));
 			expect(text).toContain(`account: ${WORK}`);
 			expect(text).toContain(`${ask} (4)`);
 		} finally {
@@ -252,21 +281,22 @@ describe("an agent's watch call", () => {
 	});
 
 	it("one object for other agents, or as another account, is another watch; none writes another's file", async () => {
-		const { receipt, watchAs, boxed, box, close } = await setUp(await tempHome());
+		const { receipt, watchAs, boxed, box, pathOf, close } = await setUp(await tempHome());
 		try {
 			const object = `slack/${CHANNELS[0]}`;
 			const sancho = await receipt("sancho", { object, ask });
-			const before = await boxed(watchPath(sancho.id));
+			const before = await boxed(await pathOf(sancho.id));
 			const curroWork = await receipt("curro", { object, account: WORK, ask });
 			const curroHome = await receipt("curro", { object, account: HOME, ask });
 			const otto = await receipt("otto", { object, account: WORK, ask });
 			const ids = [sancho.id, curroWork.id, curroHome.id, otto.id];
 			expect(new Set(ids).size).toBe(4);
-			expect(ids.map((id) => watchRef(id)?.agent)).toEqual(["sancho", "curro", "curro", "otto"]);
+			const places = await Promise.all(ids.map(async (id) => watchOfPath(await pathOf(id))));
+			expect(places.map((place) => place?.agent)).toEqual(["sancho", "curro", "curro", "otto"]);
 			// the same words and account, two agents: the same name, each in its own folder
-			expect(watchRef(curroWork.id)?.name).toBe(watchRef(otto.id)?.name);
-			expect(watchRef(curroWork.id)?.name).not.toBe(watchRef(curroHome.id)?.name);
-			expect(await boxed(watchPath(sancho.id))).toBe(before);
+			expect(curroWork.name).toBe(otto.name);
+			expect(curroWork.name).not.toBe(curroHome.name);
+			expect(await boxed(await pathOf(sancho.id))).toBe(before);
 			// two accounts and none said: refused, nothing written, never a guess
 			const refused = await watchAs("curro", { object: `slack/${CHANNELS[1]}`, ask });
 			expect(refused.isError).toBe(true);
@@ -279,7 +309,7 @@ describe("an agent's watch call", () => {
 	});
 
 	it("calls at once on several objects, some the same, make one watch per object and lose none", async () => {
-		const { receipt, boxed, harness, close } = await setUp(await tempHome());
+		const { receipt, boxed, pathOf, harness, close } = await setUp(await tempHome());
 		try {
 			const calls = [...CHANNELS, CHANNELS[0], CHANNELS[1], CHANNELS[0]].map((channel) =>
 				receipt("curro", { object: `slack/${channel}`, account: WORK, ask }),
@@ -287,7 +317,7 @@ describe("an agent's watch call", () => {
 			const wrote = await Promise.all(calls);
 			const ids = [...new Set(wrote.map((each) => each.id))];
 			expect(ids).toHaveLength(3);
-			for (const id of ids) expect(await boxed(watchPath(id))).toContain("object: slack/");
+			for (const id of ids) expect(await boxed(await pathOf(id))).toContain("object: slack/");
 			const records = (await harness.snapshot(Watches, context))?.watches ?? {};
 			for (const id of ids) expect(records[id]?.asked?.length).toBeGreaterThan(0);
 		} finally {
@@ -298,16 +328,16 @@ describe("an agent's watch call", () => {
 
 describe("a change in an agent's folder its own tool did not write", () => {
 	it("is never said to be its agent's ask, and never answers the card of what its tool wrote", async () => {
-		const { receipt, box, views, close } = await setUp(await tempHome());
+		const { receipt, box, views, pathOf, close } = await setUp(await tempHome());
 		try {
 			const own = await receipt("curro", { object: `slack/${CHANNELS[0]}`, account: WORK, ask });
 			// another agent's command writes over it, and writes a new one in Curro's folder: the box is shared
 			const over = `---\nobject: slack/${CHANNELS[1]}\naccount: ${HOME}\n---\nSomething else.\n`;
-			await writeFile(join(box.workspace, watchPath(own.id)), over);
+			await writeFile(join(box.workspace, await pathOf(own.id)), over);
 			await writeFile(join(box.workspace, "agents/curro/watches/probe.md"), over);
 			const all = await views();
 			const written = all.find((each) => each.id === own.id) as WatchView;
-			const probe = all.find((each) => each.id === "curro/probe") as WatchView;
+			const probe = all.find((each) => each.path === "agents/curro/watches/probe.md") as WatchView;
 			// it would still wake Curro, its folder's agent, and says nobody asked
 			for (const view of [written, probe]) {
 				expect(view.agent).toBe("curro");
@@ -316,7 +346,7 @@ describe("a change in an agent's folder its own tool did not write", () => {
 			}
 			const rows = watchRows(all, "curro", NOW);
 			expect(rows.filter((row) => row.unasked === true).map((row) => row.id)).toEqual(
-				expect.arrayContaining([own.id, "curro/probe"]),
+				expect.arrayContaining([own.id, probe.id]),
 			);
 			// the line of Curro's own call no longer offers to allow: what waits is not what it wrote
 			expect(watchState(all, own.id, undefined, 0, own.sha).state).not.toBe("pending");
@@ -328,7 +358,7 @@ describe("a change in an agent's folder its own tool did not write", () => {
 
 describe("watches of one agent", () => {
 	it("pause, remove, edit and the cursor are each watch's own; a retargeted watch starts from a baseline", async () => {
-		const { receipt, harness, workspace, look, box, views, close } = await setUp(await tempHome());
+		const { receipt, harness, workspace, look, box, views, pathOf, close } = await setUp(await tempHome());
 		try {
 			const a = await receipt("curro", { object: "https://github.com/acme/banda/pull/142", ask });
 			const b = await receipt("curro", { object: "acme/banda#143", ask });
@@ -344,13 +374,14 @@ describe("watches of one agent", () => {
 			await pause(harness, reconcile, a.id, true, NOW, context);
 			expect((await record(a.id))?.paused).toBe("owner");
 			expect((await record(b.id))?.paused).toBeUndefined();
-			const aText = (await harness.snapshot(Accepted, context))?.files[watchPath(a.id)]?.text;
-			const bSha = (await harness.snapshot(Accepted, context))?.files[watchPath(b.id)]?.sha as string;
+			const [aPath, bPath] = [await pathOf(a.id), await pathOf(b.id)];
+			const aText = (await harness.snapshot(Accepted, context))?.files[aPath]?.text;
+			const bSha = (await harness.snapshot(Accepted, context))?.files[bPath]?.sha as string;
 			await changeWatch(harness, workspace, reconcile, b.id, { until: "merged" }, bSha, NOW, context);
-			expect((await harness.snapshot(Accepted, context))?.files[watchPath(a.id)]?.text).toBe(aText);
+			expect((await harness.snapshot(Accepted, context))?.files[aPath]?.text).toBe(aText);
 			// B's file now follows another pull request: allowed, its cursor on #143's readings is not #144's
 			const retarget = `---\nobject: https://github.com/acme/banda/pull/144\naccount: bandarra\n---\n${ask}\n`;
-			await writeFile(join(box.workspace, watchPath(b.id)), retarget);
+			await writeFile(join(box.workspace, bPath), retarget);
 			await accept(harness, workspace, reconcile, look, b.id, shaOf(retarget), NOW, context);
 			const first = await look(harness, b.id);
 			expect(first.outcome).toBe("baseline");
@@ -359,8 +390,8 @@ describe("watches of one agent", () => {
 			// removing A leaves B whole
 			await remove(harness, workspace, reconcile, a.id, NOW, context);
 			const files = (await harness.snapshot(Accepted, context))?.files ?? {};
-			expect(files[watchPath(a.id)]).toBeUndefined();
-			expect(files[watchPath(b.id)]?.text).toBe(retarget);
+			expect(files[aPath]).toBeUndefined();
+			expect(files[bPath]?.text).toBe(retarget);
 			expect((await views()).map((each) => each.id)).toEqual([b.id]);
 		} finally {
 			await close();
@@ -377,8 +408,13 @@ describe("a watch from before agents had folders", () => {
 			const { harness, look, close } = await setUp(home);
 			try {
 				await harness.commit(async (tx) => {
-					(await tx.doc(Accepted)).files[watchPath("banda-142")] = { sha: shaOf(LEGACY), text: LEGACY, at: NOW };
-					(await tx.doc(Watches)).watches["banda-142"] = { agent: "curro", since: NOW, sha: shaOf(LEGACY) };
+					(await tx.doc(Accepted)).files["watches/banda-142.md"] = { sha: shaOf(LEGACY), text: LEGACY, at: NOW };
+					(await tx.doc(Watches)).watches["banda-142"] = {
+						path: "watches/banda-142.md",
+						agent: "curro",
+						since: NOW,
+						sha: shaOf(LEGACY),
+					};
 				}, context);
 				expect((await look(harness, "banda-142")).outcome).toBe("baseline");
 				seen = (await harness.snapshot(Watches, context))?.watches["banda-142"]?.seen;
@@ -387,10 +423,10 @@ describe("a watch from before agents had folders", () => {
 				await close();
 			}
 		}
-		const { receipt, harness, workspace, look, box, views, core, close } = await setUp(home);
+		const { receipt, harness, workspace, look, box, views, pathOf, idAt, core, close } = await setUp(home);
 		try {
 			await mkdir(join(box.workspace, "watches"), { recursive: true });
-			await writeFile(join(box.workspace, watchPath("banda-142")), LEGACY);
+			await writeFile(join(box.workspace, "watches/banda-142.md"), LEGACY);
 			await core.reconcile(harness, context);
 			const kept = (await harness.snapshot(Watches, context))?.watches["banda-142"];
 			expect(kept).toMatchObject({ agent: "curro", key: "github/bandarra/pull_request:acme/banda#142", seen });
@@ -415,15 +451,16 @@ describe("a watch from before agents had folders", () => {
 			).rejects.toMatchObject({ status: 409 });
 			// Otto following it is Otto's own, beside it
 			const otto = await receipt("otto", { object: "acme/banda#142", ask });
-			expect(otto.id).toMatch(/^otto\//);
+			expect(await pathOf(otto.id)).toMatch(/^agents\/otto\//);
 			// a second of Curro's written some other way and allowed is said to follow the same: each wakes alone
 			const twin = "agents/curro/watches/dup.md";
 			await mkdir(join(box.workspace, "agents/curro/watches"), { recursive: true });
 			await writeFile(join(box.workspace, twin), LEGACY);
-			await accept(harness, workspace, reconcile, look, "curro/dup", shaOf(LEGACY), NOW, context);
+			const dup = await idAt(twin);
+			await accept(harness, workspace, reconcile, look, dup, shaOf(LEGACY), NOW, context);
 			const all = await views();
-			expect(all.find((each) => each.id === "banda-142")?.twins).toEqual(["curro/dup"]);
-			expect(all.find((each) => each.id === "curro/dup")?.twins).toEqual(["banda-142"]);
+			expect(all.find((each) => each.id === "banda-142")?.twins).toEqual([dup]);
+			expect(all.find((each) => each.id === dup)?.twins).toEqual(["banda-142"]);
 			expect(all.find((each) => each.id === otto.id)?.twins).toBeUndefined();
 		} finally {
 			await close();
@@ -435,25 +472,26 @@ describe("whom a watch file wakes", () => {
 	const FILE = `---\nobject: https://github.com/acme/banda/pull/150\naccount: bandarra\n---\n${ask}\n`;
 
 	it("a folder that names no agent, or an archived one, wakes nobody: allowing it is refused", async () => {
-		const { box, harness, workspace, views, close } = await setUp(await tempHome());
+		const { box, harness, workspace, views, idAt, close } = await setUp(await tempHome());
 		try {
 			await mkdir(join(box.workspace, "agents/ghost/watches"), { recursive: true });
 			await writeFile(join(box.workspace, "agents/ghost/watches/probe.md"), FILE);
-			expect((await views()).find((each) => each.id === "ghost/probe")?.agent).toBe("ghost");
+			const ghost = await idAt("agents/ghost/watches/probe.md");
+			expect((await views()).find((each) => each.id === ghost)?.agent).toBe("ghost");
 			await expect(
-				accept(harness, workspace, reconcile, baseline, "ghost/probe", shaOf(FILE), NOW, context),
+				accept(harness, workspace, reconcile, baseline, ghost, shaOf(FILE), NOW, context),
 			).rejects.toMatchObject({ status: 409, message: expect.stringContaining("agents/ghost.md is no agent") });
 			// Otto archived: his folder's watch, and a shared one recorded as his, wait for him to be restored
 			const archived = agentText("Otto").replace("description:", "state: archived\ndescription:");
 			await harness.commit(async (tx) => {
 				(await tx.doc(Accepted)).files["agents/otto.md"] = { sha: shaOf(archived), text: archived, at: NOW };
-				(await tx.doc(Watches)).watches["otto-shared"] = { agent: "otto" };
+				(await tx.doc(Watches)).watches["otto-shared"] = { path: "watches/otto-shared.md", agent: "otto" };
 			}, context);
 			await mkdir(join(box.workspace, "agents/otto/watches"), { recursive: true });
 			await writeFile(join(box.workspace, "agents/otto/watches/probe.md"), FILE);
 			await mkdir(join(box.workspace, "watches"), { recursive: true });
 			await writeFile(join(box.workspace, "watches/otto-shared.md"), FILE);
-			for (const id of ["otto/probe", "otto-shared"])
+			for (const id of [await idAt("agents/otto/watches/probe.md"), "otto-shared"])
 				await expect(
 					accept(harness, workspace, reconcile, baseline, id, shaOf(FILE), NOW, context),
 				).rejects.toMatchObject({ status: 409, message: expect.stringContaining("archived") });
@@ -469,7 +507,7 @@ describe("whom a watch file wakes", () => {
 		try {
 			await mkdir(join(box.workspace, "watches"), { recursive: true });
 			await writeFile(join(box.workspace, "watches/x.md"), FILE);
-			const view = (await views()).find((each) => each.id === "x") as WatchView;
+			const view = (await views()).find((each) => each.path === "watches/x.md") as WatchView;
 			expect(view).toMatchObject({ agent: "sancho", shared: true, change: { kind: "added" } });
 			expect(view.change && "asked" in view.change ? view.change.asked : undefined).toBeUndefined();
 			const [row] = watchRows([view], "sancho", NOW);
@@ -487,13 +525,13 @@ describe("whom a watch file wakes", () => {
 			// Otto's watches folder made a link to Curro's: one file would show as both agents' watches
 			await mkdir(join(box.workspace, "agents/otto"), { recursive: true });
 			await symlink(join(box.workspace, "agents/curro/watches"), join(box.workspace, "agents/otto/watches"));
-			const ids = (await views()).map((each) => each.id);
-			expect(ids).toContain(own.id);
-			expect(ids.filter((id) => id.startsWith("otto/"))).toEqual([]);
+			const shown = await views();
+			expect(shown.map((each) => each.id)).toContain(own.id);
+			expect(shown.filter((each) => each.path.startsWith("agents/otto/"))).toEqual([]);
 			const refused = await watchAs("otto", { object: "acme/banda#150", ask });
 			expect(refused.isError).toBe(true);
 			expect(refused.output[0]?.text).toContain("agents/otto/watches is not a folder");
-			expect((await views()).filter((each) => each.id.startsWith("curro/"))).toHaveLength(1);
+			expect((await views()).filter((each) => each.path.startsWith("agents/curro/"))).toHaveLength(1);
 		} finally {
 			await close();
 		}
@@ -550,7 +588,7 @@ describe("a watch waiting for the owner", () => {
 	});
 
 	it("written by any name, is found by what it follows: the tool changes it and the owner's follow waits for it", async () => {
-		const { receipt, harness, workspace, box, close } = await setUp(await tempHome());
+		const { receipt, harness, workspace, box, pathOf, close } = await setUp(await tempHome());
 		try {
 			const [channel] = CHANNELS;
 			const hand = `---\nobject: slack/${channel}\naccount: ${WORK}\n---\nWritten by hand.\n`;
@@ -571,7 +609,7 @@ describe("a watch waiting for the owner", () => {
 				message: expect.stringContaining("agents/curro/watches/by-hand.md waits"),
 			});
 			const again = await receipt("curro", { object: `slack/${channel}`, account: WORK, ask });
-			expect(again.id).toBe("curro/by-hand");
+			expect(await pathOf(again.id)).toBe("agents/curro/watches/by-hand.md");
 			expect((await readdir(join(box.workspace, "agents/curro/watches"))).filter((f) => f.endsWith(".md"))).toEqual([
 				"by-hand.md",
 			]);
@@ -614,18 +652,18 @@ describe("a watch waiting for the owner", () => {
 
 describe("a file another identity holds", () => {
 	it("is never written over, waiting or in effect, by the tool or by the owner's follow", async () => {
-		const { receipt, watchAs, harness, workspace, box, close } = await setUp(await tempHome());
+		const { receipt, watchAs, harness, workspace, box, idAt, close } = await setUp(await tempHome());
 		try {
 			const [a, b] = CHANNELS;
 			// A's file holds a watch on B, as a hash collision would leave it: waiting, then in effect
-			const id = `curro/${identityName(slackKey(a))}`;
+			const path = watchPath({ agent: "curro", name: identityName(slackKey(a)) });
 			const other = `---\nobject: slack/${b}\naccount: ${WORK}\n---\nAnother watch.\n`;
 			await mkdir(join(box.workspace, "agents/curro/watches"), { recursive: true });
-			await writeFile(join(box.workspace, watchPath(id)), other);
+			await writeFile(join(box.workspace, path), other);
 			const refused = await watchAs("curro", { object: `slack/${a}`, account: WORK, ask });
 			expect(refused.isError).toBe(true);
-			expect(refused.output[0]?.text).toContain(`${watchPath(id)} holds a watch on something else`);
-			expect(await readFile(join(box.workspace, watchPath(id)), "utf8")).toBe(other);
+			expect(refused.output[0]?.text).toContain(`${path} holds a watch on something else`);
+			expect(await readFile(join(box.workspace, path), "utf8")).toBe(other);
 			await expect(
 				createWatch(
 					harness,
@@ -637,6 +675,7 @@ describe("a file another identity holds", () => {
 					context,
 				),
 			).rejects.toMatchObject({ status: 409, message: expect.stringContaining("holds a watch on something else") });
+			const id = await idAt(path);
 			await accept(harness, workspace, reconcile, baseline, id, shaOf(other), NOW, context);
 			expect((await watchAs("curro", { object: `slack/${a}`, account: WORK, ask })).isError).toBe(true);
 			await expect(
@@ -650,8 +689,8 @@ describe("a file another identity holds", () => {
 					context,
 				),
 			).rejects.toMatchObject({ status: 409 });
-			expect((await harness.snapshot(Accepted, context))?.files[watchPath(id)]?.text).toBe(other);
-			expect(await readFile(join(box.workspace, watchPath(id)), "utf8")).toBe(other);
+			expect((await harness.snapshot(Accepted, context))?.files[path]?.text).toBe(other);
+			expect(await readFile(join(box.workspace, path), "utf8")).toBe(other);
 			// B itself, asked for, is the watch already holding it
 			expect((await receipt("curro", { object: `slack/${b}`, account: WORK, ask })).id).toBe(id);
 		} finally {
@@ -662,13 +701,13 @@ describe("a file another identity holds", () => {
 
 describe("a change that would follow something else", () => {
 	it("says in its row what the watch follows now and what it would, by safe ids when no card names them", async () => {
-		const { receipt, harness, workspace, box, views, close } = await setUp(await tempHome());
+		const { receipt, harness, workspace, box, views, pathOf, close } = await setUp(await tempHome());
 		try {
 			const [, b, c] = CHANNELS;
 			const own = await receipt("curro", { object: `slack/${b}`, account: WORK, ask });
 			await accept(harness, workspace, reconcile, baseline, own.id, own.sha, NOW, context);
 			const forged = `---\nobject: slack/${c}\naccount: ${HOME}\n---\n${ask}\n`;
-			await writeFile(join(box.workspace, watchPath(own.id)), forged);
+			await writeFile(join(box.workspace, await pathOf(own.id)), forged);
 			const view = (await views()).find((each) => each.id === own.id) as WatchView;
 			expect(view.change).toMatchObject({
 				kind: "changed",
@@ -689,7 +728,7 @@ describe("a change that would follow something else", () => {
 			const named = (await views()).find((each) => each.id === own.id);
 			expect(named?.change && "retarget" in named.change ? named.change.retarget?.from.name : undefined).toBe("#ops-b");
 			await writeFile(
-				join(box.workspace, watchPath(own.id)),
+				join(box.workspace, await pathOf(own.id)),
 				`---\nobject: slack/${b}\naccount: ${WORK}\n---\nOnly this.\n`,
 			);
 			const same = (await views()).find((each) => each.id === own.id);
@@ -718,7 +757,7 @@ describe("something at a watch's file that cannot be read as one", () => {
 	it.each(cases)("%s: is there, and neither the tool nor the owner's follow writes over it", async (_, make) => {
 		const { watchAs, harness, workspace, box, close } = await setUp(await tempHome());
 		const [a] = CHANNELS;
-		const path = join(box.workspace, watchPath(`curro/${identityName(slackKey(a))}`));
+		const path = join(box.workspace, watchPath({ agent: "curro", name: identityName(slackKey(a)) }));
 		const bytes = async () => {
 			const { lstat } = await import("node:fs/promises");
 			const info = await lstat(path);
@@ -816,28 +855,132 @@ describe("a watch's folder that is a link, or cannot be looked at", () => {
 	});
 
 	it.each(kinds)("%s: the owner's edit of a watch there is refused before any commit", async (_, make) => {
-		const { receipt, harness, workspace, box, close } = await setUp(await tempHome());
+		const { receipt, harness, workspace, box, pathOf, close } = await setUp(await tempHome());
 		let restore = async () => {};
 		try {
 			const own = await receipt("otto", { object: `slack/${CHANNELS[0]}`, account: WORK, ask });
 			await accept(harness, workspace, reconcile, baseline, own.id, own.sha, NOW, context);
-			// Curro's folder gets the trouble; Otto's watch moves there by its id, as a store from before would hold it
-			const id = `curro/${watchRef(own.id)?.name}`;
-			const text = await readFile(join(box.workspace, watchPath(own.id)), "utf8");
+			// Curro's folder gets the trouble; Otto's watch moves there, as a store from before would hold it
+			const id = `curro/${own.name}`;
+			const path = watchPath({ agent: "curro", name: own.name });
+			const text = await readFile(join(box.workspace, await pathOf(own.id)), "utf8");
 			await harness.commit(async (tx) => {
 				const files = (await tx.doc(Accepted)).files;
-				files[watchPath(id)] = { sha: shaOf(text), text, at: NOW };
-				(await tx.doc(Watches)).watches[id] = { agent: "curro", since: NOW, sha: shaOf(text) };
+				files[path] = { sha: shaOf(text), text, at: NOW };
+				(await tx.doc(Watches)).watches[id] = { path, agent: "curro", since: NOW, sha: shaOf(text) };
 			}, context);
 			restore = await make(box.workspace);
 			const before = await harness.snapshot(Watches, context);
 			await expect(
 				changeWatch(harness, workspace, reconcile, id, { ask: "Something else." }, shaOf(text), NOW, context),
 			).rejects.toMatchObject({ status: 409 });
-			expect((await harness.snapshot(Accepted, context))?.files[watchPath(id)]?.text).toBe(text);
+			expect((await harness.snapshot(Accepted, context))?.files[path]?.text).toBe(text);
 			expect(await harness.snapshot(Watches, context)).toEqual(before);
 		} finally {
 			await restore();
+			await close();
+		}
+	});
+});
+
+describe("a watch's id, as the store mints it", () => {
+	it("is minted for the owner's follow in the commit that makes it, and answered with its name", async () => {
+		const { harness, workspace, views, pathOf, look, close } = await setUp(await tempHome());
+		try {
+			const made = await createWatch(
+				harness,
+				workspace,
+				reconcile,
+				look,
+				{ agent: "curro", object: "https://github.com/acme/banda/pull/142" },
+				NOW,
+				context,
+			);
+			expect(made.id).toMatch(MINTED_WATCH);
+			expect(made.name).toMatch(/^github-pull-request-[0-9a-f]{24}$/);
+			expect(made.id).not.toContain(made.name);
+			expect(await pathOf(made.id)).toBe(`agents/curro/watches/${made.name}.md`);
+			expect((await views()).map((each) => [each.id, each.name, each.agent, each.state])).toEqual([
+				[made.id, made.name, "curro", "active"],
+			]);
+		} finally {
+			await close();
+		}
+	});
+});
+
+/** The watches' records as format 5 stored them: by their file's place, with no path. */
+const Placed = defineDoc<{ watches: { [id: string]: { agent?: string; since?: number; sha?: string } } }>({
+	kind: "banda.watches",
+	version: 1,
+	scope: "session",
+	initial: () => ({ watches: {} }),
+	checkpointWhen: () => true,
+});
+
+describe("a watch a format-5 home holds", () => {
+	it("keeps the id it had after the step, and every action reaches it by that id", async () => {
+		const home = await tempHome();
+		await cp(join(import.meta.dirname, "fixtures/homes/format-5"), home, { recursive: true });
+		const OWN = `---\nobject: https://github.com/acme/banda/pull/142\naccount: bandarra\n---\n${ask}\n`;
+		const SHARED = `---\nobject: https://github.com/acme/banda/pull/143\naccount: bandarra\n---\n${ask}\n`;
+		const files = { "agents/curro/watches/pr.md": OWN, "watches/banda-142.md": SHARED };
+		// as format 5 stored them: each id the file's place, no record saying a path
+		const before = await Harness.open(
+			await openNodeSqliteStorage(join(home, "durable.db")),
+			{ models: createModels(), registry: createRegistry() },
+			context,
+		);
+		await before.commit(async (tx) => {
+			const accepted = (await tx.doc(Accepted)).files;
+			for (const [path, text] of Object.entries(files)) accepted[path] = { sha: shaOf(text), text, at: NOW };
+			const { watches } = await tx.doc(Placed);
+			watches["curro/pr"] = { agent: "curro", since: NOW, sha: shaOf(OWN) };
+			watches["banda-142"] = { agent: "curro", since: NOW, sha: shaOf(SHARED) };
+		}, context);
+		await before.close(context);
+		const { harness, workspace, box, core, views, look, close } = await setUp(home);
+		try {
+			for (const [path, text] of Object.entries(files)) {
+				await mkdir(join(box.workspace, path, ".."), { recursive: true });
+				await writeFile(join(box.workspace, path), text);
+			}
+			const records = (await harness.snapshot(Watches, context))?.watches ?? {};
+			expect(records["curro/pr"]?.path).toBe("agents/curro/watches/pr.md");
+			expect(records["banda-142"]?.path).toBe("watches/banda-142.md");
+			expect((await views()).map((each) => each.id).sort()).toEqual(["banda-142", "curro/pr"]);
+			// the current app says it speaks API 1; from an older one `<agent>/<name>` stands, a bare name does not
+			const own = requested("curro/pr", 1);
+			expect(requested("curro/pr", 0)).toBe(own);
+			const shared = requested("banda-142", 1);
+			expect(() => requested("banda-142", 0)).toThrow(/update the app/);
+			// check now, pause and resume
+			const looked = await checkNow((id, key) => core.checkWatch(harness, id, key, context), own, "k1");
+			expect(["baseline", "looked"]).toContain(looked.outcome);
+			await pause(harness, reconcile, own, true, NOW, context);
+			expect((await harness.snapshot(Watches, context))?.watches[own]?.paused).toBe("owner");
+			await pause(harness, reconcile, own, false, NOW, context);
+			expect((await harness.snapshot(Watches, context))?.watches[own]?.paused).toBeUndefined();
+			// edit: written where the record says
+			await changeWatch(harness, workspace, reconcile, own, { until: "merged" }, shaOf(OWN), NOW, context);
+			const edited = await readFile(join(box.workspace, "agents/curro/watches/pr.md"), "utf8");
+			expect(edited).toContain("until: merged");
+			// a change in the box: declined, then another allowed
+			await writeFile(join(box.workspace, "agents/curro/watches/pr.md"), OWN.replace(ask, "Something else."));
+			await decline(harness, workspace, own);
+			expect(await readFile(join(box.workspace, "agents/curro/watches/pr.md"), "utf8")).toBe(edited);
+			const changed = SHARED.replace(ask, "Only merges.");
+			await writeFile(join(box.workspace, "watches/banda-142.md"), changed);
+			await accept(harness, workspace, reconcile, look, shared, shaOf(changed), NOW, context);
+			expect((await harness.snapshot(Accepted, context))?.files["watches/banda-142.md"]?.text).toBe(changed);
+			// the box removes it and the owner allows that: said by the id it had
+			await rm(join(box.workspace, "agents/curro/watches/pr.md"));
+			await accept(harness, workspace, reconcile, look, own, null, NOW, context);
+			expect((await control(harness, workspace, NOW, context)).watchesRemoved).toEqual({ [own]: NOW });
+			// and the owner removes the other
+			await remove(harness, workspace, reconcile, shared, NOW, context);
+			expect(await views()).toEqual([]);
+		} finally {
 			await close();
 		}
 	});

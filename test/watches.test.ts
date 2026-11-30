@@ -510,7 +510,7 @@ describe("a watch on a pull request", () => {
 			act: async (step, { harness, core }) => {
 				if (step !== 2) return;
 				await harness.commit(async (tx) => {
-					delete (await tx.doc(Accepted)).files[watchPath("banda-142")];
+					delete (await tx.doc(Accepted)).files[watchPath({ name: "banda-142" })];
 				}, context);
 				await core.reconcile(harness);
 			},

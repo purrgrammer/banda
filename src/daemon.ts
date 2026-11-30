@@ -76,7 +76,7 @@ import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
 import { publicationHistory } from "./server/agent-publication.ts";
-import { accept, agents, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
+import { accept, agents, create, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
 import type { ComputerView, OwnerInput, Posted, PostMessage, ViewEvent } from "./server/api.ts";
 import { acceptedIconFace } from "./server/avatar-icon-face.ts";
 import { bringable, chooseBring } from "./server/bring.ts";
@@ -93,6 +93,7 @@ import {
 	accept as acceptRoutine,
 	control,
 	decline as declineRoutine,
+	move as moveRoutine,
 	remove as removeRoutine,
 	requested as requestedRoutine,
 } from "./server/routines.ts";
@@ -928,6 +929,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					agentPublications: (name, before) => publicationHistory(open, workspace, name, before),
 					retryAgentPublication: (name, id, sha) =>
 						changingWorkspace(() => retryPublication(open, workspace, name, id, sha)),
+					createAgent: (text) =>
+						changingWorkspace(async () => {
+							const created = await create(open, workspace, text, core.agentChanged);
+							await settleAgents();
+							return created;
+						}),
 					saveAgent: (name, text, base) =>
 						changingWorkspace(async () => {
 							const views = await save(open, workspace, name, text, base, core.agentChanged);
@@ -940,11 +947,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						else await resume(open, core.reconcile, Date.now());
 						return control(open, workspace, Date.now());
 					},
-					routine: (path, act) =>
+					routine: (path, act, api) =>
 						changingWorkspace(async () => {
 							const now = Date.now();
-							// which routine: the path's id, named again in the body by an app of this build
-							const name = requestedRoutine(path, act.id);
+							const name = requestedRoutine(path, api);
 							if (act.action === "accept")
 								await acceptRoutine(
 									open,
@@ -957,6 +963,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									act.change,
 									(tx, agent, fields) => core.routineEdited(tx, agent, name, fields),
 								);
+							else if (act.action === "move")
+								await moveRoutine(open, workspace, core.reconcile, name, act.to, act.sha, now);
 							else if (act.action === "decline") await declineRoutine(open, workspace, name);
 							else if (act.action === "remove") await removeRoutine(open, workspace, core.reconcile, name, now);
 							else {
@@ -975,7 +983,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						changingWorkspace(async () => {
 							const now = Date.now();
 							if (act.action === "add") await addFact(desk, act.body, now);
-							else if (act.action === "edit") await editFact(desk, act.id, act.text, now);
+							else if (act.action === "edit") await editFact(desk, act.id, act.text, now, act.was);
 							else await removeFact(desk, act.id);
 							return memory(desk, now);
 						}),

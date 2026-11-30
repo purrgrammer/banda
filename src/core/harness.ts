@@ -26,6 +26,7 @@ import {
 	prompt,
 	startAcp,
 } from "./acp.ts";
+import { freeId } from "./free-id.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
@@ -1518,24 +1519,47 @@ export async function harnessesOf(tx: Tx, agent: string): Promise<string[]> {
 		.map(([name]) => name);
 }
 
-/** Add a harness the owner names, started by `command`; false when a harness has that name already. */
+/** The name a harness the owner calls `service` starts from: its words, lowercase, joined by dashes. */
+export const harnessName = (service: string): string =>
+	service
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+
+/**
+ * Add a harness the owner calls `service`, started by `command`, under the first name from `harnessName(service)`
+ * that no harness has (`taken`: those banda ships) and no stored session or account still names, so a removed one's
+ * sessions are never told as the new one's. Undefined when one of that name is there already, or twenty are.
+ */
 export async function addHarness(
 	tx: Tx,
-	name: string,
 	service: string,
 	command: string,
 	taken: ReadonlySet<string>,
-): Promise<boolean> {
+): Promise<string | undefined> {
 	const doc = await tx.doc(Harnesses);
+	const base = harnessName(service);
+	const custom = doc.custom ?? {};
 	if (
-		taken.has(name) ||
-		RESERVED_HARNESSES.has(name) ||
-		doc.custom?.[name] !== undefined ||
-		Object.keys(doc.custom ?? {}).length >= 20
+		taken.has(base) ||
+		RESERVED_HARNESSES.has(base) ||
+		Object.values(custom).some((one) => harnessName(one.service) === base) ||
+		Object.keys(custom).length >= 20
 	)
-		return false;
-	doc.custom = { ...(doc.custom ?? {}), [name]: { service, command } };
-	return true;
+		return undefined;
+	const name = freeId(
+		base,
+		new Set([
+			...taken,
+			...RESERVED_HARNESSES,
+			...Object.keys(custom),
+			...Object.keys(doc.accounts),
+			...Object.values(doc.sessions).map((session) => session.harness),
+		]),
+	);
+	doc.custom = { ...custom, [name]: { service, command } };
+	return name;
 }
 
 /** Remove a harness the owner added, disconnecting it; the agents it was on for. */

@@ -29,8 +29,10 @@ import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
 import { routeKey } from "../src/core/gateway.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
+import { Watches } from "../src/core/watches.ts";
 import { startDaemon } from "../src/daemon.ts";
 import type { Expected } from "./fixtures/homes/make.ts";
 import { hostBox } from "./fixtures/host-box.ts";
@@ -89,6 +91,16 @@ describe("a home an earlier build left", () => {
 		try {
 			expect(await store.snapshot(Permissions, context)).toEqual(expected.permissions);
 			expect(await store.snapshot(Devices, context)).toEqual(expected.devices);
+			// each routine under the id it had, its record saying where its file is
+			const routines = (await store.snapshot(Routines, context))?.routines ?? {};
+			expect(Object.fromEntries(Object.entries(routines).map(([id, { path }]) => [id, path]))).toEqual(
+				expected.routines ?? {},
+			);
+			// and each watch
+			const watches = (await store.snapshot(Watches, context))?.watches ?? {};
+			expect(Object.fromEntries(Object.entries(watches).map(([id, { path }]) => [id, path]))).toEqual(
+				expected.watches ?? {},
+			);
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it
 				const kept = expected.connected as { servers: unknown; public: unknown; versions: number };
