@@ -1247,6 +1247,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						const ids: string[] = [];
 						for (const file of media) {
 							const bytes = await approvedFileBase64(api, chat, file, ctx);
+							fault("connection:upload");
 							const uploaded = await withServer(tool.connection, account, ctx, (client) =>
 								remoteCall(
 									client as McpClient,
@@ -1255,6 +1256,7 @@ export function openCapabilities(options: CapabilityOptions) {
 									ctx.abortSignal,
 								),
 							);
+							fault("connection:uploaded");
 							let id: unknown;
 							try {
 								id = valueAt(JSON.parse(uploaded.text) as JsonObject, upload.id);
