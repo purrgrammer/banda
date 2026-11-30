@@ -154,7 +154,8 @@ export type Routes = {
 	readonly capabilities: () => Promise<CapabilitiesView>;
 	/** The owner acts on a connection or a tool; throws `BadRequest` with why not; the capabilities as they are after. */
 	readonly capability: (action: CapabilityAction) => Promise<CapabilitiesView>;
-	readonly addMcp?: (config: unknown) => Promise<{ name: string; capabilities: CapabilitiesView }>;
+	/** The owner adds an MCP server; `onDevice` when a paired device asks, which may not add one run by its command. */
+	readonly addMcp?: (config: unknown, onDevice: boolean) => Promise<{ name: string; capabilities: CapabilitiesView }>;
 	/**
 	 * Start signing in to a connection: the page the owner's browser opens, or the code they type on the server's page.
 	 * `scopes`, what the account asks for (else the file's default); `account`, a known account signed in again.
@@ -803,7 +804,7 @@ export function handler(
 		}
 		if (route === "GET /capabilities") return reply(res, 200, await routes.capabilities());
 		if (route === "POST /capabilities/mcp" && routes.addMcp !== undefined)
-			return reply(res, 200, await routes.addMcp(await json(req)));
+			return reply(res, 200, await routes.addMcp(await json(req), device !== undefined));
 		// the owner adds a server by its address: the daemon finds how it signs in, writes its file and allows it
 		if (route === "POST /capabilities/connections")
 			return reply(res, 200, await routes.capability({ action: "address", url: (await json(req)).url }));

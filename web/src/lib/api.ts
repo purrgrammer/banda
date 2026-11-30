@@ -393,7 +393,11 @@ export const createAgent = (text: string) =>
 	api<AgentCreated>("/agents", { method: "POST", body: JSON.stringify({ text } satisfies CreateAgent) });
 
 /** Owner-entered MCP setup; the server returns its stable connection name, also on a retry. */
-export const addMcp = (config: import("../../../src/core/mcp-config.ts").McpConfig) =>
+export const addMcp = (
+	config:
+		| import("../../../src/core/mcp-config.ts").RemoteMcpConfig
+		| import("../../../src/core/mcp-config.ts").LocalMcpInput,
+) =>
 	api<{ name: string; capabilities: CapabilitiesView }>("/capabilities/mcp", {
 		method: "POST",
 		body: JSON.stringify(config),
