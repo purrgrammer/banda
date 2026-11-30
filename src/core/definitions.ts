@@ -93,7 +93,8 @@ const Editable = Type.Array(Type.String({ pattern: Name }), { minItems: 1, maxIt
 const Write = Type.Object(
 	{
 		tool: ToolName,
-		id: ArgOf,
+		// an argument, or a field inside one, by its path (X's `reply.in_reply_to_tweet_id`)
+		id: map(Type.String({ pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,2}$" }), "^[a-z_]{1,32}$"),
 		verb: Words,
 		what: Type.Optional(Words),
 		text: Type.Optional(Type.String({ pattern: Name })),

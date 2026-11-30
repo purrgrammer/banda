@@ -34,6 +34,12 @@
 				]
 			},
 			{
+				"label": "Make and change your lists",
+				"scopes": [
+					"list.write"
+				]
+			},
+			{
 				"label": "Posts you liked",
 				"scopes": [
 					"like.read"
@@ -123,7 +129,15 @@
 		"users_id_block": "Block someone on X",
 		"users_id_unblock": "Unblock someone on X",
 		"send_chat_message": "Send a chat message on X",
-		"article_create_draft": "Draft an Article on X"
+		"article_create_draft": "Draft an Article on X",
+		"create_lists": "Make a list on X",
+		"update_lists": "Change a list on X",
+		"add_lists_member": "Add someone to a list on X",
+		"remove_lists_member_by_user_id": "Take someone off a list on X",
+		"follow_list": "Follow a list on X",
+		"unfollow_list": "Unfollow a list on X",
+		"pin_list": "Pin a list on X",
+		"unpin_list": "Unpin a list on X"
 	},
 	"files": {
 		"media_upload": "media"
@@ -185,6 +199,30 @@
 		],
 		"get_users_pinned_lists": [
 			"list.read"
+		],
+		"create_lists": [
+			"list.write"
+		],
+		"update_lists": [
+			"list.write"
+		],
+		"add_lists_member": [
+			"list.write"
+		],
+		"remove_lists_member_by_user_id": [
+			"list.write"
+		],
+		"follow_list": [
+			"list.write"
+		],
+		"unfollow_list": [
+			"list.write"
+		],
+		"pin_list": [
+			"list.write"
+		],
+		"unpin_list": [
+			"list.write"
 		]
 	},
 	"groups": {
@@ -393,6 +431,15 @@
 				"media": "post.includes.media"
 			},
 			"writes": [
+				{
+					"tool": "create_posts",
+					"id": {
+						"id": "reply.in_reply_to_tweet_id"
+					},
+					"verb": "Reply",
+					"what": "Reply to",
+					"text": "text"
+				},
 				{
 					"tool": "create_posts",
 					"id": {

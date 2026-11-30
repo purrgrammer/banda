@@ -494,7 +494,11 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 				if (
 					Object.keys(idArgs).length !== named.size ||
 					Object.entries(idArgs).some(
-						([p, arg]) => !named.has(p) || typeof arg !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(arg),
+						// an argument, or a field inside one (X's `reply.in_reply_to_tweet_id`)
+						([p, arg]) =>
+							!named.has(p) ||
+							typeof arg !== "string" ||
+							!/^[A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,2}$/.test(arg),
 					)
 				)
 					errors.push(`${at}.id gives each of ${[...named].join(", ")} from an argument`);
@@ -869,6 +873,16 @@ export function readOn(
 	return undefined;
 }
 
+/** An argument of a call, or a field inside one, by a dotted path. */
+function argAt(args: JsonObject, path: string): unknown {
+	let value: unknown = args;
+	for (const part of path.split(".")) {
+		if (!plain(value) || !Object.hasOwn(value, part)) return undefined;
+		value = value[part];
+	}
+	return value;
+}
+
 export function draftedOn(
 	connection: string,
 	tool: string,
@@ -882,7 +896,7 @@ export function draftedOn(
 			if (write.tool !== tool) continue;
 			const values: { [placeholder: string]: string } = {};
 			for (const [placeholder, arg] of Object.entries(write.id)) {
-				const value = args[arg];
+				const value = argAt(args, arg);
 				if ((typeof value === "string" || typeof value === "number") && new RegExp(`^${VALUE}$`).test(String(value)))
 					values[placeholder] = String(value);
 			}

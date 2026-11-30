@@ -80,6 +80,9 @@ describe("the X definition", () => {
 		expect(connection.reads).not.toContain("users_id_block");
 		// what a draft says it does, in the owner's words, not X's tool name
 		expect(connection.words).toMatchObject({ create_posts: "Post on X", users_id_block: "Block someone on X" });
+		// list changes are named, so they ask rather than wait switched off, under their own choice
+		expect(connection.needs?.add_lists_member).toEqual(["list.write"]);
+		expect(connection.access?.choices.map((choice) => choice.label)).toContain("Make and change your lists");
 	});
 });
 
@@ -359,5 +362,24 @@ describe("a post's media", () => {
 	it("uploads media as a chat file the owner approves, never as bytes the model writes", () => {
 		expect(definition("x").files).toEqual({ media_upload: "media" });
 		expect(definition("x").reads).not.toContain("media_upload");
+	});
+});
+
+describe("a post's drafts", () => {
+	it("a reply names the post it answers and says Reply; a quote says Quote; a new post names none", async () => {
+		const { draftedOn } = await import("../src/core/objects.ts");
+		const kinds = definition("x").objects ?? {};
+		expect(
+			draftedOn("x", "create_posts", { text: "Agreed", reply: { in_reply_to_tweet_id: "1890000000000000001" } }, kinds),
+		).toMatchObject({
+			refs: [{ connection: "x", kind: "post", values: { id: "1890000000000000001" } }],
+			verb: "Reply",
+			what: "Reply to",
+		});
+		expect(draftedOn("x", "create_posts", { text: "This", quote_tweet_id: "42" }, kinds)).toMatchObject({
+			refs: [{ kind: "post", values: { id: "42" } }],
+			verb: "Quote",
+		});
+		expect(draftedOn("x", "create_posts", { text: "Hello" }, kinds)).toBeUndefined();
 	});
 });
