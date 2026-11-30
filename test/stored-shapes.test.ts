@@ -3,7 +3,7 @@
  * definition's version, never read as missing. Each case writes the earlier shape with that version's definition,
  * closes the store, and reads it back through today's.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-durable";
@@ -12,13 +12,15 @@ import { Accepted, agentPath, LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.
 import { EffectRun } from "../src/core/ask.ts";
 import { Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
+import { HOME_FORMAT } from "../src/core/format.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
+import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
-import { Followed } from "../src/core/watches.ts";
+import { Followed, Watches } from "../src/core/watches.ts";
 import { AgentPublications, queueAgentPublication } from "../src/server/agent-publication.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -498,6 +500,112 @@ it("reopens current harness authority, continuation and process identities uncha
 		expect((await after.snapshot(Harnesses, context))?.sessions[10]).toEqual(session);
 	} finally {
 		await after.close(context);
+	}
+});
+
+it("reads routines stored by their place (format 4) under the ids they had, each record with its file's path", async () => {
+	const home = await tempHome();
+	// as format 4 stored them: the id is the file's place, and no record says a path
+	const Stored = defineDoc<{ routines: { [id: string]: { agent?: string; since?: number; wakes?: number[] } } }>({
+		kind: "banda.routines",
+		version: 1,
+		scope: "session",
+		initial: () => ({ routines: {} }),
+		checkpointWhen: () => true,
+	});
+	const text = "---\ndescription: Tea\nevery: 1d\n---\nTea.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const { routines } = await tx.doc(Stored);
+		routines["mara/tea"] = { agent: "mara", since: 5, wakes: [6, 7] };
+		routines.tea = { agent: "mara" };
+		routines.gone = { since: 2 };
+		// a key that named no place was no routine's
+		routines["a/b/c"] = {};
+		const { files } = await tx.doc(Accepted);
+		files["agents/mara/routines/tea.md"] = file;
+		files["routines/tea.md"] = file;
+		// accepted, and no record yet
+		files["agents/mara/routines/brief.md"] = file;
+		files["routines/standup.md"] = file;
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "4\n");
+	const expected = {
+		"mara/tea": { path: "agents/mara/routines/tea.md", agent: "mara", since: 5, wakes: [6, 7] },
+		tea: { path: "routines/tea.md", agent: "mara" },
+		gone: { path: "routines/gone.md", since: 2 },
+		"mara/brief": { path: "agents/mara/routines/brief.md" },
+		standup: { path: "routines/standup.md" },
+	};
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Routines, context))?.routines).toEqual(expected);
+	} finally {
+		await after.close(context);
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "4 to 5\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Routines, context))?.routines).toEqual(expected);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
+	}
+});
+
+it("reads watches stored by their place (format 5) under the ids they had, each record with its file's path", async () => {
+	const home = await tempHome();
+	// as format 5 stored them: the id is the file's place, and no record says a path
+	const Stored = defineDoc<{ watches: { [id: string]: { agent?: string; since?: number; seen?: number } } }>({
+		kind: "banda.watches",
+		version: 1,
+		scope: "session",
+		initial: () => ({ watches: {} }),
+		checkpointWhen: () => true,
+	});
+	const text = "---\nobject: https://github.com/o/r/pull/1\n---\nTell me.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const { watches } = await tx.doc(Stored);
+		watches["mara/pr"] = { agent: "mara", since: 5, seen: 3 };
+		watches.pr = { agent: "mara" };
+		watches.gone = { since: 2 };
+		// a key that named no place was no watch's
+		watches["a/b/c"] = {};
+		const { files } = await tx.doc(Accepted);
+		files["agents/mara/watches/pr.md"] = file;
+		files["watches/pr.md"] = file;
+		// accepted, and no record yet
+		files["agents/mara/watches/issue.md"] = file;
+		files["watches/standup.md"] = file;
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "5\n");
+	const expected = {
+		"mara/pr": { path: "agents/mara/watches/pr.md", agent: "mara", since: 5, seen: 3 },
+		pr: { path: "watches/pr.md", agent: "mara" },
+		gone: { path: "watches/gone.md", since: 2 },
+		"mara/issue": { path: "agents/mara/watches/issue.md" },
+		standup: { path: "watches/standup.md" },
+	};
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(expected);
+	} finally {
+		await after.close(context);
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "5 to 6\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Watches, context))?.watches).toEqual(expected);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
 	}
 });
 

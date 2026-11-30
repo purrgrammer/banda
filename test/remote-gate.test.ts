@@ -15,7 +15,14 @@ async function ask(
 	from?: string,
 ): Promise<{ status: number; body: unknown; headers: string }> {
 	const server = createServer(
-		handler({ status: async () => ({ ok: true }) } as Routes, () => 7787, "secret", "/nonexistent", [], gate),
+		handler(
+			{ status: async () => ({ ok: true }) } as unknown as Routes,
+			() => 7787,
+			"secret",
+			"/nonexistent",
+			[],
+			gate,
+		),
 	);
 	const [mine, theirs] = duplexPair();
 	if (from !== undefined) markEndpoint(theirs, from);

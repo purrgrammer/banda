@@ -1,5 +1,5 @@
 /** The band: rows in every state, the sidebar, the rail, an empty band, search. */
-import { Band, BandNotice } from "../../chat/Band.tsx";
+import { Band, BandNotice, OlderBanda } from "../../chat/Band.tsx";
 import { Row } from "../../chat/Row.tsx";
 import { type Hit, Search } from "../../chat/Search.tsx";
 import { MARA, ROWS, SANCHO } from "../fixtures.ts";
@@ -66,6 +66,11 @@ export function BandSection() {
 					<Band rows={ROWS} selected="octo" collapsed className="rounded-tile" />
 					<Band rows={[]} className="rounded-tile" />
 				</div>
+				<Group label="banda on the computer is older than the app: it says so at the band's foot">
+					<div className="w-[var(--sidebar-width)] max-w-full">
+						<OlderBanda />
+					</div>
+				</Group>
 			</Section>
 			<Section
 				id="search"

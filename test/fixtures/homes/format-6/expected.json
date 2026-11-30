@@ -1,0 +1,58 @@
+{
+	"said": [
+		{
+			"thread": "",
+			"text": "is anyone there",
+			"reply": "re: is anyone there"
+		},
+		{
+			"thread": "work",
+			"text": "the tide tables for Thursday",
+			"reply": "re: the tide tables for Thursday"
+		},
+		{
+			"thread": "work",
+			"text": "and for Friday",
+			"reply": "re: and for Friday"
+		}
+	],
+	"permissions": {
+		"permissions": {
+			"1": {
+				"tool": "tides__read",
+				"match": {
+					"port": "Vigo"
+				},
+				"what": "read the tide tables for Vigo",
+				"scope": "always",
+				"agent": "sancho",
+				"at": 1700000000000,
+				"wait": 0
+			}
+		},
+		"next": 2
+	},
+	"devices": {
+		"devices": {
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+				"name": "Pixel",
+				"paired": 1700000000000
+			},
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+				"name": "Tablet",
+				"paired": 1700000000000,
+				"revoked": 1700000100000
+			}
+		},
+		"invites": {},
+		"requests": {}
+	},
+	"routines": {
+		"rgg86crqq52": "agents/sancho/routines/tide-tables.md",
+		"rek2bzw6pvk": "routines/tide-tables.md"
+	},
+	"watches": {
+		"wxjkabcwj5z": "agents/sancho/watches/tide-fix.md",
+		"wdbt6xd5tcr": "watches/tide-fix.md"
+	}
+}

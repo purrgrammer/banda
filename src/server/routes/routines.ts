@@ -4,11 +4,11 @@
  * with the control view. On start it finishes an owner's edit a restart cut short, so the box holds what the store
  * accepted. Its history (`GET /api/routines/:id/runs?before=`) reads the runs its record keeps, a page at a time; a
  * run's line in a chat names its run's conversation (`GET /api/chats/:chat/items/:entry/run`). A
- * routine's id is `<agent>/<name>` for one in its agent's folder, `<name>` for a shared one; an action's body names it
- * again (`id`), which tells an app of this build from one that named routines by name alone (`requested`).
+ * routine's id is the store's, an opaque string of one path segment, or two for one from before ids were minted; a bare
+ * name from a client below API 1 is refused as an older app's (`requested`). Its history only reads, by the exact id, so
+ * it takes any.
  */
 
-import { routineName } from "../../core/routines.ts";
 import { BadRequest } from "../http.ts";
 import { lineRun, routineRuns } from "../routine-runs.ts";
 import { changeRoutine, createRoutine, finishEdits, requested, runNow } from "../routines.ts";
@@ -46,7 +46,7 @@ export const routines: AreaModule = {
 					const zone = optional(body, "zone", 64);
 					if (agent === undefined || description === undefined || when === undefined || ask === undefined)
 						throw new BadRequest("a routine names its agent, what it is for, when it runs and what it does");
-					const id = await createRoutine(
+					const { id, name } = await createRoutine(
 						deps.harness,
 						deps.workspace,
 						reconcile,
@@ -54,7 +54,7 @@ export const routines: AreaModule = {
 						Date.now(),
 					);
 					deps.changed();
-					return { body: { id, name: routineName(id), control: await deps.control() } };
+					return { body: { id, name, control: await deps.control() } };
 				}
 				const history = RUNS.exec(request.path);
 				if (history !== null) {
@@ -78,10 +78,7 @@ export const routines: AreaModule = {
 				if (request.method !== "POST") return { status: 405, body: { error: "method not allowed" } };
 				const [, path = "", action] = match;
 				const body = await request.json();
-				if (body.id !== undefined && typeof body.id !== "string")
-					throw new BadRequest("id is the routine's id, as the path names it");
-				// which routine: the path's id, named again in the body by an app of this build
-				const id = requested(path, body.id);
+				const id = requested(path, request.api);
 				if (action === "when" || action === "edit") {
 					const { sha } = body;
 					if (typeof sha !== "string" || !SHA.test(sha)) throw new BadRequest("sha is the hash of the version you saw");

@@ -47,7 +47,8 @@ export type NewFactSpec = {
 
 export type MemoryActions = {
 	onAdd: (fact: NewFactSpec) => Promise<void>;
-	onEdit: (id: string, text: string) => Promise<void>;
+	/** `was`: the words the edit started from. */
+	onEdit: (id: string, text: string, was: string) => Promise<void>;
 	onForget: (id: string) => Promise<void>;
 };
 
@@ -348,7 +349,7 @@ function FactList({
 		const text = draftOf(fact).trim();
 		if (text === "") return;
 		void save(
-			() => onEdit(fact.id, text),
+			() => onEdit(fact.id, text, (editing?.id === fact.id ? editing : fact).text),
 			() => {
 				setEditing(undefined);
 				setDrafts(({ [fact.id]: _saved, ...rest }) => rest);

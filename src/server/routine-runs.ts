@@ -1,16 +1,14 @@
 /**
- * A routine's history (`GET /api/routines/:name/runs`): the runs its durable record keeps, newest first, a page at a
+ * A routine's history (`GET /api/routines/:id/runs`): the runs its durable record keeps, newest first, a page at a
  * time, each with how it stands now (its Turn read when it has not ended) and what it left in its chat, read there as
  * the feed reads it, so a run that spoke says its first line and opens its line, and a quiet one opens nothing.
  */
 import type { Context } from "@earendil-works/chord";
 import type { ConversationId, EntryId, Harness, TaskId } from "@earendil-works/pi-durable";
-import { Accepted } from "../core/agents.ts";
-import { type RoutineRunRecord, RoutineRuns, Routines, RUNS_KEPT, routinePath, routineRef } from "../core/routines.ts";
+import { type RoutineRunRecord, RoutineRuns, Routines, RUNS_KEPT } from "../core/routines.ts";
 import { context } from "../core/store.ts";
 import { isOwnerMessage, messageArgs } from "../core/toolsets.ts";
 import type { Item, RoutineRunsPage, RoutineRunView } from "./api.ts";
-import { BadRequest } from "./http.ts";
 import { itemOf } from "./transcript.ts";
 
 /** How many runs a page of a routine's history holds: ten in view, and "Show earlier" for the next ten. */
@@ -107,12 +105,9 @@ export async function routineRuns(
 	before: number | undefined,
 	ctx: Context = context,
 ): Promise<RoutineRunsPage | undefined> {
-	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
-	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
-	if (routineRef(id) === undefined) throw new BadRequest(`"${id}" is not a routine's id`);
-	const record = records[id];
-	if (record === undefined && accepted[routinePath(id)] === undefined) return undefined;
-	const older = (record?.runs ?? []).filter((run) => before === undefined || run.at < before).reverse();
+	const record = (await harness.snapshot(Routines, ctx))?.routines[id];
+	if (record === undefined) return undefined;
+	const older = (record.runs ?? []).filter((run) => before === undefined || run.at < before).reverse();
 	const page = older.slice(0, RUNS_PAGE);
 	const runs = await Promise.all(page.map((run) => runView(harness, id, run, ctx)));
 	const oldest = page.at(-1);
@@ -120,7 +115,7 @@ export async function routineRuns(
 		runs,
 		...(older.length > RUNS_PAGE && oldest !== undefined ? { earlier: oldest.at } : {}),
 		// the record keeps the newest runs only: older ones are in the chat alone
-		...((record?.runs?.length ?? 0) >= RUNS_KEPT ? { full: true as const } : {}),
+		...((record.runs?.length ?? 0) >= RUNS_KEPT ? { full: true as const } : {}),
 	};
 }
 

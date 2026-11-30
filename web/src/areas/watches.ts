@@ -39,10 +39,12 @@ export type WatchAct =
 /** What every watch action answers: the control room and the watches as they are after. */
 export type Watching = { readonly control: ControlView; readonly watches: readonly WatchView[] };
 
-/** Do `act` to watch `name`; rejects with why when the daemon refuses. */
-export async function actOnWatch(name: string, act: WatchAct): Promise<Watching> {
+/**
+ * Do `act` to watch `id` (`WatchView.id`, sent whole, as given); rejects with why when the daemon refuses.
+ */
+export async function actOnWatch(id: string, act: WatchAct): Promise<Watching> {
 	const { action, ...body } = act;
-	const { control, watches } = await api<Watching & { looked?: Looked }>(`/watches/${name}/${action}`, {
+	const { control, watches } = await api<Watching & { looked?: Looked }>(`/watches/${id}/${action}`, {
 		method: "POST",
 		body: JSON.stringify(body),
 	});
@@ -51,7 +53,7 @@ export async function actOnWatch(name: string, act: WatchAct): Promise<Watching>
 
 /**
  * Follow an object as the owner, for agent `agent` (its id): a watch in effect at once, its first look made before it
- * is. Its name, and the control room and the watches after.
+ * is. Its id and name, and the control room and the watches after.
  */
 export const follow = (made: {
 	readonly agent: string;
@@ -59,4 +61,4 @@ export const follow = (made: {
 	readonly object: string;
 	readonly until?: string;
 	readonly ask?: string;
-}) => api<Watching & { name: string }>("/watches", { method: "POST", body: JSON.stringify(made) });
+}) => api<Watching & { id: string; name: string }>("/watches", { method: "POST", body: JSON.stringify(made) });

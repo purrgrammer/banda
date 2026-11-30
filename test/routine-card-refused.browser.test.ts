@@ -130,10 +130,7 @@ for (const width of [390, 1440])
 					agent: "sancho",
 					text: "sancho schedules",
 				});
-				await until(
-					async () => (await routines()).find((each) => each.id === `sancho/${NAME}`)?.change !== undefined,
-					30_000,
-				);
+				await until(async () => (await routines()).find((each) => each.name === NAME)?.change !== undefined, 30_000);
 				const server = await webServer({
 					server: { proxy: { "/api": { target: base, changeOrigin: true, headers: { origin: base } } } },
 				});
@@ -180,9 +177,7 @@ for (const width of [390, 1440])
 
 						// the daemon itself answers the next: allowed, the card settles and the note goes
 						await page.click(button("Set it up"));
-						await until(
-							async () => (await routines()).find((each) => each.id === `sancho/${NAME}`)?.change === undefined,
-						);
+						await until(async () => (await routines()).find((each) => each.name === NAME)?.change === undefined);
 						await page.until(shows("Set up"));
 						await page.until(`document.querySelector('[data-routine-problem]') === null`);
 						await shot("3-allowed");
@@ -214,9 +209,7 @@ for (const width of [390, 1440])
 						await page.until(`!${shows("Couldn't run it now")}`, 15_000);
 						await click(page, named("Weekly summary draft: more"));
 						await click(page, menuItem("Pause"));
-						await until(
-							async () => (await routines()).find((each) => each.id === `sancho/${NAME}`)?.paused === "owner",
-						);
+						await until(async () => (await routines()).find((each) => each.name === NAME)?.paused === "owner");
 						expect(await page.run<boolean>(shows("Couldn't"))).toBe(false);
 						expect(page.errors()).toEqual([]);
 					});

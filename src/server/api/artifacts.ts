@@ -27,7 +27,7 @@ export type ArtifactVersionView = {
 };
 
 export type ArtifactView = {
-	/** Stable for the path it was first published from. */
+	/** Minted when it was first published, never made from its path; it never changes. */
 	readonly id: string;
 	readonly title: string;
 	/** Where it lives in the box: never shown on a consumer screen. */

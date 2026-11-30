@@ -144,6 +144,27 @@ describe("bringing from the other harnesses at first run", () => {
 		}
 	});
 
+	it("brings an agent whose name a removed agent had under the next free id, and knows it brought it", async () => {
+		const { harness, workspace, folders, changed, onChanged, close } = await setup();
+		try {
+			await harness.commit(async (tx) => {
+				(await tx.doc(Accepted)).removed = { [agentPath("code-reviewer")]: 1 };
+			}, context);
+			const picks = { skills: [], agents: [{ harness: "claude-code", name: "code-reviewer" }] };
+			await chooseBring(harness, workspace, picks, onChanged, { folders });
+			const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
+			expect(accepted[agentPath("code-reviewer")]).toBeUndefined();
+			expect(accepted[agentPath("code-reviewer-2")]?.text).toContain("You review code.");
+			const after = await bringable(harness, workspace, { folders });
+			expect(after.harnesses[0]?.agents.find(({ name }) => name === "code-reviewer")?.added).toBe(true);
+			// bringing it again, as after a bring cut short, makes no other
+			await chooseBring(harness, workspace, picks, onChanged, { folders });
+			expect(changed).toEqual(["code-reviewer-2"]);
+		} finally {
+			await close();
+		}
+	});
+
 	it("supersedes a folder of that name the box wrote but nobody accepted", async () => {
 		const { box, harness, workspace, folders, onChanged, close } = await setup();
 		try {

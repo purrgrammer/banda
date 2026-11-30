@@ -10,14 +10,13 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { agentId } from "../../../src/core/agent-id.ts";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { createGroup } from "../areas/groups.ts";
 import { DescribeFace } from "../avatar/DescribeFace.tsx";
 import { Face } from "../chat/Face.tsx";
 import { FaceAndName, Personality } from "../chat/Settings.tsx";
 import type { Who } from "../chat/types.ts";
-import { designFace, saveAgent } from "../lib/api.ts";
+import { createAgent, designFace } from "../lib/api.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { useShell } from "../lib/shell.ts";
@@ -75,19 +74,20 @@ export function NewSheet({
 			: `${memberNames.slice(0, -1).join(", ")} & ${memberNames.at(-1)}`);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
-	const taken = new Set(agents.map((agent) => agent.id));
-	const id = agentId(who.name);
+	// the daemon gives the agent its id; two agents called the same would only confuse the owner
+	const named = new Set(agents.map((agent) => agent.name.trim().toLowerCase()));
+	const taken = named.has(who.name.trim().toLowerCase());
 	// a group may start with nobody in it, and holds up to what Settings allows
 	const most = useShell().groupLimits?.members;
 	const full = most !== undefined && members.length >= most;
-	const ready = kind === "agent" ? who.name.trim() !== "" && !taken.has(id) : true;
+	const ready = kind === "agent" ? who.name.trim() !== "" && !taken : true;
 
 	const create = async () => {
 		setError(undefined);
 		setBusy(true);
 		try {
 			if (kind === "agent") {
-				await saveAgent(id, agentFile(who, personality));
+				const { id } = await createAgent(agentFile(who, personality));
 				onGo({ name: "agent", id });
 			} else {
 				// unnamed, the daemon names it after its members, or "New group"
@@ -126,7 +126,7 @@ export function NewSheet({
 					<div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5">
 						<TabsContent value="agent" className="flex flex-col gap-6">
 							<FaceAndName who={who} onChange={setWho} autoFocus />
-							{who.name.trim() !== "" && taken.has(id) ? (
+							{who.name.trim() !== "" && taken ? (
 								<p className="-mt-3 text-meta text-danger">
 									There is already an agent called {who.name}. Pick another name.
 								</p>

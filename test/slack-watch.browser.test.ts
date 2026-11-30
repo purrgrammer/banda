@@ -10,12 +10,13 @@ import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { agentMainThread } from "../src/core/gateway.ts";
+import { MINTED_WATCH } from "../src/core/watches.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { CapabilitiesView, WatchView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { fakeSlack } from "./fixtures/slack.ts";
-import { tempHome, webServer } from "./helpers.ts";
+import { shellWatches, tempHome, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_SLACK_SHOTS;
@@ -161,10 +162,13 @@ for (const width of [390, 1440])
 					const [file] = (await readdir(join(home, "workspace/agents/mara/watches"))).filter((each) =>
 						each.endsWith(".md"),
 					);
-					const id = `mara/${(file ?? "").slice(0, -3)}`;
-					expect(id).toMatch(/^mara\/slack-channel-[0-9a-f]{24}$/);
+					expect(file).toMatch(/^slack-channel-[0-9a-f]{24}\.md$/);
+					const watched = await shellWatches(base, token);
+					const id = watched.find((each) => each.path === `agents/mara/watches/${file}`)?.id as string;
+					expect(id).toMatch(MINTED_WATCH);
 					const check = async () => {
 						const { watches } = await api<{ watches: WatchView[] }>(`/watches/${id}/check`, "POST", {
+							id,
 							key: randomUUID(),
 						});
 						return watches.find((each) => each.id === id);

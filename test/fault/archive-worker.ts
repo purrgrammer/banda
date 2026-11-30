@@ -65,7 +65,7 @@ await stopArchived(harness);
 // her routine and a permission given in her chat, before her run can archive her
 await harness.commit(async (tx) => {
 	if (await isArchived(tx, "mara")) return;
-	(await tx.doc(Routines)).routines.trip ??= { agent: "mara" };
+	(await tx.doc(Routines)).routines.trip ??= { path: "routines/trip.md", agent: "mara" };
 	(await tx.doc(Permissions)).permissions["1"] ??= {
 		tool: "send",
 		match: {},
