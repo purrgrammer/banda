@@ -1,4 +1,4 @@
-import { sourceLink } from "../../../src/core/source-link.ts";
+import { type SourceLink, sourceLink } from "../../../src/core/source-link.ts";
 /**
  * Where the app is, in the hash, so the daemon serves one page: `#/` the last chat (or the first agent's), `#/a/<id>` an
  * agent's chat, `#/g/<room>` a group's, `#/settings`, `#/connections`, `#/specimen`. `?at=<entry>` opens a chat at
@@ -89,4 +89,17 @@ export function lastOf(stored: string | null): Last | undefined {
 /** Only canonical source references from search navigate inside the current app. */
 export function isSourceHref(href: string | undefined): boolean {
 	return sourceLink(href) !== undefined;
+}
+
+/**
+ * Where a source link opens in the app: a chat's entry in the chat of the agent it runs (`agentOf` says which, from the
+ * chat list), a group's at its entry, an artifact; nowhere for a chat the list does not have.
+ */
+export function placeOf(source: SourceLink, agentOf: (chat: number) => string | undefined): Where | undefined {
+	if (source.kind === "artifact")
+		return { name: "artifact", id: source.id, ...("version" in source ? { v: source.version } : {}) };
+	const at = source.entry === undefined ? {} : { at: source.entry };
+	if (source.kind === "group") return { name: "group", room: source.room, ...at };
+	const agent = "agent" in source ? source.agent : agentOf(source.chat);
+	return agent === undefined ? undefined : { name: "agent", id: agent, ...at };
 }

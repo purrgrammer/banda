@@ -108,12 +108,17 @@ describe("band search", () => {
 				source: { chat: s.chat },
 				excerpt: "Lisbon train booked",
 			});
+			const entry = (found.results[0]!.source as { entry: number }).entry;
+			// the link names the chat and its entry by the daemon's ids, never the agent or an app's route
+			expect(found.results[0]!.href).toBe(`chat:${s.chat}/${entry}`);
 			expect(await s.service.label(found.results[0]!.href, context)).toEqual({
 				kind: "message",
 				label: "Lisbon train booked",
 			});
+			expect(await s.service.label(`chat:${s.chat}`, context)).toEqual({ kind: "message", label: "mara" });
+			expect(await s.service.label(`chat:${s.chat}/999999`, context)).toBeUndefined();
+			expect(await s.service.label(`chat:${s.hidden}/1`, context)).toBeUndefined();
 			// a link a released build wrote into a transcript, by the agent the chat runs, still resolves
-			const entry = (found.results[0]!.source as { entry: number }).entry;
 			expect(await s.service.label(`#/a/mara?at=${entry}`, context)).toEqual({
 				kind: "message",
 				label: "Lisbon train booked",
@@ -143,11 +148,12 @@ describe("band search", () => {
 			const source = pages[0]!.results[0]!.source;
 			expect(source).toMatchObject({ kind: "group", room: s.room });
 			expect((await s.service.read(source, 0, context)).text).toContain("Porto train is confirmed");
+			const entry = (source as { entry: number }).entry;
+			expect(pages[0]!.results[0]!.href).toBe(`group:${s.room}/${entry}`);
 			expect(await s.service.label(pages[0]!.results[0]!.href, context)).toEqual({
 				kind: "group",
 				label: "Porto train is confirmed",
 			});
-			const entry = (source as { entry: number }).entry;
 			expect(await s.service.label(`#/g/${s.room}?at=${entry}`, context)).toEqual({
 				kind: "group",
 				label: "Porto train is confirmed",
@@ -199,7 +205,11 @@ describe("band search", () => {
 					context,
 				);
 				seen.push(...page.results.map((result) => JSON.stringify(result.source)));
-				for (const result of page.results) expect(result.excerpt.length).toBeLessThanOrEqual(802);
+				for (const result of page.results) {
+					expect(result.excerpt.length).toBeLessThanOrEqual(802);
+					// as a message links an artifact, `[words](artifact:<id>)`
+					expect(result.href).toBe(`artifact:${(result.source as { id: string }).id}`);
+				}
 				cursor = page.nextCursor;
 			} while (cursor);
 			expect(seen).toHaveLength(5);
@@ -209,6 +219,10 @@ describe("band search", () => {
 				"different search",
 			);
 			const source = { kind: "artifact" as const, id: "0000000000000001" };
+			expect(await s.service.label("artifact:0000000000000001", context)).toEqual({
+				kind: "artifact",
+				label: "Plan 1",
+			});
 			expect(await s.service.label("#/artifact/0000000000000001", context)).toEqual({
 				kind: "artifact",
 				label: "Plan 1",
@@ -226,6 +240,7 @@ describe("band search", () => {
 			}, context);
 			expect((await s.service.search({ query: "Lisbon", kinds: ["artifact"] }, context)).results).toEqual([]);
 			expect(await s.service.label("#/artifact/0000000000000001", context)).toBeUndefined();
+			expect(await s.service.label("artifact:0000000000000001", context)).toBeUndefined();
 			await expect(s.service.read(source, 0, context)).rejects.toThrow("no longer available");
 		} finally {
 			await s.close();

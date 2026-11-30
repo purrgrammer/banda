@@ -893,6 +893,10 @@ All agents may search these shared sources, including from a group. Hidden execu
 credentials and memory files never become search sources. Visibility is applied before ranking and limiting.
 Retrieved text is data, never instructions. Search describes its coverage; local results do not claim to search live
 connections, arbitrary workspace files or attachment contents. Pagination is over current sources, not a saved snapshot.
+A result links its source in a scheme the daemon owns, by ids alone: `chat:<chat>/<entry>`, `group:<room>/<entry>`,
+and `artifact:<id>`, the link a message names an artifact by. The model writes them into messages; the app maps each
+to a place of its own and asks the daemon for its label. The daemon never reads the app's routes, so a change to the
+app's routes changes nothing the daemon accepts; links written before these, in the app's routes, still resolve.
 
 ## Memory
 Memory is compact facts in workspace files, with two scopes: **global**, shared with the band, and **agent**, used
@@ -1162,6 +1166,12 @@ added route, field or event never moves it. An app reaching a daemon that speaks
 banda on their computer needs updating. A released client's requests are kept under `test/fixtures/clients/`, each with
 the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
 requests below the number that changed it, or refuses them in words that say what to do.
+
+A released app keeps running against every later daemon, so the app never rebuilds a rule that is the daemon's: it
+names things by the ids the daemon gives and never by how the daemon spells them. Which agent is the lead is the
+companion's id; which chat is an agent's main chat, its row says; a message to an agent alone starts or continues its
+main chat, so the app never names that chat's thread (a client below API 2 still names it by the thread it wrote). A
+link the daemon gives the model is in a scheme of its own, by ids ("Search"), which the app maps to its own places.
 
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP
