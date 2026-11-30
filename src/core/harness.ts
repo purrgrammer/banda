@@ -1168,7 +1168,10 @@ export function defineHarnesses(options: HarnessOptions) {
 				// a v2 state_update: the lifecycle's, and the record's when what runs changed
 				const stateOf = (from: string, update: AcpUpdate) => {
 					if (life === undefined || life.protocol !== 2) return;
+					const was = life.foreground;
 					const changed = life.state(from, String(update.state), update.stopReason, update.background);
+					// the record shows the foreground too: a change of it alone is written, or the card keeps an old one
+					if (!changed && life.foreground !== was) schedule();
 					if (from === life.root && update.state === "idle") {
 						if (update.stopReason === "error") {
 							const error = (update.error as { message?: unknown } | null | undefined)?.message;

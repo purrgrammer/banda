@@ -151,6 +151,17 @@ describe("a harness session over ACP v2", () => {
 		expect((await s.logged()).some((entry) => entry.withdrew === "git push")).toBe(true);
 	});
 
+	it("a turn's end alone, its list as it was, reaches the record", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
+		// the list changes early and is written; the turn ends a second later with the same list and nothing else said
+		const task = await s.begin("task 600000\nsleep 1000");
+		await until(async () => (await s.sessions())[task]?.background?.running === 1);
+		await until(async () => (await s.logged()).some((entry) => entry.ended === "end_turn"));
+		await until(async () => (await s.sessions())[task]?.background?.foreground === "idle");
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+	});
+
 	it("an ask the harness withdraws before banda has it recorded never reaches the owner", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		// the withdrawal comes on the ask's heels, while banda still records it; background work keeps the session open
