@@ -45,9 +45,12 @@ export async function openConnected({
 	shipped,
 	fetch: fetcher,
 	retryDelays,
+	idleMs,
 	port = 9,
 	registry = createRegistry(),
 }: {
+	/** How long a local server stays up with no call, when a test says. */
+	idleMs?: number;
 	home: string;
 	/** The full daemon exposure policy when a test exercises discovery as well as connection admission. */
 	registry?: ReturnType<typeof createRegistry>;
@@ -113,6 +116,7 @@ export async function openConnected({
 		...(shipped === undefined ? {} : { shipped }),
 		...(fetcher === undefined ? {} : { fetch: fetcher }),
 		...(retryDelays === undefined ? {} : { retryDelays }),
+		...(idleMs === undefined ? {} : { idleMs }),
 		agentChanged: core.agentChanged,
 	});
 	// as the daemon does on start: what was in effect is installed before anything resumes
@@ -140,7 +144,7 @@ export async function openConnected({
 				.map(({ tool }) => tool.name)
 				.sort(),
 		close: async () => {
-			capabilities.close();
+			await capabilities.close();
 			await box.close();
 			await harness.close(context);
 		},

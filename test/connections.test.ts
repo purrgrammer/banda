@@ -829,7 +829,7 @@ describe("adding a server", () => {
 			expect((await docs()).accepted?.version).not.toBe(before);
 			const stored = (await s.harness.snapshot(Connected, context))?.servers.docs;
 			expect(stored).toMatchObject({ auth: "none" });
-			expect(stored?.client).toBeUndefined();
+			expect((stored as { client?: string } | undefined)?.client).toBeUndefined();
 			expect(existsSync(join(s.box.workspace, "connections"))).toBe(false);
 		});
 	});
