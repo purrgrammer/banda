@@ -97,7 +97,6 @@ import {
 	RoutineRuns,
 	type RoutineSaidData,
 	Routines,
-	routinePath,
 	routineRef,
 	troubleIn,
 	WAKE,
@@ -945,7 +944,9 @@ export function defineCore(options: CoreOptions) {
 			...(names.length === 0 ? {} : { files: names }),
 			at,
 		};
-		const words = `Your routine ${JSON.stringify(routineRef(run.routine)?.name ?? run.routine)} ran apart from this chat and sent the owner:\n\n${text}`;
+		const record = (await tx.doc(Routines)).routines[run.routine];
+		const name = record === undefined ? run.routine : routineRef(record).name;
+		const words = `Your routine ${JSON.stringify(name)} ran apart from this chat and sent the owner:\n\n${text}`;
 		await tx.appendEntry(into, {
 			kind: ROUTINE_SAID,
 			data: said as unknown as JsonObject,
@@ -1470,10 +1471,11 @@ export function defineCore(options: CoreOptions) {
 	 */
 	async function routineEdited(tx: Tx, agent: string, name: string, fields: readonly string[]): Promise<void> {
 		const chat = await agentChat(tx, agent);
-		if (chat === undefined) return;
+		const record = (await tx.doc(Routines)).routines[name];
+		if (chat === undefined || record === undefined) return;
 		const words =
-			`The owner allowed your routine ${JSON.stringify(routineRef(name)?.name ?? name)} after editing its ${fields.join(" and ")}: ` +
-			`${routinePath(name)} holds what runs. This notice is automatic, not from the owner.`;
+			`The owner allowed your routine ${JSON.stringify(routineRef(record).name)} after editing its ${fields.join(" and ")}: ` +
+			`${record.path} holds what runs. This notice is automatic, not from the owner.`;
 		await tx.appendEntry(chat as ConversationId, {
 			kind: PROPOSAL_DECIDED,
 			data: { routine: name, state: "accepted" },

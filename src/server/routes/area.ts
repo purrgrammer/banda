@@ -68,6 +68,8 @@ export type AreaRequest = {
 	readonly url: URL;
 	/** The body as a JSON object; throws `BadRequest` when it is not one. */
 	readonly json: () => Promise<Record<string, unknown>>;
+	/** The API its client speaks (`API` in server/api.ts): 0 for a v0.1.0 app, which says none. */
+	readonly api: number;
 	/** The paired device that asked, over Iroh, by its endpoint id; absent on the computer banda runs on. */
 	readonly device?: string;
 	/** Aborts when the client goes away. */

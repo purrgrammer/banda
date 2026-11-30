@@ -17,12 +17,12 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ACCOUNT_LABEL_MAX } from "../../../src/core/choices.ts";
-import type { McpConfig } from "../../../src/core/mcp-config.ts";
+import type { LocalMcpInput, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
 import type { Setting } from "../../../src/core/tool-kinds.ts";
 import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src/server/api.ts";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
-import { McpServerForm } from "../chat/McpConnection.tsx";
+import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
 	addMcp,
@@ -58,12 +58,14 @@ export type McpSetupState = {
 	readonly link?: string | undefined;
 	/** The phase Back returns to, when there is one to return to. */
 	readonly back?: McpPhase | undefined;
+	/** Which way the form opens, by address or by command: the address unless said. */
+	readonly kind?: McpServerKind | undefined;
 };
 
 export type McpSetupActions = {
 	readonly close: () => void;
 	readonly back: () => void;
-	readonly addServer: (config: McpConfig) => void;
+	readonly addServer: (config: RemoteMcpConfig | LocalMcpInput) => void;
 	readonly setCredential: (credential: string) => void;
 	readonly connectWithKey: () => void;
 	readonly connectAnonymous: () => void;
@@ -367,7 +369,7 @@ export function McpSetup({
 
 /** The setup as the owner sees it, from its state alone: no daemon, no network, nothing kept. */
 export function McpSetupView({ state, actions }: { state: McpSetupState; actions: McpSetupActions }) {
-	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back } = state;
+	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, kind } = state;
 	const id = useId();
 	const heading = useRef<HTMLHeadingElement>(null);
 	const summary = view?.accepted?.connection;
@@ -410,7 +412,11 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 									? `${service} is connected`
 									: `Review ${service}`}
 				</h1>
-				{summary?.url ? <p className="break-all text-meta text-ink-2">{summary.url}</p> : null}
+				{summary?.url ? (
+					<p className="break-all text-meta text-ink-2">{summary.url}</p>
+				) : summary?.local ? (
+					<p className="text-meta text-ink-2">Runs on this computer</p>
+				) : null}
 			</header>
 			{error ? (
 				<p role="alert" className="whitespace-pre-wrap break-words text-ui text-destructive">
@@ -418,7 +424,7 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 				</p>
 			) : null}
 			{phase === "setup" ? (
-				<McpServerForm busy={busy} onSubmit={actions.addServer} />
+				<McpServerForm busy={busy} onSubmit={actions.addServer} {...(kind === undefined ? {} : { kind })} />
 			) : !view ? (
 				<p role="status" className="text-ui text-ink-2">
 					Loading connection…

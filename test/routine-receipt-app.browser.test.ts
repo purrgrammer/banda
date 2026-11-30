@@ -21,7 +21,7 @@ import { context, openStore } from "../src/core/store.ts";
 import { type Daemon, startDaemon } from "../src/daemon.ts";
 import { ownerToken } from "../src/home.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, until, webServer } from "./helpers.ts";
+import { tempHome, until, webServer } from "./helpers.ts";
 import { hasChrome, withPage } from "./smoke/chrome.ts";
 
 const REPORT = "The retained request finished.";
@@ -77,7 +77,6 @@ for (const { width, action } of [390, 1440].flatMap((width) =>
 				});
 			const first = await start();
 			try {
-				await skipShippedSkills(first.port, token);
 				if (action === "archive")
 					await call(
 						first,
@@ -89,16 +88,16 @@ for (const { width, action } of [390, 1440].flatMap((width) =>
 						},
 						"PUT",
 					);
-				await call(first, "/routines", Type.Object({ name: Type.String() }), {
+				const made = await call(first, "/routines", Type.Object({ id: Type.String(), name: Type.String() }), {
 					agent: LEAD,
 					description: "Receipt check",
 					when: "every 24h",
 					ask: "Check the request.",
 				});
-				await call(first, `/routines/${LEAD}/receipt-check/run`, Type.Unknown(), { key: "run-once" });
+				await call(first, `/routines/${made.id}/run`, Type.Unknown(), { key: "run-once" });
 				const Runs = Type.Object({ runs: Type.Array(Type.Object({ state: Type.String() })) });
 				await until(async () =>
-					(await call(first, `/routines/${LEAD}/receipt-check/runs`, Runs)).runs.some((run) => run.state === "said"),
+					(await call(first, `/routines/${made.id}/runs`, Runs)).runs.some((run) => run.state === "said"),
 				);
 			} finally {
 				await first.close();

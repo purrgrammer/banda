@@ -2,7 +2,7 @@
  * Makes a home as this build leaves one, to be kept under `test/fixtures/homes/<name>/` for every later build to open
  * (`test/home-upgrade.test.ts` says when one is due): `node test/fixtures/homes/make.ts [name]`, the name by default
  * the version in package.json. A real daemon, on pi-ai's faux provider and the host box, takes two chats from the CLI;
- * then a permission and a device are stored through the build's own definitions. All of it is invented: the repository
+ * then a permission, a device, two routines and two watches are stored through the build's own definitions. All of it is invented: the repository
  * is public. A fixture is made once and never again: it refuses a name that exists.
  */
 import { execFile } from "node:child_process";
@@ -13,10 +13,13 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
-import { LEAD } from "../../../src/core/agents.ts";
+import { Accepted, LEAD, shaOf } from "../../../src/core/agents.ts";
+import { Connected } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
+import { identify, Routines, routinePath } from "../../../src/core/routines.ts";
 import { context, openStore } from "../../../src/core/store.ts";
+import { identifyWatch, Watches, watchPath } from "../../../src/core/watches.ts";
 import { startDaemon } from "../../../src/daemon.ts";
 import { hostBox } from "../host-box.ts";
 import { echoModels } from "../models.ts";
@@ -27,6 +30,12 @@ export type Expected = {
 	readonly said: { readonly thread: string; readonly text: string; readonly reply: string }[];
 	readonly permissions: unknown;
 	readonly devices: unknown;
+	/** Each routine's file, by the id the build that made the home gave it. */
+	readonly routines?: { readonly [id: string]: string };
+	/** Each watch's file, by the id the build that made the home gave it. */
+	readonly watches?: { readonly [id: string]: string };
+	/** The connections, a server run by its command among them: from format 7. */
+	readonly connected?: unknown;
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
@@ -71,6 +80,9 @@ async function make(): Promise<void> {
 		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 		let permissions: unknown;
 		let devices: unknown;
+		let connected: unknown;
+		let routines: { [id: string]: string } = {};
+		let watches: { [id: string]: string } = {};
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -87,9 +99,41 @@ async function make(): Promise<void> {
 				const paired = await tx.doc(Devices);
 				paired.devices["a".repeat(64)] = { name: "Pixel", paired: 1_700_000_000_000 };
 				paired.devices["b".repeat(64)] = { name: "Tablet", paired: 1_700_000_000_000, revoked: 1_700_000_100_000 };
+				// the lead's own routine and a shared one, accepted, each under the id the store mints for it
+				const text = "---\ndescription: Read the tide tables\nevery: 1d\n---\nRead the tide tables for Vigo.\n";
+				const kept = await tx.doc(Routines);
+				for (const path of [routinePath({ agent: LEAD, name: "tide-tables" }), routinePath({ name: "tide-tables" })]) {
+					(await tx.doc(Accepted)).files[path] = { sha: shaOf(text), text, at: 1_700_000_000_000 };
+					identify(kept.routines, path);
+				}
+				// the lead's own watch and a shared one, accepted, each under the id the store mints for it
+				const watched = "---\nobject: https://github.com/acme/tides/pull/7\n---\nTell me when it merges.\n";
+				const following = await tx.doc(Watches);
+				for (const path of [watchPath({ agent: LEAD, name: "tide-fix" }), watchPath({ name: "tide-fix" })]) {
+					(await tx.doc(Accepted)).files[path] = { sha: shaOf(watched), text: watched, at: 1_700_000_000_000 };
+					identifyWatch(following.watches, path);
+				}
+				// a server run by its command, whose environment's value was never kept: nothing of it runs when it opens
+				const connections = await tx.doc(Connected);
+				connections.versions = 1;
+				connections.servers.tides = {
+					service: "Tides",
+					auth: "none",
+					local: { command: "banda-fixture-tides", args: ["--port", "Vigo"], env: ["TIDES_KEY"] },
+					version: 1,
+					at: 1_700_000_000_000,
+				};
+				connections.public.tides = [];
 			}, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
+			routines = Object.fromEntries(
+				Object.entries((await store.snapshot(Routines, context))?.routines ?? {}).map(([id, { path }]) => [id, path]),
+			);
+			watches = Object.fromEntries(
+				Object.entries((await store.snapshot(Watches, context))?.watches ?? {}).map(([id, { path }]) => [id, path]),
+			);
+			connected = await store.snapshot(Connected, context);
 		} finally {
 			await store.close(context);
 		}
@@ -99,7 +143,7 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices };
+		const expected: Expected = { said, permissions, devices, routines, watches, connected };
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {

@@ -19,7 +19,7 @@ import { cn } from "@/lib/cn";
 import { LEAD } from "../../../src/core/agent-id.ts";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
-import { actOnRoutine } from "../areas/routines.ts";
+import { actOnRoutine, movedAway, movedFrom } from "../areas/routines.ts";
 import { actOnWatch } from "../areas/watches.ts";
 import { AvatarCandidateMessage } from "../avatar/CandidateMessage.tsx";
 import { AgentMessage } from "../chat/AgentMessage.tsx";
@@ -189,7 +189,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 					kind: "routine",
 					key: segment.key,
 					state,
-					id: name,
+					id: subject.routine.id,
 					name: subject.routine.name,
 					routine: subject.routine,
 				}}
@@ -284,6 +284,36 @@ function RoutineLine({
 		return (
 			<Done kind="declined" action={state === "declined" ? "didn't set up" : "stopped"} reference={{ where: title }} />
 		);
+	const all = shell.control?.routines ?? [];
+	// its file moved: the moved file's card asks it, and this removal is part of that answer
+	if (state === "pending" && routine !== undefined && movedAway(all, routine)) return null;
+	const was = routine === undefined ? undefined : movedFrom(all, routine);
+	if (
+		state === "pending" &&
+		routine !== undefined &&
+		was !== undefined &&
+		change?.kind === "added" &&
+		change.routine !== undefined &&
+		change.sha !== undefined
+	) {
+		const { routine: shown, sha } = change;
+		return (
+			<RoutineProposal
+				routine={{
+					agent: who.name,
+					...scope,
+					title,
+					kind: "moved",
+					was: routineTitle(was.name, was.accepted?.routine?.description),
+					when: shown.when,
+					next: [],
+					ask: shown.ask,
+				}}
+				onAllow={() => actOnRoutine(was.id, { action: "move", to: routine.id, sha }).then(showControl)}
+				onDecline={() => actOnRoutine(routine.id, { action: "decline" }).then(showControl)}
+			/>
+		);
+	}
 	if (state === "pending" && routine !== undefined && id !== undefined && change !== undefined) {
 		const shown = change.kind === "removed" ? routine.accepted?.routine : change.routine;
 		return (
@@ -300,18 +330,16 @@ function RoutineLine({
 						? {}
 						: { schedule: shown.schedule, ...(shown.zone === undefined ? {} : { zone: shown.zone }) }),
 				}}
-				// a refusal (a time that has passed by the time it arrives, a version changed since) says why, and the card
-				// keeps the owner's edit to correct
+				// a refusal (a time that has passed by the time it arrives, a version changed since, a routine gone since) is
+				// said on the card, which keeps its buttons and the owner's edit to correct
 				onAllow={(edit) =>
-					void attempt(change.kind === "removed" ? "stop it" : "set it up", () =>
-						actOnRoutine(id, {
-							action: "accept",
-							sha: change.kind === "removed" ? null : (change.sha ?? null),
-							...edit,
-						}).then(showControl),
-					)
+					actOnRoutine(id, {
+						action: "accept",
+						sha: change.kind === "removed" ? null : (change.sha ?? null),
+						...edit,
+					}).then(showControl)
 				}
-				onDecline={() => void attempt("decline it", () => actOnRoutine(id, { action: "decline" }).then(showControl))}
+				onDecline={() => actOnRoutine(id, { action: "decline" }).then(showControl)}
 			/>
 		);
 	}
@@ -649,6 +677,7 @@ export function FeedView({
 						state: "pending",
 						folder: "agents",
 						name: own.name,
+						path: `agents/${own.name}.md`,
 						subject: { agent: own },
 					}}
 				/>
@@ -966,8 +995,6 @@ function partOf(
 			);
 		case "browsed":
 			return <Browsed pages={segment.pages} />;
-		case "read":
-			return <Browsed verb="Read" pages={segment.pages} />;
 		case "refusal":
 			return (
 				<Line icon={CircleAlertIcon} tone="danger">

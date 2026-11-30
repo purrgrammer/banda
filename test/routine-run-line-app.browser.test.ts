@@ -13,7 +13,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { RoutineRunsPage } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, until, webServer } from "./helpers.ts";
+import { tempHome, until, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_RUN_LINE_SHOTS;
@@ -71,16 +71,15 @@ for (const width of [390, 1440])
 				return response.json() as Promise<T>;
 			};
 			try {
-				await skipShippedSkills(daemon.port, token);
-				await api("/routines", "POST", {
+				const { id } = await api<{ id: string }>("/routines", "POST", {
 					agent: "sancho",
 					description: "Morning brief",
 					when: "cron 0 8 * * 1-5",
 					ask: ASK,
 				});
-				await api("/routines/sancho/morning-brief/run", "POST", { key: "run-1" });
+				await api(`/routines/${id}/run`, "POST", { key: "run-1" });
 				const ran = await until(async () => {
-					const page = await api<RoutineRunsPage>("/routines/sancho/morning-brief/runs");
+					const page = await api<RoutineRunsPage>(`/routines/${id}/runs`);
 					return page.runs[0]?.state === "said" ? page.runs[0] : undefined;
 				}, 30_000);
 				const chat = ran.line?.chat as number;
@@ -128,7 +127,7 @@ for (const width of [390, 1440])
 						// the chat on screen stays live with a run open: a second run's line arrives without a reload
 						const lines = `[...document.querySelectorAll('button[data-run-toggle]')].filter((el) => el.closest('[data-routine-run]') === null).length`;
 						expect(await page.run(lines)).toBe(1);
-						await api("/routines/sancho/morning-brief/run", "POST", { key: "run-2" });
+						await api(`/routines/${id}/run`, "POST", { key: "run-2" });
 						await page.until(`${lines} === 2`, 30_000);
 
 						await toggle(page);

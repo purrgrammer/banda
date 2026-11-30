@@ -10,12 +10,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { expect, it } from "vitest";
-import { artifactId } from "../src/core/artifacts.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { ownerToken } from "../src/home.ts";
-import type { ChatRow, GroupView, Item } from "../src/server/api.ts";
+import type { ArtifactView, ChatRow, GroupView, Item } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, until, webServer } from "./helpers.ts";
+import { tempHome, until, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 type Said = { role: string; content: unknown };
@@ -79,13 +78,10 @@ it.skipIf(!hasChrome())(
 			return (await response.json()) as T;
 		};
 		try {
-			await skipShippedSkills(daemon.port, token);
 			const box = (path: string) => join(home, "workspace", path);
 			await mkdir(join(home, "workspace"), { recursive: true });
 			await writeFile(box("plan.md"), "# Lisbon\n\nFriday: the 09:10 train.\n");
 			await writeFile(box("old.md"), "# Old notes\n");
-			const plan = artifactId(box("plan.md"));
-			const old = artifactId(box("old.md"));
 			// the lead's main chat, which the app opens at #/a/sancho
 			const thread = "main";
 			let chat: number | undefined;
@@ -118,6 +114,10 @@ it.skipIf(!hasChrome())(
 
 			await say("publish plan.md Lisbon trip plan");
 			await say("publish old.md Old notes");
+			const library = await api<ArtifactView[]>("/artifacts");
+			const idOf = (path: string) => library.find((artifact) => artifact.path === box(path))?.id ?? "";
+			const plan = idOf("plan.md");
+			const old = idOf("old.md");
 			// linked in the words with a label of the model's own, and shown as a card by the same message
 			await speak({ text: `Here is [my scribbles](artifact:${plan}), and its card below.`, artifacts: [plan] });
 			expect(await lastResult()).toMatchObject({
@@ -245,7 +245,6 @@ it.skipIf(!hasChrome())(
 			return (await response.json()) as T;
 		};
 		try {
-			await skipShippedSkills(daemon.port, token);
 			await mkdir(join(home, "workspace"), { recursive: true });
 			await writeFile(join(home, "workspace", "same.md"), "# Same run\n");
 			const { chat } = await api<{ chat: number }>("/messages", {
@@ -338,7 +337,6 @@ it.skipIf(!hasChrome())(
 			return (await response.json()) as T;
 		};
 		try {
-			await skipShippedSkills(daemon.port, token);
 			await until(async () => existsSync(join(home, "workspace", "agents", "sancho.md")));
 			for (const [id, name] of [
 				["researcher", "Researcher"],

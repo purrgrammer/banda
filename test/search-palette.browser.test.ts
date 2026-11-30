@@ -8,7 +8,8 @@ import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
  * Search (Cmd/Ctrl+K) and the "+" sheet in a real browser: the arrows move the active row and Enter opens it, the
  * local sections (agents, skills, pages) match at once, a chat hit opens its chat at the message, the previous hits
  * stay while a new search runs, the phone shows a Cancel, Esc returns focus to what opened it, axe finds nothing
- * serious in the open dialog, and a half-written agent survives Esc but not Cancel.
+ * serious in the open dialog, a half-written agent survives Esc but not Cancel, and a new agent opens under the id the
+ * daemon gave it.
  */
 const fixturePath = fileURLToPath(new URL("../web/search-palette-fixture.tsx", import.meta.url));
 
@@ -34,6 +35,8 @@ function json(res: ServerResponse, body: unknown) {
 let holding = false;
 const held: { res: ServerResponse; q: string }[] = [];
 const answer = (q: string) => (/lisbon|mara/i.test(q) ? [HIT] : []);
+/** Each new agent the sheet sent, as the daemon got it: it answers with an id of its own making. */
+const created: { text: string }[] = [];
 const release = () => {
 	for (const one of held.splice(0)) json(one.res, answer(one.q));
 };
@@ -112,6 +115,17 @@ beforeAll(async () => {
 						if (path === "/api/events") {
 							res.setHeader("content-type", "text/event-stream");
 							res.write(": fixture\n\n");
+							return;
+						}
+						if (path === "/api/agents" && req.method === "POST") {
+							let body = "";
+							req.on("data", (chunk) => {
+								body += chunk;
+							});
+							req.on("end", () => {
+								created.push(JSON.parse(body));
+								json(res, { id: "teresa-2", agents: [] });
+							});
 							return;
 						}
 						if (path === "/api/search") {
@@ -382,3 +396,35 @@ it.skipIf(!hasChrome())("the + sheet keeps a draft through Esc, arrows switch th
 		expect(page.errors()).toEqual([]);
 	});
 });
+
+it.skipIf(!hasChrome())(
+	"the + sheet sends the agent's file and opens the agent under the id the daemon gave it",
+	async () => {
+		await withPage(base, { width: 390, height: 844 }, async (page) => {
+			await page.until(button("Open new"));
+			const name = `document.querySelector('input[placeholder="Name your agent"]')`;
+			const setName = (value: string) =>
+				page.run(`(() => {
+				const el = ${name};
+				Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)});
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			})()`);
+			await page.run(`${button("Open new")}.click()`);
+			await page.until(name);
+			// one called so already is not made again: the owner reads names, never ids
+			await setName("mara");
+			await page.until(`document.body.textContent.includes('There is already an agent called mara')`);
+			expect(await page.run<boolean>(`${button("Add to the band")}.disabled`)).toBe(true);
+			await setName("Teresa");
+			await page.until(`!${button("Add to the band")}.disabled`);
+			await page.run(`${button("Add to the band")}.click()`);
+			await page.until(`document.querySelector('[data-went]').textContent !== ''`);
+			expect(await page.run<string>(`document.querySelector('[data-went]').textContent`)).toBe(
+				JSON.stringify({ name: "agent", id: "teresa-2" }),
+			);
+			expect(created).toHaveLength(1);
+			expect(created[0]?.text).toMatch(/^---\nname: "Teresa"\n/);
+			expect(page.errors()).toEqual([]);
+		});
+	},
+);

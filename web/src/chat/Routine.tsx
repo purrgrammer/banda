@@ -3,13 +3,14 @@
  * one verb and a quiet no), since a routine runs on its own once allowed. Who asks and whom it runs as are each said:
  * a routine runs as the agent whose folder holds it (or, shared, the one it belongs to), whoever wrote it, and another
  * routine of its name that wakes the same agent is said too, since both run. A change shows what it becomes; a removal
- * asks to stop it. When it runs and what it asks are the agent's words for the owner: they may edit them before
+ * asks to stop it; a routine's file renamed or moved asks to keep it as the routine it was. When it runs and what it asks are the agent's words for the owner: they may edit them before
  * setting it up, and what runs is their version.
  */
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { parseSchedule, whenWords } from "../../../src/core/schedule.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { Facts } from "./Approval.tsx";
 import { Tile } from "./Cards.tsx";
 import { EditableText } from "./EditableText.tsx";
@@ -28,7 +29,10 @@ export type RoutineProposalView = {
 	readonly twin?: "own" | "shared" | undefined;
 	/** Its name, as words. */
 	readonly title: string;
-	readonly kind: "new" | "changed" | "removed";
+	/** `moved`: its file is another routine's, renamed or moved, which allowing it keeps, history and all. */
+	readonly kind: "new" | "changed" | "removed" | "moved";
+	/** For a move: the routine it was, by its words. */
+	readonly was?: string | undefined;
 	/** When it runs, in words, and its next runs. */
 	readonly when: string;
 	readonly next: readonly string[];
@@ -52,10 +56,15 @@ type Props = {
 	routine: RoutineProposalView;
 	/** Answered: the result in words ("Set up · 9:12") in place of the buttons. */
 	settled?: string | undefined;
-	/** Allow it, with the owner's edit when they made one. */
-	onAllow?: (edit?: RoutineEdit) => void;
-	onDecline?: () => void;
+	/** Allow it, with the owner's edit when they made one; a promise that rejects is the daemon's refusal, said on the card. */
+	onAllow?: (edit?: RoutineEdit) => unknown;
+	onDecline?: () => unknown;
+	/** Why the last answer did not happen, in words, when known from outside (the specimen's). */
+	problem?: string | undefined;
 };
+
+/** What an answer that did not happen says on the card: what did not happen, and the daemon's words for why. */
+export const problemWords = (what: string, error: unknown): string => `Couldn't ${what}. ${failureWords(error)}`;
 
 /**
  * The owner's edit is of the words they were shown: when the agent writes the routine again while the card is open, the
@@ -65,17 +74,41 @@ export function RoutineProposal(props: Props) {
 	return <Proposed key={`${props.routine.schedule ?? ""}\n${props.routine.ask}`} {...props} />;
 }
 
-function Proposed({ routine, onAllow, onDecline, settled }: Props) {
+function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 	const { kind } = routine;
 	const runsAs = routine.runsAs ?? routine.agent;
 	const elsewhere = runsAs !== routine.agent;
-	const what =
-		(kind === "new" ? "set up a routine" : kind === "changed" ? "change a routine" : "stop a routine") +
-		(elsewhere ? ` for ${runsAs}` : "");
+	const verbs = {
+		new: ["set up a routine", "set it up", "Set it up"],
+		changed: ["change a routine", "change it", "Change it"],
+		removed: ["stop a routine", "stop it", "Stop it"],
+		moved: ["move a routine", "move it", "Move it"],
+	} as const;
+	const [asks, did, verb] = verbs[kind];
+	const what = asks + (elsewhere ? ` for ${runsAs}` : "");
 	const scope = routine.shared === true ? `Shared routine · runs as ${runsAs}` : `${runsAs}'s own routine`;
 	const [when, setWhen] = useState(routine.schedule ?? "");
 	const [ask, setAsk] = useState(routine.ask);
-	const editable = settled === undefined && onAllow !== undefined && kind !== "removed";
+	// an answer under way, and why the last one did not happen: the card stays as it was, its buttons with it, so the
+	// owner reads what the daemon said and answers again, or looks again
+	const [busy, setBusy] = useState(false);
+	const [failed, setFailed] = useState<string | undefined>(undefined);
+	const answer = (did: string, run: (() => unknown) | undefined) => {
+		setFailed(undefined);
+		const result = run?.();
+		if (!(result instanceof Promise)) return;
+		setBusy(true);
+		result.then(
+			() => setBusy(false),
+			(error: unknown) => {
+				setBusy(false);
+				setFailed(problemWords(did, error));
+			},
+		);
+	};
+	const shown = problem ?? failed;
+	// a move allows the agent's file as it is: an edit of it is a change to allow once it moved
+	const editable = settled === undefined && onAllow !== undefined && kind !== "removed" && kind !== "moved";
 	const parsed = when === routine.schedule ? undefined : parseSchedule(when, routine.zone);
 	const whenEdited = routine.schedule !== undefined && when !== routine.schedule;
 	const hint = scheduleHint();
@@ -96,6 +129,11 @@ function Proposed({ routine, onAllow, onDecline, settled }: Props) {
 					{scope}
 				</span>
 			</span>
+			{kind !== "moved" || routine.was === undefined ? null : (
+				<p className="text-meta text-ink" data-routine-moved>
+					It is {routine.was}, moved: allowed, it keeps its runs and its history.
+				</p>
+			)}
 			{routine.twin === undefined || kind === "removed" ? null : (
 				<p className="text-meta text-ink" role="note" data-routine-twin>
 					{routine.twin === "shared"
@@ -137,6 +175,11 @@ function Proposed({ routine, onAllow, onDecline, settled }: Props) {
 						? `It wakes ${runsAs} on its own, with ${runsAs}'s instructions and access; what it finds lands in ${runsAs}'s chat, not here.`
 						: `It wakes ${runsAs} on its own; what it finds lands here, and it stays quiet when nothing does.`}
 			</p>
+			{shown === undefined || settled !== undefined ? null : (
+				<p role="alert" className="text-meta text-danger" data-routine-problem>
+					{shown}
+				</p>
+			)}
 			{settled !== undefined ? (
 				<span className="flex min-h-9 items-center gap-1.5 text-ui text-ink-2">
 					<CheckIcon className="size-4 text-alive" />
@@ -146,12 +189,16 @@ function Proposed({ routine, onAllow, onDecline, settled }: Props) {
 				<span className="flex items-center gap-2">
 					<Button
 						variant={kind === "removed" ? "destructive" : "default"}
-						disabled={badWhen !== undefined || badAsk !== undefined}
-						onClick={() => onAllow?.(Object.keys(edit).length === 0 ? undefined : edit)}
+						disabled={busy || badWhen !== undefined || badAsk !== undefined}
+						onClick={() => answer(did, () => onAllow?.(Object.keys(edit).length === 0 ? undefined : edit))}
 					>
-						{kind === "removed" ? "Stop it" : kind === "changed" ? "Change it" : "Set it up"}
+						{verb}
 					</Button>
-					<Button variant="ghost" onClick={onDecline}>
+					<Button
+						variant="ghost"
+						disabled={busy}
+						onClick={() => answer(kind === "removed" ? "keep it" : "decline it", onDecline)}
+					>
 						{kind === "removed" ? "Keep it" : "Don't"}
 					</Button>
 				</span>

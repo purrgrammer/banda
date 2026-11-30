@@ -9,10 +9,7 @@ import type { ConnectionView } from "../../../src/server/api.ts";
 import { MARA, SANCHO } from "../specimen/fixtures.ts";
 import { ConnectionDetailsView, filterTools, signOutWords } from "./ConnectionDetails.tsx";
 
-const AGENTS = [
-	{ id: "mara", ...MARA },
-	{ id: "sancho", ...SANCHO },
-];
+const AGENTS = [MARA, SANCHO];
 const account = (label: string, agents: readonly string[]) => ({ account: label, id: label, label, at: 0, agents });
 const VIEW: ConnectionView = {
 	name: "github",

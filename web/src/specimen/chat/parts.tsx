@@ -230,7 +230,7 @@ export function Parts() {
 						</Bubble>
 						{/* a mention never breaks across lines; a name too long for the bubble ends in an ellipsis */}
 						<Bubble copy="Loop in @Ana María de la Vega Ortega Fernández Hidalgo too.">
-							Loop in <Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
+							Loop in <Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
 						</Bubble>
 					</Run>
 					<Run who={MARA} time="10:21">
@@ -242,7 +242,8 @@ export function Parts() {
 							{/* a mention near the end of a line moves to the next one whole, face and name together */}
 							<p>
 								Friday is clear for now, but before I book anything I want <Mention who={ATLAS} /> and{" "}
-								<Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the train back.
+								<Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the
+								train back.
 							</p>
 						</Bubble>
 					</Run>
@@ -387,20 +388,6 @@ export function Parts() {
 								"https://en.wikipedia.org/wiki/Braga",
 								"https://en.wikipedia.org/wiki/Porto",
 								"https://en.wikipedia.org/wiki/Coimbra",
-							]}
-						/>
-					</Group>
-					<Group label="Reading the web: the pages a stretch of reads read, the same quiet line">
-						<Browsed verb="Read" pages={["https://docs.python.org/3/library/asyncio.html"]} />
-						<Browsed
-							verb="Read"
-							pages={["https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-overflow"]}
-						/>
-						<Browsed
-							verb="Read"
-							pages={[
-								"https://www.visitportugal.com/en/content/lisbon-card",
-								"https://en.wikipedia.org/wiki/Lisbon_Metro",
 							]}
 						/>
 					</Group>
@@ -762,6 +749,20 @@ export function Parts() {
 					<RoutineProposal
 						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
 					/>
+					{/* its file renamed by hand: allowed as a move, it is the routine it was, its runs and history kept */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Weekday brief",
+							kind: "moved",
+							was: "Morning brief",
+							when: "Weekdays at 08:00",
+							next: [],
+							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
+						}}
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
 					{/* written in one agent's chat into another's folder: it runs as that other agent, and says so */}
 					<RoutineProposal
 						routine={{
@@ -787,6 +788,27 @@ export function Parts() {
 							next: ["Tomorrow 09:30"],
 							ask: "Draft the weekly summary.",
 						}}
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
+					{/* the daemon refused the answer: the card says why and keeps its buttons; stale and gone read apart */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Morning brief",
+							kind: "new",
+							when: "Weekdays at 08:00",
+							next: ["Thu 08:00", "Fri 08:00", "Mon 08:00"],
+							ask: "Tell me what is on my plate today.",
+							schedule: "cron 0 8 * * 1-5",
+						}}
+						problem="Couldn't set it up. Agents/atlas/routines/morning-brief.md changed since you saw it: look again"
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
+					<RoutineProposal
+						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
+						problem="Couldn't stop it. There is no routine sancho/portugal-fun-fact: it is gone from the box and the store"
 						onAllow={() => {}}
 						onDecline={() => {}}
 					/>
