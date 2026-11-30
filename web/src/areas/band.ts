@@ -2,10 +2,11 @@
  * The band's own file in the app: what is pinned to the top of the band, read when the band first shows and kept live
  * by the `band` shell event; and the owner's pin and unpin and the tiles' alignment, shown at once and answered with
  * the band as it is after.
- * A pin names an agent by its id or a group as `group:<room>`; the band's rows are `a:<id>` and `g:<room>`.
+ * A pin is an agent (`{ agent }`) or a group (`{ room }`); the band's rows are `a:<id>` and `g:<room>`.
  */
 import { useMemo, useSyncExternalStore } from "react";
-import { api, type BandView } from "../lib/api.ts";
+import type { BandRow } from "../app/band.ts";
+import { api, type BandView, type Pin } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
@@ -30,9 +31,10 @@ function subscribe(listener: () => void) {
 	return () => listeners.delete(listener);
 }
 
-/** The band's row for a pin, and the pin for a row: `mara` is `a:mara`, `group:3` is `g:3`. */
-export const rowOfPin = (pin: string): string => (pin.startsWith("group:") ? `g:${pin.slice(6)}` : `a:${pin}`);
-export const pinOfRow = (row: string): string => (row.startsWith("g:") ? `group:${row.slice(2)}` : row.slice(2));
+/** The band's row for a pin, as `bandRows` keys it. */
+const rowOf = (pin: Pin): string => ("agent" in pin ? `a:${pin.agent}` : `g:${pin.room}`);
+const same = (a: Pin, b: Pin): boolean =>
+	"agent" in a ? "agent" in b && a.agent === b.agent : "room" in b && a.room === b.room;
 
 /** Until the band is read, nothing is pinned: what a home with no band file pins is the daemon's to say. */
 const FIRST: BandView = { pinned: [], centred: false };
@@ -43,7 +45,7 @@ const FIRST: BandView = { pinned: [], centred: false };
  */
 export function useBand(): { readonly pinned: readonly string[]; readonly centred: boolean } {
 	const view = useSyncExternalStore(subscribe, () => band) ?? FIRST;
-	const pinned = useMemo(() => view.pinned.map(rowOfPin), [view.pinned]);
+	const pinned = useMemo(() => view.pinned.map(rowOf), [view.pinned]);
 	return { pinned, centred: view.centred };
 }
 
@@ -61,11 +63,11 @@ function send(next: BandView, what: string, path: string, body: object): void {
 	});
 }
 
-/** Pin a row (to the end of the row of tiles) or unpin it. */
-export function pinRow(row: string, on: boolean): void {
+/** Pin the agent or group a row opens (to the end of the row of tiles), or unpin it. */
+export function pinChat(to: BandRow["to"], on: boolean): void {
 	const now = band ?? FIRST;
-	const pin = pinOfRow(row);
-	const pinned = [...now.pinned.filter((each) => each !== pin), ...(on ? [pin] : [])];
+	const pin: Pin = to.name === "agent" ? { agent: to.id } : { room: to.room };
+	const pinned = [...now.pinned.filter((each) => !same(each, pin)), ...(on ? [pin] : [])];
 	send({ ...now, pinned }, on ? "pin it" : "unpin it", "/band/pin", { pin, on });
 }
 

@@ -49,9 +49,12 @@ import type { RoutineRun, RoutineState } from "./api/routines.ts";
  * answers it in `GET /api/status`; a request without it is a v0.1.0 app's, API 0. It moves when a request comes to mean
  * something else for a client that speaks the number before: the daemon then keeps the old meaning for requests below
  * the new number, or refuses them in words that say what to do. Anything additive (a route, a field, an event) never
- * moves it. 1: a routine's and a watch's actions name it by id. 2: an agent's main chat is the daemon's to name, so
- * `POST /api/messages` with `agent` alone starts or continues it; below 2 that names no chat, and the thread the app
- * wrote (`main`, `agent:<id>`) still names it.
+ * moves it. What each number moved:
+ * - 1: a routine's and a watch's actions name it by the id the store minted, in the path (`RoutineView.id`, `WatchView`).
+ * - 2: an agent's main chat is the daemon's to name, so `POST /api/messages` with `agent` alone starts or continues it
+ *   (below 2 that names no chat, and the thread the app wrote, `main` or `agent:<id>`, still names it); and a band pin
+ *   is typed, `{ agent }` or `{ room }` (`Pin`), in `GET /api/band`, `POST /api/band`, the shell's `band` event and
+ *   `POST /api/band/pin`'s body and answer (below 2 each is the string it was, `BandViewBelow2`).
  */
 export const API = 2;
 

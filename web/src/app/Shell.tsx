@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { FactView } from "../../../src/server/api.ts";
-import { centreBand, pinRow, useBand } from "../areas/band.ts";
+import { centreBand, pinChat, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
 import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
@@ -369,7 +369,10 @@ function Main() {
 			rows={rows}
 			pinned={pinned}
 			centred={centred}
-			onPin={pinRow}
+			onPin={(id, on) => {
+				const to = rows.find((row) => row.id === id)?.to;
+				if (to !== undefined) pinChat(to, on);
+			}}
 			phone={phone}
 			selected={selected}
 			loading={!shell.loaded}

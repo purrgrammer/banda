@@ -104,8 +104,8 @@ export type Routes = {
 	) => Promise<{ readonly attachment: Attachment; readonly bytes: Buffer } | undefined>;
 	/** The `n`th image of a transcript item, or undefined when there is none. */
 	readonly image: (chat: number, item: number, n: number) => Promise<{ data: Buffer; mimeType: string } | undefined>;
-	/** The chat list, now and whenever they change, until `signal` aborts. */
-	readonly shell: (write: (event: ShellEvent) => void, signal: AbortSignal) => Promise<void>;
+	/** The chat list, now and whenever they change, until `signal` aborts, as a client speaking `api` reads it. */
+	readonly shell: (write: (event: ShellEvent) => void, signal: AbortSignal, api: number) => Promise<void>;
 	/** Stop the chat's run and its queued inputs; false when there is no such chat. */
 	readonly stop: (chat: number) => Promise<boolean>;
 	readonly retry: (task: number) => Promise<boolean>;
@@ -925,7 +925,7 @@ export function handler(
 									if (!found) write({ type: "live", chat, event: { type: "gone" } });
 								})
 						: Promise.resolve();
-				await Promise.all([routes.shell(write, gone.signal), live]);
+				await Promise.all([routes.shell(write, gone.signal, api), live]);
 				return true;
 			});
 		}

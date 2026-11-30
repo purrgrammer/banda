@@ -885,10 +885,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							);
 						return true;
 					},
-					shell: (write, signal) =>
+					shell: (write, signal, api) =>
 						shell(
 							open,
 							{
+								api,
 								agents: listAgents,
 								memory: () => memory(desk, Date.now()),
 								control: () => control(open, workspace, Date.now()),

@@ -1100,7 +1100,9 @@ Data the workspace holds is typed: `.json` with a schema the daemon checks on ev
 free-form text is the point (instructions, personality, memory). `band.json` at the root is the band's own file: the
 agents (by id) and groups (`group:<room>`) pinned to the top of the band, in the owner's order. It only orders what the
 app shows, so it is an "after" file: in effect at once, whoever wrote it. With no file Sancho is pinned; the app writes
-it when the owner pins or unpins, and never writes over one that does not fit its schema.
+it when the owner pins or unpins, and never writes over one that does not fit its schema. The strings are the file's
+own form: the API names a pin typed, an agent by its id or a group by its room, and reads the file's strings at its
+edge alone.
 
 A skill is one shared prompt file, not an agent's private copy. Agents may load one by name; an owner's unquoted
 `/name` invokes a known skill. The accepted instructions are loaded before that message's first model request, as
