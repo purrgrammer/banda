@@ -181,6 +181,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "composer", title: "Composer", group: "chat", status: "app", sources: [COMPOSER] },
 	{ id: "object-in-chat", title: "An object in the chat", group: "chat", status: "app", sources: [OBJECT, FEED] },
 	{ id: "done", title: "Done, folded", group: "chat", status: "app", sources: ["web/src/chat/Done.tsx", APPROVAL] },
+	{
+		id: "long-text",
+		title: "Long text, folded",
+		group: "chat",
+		status: "app",
+		sources: ["web/src/chat/ReadMore.tsx", OBJECT, HARNESS],
+	},
 	// Screens
 	{ id: "app", title: "The app", group: "screens", status: "app", sources: [BAND, HEADER, FEED, COMPOSER] },
 	{ id: "pinned", title: "Pinned", group: "screens", status: "app", sources: [BAND, ROW] },

@@ -177,6 +177,12 @@ one that gives them one more thing to manage stays out.
   paged, the image zoomed, text and code readable, a sheet as a table, with Download and Open in the device's apps.
   Previews are drawn by the daemon from the bytes, never by code the box wrote; a file the daemon cannot preview
   shows its card.
+- **Long text folds, never cuts.** A preview of someone else's words (an email's body, a Slack message or quote, an
+  event's or a file's description, a harness's words) stands at a bounded height, counted in lines of its type and
+  fading out at its foot, with "Read more" to open the rest in place and "Show less" to fold it again. Whether it folds
+  is measured at the width it is read at, and a text that runs past the fold by a line or so shows whole, so a button
+  never reveals less than it costs; a link the fold hides opens it when the keyboard reaches it. A message in the chat, the text
+  of an approval and a change to accept are never folded: what is said or approved is shown whole.
 - **The composer** is ai-elements' `prompt-input`: text, attachments (previewed as above), send. It stays the
   same while the agent works: what is sent shows in the chat at once, as any message, until the run takes it (see
   Queue), so writing never waits on the agent or stops it. Send is offered only once there is something to send, words
@@ -578,7 +584,7 @@ naming one that is not there answers with those that are.
   folded to a line each until opened, and a folded ask cannot be approved; there is no approve-all. What is open is
   the owner's choice by id plus always the oldest, so an ask resolving elsewhere moves no other card; a card's
   buttons rest a moment after it appears or moves, so a click aimed at one never lands on another. A long command or
-  diff sits in a bounded window with "Show all": folded, never cut. A request too large to show in full is refused, never shortened for approval;
+  diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
 - **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
