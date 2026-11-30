@@ -33,7 +33,7 @@ import {
 import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
 import { Confirm } from "./Confirm.tsx";
-import { McpAgents } from "./McpConnection.tsx";
+import { LocalCommandNote, McpAgents } from "./McpConnection.tsx";
 import type { Who } from "./Row.tsx";
 
 /** A tool the list can set. */
@@ -437,6 +437,9 @@ export function ConnectionDetailsView({
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-connection-details={view.name} data-mode={mode}>
 			{about === undefined || about === "" ? null : <p className="text-ui text-ink-2">{about}</p>}
+			{view.accepted?.connection?.local === undefined ? null : (
+				<LocalCommandNote local={view.accepted.connection.local} />
+			)}
 			{/* a change in details is told at the control, or by a toast from the page; the review's Save is beside this */}
 			{error && review ? (
 				<p role="alert" className="break-words text-ui text-danger">

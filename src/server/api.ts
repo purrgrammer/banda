@@ -856,12 +856,22 @@ export type ControlView = {
 
 /**
  * A connection as the owner reads it (DESIGN.md "Connections"): the service in their words, where it is (a host, or
- * the companion's own computer for a server it built), how banda signs in, what it says only reads, what is on the
- * floor, and why the companion wants it; for a server in its computer, the command it runs.
+ * this computer for a server run by its command), how banda signs in, what it says only reads and what is on the
+ * floor. A remote server has its `url`; one run on this computer has `local`, never the values of its environment.
  */
 export type ConnectionSummary = {
 	readonly service: string;
-	readonly url: string;
+	readonly url?: string;
+	/**
+	 * A server the daemon runs on this computer: its command line, the same as its words (`argv`, the command first),
+	 * the names of the variables it is given, and the values of those the owner said are not secret.
+	 */
+	readonly local?: {
+		readonly command: string;
+		readonly argv: readonly string[];
+		readonly env: readonly string[];
+		readonly shown?: { readonly [name: string]: string };
+	};
 	readonly where: string;
 	readonly auth: "none" | "key" | "oauth";
 	readonly reads: readonly string[];

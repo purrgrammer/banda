@@ -15,12 +15,13 @@ import type { ChatAgent } from "../../lib/navigation.ts";
 import { MARA, SANCHO } from "../fixtures.ts";
 import { Section } from "../stage.tsx";
 
-type Scenario = "oauth" | "key" | "anonymous" | "expired";
+type Scenario = "oauth" | "key" | "anonymous" | "expired" | "command";
 const SCENARIOS: readonly (readonly [Scenario, string])[] = [
 	["oauth", "Ernesto · OAuth"],
 	["key", "Bearer credential"],
 	["anonymous", "No sign-in"],
 	["expired", "Expired sign-in"],
+	["command", "Command · this computer"],
 ];
 const PHASES: readonly (readonly [McpPhase, string])[] = [
 	["setup", "Server"],
@@ -82,7 +83,8 @@ function connection(
 	connected: boolean,
 	agents: readonly string[],
 ): ConnectionView {
-	const auth = scenario === "key" ? "key" : scenario === "anonymous" ? "none" : "oauth";
+	const local = scenario === "command";
+	const auth = scenario === "key" ? "key" : scenario === "anonymous" || local ? "none" : "oauth";
 	return {
 		name: "ernesto",
 		groups: ["Tools"],
@@ -91,8 +93,17 @@ function connection(
 			version: "specimen",
 			connection: {
 				service: "Ernesto",
-				url: "https://ernesto.example/mcp",
-				where: "ernesto.example",
+				...(local
+					? {
+							local: {
+								command: "npx -y @ernesto/mcp --workspace '/Users/ana/My Notes'",
+								argv: ["npx", "-y", "@ernesto/mcp", "--workspace", "/Users/ana/My Notes"],
+								env: ["ERNESTO_REGION", "ERNESTO_TOKEN"],
+								shown: { ERNESTO_REGION: "eu-west" },
+							},
+							where: "this computer",
+						}
+					: { url: "https://ernesto.example/mcp", where: "ernesto.example" }),
 				auth,
 				reads: [],
 				floors: {},
@@ -147,7 +158,7 @@ function McpExample({
 	const back =
 		previous === "review" && view?.state === "connected"
 			? previous
-			: previous === "auth" && scenario !== "anonymous"
+			: previous === "auth" && scenario !== "anonymous" && scenario !== "command"
 				? previous
 				: undefined;
 	const go = (next: McpPhase) => {
@@ -172,6 +183,8 @@ function McpExample({
 		},
 		addServer: (config) => {
 			let address: URL | undefined;
+			// a command runs on this computer: the daemon checks it, and the specimen takes it as answered
+			if (!("url" in config)) return go("review");
 			try {
 				address = new URL(config.url);
 			} catch {}
@@ -184,7 +197,7 @@ function McpExample({
 				!(address.protocol === "https:" || local)
 			)
 				return setError(URL_WORDS);
-			go(scenario === "anonymous" ? "review" : "auth");
+			go(scenario === "anonymous" || scenario === "command" ? "review" : "auth");
 		},
 		setCredential,
 		connectWithKey: () => {
@@ -236,6 +249,7 @@ function McpExample({
 					selected,
 					chosen,
 					back,
+					...(scenario === "command" ? { kind: "command" as const } : {}),
 				}}
 				actions={actions}
 			/>

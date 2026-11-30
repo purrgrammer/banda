@@ -402,9 +402,25 @@ for (const width of [320, 390, 1440]) {
 		`mention chips and inline code keep readable ink in both themes at ${width}px`,
 		async () => {
 			await withLayoutPage(width, async (page) => {
-				await page.until(`document.querySelector('[data-mentions] a[href="#/a/mara"]')`);
+				// every element the colours are read from, in each message with mentions: a message renders its inline code
+				// and links after its mention, so waiting for the mention alone reads elements that are not there yet
+				const missing = `(() => {
+					const roots = [...document.querySelectorAll('[data-mentions="owner"], [data-mentions="agent"]')];
+					const gone = ['owner', 'agent'].filter(kind => !roots.some(root => root.dataset.mentions === kind)).map(kind => 'a message with mentions from the ' + kind);
+					for (const [i, root] of roots.entries())
+						for (const [what, selector] of [['the mention of Mara', 'a[href="#/a/mara"]'], ['inline code', '[data-streamdown="inline-code"], :not(pre) > code'], ['the example.com link', 'a[href^="https://example.com"]'], ['the bubble', '[data-message-bubble]']])
+							if (!root.querySelector(selector)) gone.push(what + ' in message ' + (i + 1) + ' (' + root.dataset.mentions + ')');
+					return gone;
+				})()`;
+				try {
+					await page.until(`${missing}.length === 0`);
+				} catch {
+					throw new Error(`not on the page: ${(await page.run<string[]>(missing)).join("; ")}`);
+				}
 				for (const theme of ["light", "dark"]) {
 					await page.run(`document.documentElement.className=${JSON.stringify(theme)}`);
+					const gone = await page.run<string[]>(missing);
+					if (gone.length > 0) throw new Error(`not on the page in ${theme}: ${gone.join("; ")}`);
 					const colors = await page.run<{ contrast: number; code: number; plainInherits: boolean }[]>(`(() => {
 						const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
 						const ctx = canvas.getContext('2d');

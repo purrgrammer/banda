@@ -34,6 +34,13 @@ export const MIGRATIONS: readonly Migration[] = [
 	},
 	{ what: "each routine's record says where its file is", run: (home) => routinePaths(home) },
 	{ what: "each watch's record says where its file is", run: (home) => watchPaths(home) },
+	{
+		// nothing to convert: until now every server the owner added was a record of its address. A server may now be a
+		// command run on this computer (Connected version 3, a version 2 doc read as it is); the format moves so that a
+		// build from before it refuses the home at its start instead of reading such a record as an address it lacks.
+		what: "a server run by its command, beside those reached at an address",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */
