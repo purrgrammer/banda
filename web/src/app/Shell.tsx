@@ -800,6 +800,10 @@ function Main() {
 						usage={
 							<SettingsUsage
 								modelName={(id) => tiers?.catalog.find((model) => model.id === id)?.name}
+								connectionName={(name) =>
+									shell.capabilities?.connections.find((each) => each.name === name)?.accepted?.connection?.service ??
+									shell.capabilities?.shipped?.find((each) => each.name === name)?.connection.service
+								}
 								agent={(id) => {
 									const one = [...agents, ...archived].find((agent) => agent.id === id);
 									return { name: one?.name ?? id, ...(one === undefined ? {} : { face: one.face }) };

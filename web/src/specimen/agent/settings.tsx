@@ -75,7 +75,31 @@ const usage = (
 			byProvider: [{ ...example, id: "anthropic" }],
 			byModel: [{ ...example, id: "anthropic/claude-sonnet-5-5" }],
 			system: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, estimatedUsd: 0, cacheReadRate: null },
+			connections: [
+				{
+					connection: "x",
+					account: "studio",
+					tool: "search_posts",
+					chat: 4,
+					approved: 0,
+					card: 0,
+					watch: 96,
+					total: 100,
+				},
+				{
+					connection: "github",
+					account: "ana",
+					tool: "get_issue",
+					chat: 6,
+					approved: 0,
+					card: 9,
+					watch: 24,
+					total: 39,
+				},
+				{ connection: "x", account: "studio", tool: "create_post", chat: 0, approved: 3, card: 0, watch: 0, total: 3 },
+			],
 		}}
+		connectionName={(name) => ({ x: "X", github: "GitHub" })[name]}
 	/>
 );
 
@@ -128,6 +152,9 @@ export function SettingsSections() {
 						</SettingsPage>
 					</div>
 				))}
+			</Section>
+			<Section id="settings-usage" note="Usage in full: model spend, and the calls made to each connection's server.">
+				<div className="max-w-2xl">{usage}</div>
 			</Section>
 			<Section
 				id="settings-providers"
