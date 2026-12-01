@@ -1,7 +1,7 @@
 /**
  * The calls banda made to each connection's server, by account, tool and what asked for them: some services bill an
  * app's owner per call. One bookkeeping doc. A call is counted before it is sent, so a process killed between the two
- * leaves one more than went out, never one fewer.
+ * leaves one more than went out; only a count the store failed to write (logged) leaves one fewer.
  */
 
 import type { Context } from "@earendil-works/chord";
