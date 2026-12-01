@@ -1,7 +1,8 @@
 /**
- * The calls banda made to each connection's server, by account, tool and what asked for them: some services bill an
- * app's owner per call. One bookkeeping doc. A call is counted before it is sent, so a process killed between the two
- * leaves one more than went out; only a count the store failed to write (logged) leaves one fewer.
+ * The tool calls banda made on each connection's server, by account, tool and what asked for them: some services bill
+ * an app's owner per call. A tool that makes several requests is one call; listing a server's tools is none. One
+ * bookkeeping doc. A call is counted before it is sent, so a process killed between the two leaves one more than went
+ * out; only a count the store failed to write (logged) leaves one fewer.
  */
 
 import type { Context } from "@earendil-works/chord";
@@ -9,15 +10,21 @@ import type { DocumentReader, Harness } from "@earendil-works/pi-durable";
 import { defineDoc } from "@earendil-works/pi-durable";
 import { context } from "./store.ts";
 
-/** What asked for a call: an agent's read in a chat, a write the owner approved, an object's card, a watch's look. */
-export type CallSource = "chat" | "approved" | "card" | "watch";
+/**
+ * What asked for a call: an agent's read in a chat, a write the owner approved, an object's card, a watch's look, a
+ * sign-in's read of whom it is for.
+ */
+export type CallSource = "chat" | "approved" | "card" | "watch" | "sign-in";
 
-export const CALL_SOURCES = ["chat", "approved", "card", "watch"] as const satisfies readonly CallSource[];
+export const CALL_SOURCES = ["chat", "approved", "card", "watch", "sign-in"] as const satisfies readonly CallSource[];
 
 export type CallCounts = { [S in CallSource]?: number };
 
 export type ConnectionCallsValue = {
-	/** By connection, then account (`""` for a connection that signs in to none), then tool. */
+	/**
+	 * By connection, then account, then tool. The account is `""` for a connection that signs in to none, and for a
+	 * sign-in's read of whom it is for, counted before the answer says which account it is.
+	 */
 	connections: { [connection: string]: { [account: string]: { [tool: string]: CallCounts } } };
 };
 
@@ -72,7 +79,7 @@ export async function readConnectionCalls(
 	for (const [connection, accounts] of Object.entries(doc?.connections ?? {}))
 		for (const [account, tools] of Object.entries(accounts))
 			for (const [tool, counts] of Object.entries(tools)) {
-				const row = { connection, account, tool, chat: 0, approved: 0, card: 0, watch: 0, total: 0 };
+				const row = { connection, account, tool, chat: 0, approved: 0, card: 0, watch: 0, "sign-in": 0, total: 0 };
 				for (const source of CALL_SOURCES) {
 					row[source] = counts[source] ?? 0;
 					row.total += row[source];

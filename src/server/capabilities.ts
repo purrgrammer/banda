@@ -2117,7 +2117,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (connection.api !== undefined) {
 			const builtIn = REST_APIS[connection.api];
 			const { tool, field } = read ?? builtIn.account;
-			const answer = await builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher);
+			const answer = await counted(connection, undefined, tool, "sign-in", () =>
+				builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher),
+			)(undefined);
 			let id = "";
 			try {
 				const parsed = JSON.parse(answer.text) as { [field: string]: unknown };
@@ -2155,7 +2157,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			async () => `Bearer ${bearer}`,
 			fetcher,
 			ctx.abortSignal,
-			(client) => remoteCall(client, read.tool, {}, ctx.abortSignal),
+			counted(connection, undefined, read.tool, "sign-in", (client) =>
+				remoteCall(client as McpClient, read.tool, {}, ctx.abortSignal),
+			),
 		);
 		let id = "";
 		try {

@@ -147,6 +147,7 @@ const sources = [
 	["approved", "Approved"],
 	["card", "Cards"],
 	["watch", "Watches"],
+	["sign-in", "Sign-ins"],
 ] as const;
 
 type CallGroup = Omit<ConnectionCallRow, "tool"> & { tools: ConnectionCallRow[] };
@@ -163,6 +164,7 @@ function byAccount(rows: readonly ConnectionCallRow[]): CallGroup[] {
 			approved: 0,
 			card: 0,
 			watch: 0,
+			"sign-in": 0,
 			total: 0,
 			tools: [],
 		};
@@ -176,7 +178,7 @@ function byAccount(rows: readonly ConnectionCallRow[]): CallGroup[] {
 
 const calls = (n: number) => `${count.format(n)} ${n === 1 ? "call" : "calls"}`;
 
-/** Every call banda made to a connection's server, by connection and account, split by what asked for it. */
+/** Every tool call banda made on a connection's server, by connection and account, split by what asked for it. */
 function ConnectionCalls({
 	rows,
 	connectionName,
@@ -213,7 +215,7 @@ function ConnectionCalls({
 										<ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 text-ink-2 group-open:rotate-90" />
 									</summary>
 									<div className="mt-1 flex flex-col gap-2 rounded-field bg-paper-2 px-2.5 py-2">
-										<dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-meta sm:grid-cols-4">
+										<dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-meta sm:grid-cols-5">
 											{sources.map(([source, label]) => (
 												<div key={source} className="min-w-0">
 													<dt className="text-ink-2">{label}</dt>
@@ -237,7 +239,7 @@ function ConnectionCalls({
 				</ul>
 			)}
 			<p className="text-meta text-ink-2">
-				Every request banda sent to a connection&rsquo;s server. Some services bill per call.
+				Every tool call banda made on a connection&rsquo;s server. Some services bill per call.
 			</p>
 		</section>
 	);
