@@ -850,7 +850,10 @@ or not the model remembers it.
   removed. A list the service hands only oldest first, by numbered pages (GitHub's reviews and comments), is read at
   its tail: the last pages, found by the object's own count of it or else by how long the last look found it, at most
   three pages a look. A look that cannot reach the end in those pages keeps the list as it was and the watch is behind
-  until one does; one whose pages do not reach back to the newest item the reading held says what may be missing. Every call a connection makes for one account and one method, whoever makes it (a watch, an agent, a
+  until one does; one whose pages do not reach back to the newest item the reading held says what may be missing. A
+  service that takes "newer than" (X's `since_id`, where its tool's schema lists it) is asked only for what is newer
+  than the newest item the reading kept, and the answer is merged into the kept list, so a quiet look hands and bills
+  nothing new; an answer that says it has more than it held says what may be missing. Every call a connection makes for one account and one method, whoever makes it (a watch, an agent, a
   card), waits its turn in one queue, and a refusal that says when to come back holds that queue until then. The
   refusal also teaches the queue the method's limit, as many calls a minute as the service answered before it, so for
   the hour after, a call past it is answered "busy" without being sent: a service meets one refusal an hour from banda,
@@ -885,7 +888,9 @@ or not the model remembers it.
   (looking; can't reach, since when; behind, when a feed's cursor expired or a gap could not be recovered). The row
   says which, in words ("can't reach GitHub since 9:10"); a watch that could not look for an hour draws an error line
   and marks the chat unread, like a failed routine. It never says it is caught up when it is not: a gap it cannot
-  replay is closed by a fresh reading, and the wake that follows says what may have been missed.
+  replay is closed by a fresh reading, and the wake that follows says what may have been missed. A service that
+  refuses for payment (a 402: the owner's app has no credits) would refuse every look until the owner pays, so the
+  watch pauses itself at once and its chat draws one line saying so; the owner's resume looks again.
 - **Pause and resume.** Pause stops looking. Resume looks once and reconciles: what changed meanwhile is one wake
   that says it comes from the pause, never dropped and never replayed as if live. Pause routines on an agent, and
   Pause all routines, hold its watches too; Check now looks at once, as Run now runs.
