@@ -52,6 +52,11 @@ export type ObjectRead = {
 	 * answers `next_cursor` beside the list while it has more; the daemon fills both.
 	 */
 	readonly pages?: Pages;
+	/**
+	 * A watch's look asks only for what is newer than the newest item it kept (`arg`, X's `since_id`, given the newest
+	 * `by` of the kept `list`), when the tool's schema takes that argument, and merges the answer into what it kept.
+	 */
+	readonly since?: Since;
 	/** When a watch's look may leave it unmade and carry its kept answer forward. */
 	readonly unless?: Unless;
 	/**
@@ -60,6 +65,24 @@ export type ObjectRead = {
 	 * tool takes `page`, which the daemon fills, and its arguments give `perPage`.
 	 */
 	readonly tail?: Tail;
+};
+
+/**
+ * How a watch reads only what is new: the argument the tool takes for "newer than" (X's `since_id`), the list in the
+ * answer and the field that keys and orders it (newest first), how many of its items the kept answer holds, the lists
+ * beside it whose items it refers to (`includes.users`, by `id`), and where an answer says it has more than one page
+ * held (`meta.next_token`: older new items were not read, so the look says some may be missing), and where it counts
+ * its list.
+ */
+export type Since = {
+	readonly arg: string;
+	readonly list: string;
+	readonly by: string;
+	readonly keep: number;
+	readonly beside?: readonly string[];
+	readonly more?: string;
+	/** Where an answer counts its list (`meta.result_count`): the merged answer counts the merged list. */
+	readonly count?: string;
 };
 
 /** A write that acts on an object: how its arguments name it, and the words its draft says. */
@@ -388,6 +411,16 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 					);
 				if (unless !== undefined && pages !== undefined)
 					errors.push(`${where}.reads.${as}: a read with pages is made at every look`);
+				const sinceGiven = (read as { since?: unknown } | null)?.since;
+				const since = sinceGiven === undefined ? undefined : parseSince(sinceGiven, as);
+				if (sinceGiven !== undefined && since === undefined)
+					errors.push(
+						`${where}.reads.${as}.since is {"arg", "list": "${as}.<list>", "by": "<field>", "keep": 1 to ${MAX_KEEP}, "beside"?: ["${as}.<list>"], "more"?: "${as}.<path>", "count"?: "${as}.<path>"}`,
+					);
+				if (since !== undefined && (pages !== undefined || unless !== undefined))
+					errors.push(`${where}.reads.${as}: a read with since has neither pages nor unless`);
+				if (since !== undefined && since.arg in ((args as object | null) ?? {}))
+					errors.push(`${where}.reads.${as}: a read with since leaves ${since.arg} to the daemon`);
 				const tailed = (read as { tail?: unknown } | null)?.tail;
 				const tail = tailed === undefined ? undefined : parseTail(tailed, as);
 				if (tailed !== undefined && tail === undefined)
@@ -444,6 +477,7 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 					...(pages === undefined ? {} : { pages }),
 					...(unless === undefined ? {} : { unless }),
 					...(tail === undefined ? {} : { tail }),
+					...(since === undefined ? {} : { since }),
 				};
 			}
 		// what a read is skipped by is read at every look, before it
@@ -697,6 +731,30 @@ function parsePages(value: unknown, as: string): Pages | undefined {
 	if (typeof by !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(by) || reserved(by)) return undefined;
 	if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return undefined;
 	return { list, by, keep };
+}
+
+function parseSince(value: unknown, as: string): Since | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const { arg, list, by, keep, beside, more, count, ...rest } = value as { [key: string]: unknown };
+	if (Object.keys(rest).length > 0) return undefined;
+	const inAnswer = (path: unknown) =>
+		typeof path === "string" && PATH.test(path) && path.startsWith(`${as}.`) && !path.split(".").some(reserved);
+	if (typeof arg !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(arg) || reserved(arg)) return undefined;
+	if (!inAnswer(list) || (more !== undefined && !inAnswer(more)) || (count !== undefined && !inAnswer(count)))
+		return undefined;
+	if (typeof by !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(by) || reserved(by)) return undefined;
+	if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return undefined;
+	if (beside !== undefined && (!Array.isArray(beside) || beside.length > 4 || !beside.every(inAnswer)))
+		return undefined;
+	return {
+		arg,
+		list: list as string,
+		by,
+		keep,
+		...(beside === undefined ? {} : { beside: beside as string[] }),
+		...(more === undefined ? {} : { more: more as string }),
+		...(count === undefined ? {} : { count: count as string }),
+	};
 }
 
 /** A ref's canonical words: `<connection>:<kind>:<its first id, filled>`, what the store and the app name it by. */

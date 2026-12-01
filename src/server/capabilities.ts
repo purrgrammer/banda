@@ -3259,7 +3259,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		args: JsonObject,
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		ctx: Context = context,
-	): Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }> {
+	): Promise<
+		{ readonly text: string } | { readonly failed: string; readonly until?: number; readonly payment?: true }
+	> {
 		const found = await harness.commit(async (tx) => {
 			const access = await objectAccess(tx, authority.chat, authority.ref, account ?? "");
 			if (access?.stamp !== authority.stamp || access.connection.name !== name) return undefined;
@@ -3318,6 +3320,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				? {
 						failed: `${found.connection.service} said: ${said.slice(0, 300)}`,
 						...(answer.retryAt === undefined ? {} : { until: answer.retryAt }),
+						...(paymentRequired(answer.text) ? { payment: true as const } : {}),
 					}
 				: { text: said };
 		} catch (error) {

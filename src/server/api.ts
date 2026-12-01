@@ -829,8 +829,11 @@ export type WatchView = {
 	readonly behind?: number;
 	/** Reading behind since then: more came than a page holds, and it walks the service's pages to what it kept, one a look. */
 	readonly pages?: { readonly since: number };
-	/** Paused alone: by the owner, or by waking the most times a day it may (`limit`). */
-	readonly paused?: "owner" | "limit";
+	/**
+	 * Paused alone: by the owner, by waking the most times a day it may (`limit`), or by its service refusing for
+	 * payment (`payment`).
+	 */
+	readonly paused?: "owner" | "limit" | "payment";
 	/** Done: when, and what ended it; `authority` when it was its account or connection taken away. */
 	readonly done?: { readonly at: number; readonly why: string; readonly authority?: true };
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */

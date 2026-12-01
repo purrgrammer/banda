@@ -286,6 +286,22 @@ describe("watches in the app", () => {
 				NOW,
 			),
 		).toBe("Paused itself: it woke 24 times today, the most it may");
+		// paused alone at its service's refusal for payment, it says what to do
+		expect(
+			sawWords(
+				{
+					agent: "mara",
+					id: "x",
+					name: "x",
+					path: "watches/x.md",
+					state: "paused",
+					accepted: { sha: SHA, watch: summary },
+					paused: "payment",
+					object: { service: "X" },
+				} as Parameters<typeof sawWords>[0],
+				NOW,
+			),
+		).toBe("Paused itself: X refused for payment; add credits, then resume it");
 		// behind: its newest wake had a gap, and the row says so until one without
 		expect(rows[0]?.behind).toBe(false);
 		expect(rows[5]?.behind).toBe(true);

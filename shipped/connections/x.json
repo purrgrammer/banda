@@ -432,6 +432,15 @@
 							"profile_image_url"
 						]
 					},
+					"since": {
+						"arg": "since_id",
+						"list": "replies.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["replies.includes.users"],
+						"more": "replies.meta.next_token",
+						"count": "replies.meta.result_count"
+					},
 					"follow": true
 				}
 			},
@@ -556,6 +565,15 @@
 							"name",
 							"profile_image_url"
 						]
+					},
+					"since": {
+						"arg": "since_id",
+						"list": "mentions.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["mentions.includes.users"],
+						"more": "mentions.meta.next_token",
+						"count": "mentions.meta.result_count"
 					}
 				}
 			},
@@ -627,6 +645,15 @@
 							"name",
 							"profile_image_url"
 						]
+					},
+					"since": {
+						"arg": "since_id",
+						"list": "search.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["search.includes.users"],
+						"more": "search.meta.next_token",
+						"count": "search.meta.result_count"
 					}
 				}
 			},

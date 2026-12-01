@@ -57,6 +57,24 @@ const Read = Type.Object(
 				{ ...closed, description: "A list newest first, kept to `keep` items, its pages walked to them" },
 			),
 		),
+		since: Type.Optional(
+			Type.Object(
+				{
+					arg: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$" }),
+					list: Type.String({ maxLength: 200 }),
+					by: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$" }),
+					keep: Type.Integer({ minimum: 1, maximum: MAX_KEEP }),
+					beside: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { minItems: 1, maxItems: 4 })),
+					more: Type.Optional(Type.String({ maxLength: 200 })),
+					count: Type.Optional(Type.String({ maxLength: 200 })),
+				},
+				{
+					...closed,
+					description:
+						"A watch's look asks only for what is newer than the newest it kept, by `arg` (X's `since_id`) when the tool takes it, and merges that into the kept list, newest first by `by`, `keep` long",
+				},
+			),
+		),
 		unless: Type.Optional(
 			Type.Object(
 				{

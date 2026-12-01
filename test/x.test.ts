@@ -384,6 +384,24 @@ describe("a post's media", () => {
 		expect(definition("x").reads).not.toContain("media_upload");
 	});
 
+	it("a watch asks for replies, mentions and a search's posts only since the newest it kept", () => {
+		const kinds = definition("x").objects ?? {};
+		for (const [kind, as] of [
+			["post", "replies"],
+			["mentions", "mentions"],
+			["search", "search"],
+		] as const)
+			expect(kinds[kind]?.reads[as]?.since).toEqual({
+				arg: "since_id",
+				list: `${as}.data`,
+				by: "id",
+				keep: 20,
+				beside: [`${as}.includes.users`],
+				more: `${as}.meta.next_token`,
+				count: `${as}.meta.result_count`,
+			});
+	});
+
 	it("uploads a post's GIF as a GIF and its other images as images", () => {
 		const upload = definition("x").uploads?.create_posts;
 		expect(upload?.with).toEqual({ media_category: "tweet_image" });

@@ -94,6 +94,76 @@ describe("a watch on X", () => {
 		]);
 	}, 60_000);
 
+	it("asks X only for what is newer than the newest it kept, and keeps the older ones beside them", async () => {
+		const sinceTool = (name: string): McpTool => ({
+			name,
+			description: "read",
+			inputSchema: { type: "object", properties: { id: { type: "string" }, since_id: { type: "string" } } },
+		});
+		const connection = {
+			...X,
+			tools: X.tools.map((each) => (each.name === "get_users_mentions" ? sinceTool(each.name) : each)),
+		};
+		const all = [
+			post("41", "12", "@banda_rocks hi", 22),
+			post("42", "11", "@banda_rocks does it do X?", 23),
+			post("43", "12", "@banda_rocks again", 24),
+		];
+		const asked: (string | undefined)[] = [];
+		const answer: Answer = (name, args, step) => {
+			if (name !== "get_users_mentions" || args.id !== "2") return failure(`no ${name}`);
+			const since = typeof args.since_id === "string" ? args.since_id : undefined;
+			asked.push(since);
+			// X hands only what is newer than since_id, newest first, and no `data` when there is none
+			const shown = all
+				.slice(0, step + 1)
+				.filter((each) => since === undefined || BigInt(each.id as string) > BigInt(since))
+				.reverse();
+			return listOf(shown, [ana, bo]);
+		};
+		const summary = await watchScenario(await tempHome(), new Faults(), {
+			connection,
+			object: "x/mentions/2",
+			answer,
+			clicks: ["k1", "k2", "k3"],
+		});
+		expect(watchInvariants(summary)).toEqual([]);
+		expect(summary.record.failed).toBeUndefined();
+		// the baseline reads whole; each look after asks from the newest it kept
+		expect(asked[0]).toBeUndefined();
+		expect(asked.slice(1)).toEqual(expect.arrayContaining(["41", "42", "43"]));
+		expect(asked.slice(1)).not.toContain(undefined);
+		expect(summary.wakes.map((wake) => [...wake.changes])).toEqual([
+			["mentioned you: @banda_rocks does it do X?"],
+			["mentioned you: @banda_rocks again"],
+		]);
+		// an answer with nothing new is no change: the kept mentions are not taken as gone
+		expect(summary.tells).toEqual([]);
+	}, 60_000);
+
+	it("pauses itself at X's refusal for payment and says so once, rather than ask again each look", async () => {
+		const depleted = JSON.stringify({ title: "CreditsDepleted", status: 402, detail: "credits depleted" });
+		const answer: Answer = (name, args, step) => {
+			if (name !== "get_users_mentions" || args.id !== "2") return failure(`no ${name}`);
+			if (step >= 1) return failure(`X said: ${depleted}`, undefined, true);
+			return listOf([post("41", "12", "@banda_rocks hi", 22)], [bo]);
+		};
+		const summary = await watchScenario(await tempHome(), new Faults(), {
+			connection: X,
+			object: "x/mentions/2",
+			answer,
+			clicks: ["k1", "k2"],
+		});
+		expect(watchInvariants(summary)).toEqual([]);
+		expect(summary.record.paused).toBe("payment");
+		expect(summary.record.next).toBeUndefined();
+		expect(summary.wakes).toEqual([]);
+		// one line, at once, in the owner's words: never X's raw problem document
+		expect(summary.troubles).toHaveLength(1);
+		expect(summary.troubles[0]?.why).toContain("refused for payment, so it paused itself");
+		expect(summary.troubles[0]?.why).not.toContain("CreditsDepleted");
+	}, 60_000);
+
 	it("a followed person tells a new bio or name; followers counting up is nothing", async () => {
 		const answer: Answer = (name, args, step) => {
 			if (name !== "get_users_by_username" || args.username !== "ana_dev") return failure(`no ${name}`);
