@@ -175,9 +175,6 @@ it.skipIf(!hasChrome() || process.env.BANDA_EXCHANGE_SHOTS === undefined)(
 					await page.run("document.querySelector('#atlas-c2').click()");
 					await page.until(`document.querySelector('[data-found][data-call="c2"]') !== null`);
 					await page.until(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Earlier messages')`);
-					await page.run(
-						`new Promise(done => { const el = document.querySelector('[data-found][data-call="c2"]'); el.addEventListener('transitionend', done, { once: true }); setTimeout(done, 900); })`,
-					);
 					await page.shoot(join(shots, `${width}-exchange-marked-earlier${suffix}.png`));
 					await page.run("document.querySelector('#nobody').click()");
 					await page.until(`document.body.innerText.includes("haven't messaged each other yet")`);

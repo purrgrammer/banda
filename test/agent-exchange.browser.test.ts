@@ -124,13 +124,8 @@ it.skipIf(!hasChrome())(
 						await page.click(line("in", firstCall));
 						await page.until(`location.hash === '#/x/reader/sancho?call=${encodeURIComponent(firstCall)}'`);
 						await page.until(`${focused(firstCall)} !== null`);
-						// marked: its background is the mark's, once the fade in is over
-						await page.run(
-							`new Promise(done => { const el = ${focused(firstCall)}; el.addEventListener('transitionend', done, { once: true }); setTimeout(done, 900); })`,
-						);
-						expect(await page.run(`getComputedStyle(${focused(firstCall)}).backgroundColor`)).not.toBe(
-							"rgba(0, 0, 0, 0)",
-						);
+						// found by scrolling alone: no background marks it
+						expect(await page.run(`getComputedStyle(${focused(firstCall)}).backgroundColor`)).toBe("rgba(0, 0, 0, 0)");
 						await shoot("exchange-from-recipient");
 						// the whole exchange, in order, with the one it opened at in view and marked
 						const texts = await page.run<string[]>(
@@ -143,7 +138,7 @@ it.skipIf(!hasChrome())(
 							),
 						).toBe(true);
 						expect(await page.run("document.body.innerText.includes('Reader and Sancho')")).toBe(true);
-						expect(await page.run("document.body.innerText.includes('Only they write here')")).toBe(true);
+						expect(await page.run("document.body.innerText.includes('Only they write here')")).toBe(false);
 						// read only: no composer, no field to type in
 						expect(await page.run("document.querySelectorAll('textarea, [contenteditable=\"true\"]').length")).toBe(0);
 						// nothing of the chats but the pair's messages: the owner's words stay in the chats
@@ -170,9 +165,6 @@ it.skipIf(!hasChrome())(
 						await page.until(`location.hash === '#/x/sancho/reader?call=${encodeURIComponent(replyCall)}'`);
 						await page.until(`${focused(replyCall)} !== null`);
 						expect(await page.run("document.body.innerText.includes('Sancho and Reader')")).toBe(true);
-						await page.run(
-							`new Promise(done => { const el = ${focused(replyCall)}; el.addEventListener('transitionend', done, { once: true }); setTimeout(done, 900); })`,
-						);
 						await shoot("exchange-from-sender");
 						await page.run("history.back()");
 						await page.until(`location.hash === '#/a/sancho'`);

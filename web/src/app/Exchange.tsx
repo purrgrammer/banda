@@ -86,12 +86,7 @@ export function ExchangeFeed({
 		}
 		const who = whoOf(item.from);
 		nodes.push(
-			<div
-				key={`${item.chat}-${item.entry}`}
-				data-entry={item.entry}
-				data-call={item.call}
-				className="scroll-my-24 rounded-tile transition-[background-color] duration-700 data-[found]:bg-paper-3 motion-reduce:transition-none"
-			>
+			<div key={`${item.chat}-${item.entry}`} data-entry={item.entry} data-call={item.call} className="scroll-my-24">
 				<Run who={who} time={time(item.at)}>
 					<Bubble copy={item.text}>
 						<Markdown>{item.text}</Markdown>
@@ -102,7 +97,7 @@ export function ExchangeFeed({
 	}
 	return (
 		<div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
-			<div className="mx-auto flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-6">
+			<div className="mx-auto flex min-h-full w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-6">
 				{older && onOlder !== undefined ? (
 					<button
 						type="button"
@@ -115,7 +110,7 @@ export function ExchangeFeed({
 				{loaded ? null : <ChatLoading />}
 				{/* only once every page was read: a long chat of other work gives an empty page with more behind it */}
 				{loaded && items.length === 0 && !older ? (
-					<Line icon={MessageCircleIcon}>
+					<Line icon={MessageCircleIcon} className="my-auto">
 						{pair[0].name} and {pair[1].name} haven't messaged each other yet.
 					</Line>
 				) : null}
@@ -125,14 +120,13 @@ export function ExchangeFeed({
 	);
 }
 
-/** The exchange's title bar: both faces, both names, that the owner only reads here, and the way back to the chat. */
+/** The exchange's title bar: both faces, both names, and the way back to the chat. */
 export function ExchangeHeader({ pair, phone, onBack }: { pair: Pair; phone: boolean; onBack: () => void }) {
 	return (
 		<PaneHeader
 			title={pairTitle(pair)}
 			icon={<FaceStack faces={pair} name={pairTitle(pair)} size="message" />}
 			phone={phone}
-			detail={<p className="truncate text-meta text-ink-2">What they sent each other. Only they write here.</p>}
 			navigation={
 				// as an artifact's page: back to the chat it opened from, at either width
 				<Button variant="ghost" size="icon-sm" aria-label="Back to the chat" className="text-ink-2" onClick={onBack}>
