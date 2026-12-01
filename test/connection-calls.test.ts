@@ -18,6 +18,7 @@ import { openWaits } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { readUsage, type UsagePage } from "../src/core/usage.ts";
 import { answer } from "../src/core/wait.ts";
+import { watchRead } from "../src/server/capabilities.ts";
 import { usage } from "../src/server/routes/usage.ts";
 import { connectionDefinition, define, switchTool } from "./fixtures/connected.ts";
 import { closeAll, fakes, open, web } from "./fixtures/connections-world.ts";
@@ -199,6 +200,24 @@ describe("connection calls", () => {
 		expect(await counts(s)).toEqual({
 			slack: { "": { whoami: { "sign-in": 1 } }, [account]: { file: { card: 1 } } },
 		});
+	});
+
+	it("a watch's reads are counted as a watch's, and wait for the connections to open", async () => {
+		const sources: string[] = [];
+		let capabilities: { readFor: (...args: never[]) => Promise<{ text: string }> } | undefined;
+		const read = watchRead(() => capabilities as never);
+		const authority = { chat: 1, ref: { connection: "cal", kind: "day", values: { day: "mon" } }, stamp: "s" };
+		expect(await read("cal", undefined, "list_events", {}, authority, context)).toEqual({
+			failed: "banda is still starting",
+		});
+		capabilities = {
+			readFor: async (...args: unknown[]) => {
+				sources.push(String(args[5]));
+				return { text: "ok" };
+			},
+		};
+		expect(await read("cal", undefined, "list_events", {}, authority, context)).toEqual({ text: "ok" });
+		expect(sources).toEqual(["watch"]);
 	});
 
 	it("a call refused before it goes counts nothing", async () => {

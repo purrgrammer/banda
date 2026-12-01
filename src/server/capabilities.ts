@@ -3243,3 +3243,22 @@ export function openCapabilities(options: CapabilityOptions) {
 }
 
 export type Capabilities = ReturnType<typeof openCapabilities>;
+
+type ReadFor = Capabilities["readFor"];
+
+/** What a watch looks with: the connections' reads once `capabilities` gives them, each counted as a watch's. */
+export const watchRead =
+	(capabilities: () => Pick<Capabilities, "readFor"> | undefined) =>
+	(
+		name: Parameters<ReadFor>[0],
+		account: Parameters<ReadFor>[1],
+		tool: Parameters<ReadFor>[2],
+		args: Parameters<ReadFor>[3],
+		authority: Parameters<ReadFor>[4],
+		ctx?: Context,
+	): ReturnType<ReadFor> => {
+		const reader = capabilities();
+		return reader === undefined
+			? Promise.resolve({ failed: "banda is still starting" })
+			: reader.readFor(name, account, tool, args, authority, "watch", ctx);
+	};
