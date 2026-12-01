@@ -377,9 +377,9 @@ for a cloud's API. Its models are pi-ai's catalog, said to be a catalog: an acco
 may price them otherwise; a provider whose list pi-ai can read from the provider itself refreshes it when the owner
 asks. A server of the owner's speaks one of pi-ai's adapters that every request can be guarded on (chat completions,
 the Responses API, Anthropic's and Mistral's), never Gemini's, which takes no guard; its kind (Ollama, LM Studio,
-llama.cpp, vLLM, or one of those APIs) says where it listens and how it lists its models. Finding them is a route its
-server documents, which runs no model: asked as the form opens for a server on this computer that takes no key, else
-when the owner asks; nothing is promised free. What a route says of a model is the
+llama.cpp, vLLM, Atomic Chat, or one of those APIs) says where it listens and how it lists its models. Finding them is a
+route its server documents, which runs no model: asked as the form opens for a server on this computer that takes no
+key, else when the owner asks; nothing is promised free. What a route says of a model is the
 server's word and is shown as such; a model of the same id in pi-ai's catalog is offered beside it and never taken on
 its own, nor ever its price; whatever is still missing is asked only for a model the owner keeps. A model's context is
 what the server runs it with, never the most the model takes (Ollama and LM Studio run far less unless told, and cut a
@@ -1190,7 +1190,9 @@ consequence, and the owner grants them knowing what they cover. A page that stee
 and send anonymously, as any visitor could; it can never make it act as the owner unasked.
 
 **The model provider** sees every prompt, owner data included. The app names it once, in Settings beside the tiers,
-and the owner can choose a local model.
+and the owner can choose a local model. A server on their computer sends nothing out unless it forwards a model it
+lists as remote to the cloud itself (Atomic Chat's, Ollama's cloud models); its use is counted as free because that
+is what the owner declared.
 
 **Interrupted effects.** A tool declares its effect `idempotent` (retried with its stored key) or `unsafe`. An unsafe
 effect interrupted by a crash opens an owner Wait (retry or skip); the model never re-issues it.

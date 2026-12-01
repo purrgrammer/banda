@@ -39,8 +39,10 @@ sends, posts or can't be undone waits for your OK.
 - **Any model, or your own.** Every provider [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai) supports: sign in with
   your account where the provider offers it, or paste an API key (Anthropic, OpenAI, GitHub Copilot, OpenRouter,
   Google, Cloudflare, Hugging Face and many more). Or run the model on your own computer or network with Ollama,
-  LM Studio, llama.cpp or vLLM, or point banda at any OpenAI-, Anthropic- or Mistral-compatible server. banda finds
-  the models it has, and what you ask never goes to a model provider.
+  LM Studio, llama.cpp, vLLM or Atomic Chat, or point banda at any OpenAI-, Anthropic- or Mistral-compatible server.
+  banda finds the models it has. A server on your computer sends nothing out unless it forwards a model it lists as
+  remote to the cloud itself (Atomic Chat and Ollama's cloud models do); banda counts its use as free, as you declare
+  when you add it.
 - **Desktop and phone.** The app runs on Apple silicon Macs and on Linux x64. An Android app pairs with it.
 
 > **First release.** Expect rough edges, and run it on a machine you trust. The agents' computer is kept apart from

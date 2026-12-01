@@ -386,7 +386,7 @@ export function Screens() {
 								note: "API key",
 								mark: <ProviderMark provider="huggingface" className="size-6" />,
 							},
-							...(["ollama", "lmstudio", "llamacpp", "vllm"] as const).map((kind) => ({
+							...(["ollama", "lmstudio", "llamacpp", "vllm", "atomicchat"] as const).map((kind) => ({
 								id: `server:${kind}`,
 								name: SERVER_KINDS[kind].label,
 								note: SERVER_KINDS[kind].about,
