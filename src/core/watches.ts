@@ -52,6 +52,7 @@ import {
 	heldBack,
 	type Item,
 	type Json,
+	later,
 	lookEvery,
 	type Made,
 	madeNow,
@@ -79,6 +80,7 @@ import {
 	readingKey,
 	recognise,
 	refKey,
+	type Since,
 } from "./objects.ts";
 import { Control } from "./routines.ts";
 import { localTime, parseEvery } from "./schedule.ts";
@@ -354,8 +356,11 @@ export type WatchRecord = {
 	 * change first; until the box holds it too, this says to write it there (again, after a restart).
 	 */
 	edit?: { sha: string; base: string | null };
-	/** Paused alone: by the owner, or by reaching its wakes a day (`limit`). */
-	paused?: "owner" | "limit";
+	/**
+	 * Paused alone: by the owner, by reaching its wakes a day (`limit`), or by its service refusing for payment
+	 * (`payment`: each look would ask again for nothing until the owner adds credits and resumes it).
+	 */
+	paused?: "owner" | "limit" | "payment";
 	/** When the owner resumed it, until the next good look: what changed meanwhile wakes once, said to come from the pause. */
 	resumed?: number;
 	/**
@@ -421,6 +426,14 @@ function listIn(answer: Json | undefined, path: string): Item[] | undefined {
 		: undefined;
 }
 
+/** The value at `path` (a read's name, then plain keys) in a read's answer, when it is a non-empty string or a number. */
+function countOrText(answer: Json | undefined, path: string): string | number | undefined {
+	let here = answer;
+	for (const key of path.split(".").slice(1))
+		here = here !== null && typeof here === "object" && !Array.isArray(here) ? here[key] : undefined;
+	return (typeof here === "string" && here !== "") || typeof here === "number" ? here : undefined;
+}
+
 /** The count at `path` (a read's name, then plain keys) of `answers`, when it is a whole number. */
 function countAt(answers: Item, path: string | undefined): number | undefined {
 	let here: Json | undefined = answers;
@@ -440,6 +453,67 @@ function withList(answer: Item, path: string, list: Item[]): Item {
 	const object = inner !== null && typeof inner === "object" && !Array.isArray(inner) ? inner : {};
 	return { ...answer, [key]: withList(object, `_.${rest.join(".")}`, list) };
 }
+
+/**
+ * What a read with `since` asks beyond its own arguments: the newest `by` of the list it kept, by `since.arg`, when the
+ * tool's schema takes that argument and the kept list has one; else nothing, and it reads as any read does.
+ */
+function sinceArgs(since: Since, kept: Json | undefined, schema: JsonObject | undefined): { [arg: string]: string } {
+	const properties = schema?.properties;
+	if (properties === null || typeof properties !== "object" || Array.isArray(properties)) return {};
+	if (!Object.hasOwn(properties, since.arg)) return {};
+	let newest: string | undefined;
+	for (const item of listIn(kept, since.list) ?? []) {
+		const value = item[since.by];
+		if ((typeof value === "string" || typeof value === "number") && (newest === undefined || later(value, newest)))
+			newest = String(value);
+	}
+	return newest === undefined ? {} : { [since.arg]: newest };
+}
+
+/**
+ * A read with `since`'s answer, asked only for what is newer, merged into what it kept: its list the new items then the
+ * kept ones, each once by `by` (the newer answer wins), newest first and `keep` long; the lists beside it likewise, by
+ * `id`; the rest of the answer the new one's.
+ */
+function sinceMerged(since: Since, kept: Json | undefined, fresh: Json): Json {
+	if (fresh === null || typeof fresh !== "object" || Array.isArray(fresh)) return fresh;
+	const once = (items: readonly Item[], key: string) => {
+		const seen = new Set<string>();
+		return items.filter((item) => {
+			const value = item[key];
+			if (typeof value !== "string" && typeof value !== "number") return false;
+			if (seen.has(String(value))) return false;
+			seen.add(String(value));
+			return true;
+		});
+	};
+	const list = once([...(listIn(fresh, since.list) ?? []), ...(listIn(kept, since.list) ?? [])], since.by)
+		.sort((a, b) => (later(a[since.by], b[since.by]) ? -1 : later(b[since.by], a[since.by]) ? 1 : 0))
+		.slice(0, since.keep);
+	let merged = withList(fresh, since.list, list);
+	for (const path of since.beside ?? [])
+		merged = withList(
+			merged,
+			path,
+			once([...(listIn(fresh, path) ?? []), ...(listIn(kept, path) ?? [])], "id").slice(0, MAX_BESIDE),
+		);
+	if (since.count !== undefined) merged = withValue(merged, since.count, list.length);
+	return merged;
+}
+
+/** A read's answer with `value` at `path` (the read's name, then plain keys), the objects on the way made as needed. */
+function withValue(answer: Item, path: string, value: Json): Item {
+	const [key, ...rest] = path.split(".").slice(1);
+	if (key === undefined) return answer;
+	if (rest.length === 0) return { ...answer, [key]: value };
+	const inner = answer[key];
+	const object = inner !== null && typeof inner === "object" && !Array.isArray(inner) ? inner : {};
+	return { ...answer, [key]: withValue(object, `_.${rest.join(".")}`, value) };
+}
+
+/** The most items a list beside a `since` list keeps (the authors of its posts). */
+const MAX_BESIDE = 200;
 
 /** One followed object's reading: what each read answered, when, and for which accepted file and account generation. */
 export type FollowedReading = {
@@ -714,7 +788,20 @@ export async function cannotFollow(tx: Tx, object: string): Promise<string> {
 	const connections = await acceptedConnections(tx);
 	const [ref] = recognise(object, connections);
 	const connection = connections.find((each) => each.name === ref?.connection);
-	if (ref === undefined || connection === undefined) return "no connection you have recognises that link";
+	if (ref === undefined || connection === undefined) {
+		// what can be followed instead, as each kind is written: a model that guessed a form learns the right one
+		const forms = connections.flatMap((each) =>
+			Object.entries(each.objects ?? {})
+				.filter(([, kind]) => kind.follow !== undefined)
+				.map(
+					([name, kind]) =>
+						`${each.service}, ${kind.name.includes("{") ? name.replaceAll("_", " ") : kind.name}: ${[...kind.ids, ...kind.urls].slice(0, 2).join(" or ")}`,
+				),
+		);
+		return forms.length === 0
+			? "no connection you have recognises that link"
+			: `no connection you have recognises that link. What can be followed, as each is written: ${forms.slice(0, 24).join("; ")}`;
+	}
 	const kind = ref.kind.replaceAll("_", " ");
 	return `${connection.service} cannot follow a ${kind}`;
 }
@@ -792,7 +879,15 @@ export type WatchesOptions = {
 		args: JsonObject,
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		ctx: Context,
-	) => Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }>;
+	) => Promise<
+		| { readonly text: string }
+		| {
+				readonly failed: string;
+				readonly until?: number;
+				/** The service refused for payment (X's credits ran out): the watch pauses until the owner resumes it. */
+				readonly payment?: true;
+		  }
+	>;
 	/** A fault point, for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/** The clock, read again once a look's reads end; `Date.now` unless given. */
@@ -1395,6 +1490,8 @@ export function defineWatches(options: WatchesOptions) {
 		const answers: Item = {};
 		const unanswered: string[] = [];
 		let failed: string | undefined;
+		/** The service refused for payment: the look pauses the watch rather than ask again for nothing. */
+		let payment = false;
 		/** When the service said to ask again, when it refused for now (Slack's `Retry-After`). */
 		let retry: number | undefined;
 		let bytes = 0;
@@ -1479,11 +1576,13 @@ export function defineWatches(options: WatchesOptions) {
 			const pages = paging === undefined ? undefined : read.pages;
 			const asked =
 				pages === undefined || paging === undefined ? {} : pageArgs(paging.walk, paging.window, pages.by, paging.size);
+			// only what is newer than the newest it kept, when the tool takes that: the service hands (and bills) no more
+			const newer = read.since === undefined ? {} : sinceArgs(read.since, base?.answers[as], schemas[as]);
 			const answer = await reader(
 				connection.name,
 				account === "" ? undefined : account,
 				read.tool,
-				{ ...readArgs(read, ref, schemas[as]), ...asked },
+				{ ...readArgs(read, ref, schemas[as]), ...asked, ...newer },
 				{ chat, ref, stamp },
 				ctx,
 			);
@@ -1495,6 +1594,7 @@ export function defineWatches(options: WatchesOptions) {
 					continue;
 				}
 				failed = answer.failed;
+				payment = "payment" in answer && answer.payment === true;
 				break;
 			}
 			bytes += answer.text.length;
@@ -1511,6 +1611,13 @@ export function defineWatches(options: WatchesOptions) {
 				}
 				failed = `${connection.service} did not return an object.`;
 				break;
+			}
+			if (read.since !== undefined && Object.keys(newer).length > 0) {
+				const fresh = answers[as] as Json;
+				// more new items than one answer holds: the older of them were not read, so some changes may be missing
+				const more = read.since.more === undefined ? undefined : countOrText(fresh, read.since.more);
+				if (more !== undefined) gapped = true;
+				answers[as] = sinceMerged(read.since, base?.answers[as], fresh);
 			}
 			if (read.unless !== undefined) made[as] = madeNow(read.unless, answers, base, now);
 			if (pages === undefined || paging === undefined) continue;
@@ -1545,6 +1652,7 @@ export function defineWatches(options: WatchesOptions) {
 		/** When this look's reads ended, by the clock: a look a minute after may be sure of what they found. */
 		const through = Math.max(now, options.now?.() ?? Date.now());
 		options.fault?.("watch:read");
+		if (failed !== undefined && payment) return await refusedForPayment(failed);
 		if (failed !== undefined) return await failing(failed, retry);
 		if (walked !== undefined) return await walking(walked);
 		let outcome: Looked = { outcome: "raced" };
@@ -1845,6 +1953,38 @@ export function defineWatches(options: WatchesOptions) {
 		 * The look could not read. It looks again at its quiet cadence, or once the service said it may be asked again
 		 * when that is sooner: watches that share a refusing account's queue then take turns as it opens, never a loop.
 		 */
+		/**
+		 * The service refused for payment: no look will read until the owner pays, and each would be charged or refused
+		 * again, so the watch pauses itself at once and its chat draws one line saying why; the owner's resume looks again.
+		 */
+		async function refusedForPayment(reason: string): Promise<Looked> {
+			await commit(async (tx) => {
+				const record = (await tx.doc(Watches)).watches[name];
+				if (record === undefined || record.done !== undefined || record.paused !== undefined) return;
+				const off = await switchedOff(tx);
+				if (off !== undefined) {
+					stop(record, off, now);
+					return;
+				}
+				record.paused = "payment";
+				record.looked = now;
+				delete record.next;
+				await log(tx, { at: now, watch: name, what: `paused: ${connection.service} refused for payment` });
+				const data: WatchTroubleData = {
+					watch: name,
+					name: record.name ?? name,
+					service: connection.service,
+					why:
+						`${connection.service} refused for payment, so it paused itself: the app this account signed in with has ` +
+						"no credits left. Add credits on the service's developer site (for X, console.x.com), then resume it.",
+					since: now,
+					at: now,
+				};
+				await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+			});
+			return { outcome: "failed", why: reason };
+		}
+
 		async function failing(reason: string, until?: number): Promise<Looked> {
 			await commit(async (tx) => {
 				const record = (await tx.doc(Watches)).watches[name];

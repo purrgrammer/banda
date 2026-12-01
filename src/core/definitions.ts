@@ -57,6 +57,24 @@ const Read = Type.Object(
 				{ ...closed, description: "A list newest first, kept to `keep` items, its pages walked to them" },
 			),
 		),
+		since: Type.Optional(
+			Type.Object(
+				{
+					arg: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$" }),
+					list: Type.String({ maxLength: 200 }),
+					by: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$" }),
+					keep: Type.Integer({ minimum: 1, maximum: MAX_KEEP }),
+					beside: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { minItems: 1, maxItems: 4 })),
+					more: Type.Optional(Type.String({ maxLength: 200 })),
+					count: Type.Optional(Type.String({ maxLength: 200 })),
+				},
+				{
+					...closed,
+					description:
+						"A watch's look asks only for what is newer than the newest it kept, by `arg` (X's `since_id`) when the tool takes it, and merges that into the kept list, newest first by `by`, `keep` long",
+				},
+			),
+		),
 		unless: Type.Optional(
 			Type.Object(
 				{
@@ -93,7 +111,8 @@ const Editable = Type.Array(Type.String({ pattern: Name }), { minItems: 1, maxIt
 const Write = Type.Object(
 	{
 		tool: ToolName,
-		id: ArgOf,
+		// an argument, or a field inside one, by its path (X's `reply.in_reply_to_tweet_id`)
+		id: map(Type.String({ pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,2}$" }), "^[a-z_]{1,32}$"),
 		verb: Words,
 		what: Type.Optional(Words),
 		text: Type.Optional(Type.String({ pattern: Name })),
@@ -227,6 +246,50 @@ export const Definition = Type.Object(
 		),
 		needs: Type.Optional(map(Type.Array(Scope, { minItems: 1, maxItems: 16 }))),
 		words: Type.Optional(map(Type.String({ minLength: 1, maxLength: 60 }), "^[A-Za-z0-9_.-]{1,64}$")),
+		uploads: Type.Optional(
+			map(
+				Type.Object(
+					{
+						arg: Type.String({
+							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,2}$",
+							description: "Where the call lists media ids, by path (X's `media.media_ids`)",
+						}),
+						tool: ToolName,
+						file: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$", description: "The upload's argument for the bytes" }),
+						with: Type.Optional(map(Type.String({ maxLength: 100 }), "^[A-Za-z0-9_]{1,64}$")),
+						withType: Type.Optional(
+							map(map(Type.String({ maxLength: 100 }), "^[A-Za-z0-9_]{1,64}$"), "^[a-z]{1,20}/[a-z0-9.+-]{1,60}$"),
+						),
+						id: Type.String({
+							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$",
+							description: "Where the upload's answer says the id, by path (X's `data.id`)",
+						}),
+						types: Type.Optional(
+							Type.Array(Type.String({ pattern: "^[a-z]{1,20}/[a-z0-9.+-]{1,60}$" }), {
+								minItems: 1,
+								maxItems: 16,
+								uniqueItems: true,
+								description: "The media types the service takes",
+							}),
+						),
+						maxBytes: Type.Optional(
+							Type.Integer({ minimum: 1, maximum: 15 * 1024 * 1024, description: "The largest file it takes" }),
+						),
+					},
+					closed,
+				),
+				"^[A-Za-z0-9_.-]{1,64}$",
+			),
+		),
+		files: Type.Optional(
+			map(
+				Type.String({
+					pattern: "^[A-Za-z0-9_]{1,64}$",
+					description: "The argument the daemon fills with a chat file's bytes, base64, once the owner approved",
+				}),
+				"^[A-Za-z0-9_.-]{1,64}$",
+			),
+		),
 		groups: Type.Optional(
 			Type.Record(
 				Type.String({ minLength: 1, maxLength: 40 }),
@@ -281,6 +344,8 @@ export function readDefinition(name: string, text: string): { connection: Shippe
 		...(value.needs === undefined ? {} : { needs: value.needs }),
 		...(value.groups === undefined ? {} : { groups: value.groups }),
 		...(value.words === undefined ? {} : { words: value.words }),
+		...(value.files === undefined ? {} : { files: value.files }),
+		...(value.uploads === undefined ? {} : { uploads: value.uploads }),
 		...(value.objects === undefined ? {} : { objects: value.objects }),
 		...(value.access === undefined ? {} : { access: value.access }),
 	});

@@ -167,6 +167,7 @@ export type Routes = {
 			readonly onDevice?: boolean;
 			readonly scopes?: unknown;
 			readonly account?: unknown;
+			readonly client?: unknown;
 		},
 	) => Promise<
 		| { readonly url: string }
@@ -815,7 +816,7 @@ export function handler(
 		if (capability !== null && req.method === "POST") {
 			const [, name = "", action = ""] = capability;
 			if (action === "signin") {
-				const { agent, scopes, account } = await json(req);
+				const { agent, scopes, account, client } = await json(req);
 				if (agent !== undefined && (typeof agent !== "string" || !/^[a-z0-9-]{1,64}$/.test(agent)))
 					throw new BadRequest("agent names an agent");
 				if (account !== undefined && (typeof account !== "string" || account.length > 300))
@@ -828,6 +829,7 @@ export function handler(
 						...(device === undefined ? {} : { onDevice: true }),
 						...(scopes === undefined ? {} : { scopes }),
 						...(account === undefined ? {} : { account }),
+						...(client === undefined ? {} : { client }),
 					}),
 				);
 			}

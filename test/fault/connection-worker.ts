@@ -16,12 +16,18 @@
  * With "shipped", the calendar is a definition banda ships, the owner adds it as a switch. With "remove", the owner adds
  * it, signs in, and removes it: the process ends with no fact, no account and no credential of it, whatever was killed.
  *
+ * With "upload", the event's title is media banda uploads first (`uploads`): an image the chat holds, uploaded once the
+ * owner approves, its id in the title. A kill around an upload asks again, and the owner says no: the event is never
+ * made twice, and never without its approval.
+ *
  * argv: home, the fake server's URL, "callback" or "code" or another mode, fault schedule JSON (Fault[])
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { TaskId } from "@earendil-works/pi-durable";
+import { hold } from "../../src/core/blobs.ts";
 import { Connected } from "../../src/core/connections.ts";
 import { OWNER } from "../../src/core/gateway.ts";
 import { Permissions } from "../../src/core/permissions.ts";
@@ -37,7 +43,19 @@ import { answersGiven, noteAnswer, ownerAnswer } from "./owner.ts";
 const [home, url, mode, scheduleJson] = process.argv.slice(2) as [
 	string,
 	string,
-	"callback" | "code" | "shipped" | "remove" | "remove-server" | "rule" | "address" | "mcp" | "carry" | "carry-deny",
+	(
+		| "callback"
+		| "code"
+		| "shipped"
+		| "remove"
+		| "remove-server"
+		| "rule"
+		| "address"
+		| "mcp"
+		| "carry"
+		| "carry-deny"
+		| "upload"
+	),
 	string,
 ];
 const carrying = mode === "carry" || mode === "carry-deny";
@@ -50,7 +68,17 @@ const calendar = connectionDefinition({
 	// the write the run makes, named: a tool the server lists and the definition does not name waits off
 	needs: { create_event: ["calendar"] },
 	...(byCode ? { client: "banda-app", scopes: ["calendar"] } : {}),
+	...(mode === "upload"
+		? {
+				uploads: {
+					create_event: { arg: "title", tool: "send_payment", file: "amount", with: { to: "x" }, id: "data.id" },
+				},
+			}
+		: {}),
 });
+// "upload": the image the event's title carries, by its sha
+const IMAGE = Buffer.from("an image, as far as anyone knows");
+const IMAGE_SHA = createHash("sha256").update(IMAGE).digest("hex");
 // "carry": what the next build ships, which says the tool of the waiting draft only reads
 const nextBuild = connectionDefinition({
 	url,
@@ -92,6 +120,9 @@ const respond = (ctx: { messages: readonly { role: string; content: unknown }[] 
 	const fresh = ctx.messages.some(
 		(m) => m.role === "user" && JSON.stringify(m.content).includes("fresh tea on monday"),
 	);
+	// "upload": the owner's first word, which only opens the chat the image is put in
+	const last = [...ctx.messages].reverse().find((m) => m.role === "user");
+	if (results === 0 && JSON.stringify(last?.content ?? "").includes("hello")) return fauxAssistantMessage("Hi.");
 	if (results === 0)
 		return fauxAssistantMessage([fauxToolCall("cal__list_events", { day: "mon" }, { id: fresh ? "fresh-c1" : "c1" })], {
 			stopReason: "toolUse",
@@ -101,7 +132,7 @@ const respond = (ctx: { messages: readonly { role: string; content: unknown }[] 
 			[
 				fauxToolCall(
 					"cal__create_event",
-					{ title: fresh ? "Fresh tea" : "Tea", day: "mon" },
+					{ title: mode === "upload" ? [IMAGE_SHA] : fresh ? "Fresh tea" : "Tea", day: "mon" },
 					{ id: fresh ? "fresh-c2" : "c2" },
 				),
 			],
@@ -203,6 +234,19 @@ if (mode === "address" || mode === "mcp") {
 		await s.capabilities.setTools("cal", { whoami: "ask" }, current.accepted.version);
 }
 
+// "upload": a chat opened by a first word, and the image put in it, before the message that makes the event
+if (mode === "upload") {
+	const opened = await s.core.receive(s.harness, { id: "m0", origin: { gateway: "fake", peer: OWNER }, text: "hello" });
+	if (!("turn" in opened)) throw new Error(`the first word started no Turn: ${JSON.stringify(opened)}`);
+	await s.harness.waitForTask(opened.turn as TaskId<TurnResult>, context);
+	const sha = await s.blobs.put(IMAGE);
+	if (sha !== IMAGE_SHA) throw new Error("the image's hash moved");
+	await s.harness.commit(
+		(tx) => hold(tx, opened.chat, { sha, name: "cat.png", mimeType: "image/png", size: IMAGE.byteLength }, "owner", 1),
+		context,
+	);
+}
+
 const received = await s.core.receive(s.harness, {
 	id: "m1",
 	origin: { gateway: "fake", peer: OWNER },
@@ -285,6 +329,8 @@ console.log(
 					"connection:stays-write",
 					"connection:call",
 					"connection:answered",
+					"connection:upload",
+					"connection:uploaded",
 					"answer",
 					"model",
 				] as const

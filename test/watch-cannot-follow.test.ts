@@ -60,4 +60,21 @@ describe("a link that cannot be followed", () => {
 		expect(words.unknown).toBe("no connection you have recognises that link");
 		await harness.close(context);
 	});
+
+	it("names what can be followed, as each is written, when nothing recognises what was given", async () => {
+		const core = defineCore({ blobs: blobStore(), gateway: () => new FakeGateway(), model: () => FAUX_MODEL });
+		const registry = createRegistry();
+		registry.install(core.extension);
+		const harness = await openStore(await tempHome(), { models: echoModels().models, registry });
+		shipping(definition("x"));
+		const words = await harness.commit(async (tx) => {
+			await added(tx, "x", NOW);
+			// a search as a model first tries it: its words alone, with no form around them
+			return cannotFollow(tx, '(x402 OR "Agentic Commerce Protocol") -is:retweet');
+		}, context);
+		expect(words).toContain("no connection you have recognises that link. What can be followed, as each is written:");
+		expect(words).toContain("X, a post on X: x/post/{id} or https://x.com/*/status/{id}");
+		expect(words).toContain("X, search: x/search/{query}");
+		await harness.close(context);
+	});
 });

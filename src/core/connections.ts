@@ -21,7 +21,15 @@ import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
-import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
+import {
+	CLIENT_ID,
+	CLIENTS,
+	clientNamed,
+	type OAuthClient,
+	type OAuthServer,
+	type Pending,
+	type Tokens,
+} from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
 import type { Said } from "./tool-kinds.ts";
@@ -123,6 +131,17 @@ type ConnectionBase = {
 	readonly groups?: { readonly [group: string]: readonly string[] };
 	/** What its tools do, in the owner's words, as a definition says: a tool with none goes by its name. */
 	readonly words?: { readonly [tool: string]: string };
+	/**
+	 * The writes that send a file, by the argument that carries it base64 (X's `media_upload`, `media`): the model names
+	 * a file this chat holds, the draft shows it, and the daemon puts its bytes in only as the approved call runs.
+	 */
+	readonly files?: { readonly [tool: string]: string };
+	/**
+	 * The changes that list media by id which banda uploads first (X's post and its `media.media_ids`): the model gives
+	 * files this chat holds, the draft shows them, and once approved each goes through `tool` (its bytes in `file`, with
+	 * `with`), and the id its answer gives at `id` takes the file's place before the change runs.
+	 */
+	readonly uploads?: { readonly [tool: string]: Upload };
 	/** The access the owner chooses among before signing in, in words: a definition banda ships says them. */
 	readonly access?: Access;
 };
@@ -174,8 +193,25 @@ const nameError = (name: string) =>
  * What a connection says, before the checks across its fields: from a definition banda ships (`definitions.ts`), whose
  * schema has checked each field's shape already, or from a server's record.
  */
+/** How a change's media is uploaded before it runs (`Connection.uploads`). */
+export type Upload = {
+	readonly arg: string;
+	readonly tool: string;
+	readonly file: string;
+	readonly with?: { readonly [arg: string]: string };
+	/** More arguments by the file's media type, over `with` (X's `media_category`: a GIF is `tweet_gif`) */
+	readonly withType?: { readonly [mimeType: string]: { readonly [arg: string]: string } };
+	readonly id: string;
+	/** The media types the service takes, refused while drafting when the file is another */
+	readonly types?: readonly string[];
+	/** The largest file the service takes, in bytes */
+	readonly maxBytes?: number;
+};
+
 export type ConnectionFields = {
 	readonly words?: { readonly [tool: string]: string };
+	readonly files?: { readonly [tool: string]: string };
+	readonly uploads?: { readonly [tool: string]: Upload };
 	readonly service: string | undefined;
 	readonly url: string | undefined;
 	/** A local server's command: given instead of a url, by the owner alone. */
@@ -253,15 +289,6 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		errors.push(`"client: ${client}" is not a client id: letters, digits, dots, dashes and underscores`);
 	for (const scope of scopes ?? [])
 		if (!/^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(scope)) errors.push(`"${scope}" is not a scope`);
-	const accountRead = fields.account;
-	const accountParts =
-		accountRead === undefined ? undefined : /^([A-Za-z0-9_.-]{1,64})\.([A-Za-z0-9_]{1,64})$/.exec(accountRead);
-	if (accountRead !== undefined && (accountParts === null || accountParts === undefined))
-		errors.push(
-			`"account: ${accountRead}" is a read tool and the field naming you in its answer, such as get_me.login`,
-		);
-	if (accountRead !== undefined && auth === "none")
-		errors.push(`"account" is for a server the owner signs in to: drop it`);
 	const reads: string[] = [];
 	const readsWhen: { [tool: string]: ReadRule[] } = {};
 	for (const item of fields.reads) {
@@ -305,7 +332,28 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		else objects = found.objects;
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
+	const accountRead = fields.account;
+	const accountParts = accountRead === undefined ? undefined : accountReadOf(accountRead, reads);
+	if (accountRead !== undefined && accountParts === undefined)
+		errors.push(
+			`"account: ${accountRead}" is a read tool and the field naming you in its answer, such as get_me.login`,
+		);
+	if (accountRead !== undefined && auth === "none")
+		errors.push(`"account" is for a server the owner signs in to: drop it`);
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
+	for (const [tool, upload] of Object.entries(fields.uploads ?? {}))
+		for (const each of [tool, upload.tool])
+			if (reads.includes(each) || readsWhen[each] !== undefined)
+				errors.push(`"${each}" sends a file, so it is a change the owner approves, never a read: drop one`);
+	for (const [tool, upload] of Object.entries(fields.uploads ?? {}))
+		for (const type of Object.keys(upload.withType ?? {}))
+			if (upload.types !== undefined && !upload.types.includes(type))
+				errors.push(
+					`"${tool}" uploads ${type} its own way, but takes only ${upload.types.join(", ")}: add it or drop it`,
+				);
+	for (const tool of Object.keys(fields.files ?? {}))
+		if (reads.includes(tool) || readsWhen[tool] !== undefined)
+			errors.push(`"${tool}" sends a file, so it is a change the owner approves, never a read: drop one`);
 	if (needs !== undefined && builtIn !== undefined) {
 		const allowed: readonly string[] = builtIn.scopes;
 		const beyond = [...new Set(Object.values(needs).flat())].filter((scope) => !allowed.includes(scope));
@@ -322,8 +370,12 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			for (const scope of choice.scopes)
 				if (ceiling === undefined || !ceiling.includes(scope))
 					errors.push(`the access choice "${choice.label}" asks for ${scope}, which no account of it may ask for`);
-		if (access.required !== undefined && builtIn === undefined)
-			errors.push("a required access is the scopes every account asks for, which only a built-in API has");
+		// the words for the scopes every account asks for: a built-in API's, or a file's defaults that no choice offers
+		const fixed =
+			builtIn !== undefined ||
+			(scopes ?? []).some((scope) => !access.choices.some((choice) => choice.scopes.includes(scope)));
+		if (access.required !== undefined && !fixed)
+			errors.push("a required access names the scopes every account asks for: here every scope is a choice");
 	}
 	if (errors.length > 0 || (url === undefined && local === undefined)) return { errors };
 	const reached =
@@ -341,13 +393,13 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			...(needs === undefined ? {} : { needs }),
 			...(fields.groups === undefined ? {} : { groups: fields.groups }),
 			...(fields.words === undefined ? {} : { words: fields.words }),
+			...(fields.files === undefined ? {} : { files: fields.files }),
+			...(fields.uploads === undefined ? {} : { uploads: fields.uploads }),
 			...(objects === undefined ? {} : { objects }),
 			...(Object.keys(readsWhen).length === 0 ? {} : { readsWhen }),
 			reads,
 			floors,
-			...(accountParts === null || accountParts === undefined
-				? {}
-				: { account: { tool: accountParts[1] ?? "", field: accountParts[2] ?? "" } }),
+			...(accountParts === undefined ? {} : { account: accountParts }),
 			...(fields.about === undefined ? {} : { about: fields.about }),
 			...(access === undefined ? {} : { access }),
 		},
@@ -718,7 +770,8 @@ export async function acceptedNames(tx: Tx): Promise<string[]> {
 
 /**
  * The tools connection `connection` names, so they come with its version, switched on: its reads and their rules, the
- * scopes' tools, the floors, the account's read, its kinds' reads and writes, and a built-in API's own tools. A tool a
+ * scopes' tools, the floors, the account's read, its kinds' reads and writes, the tools that send files or upload them,
+ * and a built-in API's own tools. A tool a
  * server lists that its definition does not name waits for the owner.
  */
 export function namedTools(connection: Connection): Set<string> {
@@ -729,6 +782,8 @@ export function namedTools(connection: Connection): Set<string> {
 		...Object.keys(connection.floors),
 		...(connection.account === undefined ? [] : [connection.account.tool]),
 		...(connection.api === undefined ? [] : REST_APIS[connection.api].tools.map((tool) => tool.name)),
+		...Object.keys(connection.files ?? {}),
+		...Object.entries(connection.uploads ?? {}).flatMap(([tool, upload]) => [tool, upload.tool]),
 	]);
 	for (const kind of Object.values(connection.objects ?? {})) {
 		for (const read of Object.values(kind.reads)) named.add(read.tool);
@@ -904,6 +959,38 @@ async function readPrivate<T>(path: string): Promise<T | undefined> {
 }
 
 /**
+ * The tool and field of a connection's `account`: `tool.field`, the field a dotted path into its answer (X's
+ * `get_users_me.data.username`). A tool's name may hold dots too, so a read the file lists by a dotted name wins
+ * (`ns.whoami.handle` with `ns.whoami` among its reads is that tool's `handle`); with none listed, the tool is
+ * everything before the first dot.
+ */
+export function accountReadOf(
+	account: string,
+	reads: readonly string[],
+): { readonly tool: string; readonly field: string } | undefined {
+	const listed = reads
+		.filter((tool) => account.startsWith(`${tool}.`))
+		.sort((a, b) => b.length - a.length)
+		.map((tool) => [tool, account.slice(tool.length + 1)] as const);
+	const split = /^([A-Za-z0-9_-]{1,64})\.(.+)$/.exec(account);
+	for (const [tool, field] of [...listed, ...(split === null ? [] : [[split[1] ?? "", split[2] ?? ""] as const])])
+		if (/^[A-Za-z0-9_.-]{1,64}$/.test(tool) && /^[A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,3}$/.test(field))
+			return { tool, field };
+	return undefined;
+}
+
+/** The value at `field`, a dotted path, of a read's answer: what names the account. */
+export function accountField(answer: unknown, field: string): unknown {
+	let value = answer;
+	for (const part of field.split(".")) {
+		if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.hasOwn(value, part))
+			return undefined;
+		value = (value as { [key: string]: unknown })[part];
+	}
+	return value;
+}
+
+/**
  * What an account of `connection` may ask for: the scopes its file asks for by default and every scope its tools
  * `needs`. Undefined for a file that names no scopes: its sign-in asks for what the server offers, and takes no choice.
  */
@@ -913,14 +1000,22 @@ export function ceilingOf(connection: Pick<Connection, "scopes" | "needs">): rea
 }
 
 /** The scopes every account of `connection` asks for: a built-in API's required ones; none otherwise. */
-export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] =>
-	connection.api === undefined ? [] : REST_APIS[connection.api].required;
+export const requiredOf = (connection: Pick<Connection, "api" | "scopes" | "access">): readonly string[] =>
+	connection.api !== undefined
+		? REST_APIS[connection.api].required
+		: // a scope the file asks for by default that no choice offers cannot be left out: X's read and renewal
+			(connection.scopes ?? []).filter(
+				(scope) =>
+					connection.access !== undefined && !connection.access.choices.some((choice) => choice.scopes.includes(scope)),
+			);
 
 /**
  * Whether `credentials` were given for `connection` as its definition says it now: the same URL, and for a sign-in,
  * the client it names, the scope every account asks for, and nothing beyond what the file lets an account ask for.
  * Each account asks for its own scopes: changing the definition's default leaves them be, while narrowing what may be asked
- * or changing the client needs a new sign-in; the old token is never stretched to cover it.
+ * or changing the client needs a new sign-in; the old token is never stretched to cover it. A scope every account asks
+ * for (`requiredOf`) that an account's sign-in did not ask for is one such change: adding it to a definition asks that
+ * account to sign in again.
  */
 export function fits(credentials: Credentials | undefined, connection: Connection): credentials is Credentials {
 	if (credentials === undefined || credentials.url !== connection.url) return false;
@@ -928,7 +1023,10 @@ export function fits(credentials: Credentials | undefined, connection: Connectio
 	if (connection.auth !== "oauth") return false;
 	const shipped = clientNamed(connection.client);
 	if (shipped !== undefined) {
-		if (credentials.oauth.client.id !== CLIENTS[shipped].client().id) return false;
+		// an owner's own app is theirs to name at each sign-in: any client they gave fits
+		if (CLIENTS[shipped].ownApp === true) {
+			if (!CLIENT_ID.test(credentials.oauth.client.id)) return false;
+		} else if (credentials.oauth.client.id !== CLIENTS[shipped].client().id) return false;
 	} else if (connection.client !== undefined && credentials.oauth.client.id !== connection.client) return false;
 	// what was asked, not what was granted: a scope the owner left out at the consent screen is theirs to add again
 	const asked = credentials.oauth.server.scopes ?? [];

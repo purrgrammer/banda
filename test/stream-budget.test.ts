@@ -59,7 +59,7 @@ const SHELL_CAPS: Record<string, number> = {
 	groups: 80,
 	band: 70,
 	devices: 100,
-	capabilities: 9_450,
+	capabilities: 11_300,
 };
 /**
  * Sent, and not capped: `harnesses` lists the coding agents this computer has installed and how to install the rest, so
@@ -67,7 +67,7 @@ const SHELL_CAPS: Record<string, number> = {
  */
 const SHELL_UNCAPPED: ReadonlySet<string> = new Set(["harnesses"]);
 /** The most bytes the capped events of the first push may be together: what a client is sent before anything changes. */
-const SHELL_CAP = 19_400;
+const SHELL_CAP = 20_900;
 /** The most bytes the newest page of the owner's chat may be. */
 const PAGE_CAP = 14_500;
 /** The most bytes the newest page of the routine's chat may be, after `RUNS` runs: today, the whole chat. */

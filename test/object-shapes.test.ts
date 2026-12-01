@@ -344,7 +344,7 @@ it("words go last in a template: only its end tells where they stop", () => {
 	expect("errors" in parsed ? parsed.errors : []).toContainEqual(expect.stringContaining("must end with {query}"));
 	const rule = parseObjects({ search: { ...SEARCH.search, normalize: { query: "words" } } }, () => true);
 	expect("errors" in rule ? rule.errors : []).toContainEqual(
-		expect.stringContaining("lowercase, integer, text or slack-ts"),
+		expect.stringContaining("lowercase, integer, text, slack-ts or x-handle"),
 	);
 });
 

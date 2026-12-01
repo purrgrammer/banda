@@ -117,3 +117,18 @@ export function resultText(result: { content?: unknown; structuredContent?: unkn
 		isError: result.isError === true,
 	};
 }
+
+/** What a refusal for payment means to the owner, whatever words the service put it in. */
+export const PAYMENT_WORDS =
+	"The service refused for payment: the app this account signed in with has no credits left. The owner adds credits to that app on the service's developer site (for X, console.x.com), then asks again.";
+
+/** Whether a tool's error is the service's own refusal for payment: a problem document (RFC 9457) with status 402. */
+export function paymentRequired(text: string): boolean {
+	if (!text.startsWith("{") || text.length > 4000) return false;
+	try {
+		const problem = JSON.parse(text) as { status?: unknown };
+		return problem.status === 402;
+	} catch {
+		return false;
+	}
+}

@@ -829,8 +829,11 @@ export type WatchView = {
 	readonly behind?: number;
 	/** Reading behind since then: more came than a page holds, and it walks the service's pages to what it kept, one a look. */
 	readonly pages?: { readonly since: number };
-	/** Paused alone: by the owner, or by waking the most times a day it may (`limit`). */
-	readonly paused?: "owner" | "limit";
+	/**
+	 * Paused alone: by the owner, by waking the most times a day it may (`limit`), or by its service refusing for
+	 * payment (`payment`).
+	 */
+	readonly paused?: "owner" | "limit" | "payment";
 	/** Done: when, and what ended it; `authority` when it was its account or connection taken away. */
 	readonly done?: { readonly at: number; readonly why: string; readonly authority?: true };
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */
@@ -898,6 +901,12 @@ export type ConnectionSummary = {
 	readonly required?: readonly string[];
 	/** How many of its tools need each scope, as its file says: what the owner weighs picking one. */
 	readonly needs?: { readonly [scope: string]: number };
+	/**
+	 * Its sign-in takes the owner's own app at the service, by its client id (`POST …/signin` with `client`): banda
+	 * ships none, since the service bills an app's owner for what it reads and writes. `callback` is the address that
+	 * app must name as its redirect, this banda's own.
+	 */
+	readonly ownApp?: { readonly callback: string };
 };
 
 /**

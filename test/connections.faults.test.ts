@@ -33,14 +33,30 @@ type Summary = {
 /** One scenario, against a fake server of its own, which outlives the processes killed. */
 const run = async (
 	schedules: readonly (readonly Fault[])[],
-	mode: "callback" | "code" | "shipped" | "remove" | "rule" | "address" | "mcp" | "carry" | "carry-deny" = "callback",
+	mode:
+		| "callback"
+		| "code"
+		| "shipped"
+		| "remove"
+		| "rule"
+		| "address"
+		| "mcp"
+		| "carry"
+		| "carry-deny"
+		| "upload" = "callback",
 ) => {
 	const home = await tempHome();
 	const fake = await startFakeMcp(
-		mode === "callback" || mode === "rule" || mode === "address" || mode === "mcp"
+		mode === "callback" || mode === "rule" || mode === "address" || mode === "mcp" || mode === "upload"
 			? { auth: "oauth" }
 			: { auth: "oauth", registeredClient: "banda-app", device: true },
 	);
+	// "upload": the upload answers an id, as X's does; every other call as the fake does
+	if (mode === "upload")
+		fake.onCall = async (name, args) =>
+			name === "send_payment"
+				? { text: JSON.stringify({ data: { id: `m${count(fake, "send_payment")}` } }) }
+				: { text: `${name} ok: ${JSON.stringify(args)}` };
 	try {
 		const { last, kills } = await runWorker("test/fault/connection-worker.ts", [home, fake.url, mode], schedules);
 		return {
@@ -48,6 +64,7 @@ const run = async (
 			kills,
 			home,
 			creates: count(fake, "create_event"),
+			uploads: count(fake, "send_payment"),
 			events: fake.calls.filter((call) => call.tool === "create_event"),
 			tokens: [...fake.tokens],
 		};
@@ -126,6 +143,44 @@ describe("connections under faults", () => {
 				}),
 			);
 		}
+	}, 600_000);
+
+	it("sweep, a change whose media banda uploads first: one kill at every commit, upload and call", async () => {
+		const clean = await run([], "upload");
+		check(clean);
+		expect(clean.creates).toBe(1);
+		expect(clean.uploads).toBe(1);
+		expect(clean.events[0]?.args).toEqual({ title: ["m1"], day: "mon" });
+		const points: [FaultPoint, number][] = [
+			["connection:upload", 1],
+			["connection:uploaded", 1],
+			["connection:call", 2],
+			["connection:answered", 2],
+			["answer", 1],
+		];
+		const faults: Fault[] = points.map(([point, hit]) => ({ point, hit, kind: "kill" }));
+		for (let hit = 1; hit <= clean.commits; hit++)
+			faults.push({ point: "commit:before", hit, kind: "kill" }, { point: "commit:after", hit, kind: "kill" });
+		await pool(
+			6,
+			faults.map((fault) => async () => {
+				const killed = await run([[fault]], "upload");
+				try {
+					expect(killed.kills).toBe(1);
+					check(killed);
+					// the event, when made, carries an id an upload gave, never the file's sha or bytes
+					for (const event of killed.events)
+						expect((event.args as { title?: unknown }).title).toEqual([expect.stringMatching(/^m\d+$/)]);
+					if (fault.point === "connection:uploaded" || fault.point === "connection:upload") {
+						// cut off within its run: asked again, declined, the event never made
+						expect(killed.answers).toEqual(["approve", "no-again"]);
+						expect(killed.creates).toBe(0);
+					}
+				} catch (error) {
+					throw new Error(`killed at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
+				}
+			}),
+		);
 	}, 600_000);
 
 	it("sweep, signing in by code: one kill once the code was given, once the tokens came and once they were kept", async () => {

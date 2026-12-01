@@ -38,3 +38,30 @@ describe("an event's Join button", () => {
 		expect(callUrl("http://meet.google.com/abc")).toBeUndefined();
 	});
 });
+
+describe("a post's words on X", () => {
+	const html = async (text: string, links?: { shown: string; url: string }[]) => {
+		const { createElement } = await import("react");
+		const { renderToStaticMarkup } = await import("react-dom/server");
+		const { PostText } = await import("./Object.tsx");
+		return renderToStaticMarkup(createElement(PostText, { text, links }));
+	};
+
+	it("links each link to where it goes, each @handle to its profile and each #tag to its search", async () => {
+		const out = await html("Details: devcommunity.x.com/t/a… cc @XDevelopers #BuildInPublic & thanks", [
+			{ shown: "devcommunity.x.com/t/a…", url: "https://devcommunity.x.com/t/announcement/123" },
+		]);
+		expect(out).toContain('href="https://devcommunity.x.com/t/announcement/123"');
+		expect(out).toContain(">devcommunity.x.com/t/a…</a>");
+		expect(out).toContain('href="https://x.com/XDevelopers"');
+		expect(out).toContain('href="https://x.com/hashtag/BuildInPublic"');
+		expect(out).toContain("&amp; thanks");
+	});
+
+	it("links nothing it was not given as a page: an address in the words, an email, a link that is not https", async () => {
+		const out = await html("mail ana@example.com or see example.com", [
+			{ shown: "example.com", url: "javascript:alert(1)" },
+		]);
+		expect(out).not.toContain("<a");
+	});
+});

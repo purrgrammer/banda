@@ -14,6 +14,27 @@ their secret confidential, and the flow still uses PKCE. The first sign-in asks 
 choices and always use account-bound approval drafts. Email cards render sanitized plain text and retrieve attachments
 through the daemon into the chat's blob store.
 
+X is a shipped definition over X's hosted MCP server (`https://api.x.com/mcp`), as GitHub is over its own. X bills an
+app's owner for every read and post and offers no client registration, so banda ships no X app: each owner signs in
+with their own Native App, by its client id, given in the connect dialog beside the steps to make one and the exact
+callback this banda takes (`client: "x"`, a row in `oauth.ts`'s `CLIENTS` marked `ownApp`; `BANDA_X_CLIENT_ID` is a
+developer's default). The id travels with the pending sign-in into that account's own credentials, so nothing is
+stored beside them, and signing the account in again reuses it. PKCE, a loopback redirect X matches exactly.
+Renewal is X's own `offline.access` scope, required with `tweet.read` and `users.read`; posting, bookmarks, follows
+and lists, and likes are choices. X's server annotates no tool, so the file names its reads; the writes it names
+(posting, media, bookmarks, lists, blocking) ask, posting on the private floor, and the rest wait for the owner. X's
+chat (direct messages) is neither read nor sent: its tools need `dm.read` and `dm.write`, which no access choice asks
+for, so they wait switched off. A post's images go in its one draft and are uploaded once it is approved, a GIF as
+`tweet_gif` and the rest as `tweet_image` (`withType`). A tool refused for payment (a problem document with status
+402, X's "credits depleted") says what the owner does, beside the service's own words, and a watch so refused pauses
+itself and says so once. Objects: a post (`x.com/*/status/<id>`, `x/post/<id>`, drawn as the post card, followed by
+its replies through a `conversation_id:` search and its quotes; a reply and a quote are writes on it, a reply named
+by `reply.in_reply_to_tweet_id`), the owner's mentions (`x/mentions/<user id>`) and a search (`x/search/<query>`),
+drawn as the posts card and followed by new items, and a person (`x/user/<username>` or a profile link
+`x.com/<username>`, X's own pages such as `/home` and `/explore` excepted) on the contact card. A watch's replies,
+mentions and search ask only `since_id` the newest kept, when X's tool takes it. `scripts/spike-x.ts` signs in to X's server outside
+banda with `BANDA_X_CLIENT_ID` and lists or calls its tools.
+
 Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-remote.ts, ../src/core/mcp-local.ts,
 ../src/core/mcp-command.ts, ../src/core/oauth.ts,
 ../src/core/gmail-rest.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
@@ -110,6 +131,13 @@ in a throwaway home, at desktop and phone width.
 - [ ] Google Calendar: reads (profile, calendars, events, one event, free/busy), `calendar/<id>` event cards, and approved writes (create with guests and a Meet link, change, answer, delete; `calendar.events` added by choice; made once across a crash by an event id from the effect's key) are in; a watch feed for changed events, recurring-event changes (this one or all), a real sign-in with the Calendar API enabled on the shipped client, and the owner walkthrough at desktop and phone widths remain
 - [ ] Google Contacts: reads (profile, search contacts and other contacts, one person) and `contacts/<id>` contact cards are in, and approved writes (add, change, delete a saved contact, with nothing for the owner to edit; `contacts` added by choice; a change sends nothing when the person already holds it and carries the person's etag; adding is not idempotent, so a crash asks the owner again); a real sign-in with the People API enabled on the shipped client and the write scope (confirming people/me shares the address under userinfo.email, the etag refusal's exact status and that createContact answers the new person), an agent resolving "email Ana" end to end, and the owner walkthrough at desktop and phone widths remain
 - [ ] Google Drive: reads (profile, search, one file, a file's text: Docs as Markdown, every tab of a Sheet as CSV through the Sheets API, which takes the Drive scope but must be enabled on the shipped client's project (the first tab alone, said so, until it is), Slides and text files as text, bounded) and `drive/<id>` file cards are in; so are the changes an agent drafts and the owner approves exactly as drafted, with nothing to edit (create a Doc from Markdown or a Sheet from CSV, replace a Doc's text, rename, trash, and a Sheet's cells: add rows to a tab, write a range, add a tab, under the `spreadsheets` scope, the choice "Change your spreadsheets", sensitive rather than restricted, or either Drive write scope; a Doc's end: append paragraphs with headings and bullets through the Docs API, idempotent by the text already there, under `documents`, "Change your documents", or either Drive write scope; a file's comments are read with their anchors and replies, and a reply, resolving or not, is posted in the owner's name under a Drive write scope; no sharing, no permanent delete). The Sheets and Docs APIs must be enabled on the shipped client's project; the reads fall back to the first tab and say so until they are. A create carries a hash of its effect's key as an app property and looks for it first, so a run again after a crash makes no second file. `drive.readonly` stays the required scope; `drive.file` (files banda makes or the owner opens with it: non-sensitive) is the choice "Create files", and `drive` (every file: restricted) the choice "Change any of your files", for changing files banda did not make. Drive offers no precondition on an update, so a Doc's replace checks its modified time just before it writes. A real sign-in with the write scopes, the owner walkthrough at desktop and phone widths, and Google's security assessment before publishing beyond test users (`drive.readonly` and `drive` are restricted scopes) remain
+- [ ] X: a real reading of a post, mentions and a search needs the owner's app to hold prepaid credits (banda's own
+  test app has none; its own `get_users_me` reads free), and with it a spike of what is unverified: that X's MCP tools
+  take `since_id` (a look sends it only when the tool's schema lists it), that a GIF uploads whole as `tweet_gif`, and
+  what a look that finds nothing new costs; a followed post's replies are a full-archive search each look, every 30
+  minutes, and no X watch ends on its own (an interval and an end by the post's age are the owner's call); X's chat
+  (DMs) needs an access choice with `dm.read` and `dm.write` and a spike of its end-to-end keys before any of it is
+  read, and `send_chat_message` goes back on the private floor with it
 - [ ] Harnesses: Windows process supervision before offering execution on Windows
 - [ ] Harnesses: Gemini CLI, OpenCode, Cursor and Goose are not shipped: each failed or was missing here; they need a spike and a sign-in each
 - [ ] Harnesses: their asks reach the owner only in the web app, not on other gateways; the agent still hears the end

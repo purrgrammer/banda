@@ -62,16 +62,17 @@ export const ISSUE_WATCH =
 export type World = { [read: string]: Json };
 
 /** A read the service could not answer, in its words: what `answer` gives, by `failure(why)`, for a read that fails. */
-export type Failure = { readonly failed: string; readonly until?: number };
-export const failure = (why: string, until?: number): Failure => ({
+export type Failure = { readonly failed: string; readonly until?: number; readonly payment?: true };
+export const failure = (why: string, until?: number, payment?: true): Failure => ({
 	failed: why,
 	...(until === undefined ? {} : { until }),
+	...(payment === undefined ? {} : { payment }),
 });
 const isFailure = (value: Json | Failure): value is Failure =>
 	value !== null &&
 	typeof value === "object" &&
 	!Array.isArray(value) &&
-	Object.keys(value).every((key) => key === "failed" || key === "until") &&
+	Object.keys(value).every((key) => key === "failed" || key === "until" || key === "payment") &&
 	typeof (value as { failed?: unknown }).failed === "string";
 
 /** What the service answers read `tool` with `args` at step `step` of the world: JSON, or a failure. */
@@ -199,7 +200,7 @@ export type WatchSummary = {
 	card?: { state?: string; at: number };
 	wakes: WatchWakeData[];
 	tells: WatchWakeData[];
-	/** The error lines its chat drew: a watch that could not look for an hour. */
+	/** The error lines its chat drew: a watch that could not look for an hour, or paused itself. */
 	troubles: WatchTroubleData[];
 	/** The watches accepted at the end. */
 	live: string[];

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { cn } from "@/lib/cn";
-import { GitHubMark } from "./Object.tsx";
+import { GitHubMark, XMark } from "./Object.tsx";
 
 /** Marks banda ships for the services it knows: a service's own favicon address needs its sign-in and is no image. */
 const SHIPPED_MARKS = new Map([
@@ -38,6 +38,7 @@ export function ConnectionIcon({
 	const src = mark !== undefined ? `/connections/${name}.${mark}` : serverFavicon(url);
 	const [failedSrc, setFailedSrc] = useState<string | undefined>();
 	if (name === "github") return <GitHubMark {...(className === undefined ? {} : { className })} />;
+	if (name === "x") return <XMark {...(className === undefined ? {} : { className })} />;
 	return (
 		<span className={cn("relative inline-flex size-5 shrink-0 items-center justify-center", className)}>
 			{src === undefined || failedSrc === src ? (

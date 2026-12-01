@@ -45,6 +45,7 @@ const STEPS: readonly { readonly step: string; readonly words: readonly string[]
 	{ step: "permissions", words: ["Google Calendar access", "as @bandarra"] },
 	{ step: "permissions", words: ["Slack access", "Direct messages and search", "Send messages as you"] },
 	{ step: "failed", words: ["Slack isn't connected", "port 7787 or 7788", "Try again"] },
+	{ step: "permissions", words: ["X access", "console.x.com", "Client ID", "Read posts and who people are"] },
 	{ step: "done", words: ["Slack connected"] },
 ];
 

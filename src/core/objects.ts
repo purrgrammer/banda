@@ -31,6 +31,8 @@ export const CARDS = [
 	"event",
 	"contact",
 	"file",
+	"post",
+	"posts",
 ] as const;
 export type CardKind = (typeof CARDS)[number];
 
@@ -50,6 +52,11 @@ export type ObjectRead = {
 	 * answers `next_cursor` beside the list while it has more; the daemon fills both.
 	 */
 	readonly pages?: Pages;
+	/**
+	 * A watch's look asks only for what is newer than the newest item it kept (`arg`, X's `since_id`, given the newest
+	 * `by` of the kept `list`), when the tool's schema takes that argument, and merges the answer into what it kept.
+	 */
+	readonly since?: Since;
 	/** When a watch's look may leave it unmade and carry its kept answer forward. */
 	readonly unless?: Unless;
 	/**
@@ -58,6 +65,24 @@ export type ObjectRead = {
 	 * tool takes `page`, which the daemon fills, and its arguments give `perPage`.
 	 */
 	readonly tail?: Tail;
+};
+
+/**
+ * How a watch reads only what is new: the argument the tool takes for "newer than" (X's `since_id`), the list in the
+ * answer and the field that keys and orders it (newest first), how many of its items the kept answer holds, the lists
+ * beside it whose items it refers to (`includes.users`, by `id`), and where an answer says it has more than one page
+ * held (`meta.next_token`: older new items were not read, so the look says some may be missing), and where it counts
+ * its list.
+ */
+export type Since = {
+	readonly arg: string;
+	readonly list: string;
+	readonly by: string;
+	readonly keep: number;
+	readonly beside?: readonly string[];
+	readonly more?: string;
+	/** Where an answer counts its list (`meta.result_count`): the merged answer counts the merged list. */
+	readonly count?: string;
 };
 
 /** A write that acts on an object: how its arguments name it, and the words its draft says. */
@@ -135,7 +160,50 @@ export type ObjectKinds = { readonly [kind: string]: ObjectKind };
  * `slack-ts`: a Slack message's timestamp, from a link's `p1700000000000100` or as Slack writes it, `1700000000.000100`;
  * in a URL, a `thread_ts` in its query names the thread the message is in, so a reply's link names its thread.
  */
-export const NORMALIZE = ["lowercase", "integer", "text", "slack-ts"] as const;
+export const NORMALIZE = ["lowercase", "integer", "text", "slack-ts", "x-handle"] as const;
+
+/**
+ * X's own pages at its top level, which `x.com/<name>` would otherwise read as a person: no account takes these names.
+ * An `x-handle` is a username X could give (1 to 15 letters, digits or underscores) that is none of them, lowercased.
+ */
+const X_PAGES = new Set([
+	"about",
+	"account",
+	"analytics",
+	"bookmarks",
+	"communities",
+	"communitynotes",
+	"compose",
+	"connect",
+	"download",
+	"explore",
+	"grok",
+	"hashtag",
+	"help",
+	"home",
+	"i",
+	"intent",
+	"jobs",
+	"lists",
+	"login",
+	"logout",
+	"messages",
+	"notifications",
+	"oauth",
+	"personalization",
+	"privacy",
+	"premium",
+	"search",
+	"rules",
+	"settings",
+	"share",
+	"signup",
+	"spaces",
+	"tos",
+	"topics",
+	"verified",
+	"who_to_follow",
+]);
 type Normalize = (typeof NORMALIZE)[number];
 
 /** One thing named: of which connection and kind, and the values its template matched. */
@@ -150,9 +218,10 @@ const PLACEHOLDER = /\{([a-z_]{1,32})\}/g;
 const VALUE = "([A-Za-z0-9_][A-Za-z0-9_.-]{0,399})";
 /**
  * Words percent-encoded (a space as `+` or `%20`), never `/`, `?` or `#`: what a `text` placeholder captures; in an id,
- * matched whole, a space may stand as itself (`gmail/search/from:boss is:unread`).
+ * matched whole, they may also stand as a search is written, spaces, quotes and brackets as themselves
+ * (`x/search/x402 OR "Agentic Commerce Protocol" -is:retweet`).
  */
-const TEXT = (url: boolean) => `([A-Za-z0-9_.~!*'()%+:@$,;=${url ? "" : " "}-]{1,1500})`;
+const TEXT = (url: boolean) => `([A-Za-z0-9_.~!*'()%+:@$,;=${url ? "" : ' "&|<>\\[\\]{}^'}-]{1,1500})`;
 /** Words a `text` placeholder holds, decoded: plain, one line, bounded. */
 const TEXT_VALUE = /^[^\p{Cc}\p{Cf}]{1,500}$/u;
 const textOf = (raw: string): string | undefined => {
@@ -288,12 +357,12 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 		const normalize: { [placeholder: string]: Normalize } = {};
 		if (given.normalize !== undefined) {
 			if (typeof given.normalize !== "object" || given.normalize === null || Array.isArray(given.normalize))
-				errors.push(`${where}.normalize maps placeholders to lowercase, integer, text or slack-ts`);
+				errors.push(`${where}.normalize maps placeholders to lowercase, integer, text, slack-ts or x-handle`);
 			else
 				for (const [placeholder, rule] of Object.entries(given.normalize)) {
 					if (!named.has(placeholder) || reserved(placeholder) || !NORMALIZE.includes(rule as Normalize))
 						errors.push(
-							`${where}.normalize.${placeholder} must name a placeholder and use lowercase, integer, text or slack-ts`,
+							`${where}.normalize.${placeholder} must name a placeholder and use lowercase, integer, text, slack-ts or x-handle`,
 						);
 					else normalize[placeholder] = rule as Normalize;
 				}
@@ -342,6 +411,16 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 					);
 				if (unless !== undefined && pages !== undefined)
 					errors.push(`${where}.reads.${as}: a read with pages is made at every look`);
+				const sinceGiven = (read as { since?: unknown } | null)?.since;
+				const since = sinceGiven === undefined ? undefined : parseSince(sinceGiven, as);
+				if (sinceGiven !== undefined && since === undefined)
+					errors.push(
+						`${where}.reads.${as}.since is {"arg", "list": "${as}.<list>", "by": "<field>", "keep": 1 to ${MAX_KEEP}, "beside"?: ["${as}.<list>"], "more"?: "${as}.<path>", "count"?: "${as}.<path>"}`,
+					);
+				if (since !== undefined && (pages !== undefined || unless !== undefined))
+					errors.push(`${where}.reads.${as}: a read with since has neither pages nor unless`);
+				if (since !== undefined && since.arg in ((args as object | null) ?? {}))
+					errors.push(`${where}.reads.${as}: a read with since leaves ${since.arg} to the daemon`);
 				const tailed = (read as { tail?: unknown } | null)?.tail;
 				const tail = tailed === undefined ? undefined : parseTail(tailed, as);
 				if (tailed !== undefined && tail === undefined)
@@ -377,7 +456,8 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 						each.every((word) => typeof word === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(word));
 					if (
 						reserved(arg) ||
-						!/^[A-Za-z0-9_]{1,64}$/.test(arg) ||
+						// X names its field lists `post.fields`: a dot inside a name, never first
+						!/^[A-Za-z0-9_][A-Za-z0-9_.]{0,63}$/.test(arg) ||
 						(each !== null && !words && !["string", "number", "boolean"].includes(typeof each)) ||
 						(typeof each === "string" && each.length > 500)
 					)
@@ -397,6 +477,7 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 					...(pages === undefined ? {} : { pages }),
 					...(unless === undefined ? {} : { unless }),
 					...(tail === undefined ? {} : { tail }),
+					...(since === undefined ? {} : { since }),
 				};
 			}
 		// what a read is skipped by is read at every look, before it
@@ -453,7 +534,11 @@ export function parseObjects(value: unknown, isRead: IsRead): { objects: ObjectK
 				if (
 					Object.keys(idArgs).length !== named.size ||
 					Object.entries(idArgs).some(
-						([p, arg]) => !named.has(p) || typeof arg !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(arg),
+						// an argument, or a field inside one (X's `reply.in_reply_to_tweet_id`)
+						([p, arg]) =>
+							!named.has(p) ||
+							typeof arg !== "string" ||
+							!/^[A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,2}$/.test(arg),
 					)
 				)
 					errors.push(`${at}.id gives each of ${[...named].join(", ")} from an argument`);
@@ -648,6 +733,30 @@ function parsePages(value: unknown, as: string): Pages | undefined {
 	return { list, by, keep };
 }
 
+function parseSince(value: unknown, as: string): Since | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const { arg, list, by, keep, beside, more, count, ...rest } = value as { [key: string]: unknown };
+	if (Object.keys(rest).length > 0) return undefined;
+	const inAnswer = (path: unknown) =>
+		typeof path === "string" && PATH.test(path) && path.startsWith(`${as}.`) && !path.split(".").some(reserved);
+	if (typeof arg !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(arg) || reserved(arg)) return undefined;
+	if (!inAnswer(list) || (more !== undefined && !inAnswer(more)) || (count !== undefined && !inAnswer(count)))
+		return undefined;
+	if (typeof by !== "string" || !/^[A-Za-z0-9_]{1,64}$/.test(by) || reserved(by)) return undefined;
+	if (typeof keep !== "number" || !Number.isInteger(keep) || keep < 1 || keep > MAX_KEEP) return undefined;
+	if (beside !== undefined && (!Array.isArray(beside) || beside.length > 4 || !beside.every(inAnswer)))
+		return undefined;
+	return {
+		arg,
+		list: list as string,
+		by,
+		keep,
+		...(beside === undefined ? {} : { beside: beside as string[] }),
+		...(more === undefined ? {} : { more: more as string }),
+		...(count === undefined ? {} : { count: count as string }),
+	};
+}
+
 /** A ref's canonical words: `<connection>:<kind>:<its first id, filled>`, what the store and the app name it by. */
 export function refKey(ref: ObjectRef, kinds: ObjectKinds): string {
 	const kind = kinds[ref.kind];
@@ -760,6 +869,12 @@ function normalizeValues(
 				normalized[name] = stamp;
 				break;
 			}
+			case "x-handle": {
+				const handle = value.replace(/^@/, "").toLowerCase();
+				if (!/^[a-z0-9_]{1,15}$/.test(handle) || X_PAGES.has(handle)) return undefined;
+				normalized[name] = handle;
+				break;
+			}
 			default:
 				normalized[name] = value;
 		}
@@ -822,6 +937,16 @@ export function readOn(
 	return undefined;
 }
 
+/** An argument of a call, or a field inside one, by a dotted path. */
+function argAt(args: JsonObject, path: string): unknown {
+	let value: unknown = args;
+	for (const part of path.split(".")) {
+		if (!plain(value) || !Object.hasOwn(value, part)) return undefined;
+		value = value[part];
+	}
+	return value;
+}
+
 export function draftedOn(
 	connection: string,
 	tool: string,
@@ -835,7 +960,7 @@ export function draftedOn(
 			if (write.tool !== tool) continue;
 			const values: { [placeholder: string]: string } = {};
 			for (const [placeholder, arg] of Object.entries(write.id)) {
-				const value = args[arg];
+				const value = argAt(args, arg);
 				if ((typeof value === "string" || typeof value === "number") && new RegExp(`^${VALUE}$`).test(String(value)))
 					values[placeholder] = String(value);
 			}
@@ -1101,12 +1226,68 @@ export type ContactCard = {
 	readonly other: boolean;
 	readonly photo?: string;
 	readonly url?: string;
-	/** A Slack person's: their handle, status and time zone, and whether they are of another team. */
-	readonly service?: "slack";
+	/** A Slack or X person's: their handle; a Slack person's status and time zone, and whether they are of another team. */
+	readonly service?: "slack" | "x";
 	readonly handle?: string;
 	readonly status?: string;
 	readonly timezone?: string;
 	readonly outside?: boolean;
+};
+
+/** A post on X, as its read answered it, every value scalar so the store's bounded JSON shape holds. */
+export type PostCard = {
+	readonly card: "post";
+	readonly text: string;
+	/** Its author's name and handle (`@name`), and their face, a `pbs.twimg.com` image. */
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string;
+	readonly created: string;
+	readonly replies: number | null;
+	readonly reposts: number | null;
+	readonly likes: number | null;
+	readonly quotes: number | null;
+	readonly views: number | null;
+	/** Whom it answers, by handle, when it is a reply. */
+	readonly replyTo?: string;
+	/** The post it quotes: its author's handle and its words. */
+	readonly quotedHandle?: string;
+	readonly quoted?: string;
+	/** How many images or videos it carries. */
+	readonly media: number;
+	/** Its first image, or a video's still, from X's image host, and the words X keeps for it. */
+	readonly image?: string;
+	readonly imageAlt?: string;
+	/** Only X's own page for it. */
+	readonly url?: string;
+	/** The links its words show, each as the words say it and where it goes. */
+	readonly links?: PostLink[];
+};
+
+/** A link in a post's words: as they say it, and the page it goes to. */
+export type PostLink = { readonly shown: string; readonly url: string };
+
+/** One post of a list on X, as the list says it. */
+export type PostLine = {
+	readonly id: string;
+	readonly author: string;
+	readonly handle: string;
+	readonly avatar?: string;
+	readonly text: string;
+	readonly created: string;
+	readonly url?: string;
+	readonly links?: PostLink[];
+};
+
+/** Posts on X together: the owner's mentions, a search's, a post's replies; the newest few. */
+export type PostsCard = {
+	readonly card: "posts";
+	readonly title: string;
+	readonly place: "mentions" | "search";
+	readonly posts: PostLine[];
+	/** How many the read answered, as X says it. */
+	readonly total: number | null;
+	readonly url?: string;
 };
 
 /** A file in a drive, every value scalar so the store's bounded JSON shape holds. */
@@ -1136,7 +1317,9 @@ export type ObjectCard =
 	| MessagesCard
 	| EventCard
 	| ContactCard
-	| FileCard;
+	| FileCard
+	| PostCard
+	| PostsCard;
 
 /** Words of several lines: each a plain line, blank ones dropped, bounded as a whole. */
 function plainLines(value: unknown, max: number): string {
@@ -1415,6 +1598,220 @@ const REASONS: { readonly [reason: string]: Reason } = {
 	comment: "comment",
 };
 
+/** X's own page for something: x.com or twitter.com, over https, on its default port. */
+const xUrl = (value: unknown) => {
+	const url = webUrl(value);
+	return url !== undefined && new URL(url).port === "" && /^(www\.)?(x|twitter)\.com$/.test(new URL(url).hostname)
+		? url
+		: undefined;
+};
+/** An image X serves (a face, a post's photo), from its own image host and nowhere else. */
+const xAvatar = (value: unknown) => {
+	const url = webUrl(value);
+	return url !== undefined && new URL(url).hostname === "pbs.twimg.com" ? url : undefined;
+};
+const X_HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+
+/**
+ * A post's words as X gives them (a long post's in its `note_tweet`): each `t.co` link said as where it goes, a link
+ * to the post's own media dropped, since the card counts the media.
+ */
+function xText(post: { readonly [key: string]: unknown }): string {
+	// asked for as `note_post` (the MCP server's word), answered as the API names it; either is taken
+	const note = plain(post.note_tweet) ? post.note_tweet : plain(post.note_post) ? post.note_post : undefined;
+	let words = typeof note?.text === "string" ? note.text : typeof post.text === "string" ? post.text : "";
+	// the part X shows: a reply's leading handles left out, as X's own app leaves them (code points, as X counts)
+	const range = post.display_text_range;
+	if (
+		note === undefined &&
+		Array.isArray(range) &&
+		typeof range[0] === "number" &&
+		typeof range[1] === "number" &&
+		range[0] >= 0 &&
+		range[1] > range[0]
+	)
+		words = [...words].slice(range[0], range[1]).join("");
+	for (const each of xUrls(post)) {
+		if (typeof each.url !== "string" || !each.url.startsWith("https://t.co/")) continue;
+		const said = typeof each.media_key === "string" ? "" : plainLine(each.display_url ?? each.expanded_url, 120);
+		words = words.split(each.url).join(said);
+	}
+	// X escapes these three in a post's text, and only these
+	return plainBody(words.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&").trim(), 1000);
+}
+
+/** A post's link entities, from its note when it is a long one. */
+function xUrls(post: { readonly [key: string]: unknown }): { readonly [key: string]: unknown }[] {
+	const note = plain(post.note_tweet) ? post.note_tweet : plain(post.note_post) ? post.note_post : undefined;
+	const entities = plain(note?.entities) ? note.entities : plain(post.entities) ? post.entities : undefined;
+	return Array.isArray(entities?.urls) ? entities.urls.filter(plain) : [];
+}
+
+/** The most links a post's card links. */
+const MAX_POST_LINKS = 10;
+
+/**
+ * The links a post's words show, each as its words say it (`display_url`) and where it goes (`expanded_url`, an https
+ * page): what the card links in its text. A link to the post's own media, which its words leave out, is none.
+ */
+function xLinks(post: { readonly [key: string]: unknown }, text: string): PostLink[] {
+	const links: PostLink[] = [];
+	for (const each of xUrls(post)) {
+		if (typeof each.media_key === "string") continue;
+		const shown = plainLine(each.display_url ?? each.expanded_url, 120);
+		const url = webUrl(each.expanded_url) ?? webUrl(each.url);
+		if (shown === "" || url === undefined || !text.includes(shown) || links.some((link) => link.shown === shown))
+			continue;
+		links.push({ shown, url });
+		if (links.length === MAX_POST_LINKS) break;
+	}
+	return links;
+}
+
+/**
+ * A post on X from what its read answered as the X API says it: `post` its `data`, `users` and `posts` its
+ * `includes`, from which the author and any quoted post are found by id, never by their place in the list.
+ */
+function xPostCard(field: (name: string) => unknown): PostCard {
+	const post = field("post");
+	if (!plain(post) || typeof post.id !== "string" || !/^\d{1,25}$/.test(post.id)) throw new Error("Incomplete object");
+	const users = (Array.isArray(field("users")) ? (field("users") as unknown[]) : []).filter(plain);
+	const posts = (Array.isArray(field("posts")) ? (field("posts") as unknown[]) : []).filter(plain);
+	const userOf = (id: unknown) => users.find((each) => typeof id === "string" && each.id === id);
+	const handleOf = (user: { readonly [key: string]: unknown } | undefined) =>
+		typeof user?.username === "string" && X_HANDLE.test(user.username) ? `@${user.username}` : "";
+	const author = userOf(post.author_id);
+	const handle = handleOf(author);
+	const metrics = plain(post.public_metrics) ? post.public_metrics : {};
+	const referenced = (Array.isArray(post.referenced_tweets) ? post.referenced_tweets : []).filter(plain);
+	const quotedId = referenced.find((each) => each.type === "quoted")?.id;
+	const quotedPost = posts.find((each) => typeof quotedId === "string" && each.id === quotedId);
+	// the quoted post's author, when the server did not expand them: the link to it in the quoting post's entities
+	const quotedByLink = () => {
+		if (typeof quotedId !== "string") return "";
+		for (const each of xUrls(post)) {
+			const found = /^https:\/\/(?:www\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#]|$)/.exec(
+				typeof each.expanded_url === "string" ? each.expanded_url : "",
+			);
+			if (found !== null && found[2] === quotedId) return `@${found[1]}`;
+		}
+		return "";
+	};
+	const quotedHandle = quotedPost === undefined ? "" : handleOf(userOf(quotedPost.author_id)) || quotedByLink();
+	const replyTo = handleOf(userOf(post.in_reply_to_user_id));
+	const attachments = plain(post.attachments) ? post.attachments : {};
+	// its first image, or a video's still, found by key among the includes
+	const keys = Array.isArray(attachments.media_keys) ? attachments.media_keys : [];
+	const first = (Array.isArray(field("media")) ? (field("media") as unknown[]) : [])
+		.filter(plain)
+		.find((each) => typeof each.media_key === "string" && each.media_key === keys[0]);
+	const image = xAvatar(first?.type === "photo" ? first.url : first?.preview_image_url);
+	const imageAlt = plainLine(first?.alt_text, 300);
+	const avatar = xAvatar(author?.profile_image_url);
+	const url = xUrl(handle === "" ? undefined : `https://x.com/${handle.slice(1)}/status/${post.id}`);
+	const text = xText(post);
+	if (text === "" && quotedPost === undefined) throw new Error("Incomplete object");
+	const links = xLinks(post, text);
+	return {
+		card: "post",
+		text,
+		author: plainLine(author?.name, 100) || handle || "Someone on X",
+		handle,
+		...(avatar === undefined ? {} : { avatar }),
+		created: plainLine(post.created_at, 40),
+		replies: count(metrics.reply_count),
+		reposts: count(metrics.retweet_count),
+		likes: count(metrics.like_count),
+		quotes: count(metrics.quote_count),
+		views: count(metrics.impression_count),
+		...(replyTo === "" || referenced.every((each) => each.type !== "replied_to") ? {} : { replyTo }),
+		...(quotedPost === undefined
+			? {}
+			: { ...(quotedHandle === "" ? {} : { quotedHandle }), quoted: plainLine(xText(quotedPost), 300) }),
+		media: Math.min(keys.length, 10),
+		...(image === undefined ? {} : { image, ...(imageAlt === "" ? {} : { imageAlt }) }),
+		...(url === undefined ? {} : { url }),
+		...(links.length === 0 ? {} : { links }),
+	};
+}
+
+/** How many posts a list's card shows. */
+export const POSTS_SHOWN = 5;
+
+/** Posts on X from a list read's answer: `posts` its `data`, `users` its `includes.users`, newest first. */
+function xPostsCard(ref: ObjectRef, field: (name: string) => unknown): PostsCard {
+	const list = field("posts");
+	// X leaves `data` out of an answer that found nothing
+	if (list !== undefined && !Array.isArray(list)) throw new Error("Incomplete object");
+	const users = (Array.isArray(field("users")) ? (field("users") as unknown[]) : []).filter(plain);
+	const search = ref.kind === "search";
+	const when = (date: string) => {
+		const ms = Date.parse(date);
+		return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+	};
+	const posts = (list ?? [])
+		.filter(plain)
+		.flatMap((post): PostLine[] => {
+			if (typeof post.id !== "string" || !/^\d{1,25}$/.test(post.id)) return [];
+			const author = users.find((each) => each.id === post.author_id);
+			const handle =
+				typeof author?.username === "string" && X_HANDLE.test(author.username) ? `@${author.username}` : "";
+			const avatar = xAvatar(author?.profile_image_url);
+			const url = handle === "" ? undefined : xUrl(`https://x.com/${handle.slice(1)}/status/${post.id}`);
+			const text = plainLine(xText(post), 300);
+			const links = xLinks(post, text);
+			return [
+				{
+					id: post.id,
+					author: plainLine(author?.name, 100) || handle || "Someone on X",
+					handle,
+					...(avatar === undefined ? {} : { avatar }),
+					text,
+					created: plainLine(post.created_at, 40),
+					...(url === undefined ? {} : { url }),
+					...(links.length === 0 ? {} : { links }),
+				},
+			];
+		})
+		.sort((a, b) => when(b.created) - when(a.created))
+		.slice(0, POSTS_SHOWN);
+	const query = plainLine(ref.values.query ?? "", 300);
+	const url = search
+		? xUrl(`https://x.com/search?q=${encodeURIComponent(query)}&f=live`)
+		: xUrl("https://x.com/notifications/mentions");
+	return {
+		card: "posts",
+		title: search ? query || "Search" : "Mentions",
+		place: search ? "search" : "mentions",
+		posts,
+		total: count(field("total")),
+		...(url === undefined ? {} : { url }),
+	};
+}
+
+/** A person on X as the contact card says them: name, handle, bio, place, face and their page. */
+function xPersonCard(field: (name: string) => unknown): ContactCard {
+	const user = field("user");
+	if (!plain(user) || typeof user.username !== "string" || !X_HANDLE.test(user.username))
+		throw new Error("Incomplete object");
+	const handle = `@${user.username}`;
+	const photo = xAvatar(user.profile_image_url);
+	const url = xUrl(`https://x.com/${user.username}`);
+	return {
+		card: "contact",
+		name: plainLine(user.name, 100) || handle,
+		emails: "",
+		phones: "",
+		organization: plainLine(user.location, 100),
+		title: plainLine(user.description, 200),
+		other: false,
+		...(photo === undefined ? {} : { photo }),
+		...(url === undefined ? {} : { url }),
+		service: "x",
+		handle,
+	};
+}
+
 /**
  * The card a kind draws from what its reads answered (each read's answer parsed as JSON, by its name): the daemon's
  * own rendering, every string a plain line. The repo and number come from the ref when the answer does not say them.
@@ -1430,6 +1827,9 @@ export function cardOf(
 	if (kind.card === "messages")
 		return api === "slack" ? slackMessagesCard(kind, ref, field) : messagesCard(kind, ref, field);
 	if (kind.card === "contact" && api === "slack") return slackPersonCard(field);
+	if (kind.card === "post") return xPostCard(field);
+	if (kind.card === "posts") return xPostsCard(ref, field);
+	if (kind.card === "contact" && ref.connection === "x") return xPersonCard(field);
 	const titleField =
 		kind.card === "check-run" || kind.card === "contact" || kind.card === "file"
 			? "name"

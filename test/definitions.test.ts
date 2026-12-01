@@ -8,14 +8,14 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { GITHUB_OBJECTS } from "../scripts/github-objects.ts";
-import { type Connection, readItems } from "../src/core/connections.ts";
+import { type Connection, readItems, requiredOf } from "../src/core/connections.ts";
 import { type Definition, readDefinition, readDefinitions } from "../src/core/definitions.ts";
 import { FLOORS } from "../src/core/floor.ts";
 import { REST_APIS } from "../src/core/rest.ts";
 import { SHIPPED } from "../src/server/capabilities.ts";
 import { pbtRuns } from "./pbt.ts";
 
-const NAMES = ["calendar", "contacts", "drive", "github", "gmail", "slack"];
+const NAMES = ["calendar", "contacts", "drive", "github", "gmail", "slack", "x"];
 const text = (name: string) => readFileSync(join(SHIPPED, `${name}.json`), "utf8");
 const definition = (name: string) => JSON.parse(text(name)) as Definition;
 const errorsOf = (name: string, value: unknown) => {
@@ -24,7 +24,7 @@ const errorsOf = (name: string, value: unknown) => {
 };
 
 describe("the definitions banda ships", () => {
-	it("are the six, each passing its schema and its checks, with the line and the access the app shows", () => {
+	it("are the seven, each passing its schema and its checks, with the line and the access the app shows", () => {
 		expect(
 			readdirSync(SHIPPED)
 				.filter((file) => file.endsWith(".json"))
@@ -74,12 +74,12 @@ describe("the definitions banda ships", () => {
 		expect("errors" in readDefinition("cal", JSON.stringify({ ...base, groups: { Events: [] } }))).toBe(true);
 	});
 
-	it("a built-in's required access names what every account of it asks for", () => {
+	it("a required access names what every account of it asks for: a built-in's, or defaults no choice offers", () => {
 		for (const name of NAMES) {
 			const read = readDefinition(name, text(name));
 			if ("errors" in read) throw new Error(read.errors.join("; "));
-			const { api, access } = read.connection;
-			expect(access?.required !== undefined, name).toBe(api !== undefined);
+			const { access } = read.connection;
+			expect(access?.required !== undefined, name).toBe(requiredOf(read.connection).length > 0);
 		}
 	});
 
@@ -137,7 +137,6 @@ describe("what a definition may not say", () => {
 	it("refuses an address that is not https, and a built-in API at another address, client or scope", () => {
 		expect(errorsOf("gmail", { ...gmail, url: "http://example.com/mcp", api: undefined })).toEqual([
 			'"url: http://example.com/mcp" is not an https address',
-			"a required access is the scopes every account asks for, which only a built-in API has",
 		]);
 		expect(errorsOf("gmail", { ...gmail, url: "https://example.com/gmail" })[0]).toMatch(/^a built-in API is one of/);
 		expect(errorsOf("gmail", { ...gmail, client: "banda-app" })[0]).toMatch(
@@ -210,7 +209,7 @@ describe("what a definition may not say", () => {
 		).toEqual(['the access choice "Everything" asks for https://mail.google.com/, which no account of it may ask for']);
 		const github = definition("github");
 		expect(errorsOf("github", { ...github, access: { ...github.access, required: "Repositories" } })).toEqual([
-			"a required access is the scopes every account asks for, which only a built-in API has",
+			"a required access names the scopes every account asks for: here every scope is a choice",
 		]);
 	});
 });

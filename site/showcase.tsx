@@ -14,12 +14,13 @@ import { ViewCard } from "@/chat/Cards.tsx";
 import { Bubble, DaySeparator, Mention, Run } from "@/chat/Feed.tsx";
 import { HarnessCard } from "@/chat/Harness.tsx";
 import { Line } from "@/chat/Line.tsx";
-import { EventCard, MessagesCard, ObjectLink, PullRequestCard } from "@/chat/Object.tsx";
+import { EventCard, MessagesCard, ObjectLink, PostsCard, PullRequestCard } from "@/chat/Object.tsx";
 import { Named, WatchLine } from "@/chat/Watch.tsx";
 import { WorkingLine } from "@/chat/WorkingLine.tsx";
 import { watchWords } from "@/lib/chat.ts";
 import { PLANNING } from "@/specimen/connections/calendar.tsx";
 import { SLACK_THREAD } from "@/specimen/connections/slack.tsx";
+import { MENTIONS } from "@/specimen/connections/x.tsx";
 import { ATLAS, MARA, OTTO, PAGE, PR, ROWS, SANCHO } from "@/specimen/fixtures.ts";
 import { askSession, EXECUTE_ASK, sessionAt } from "@/specimen/harness/harness.tsx";
 import { ChatScreen } from "@/specimen/screens/screens.tsx";
@@ -170,6 +171,17 @@ const SHOWCASES: Readonly<Record<string, () => ReactNode>> = {
 			<Run who={OTTO} time="10:45">
 				<Bubble>Looks like it. Ana is happy, v41 is tagged and deploy 41 finished healthy.</Bubble>
 				<MessagesCard list={SHIP_THREAD} />
+			</Run>
+		</>
+	),
+	x: () => (
+		<>
+			<Run time="11:10">
+				<Bubble>What are people saying about us on X?</Bubble>
+			</Run>
+			<Run who={OTTO} time="11:10">
+				<Bubble>Mostly good. Mira asks about calendars; I can answer her once you approve the reply.</Bubble>
+				<PostsCard list={MENTIONS} />
 			</Run>
 		</>
 	),

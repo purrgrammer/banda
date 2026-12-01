@@ -1,0 +1,754 @@
+{
+	"service": "X",
+	"about": "Posts, people and search on X",
+	"url": "https://api.x.com/mcp",
+	"auth": "oauth",
+	"client": "x",
+	"scopes": [
+		"tweet.read",
+		"users.read",
+		"offline.access"
+	],
+	"access": {
+		"required": "Read posts and who people are",
+		"choices": [
+			{
+				"label": "Post, reply and quote as you",
+				"scopes": [
+					"tweet.write",
+					"media.write"
+				]
+			},
+			{
+				"label": "Your bookmarks",
+				"scopes": [
+					"bookmark.read",
+					"bookmark.write"
+				]
+			},
+			{
+				"label": "Who you follow and your lists",
+				"scopes": [
+					"follows.read",
+					"list.read"
+				]
+			},
+			{
+				"label": "Make and change your lists",
+				"scopes": [
+					"list.write"
+				]
+			},
+			{
+				"label": "Posts you liked",
+				"scopes": [
+					"like.read"
+				]
+			}
+		],
+		"note": "Changing access signs in again. X charges the app per read and per post; every post banda makes as you still asks you to approve it, every time."
+	},
+	"reads": [
+		"get_broadcast",
+		"get_broadcast_chat",
+		"get_chat_moderators",
+		"get_communities_by_id",
+		"get_lists_by_id",
+		"get_lists_followers",
+		"get_lists_members",
+		"get_lists_posts",
+		"get_news",
+		"get_posts_by_id",
+		"get_posts_by_ids",
+		"get_posts_counts_recent",
+		"get_posts_liking_users",
+		"get_posts_quoted_posts",
+		"get_posts_reposted_by",
+		"get_scheduled_broadcast",
+		"get_scheduled_call",
+		"get_source",
+		"get_spaces_by_creator_ids",
+		"get_spaces_by_id",
+		"get_spaces_by_ids",
+		"get_spaces_posts",
+		"get_trends_by_woeid",
+		"get_usage_credits",
+		"get_users_blocking",
+		"get_users_bookmark_folders",
+		"get_users_bookmarks",
+		"get_users_bookmarks_by_folder_id",
+		"get_users_by_id",
+		"get_users_by_username",
+		"get_users_by_usernames",
+		"get_users_followed_lists",
+		"get_users_liked_posts",
+		"get_users_list_memberships",
+		"get_users_me",
+		"get_users_me_followers",
+		"get_users_me_following",
+		"get_users_mentions",
+		"get_users_owned_lists",
+		"get_users_pinned_lists",
+		"get_users_posts",
+		"get_users_public_key",
+		"get_users_public_keys",
+		"get_users_timeline",
+		"list_broadcasts",
+		"list_scheduled_broadcasts",
+		"list_scheduled_calls",
+		"list_sources",
+		"search_communities",
+		"search_news",
+		"search_posts_all",
+		"search_spaces",
+		"search_users"
+	],
+	"account": "get_users_me.data.username",
+	"floors": {
+		"private": [
+			"create_posts"
+		],
+		"account": [
+			"users_id_block",
+			"users_id_unblock"
+		]
+	},
+	"words": {
+		"create_posts": "Post on X",
+		"media_upload": "Upload media to X",
+		"create_users_bookmark": "Bookmark a post on X",
+		"delete_users_bookmark": "Remove a bookmark on X",
+		"create_users_bookmark_folder": "Make a bookmark folder on X",
+		"users_id_block": "Block someone on X",
+		"users_id_unblock": "Unblock someone on X",
+		"send_chat_message": "Send a chat message on X",
+		"article_create_draft": "Draft an Article on X",
+		"create_lists": "Make a list on X",
+		"update_lists": "Change a list on X",
+		"add_lists_member": "Add someone to a list on X",
+		"remove_lists_member_by_user_id": "Take someone off a list on X",
+		"follow_list": "Follow a list on X",
+		"unfollow_list": "Unfollow a list on X",
+		"pin_list": "Pin a list on X",
+		"unpin_list": "Unpin a list on X"
+	},
+	"files": {
+		"media_upload": "media"
+	},
+	"uploads": {
+		"create_posts": {
+			"arg": "media.media_ids",
+			"tool": "media_upload",
+			"file": "media",
+			"with": {
+				"media_category": "tweet_image"
+			},
+			"withType": {
+				"image/gif": {
+					"media_category": "tweet_gif"
+				}
+			},
+			"id": "data.id",
+			"types": ["image/png", "image/jpeg", "image/gif", "image/webp"],
+			"maxBytes": 5242880
+		}
+	},
+	"needs": {
+		"get_lists_by_id": [
+			"list.read"
+		],
+		"get_lists_followers": [
+			"list.read"
+		],
+		"get_lists_members": [
+			"list.read"
+		],
+		"get_lists_posts": [
+			"list.read"
+		],
+		"media_upload": [
+			"media.write"
+		],
+		"create_posts": [
+			"tweet.write"
+		],
+		"get_users_me_followers": [
+			"follows.read"
+		],
+		"get_users_me_following": [
+			"follows.read"
+		],
+		"get_users_bookmarks": [
+			"bookmark.read"
+		],
+		"create_users_bookmark": [
+			"bookmark.write"
+		],
+		"get_users_bookmark_folders": [
+			"bookmark.read"
+		],
+		"create_users_bookmark_folder": [
+			"bookmark.write"
+		],
+		"get_users_bookmarks_by_folder_id": [
+			"bookmark.read"
+		],
+		"delete_users_bookmark": [
+			"bookmark.write"
+		],
+		"get_users_followed_lists": [
+			"list.read"
+		],
+		"get_users_liked_posts": [
+			"like.read"
+		],
+		"get_users_list_memberships": [
+			"list.read"
+		],
+		"get_users_owned_lists": [
+			"list.read"
+		],
+		"get_users_pinned_lists": [
+			"list.read"
+		],
+		"create_lists": [
+			"list.write"
+		],
+		"update_lists": [
+			"list.write"
+		],
+		"add_lists_member": [
+			"list.write"
+		],
+		"remove_lists_member_by_user_id": [
+			"list.write"
+		],
+		"follow_list": [
+			"list.write"
+		],
+		"unfollow_list": [
+			"list.write"
+		],
+		"pin_list": [
+			"list.write"
+		],
+		"unpin_list": [
+			"list.write"
+		]
+	},
+	"groups": {
+		"Posts": [
+			"create_posts",
+			"media_upload",
+			"get_posts_by_id",
+			"get_posts_by_ids",
+			"get_posts_counts_recent",
+			"get_posts_liking_users",
+			"get_posts_quoted_posts",
+			"get_posts_reposted_by"
+		],
+		"Timelines and search": [
+			"search_posts_all",
+			"get_users_timeline",
+			"get_users_posts",
+			"get_users_mentions",
+			"get_users_liked_posts"
+		],
+		"People": [
+			"search_users",
+			"get_users_me",
+			"get_users_by_username",
+			"get_users_by_usernames",
+			"get_users_by_id",
+			"get_users_me_followers",
+			"get_users_me_following",
+			"get_users_blocking",
+			"users_id_block",
+			"users_id_unblock",
+			"get_users_public_key",
+			"get_users_public_keys"
+		],
+		"Bookmarks": [
+			"get_users_bookmarks",
+			"create_users_bookmark",
+			"get_users_bookmark_folders",
+			"create_users_bookmark_folder",
+			"get_users_bookmarks_by_folder_id",
+			"delete_users_bookmark"
+		],
+		"Lists": [
+			"create_lists",
+			"get_lists_by_id",
+			"update_lists",
+			"get_lists_followers",
+			"get_lists_members",
+			"add_lists_member",
+			"remove_lists_member_by_user_id",
+			"get_lists_posts",
+			"get_users_followed_lists",
+			"follow_list",
+			"unfollow_list",
+			"get_users_list_memberships",
+			"get_users_owned_lists",
+			"get_users_pinned_lists",
+			"pin_list",
+			"unpin_list"
+		],
+		"Chat": [
+			"get_chat_conversations",
+			"get_chat_conversation",
+			"archive_chat_conversation",
+			"get_chat_conversation_events",
+			"add_conversation_keys",
+			"send_chat_message",
+			"mark_chat_conversation_read",
+			"send_chat_typing_indicator",
+			"unarchive_chat_conversation",
+			"mark_chat_conversation_unread",
+			"chat_media_upload_initialize",
+			"chat_media_upload_append",
+			"chat_media_upload_finalize",
+			"chat_media_download",
+			"get_chat_message_requests",
+			"get_chat_message_request",
+			"accept_chat_message_request"
+		],
+		"Spaces and communities": [
+			"search_communities",
+			"get_communities_by_id",
+			"get_spaces_by_ids",
+			"get_spaces_by_creator_ids",
+			"search_spaces",
+			"get_spaces_by_id",
+			"get_spaces_posts"
+		],
+		"Broadcasts and calls": [
+			"list_broadcasts",
+			"get_chat_moderators",
+			"add_chat_moderator",
+			"remove_chat_moderator",
+			"list_scheduled_broadcasts",
+			"create_scheduled_broadcast",
+			"delete_scheduled_broadcast",
+			"get_scheduled_broadcast",
+			"update_scheduled_broadcast",
+			"go_live_scheduled_broadcast",
+			"get_broadcast",
+			"get_broadcast_chat",
+			"mute_broadcast_chat_user",
+			"unmute_broadcast_chat_user",
+			"list_scheduled_calls",
+			"schedule_call",
+			"cancel_scheduled_call",
+			"get_scheduled_call",
+			"update_scheduled_call",
+			"respond_to_scheduled_call"
+		],
+		"News and trends": [
+			"search_news",
+			"get_news",
+			"list_sources",
+			"create_source",
+			"delete_source",
+			"get_source",
+			"update_source",
+			"get_trends_by_woeid"
+		],
+		"Articles": [
+			"article_create_draft"
+		],
+		"Account": [
+			"get_usage_credits"
+		]
+	},
+	"objects": {
+		"post": {
+			"card": "post",
+			"name": "a post on X",
+			"urls": [
+				"https://x.com/*/status/{id}",
+				"https://twitter.com/*/status/{id}",
+				"https://x.com/*/status/{id}/photo/*",
+				"https://x.com/*/status/{id}/video/*"
+			],
+			"ids": [
+				"x/post/{id}"
+			],
+			"reads": {
+				"post": {
+					"tool": "get_posts_by_id",
+					"args": {
+						"id": "{id}",
+						"expansions": [
+							"author_id",
+							"referenced_posts",
+							"in_reply_to_user_id",
+							"attachments.media_keys"
+						],
+						"post.fields": [
+							"created_at",
+							"public_metrics",
+							"entities",
+							"note_post",
+							"attachments",
+							"conversation_id",
+							"display_text_range"
+						],
+						"user.fields": [
+							"username",
+							"name",
+							"profile_image_url"
+						],
+						"media.fields": [
+							"media_key",
+							"type",
+							"url",
+							"preview_image_url",
+							"alt_text"
+						]
+					}
+				},
+				"replies": {
+					"tool": "search_posts_all",
+					"args": {
+						"query": "conversation_id:{id}",
+						"max_results": 10,
+						"sort_order": "recency",
+						"expansions": [
+							"author_id"
+						],
+						"post.fields": [
+							"created_at",
+							"public_metrics",
+							"entities",
+							"note_post",
+							"attachments",
+							"conversation_id",
+							"display_text_range"
+						],
+						"user.fields": [
+							"username",
+							"name",
+							"profile_image_url"
+						]
+					},
+					"since": {
+						"arg": "since_id",
+						"list": "replies.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["replies.includes.users"],
+						"more": "replies.meta.next_token",
+						"count": "replies.meta.result_count"
+					},
+					"follow": true
+				}
+			},
+			"fields": {
+				"post": "post.data",
+				"users": "post.includes.users",
+				"posts": "post.includes.tweets",
+				"media": "post.includes.media"
+			},
+			"writes": [
+				{
+					"tool": "create_posts",
+					"id": {
+						"id": "reply.in_reply_to_tweet_id"
+					},
+					"verb": "Reply",
+					"what": "Reply to",
+					"text": "text"
+				},
+				{
+					"tool": "create_posts",
+					"id": {
+						"id": "quote_tweet_id"
+					},
+					"verb": "Quote",
+					"what": "Quote",
+					"text": "text"
+				},
+				{
+					"tool": "create_users_bookmark",
+					"id": {
+						"id": "tweet_id"
+					},
+					"verb": "Bookmark"
+				},
+				{
+					"tool": "delete_users_bookmark",
+					"id": {
+						"id": "tweet_id"
+					},
+					"verb": "Remove bookmark",
+					"what": "Remove the bookmark on"
+				}
+			],
+			"follow": {
+				"keys": {
+					"replies.data": "id"
+				},
+				"newest": {
+					"replies.data": "created_at"
+				},
+				"authors": {
+					"replies.data": "author_id"
+				},
+				"ignore": [
+					"post.includes",
+					"post.data.public_metrics.impression_count",
+					"post.data.public_metrics.bookmark_count",
+					"post.data.public_metrics.like_count",
+					"post.data.public_metrics.retweet_count",
+					"post.data.public_metrics.reply_count",
+					"post.data.entities",
+					"post.data.url",
+					"replies.meta",
+					"replies.includes",
+					"replies.data[*].public_metrics",
+					"replies.data[*].entities",
+					"replies.data[*].url"
+				],
+				"rules": [
+					{
+						"on": "replies.data[*]",
+						"kind": "added",
+						"does": "wake",
+						"says": "a reply: {text}"
+					},
+					{
+						"on": "post.data.public_metrics.quote_count",
+						"does": "tell",
+						"says": "{to} quotes"
+					},
+					{
+						"on": "post.data.text",
+						"does": "tell",
+						"says": "edited: {to}"
+					}
+				],
+				"ends": {},
+				"every": "30m"
+			}
+		},
+		"mentions": {
+			"card": "posts",
+			"name": "mentions of you on X",
+			"normalize": {
+				"user": "integer"
+			},
+			"ids": [
+				"x/mentions/{user}"
+			],
+			"urls": [],
+			"reads": {
+				"mentions": {
+					"tool": "get_users_mentions",
+					"args": {
+						"id": "{user}",
+						"max_results": 10,
+						"expansions": [
+							"author_id"
+						],
+						"post.fields": [
+							"created_at",
+							"public_metrics",
+							"entities",
+							"note_post",
+							"attachments",
+							"conversation_id",
+							"display_text_range"
+						],
+						"user.fields": [
+							"username",
+							"name",
+							"profile_image_url"
+						]
+					},
+					"since": {
+						"arg": "since_id",
+						"list": "mentions.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["mentions.includes.users"],
+						"more": "mentions.meta.next_token",
+						"count": "mentions.meta.result_count"
+					}
+				}
+			},
+			"fields": {
+				"posts": "mentions.data",
+				"users": "mentions.includes.users",
+				"total": "mentions.meta.result_count"
+			},
+			"follow": {
+				"keys": {
+					"mentions.data": "id"
+				},
+				"newest": {
+					"mentions.data": "created_at"
+				},
+				"authors": {
+					"mentions.data": "author_id"
+				},
+				"ignore": [
+					"mentions.meta",
+					"mentions.includes",
+					"mentions.data[*].public_metrics",
+					"mentions.data[*].entities",
+					"mentions.data[*].url"
+				],
+				"rules": [
+					{
+						"on": "mentions.data[*]",
+						"kind": "added",
+						"does": "wake",
+						"says": "mentioned you: {text}"
+					}
+				],
+				"ends": {},
+				"every": "15m"
+			}
+		},
+		"search": {
+			"card": "posts",
+			"name": "{query}",
+			"normalize": {
+				"query": "text"
+			},
+			"ids": [
+				"x/search/{query}"
+			],
+			"urls": [],
+			"reads": {
+				"search": {
+					"tool": "search_posts_all",
+					"args": {
+						"query": "{query}",
+						"max_results": 10,
+						"sort_order": "recency",
+						"expansions": [
+							"author_id"
+						],
+						"post.fields": [
+							"created_at",
+							"public_metrics",
+							"entities",
+							"note_post",
+							"attachments",
+							"conversation_id",
+							"display_text_range"
+						],
+						"user.fields": [
+							"username",
+							"name",
+							"profile_image_url"
+						]
+					},
+					"since": {
+						"arg": "since_id",
+						"list": "search.data",
+						"by": "id",
+						"keep": 20,
+						"beside": ["search.includes.users"],
+						"more": "search.meta.next_token",
+						"count": "search.meta.result_count"
+					}
+				}
+			},
+			"fields": {
+				"posts": "search.data",
+				"users": "search.includes.users",
+				"total": "search.meta.result_count"
+			},
+			"follow": {
+				"keys": {
+					"search.data": "id"
+				},
+				"newest": {
+					"search.data": "created_at"
+				},
+				"authors": {
+					"search.data": "author_id"
+				},
+				"ignore": [
+					"search.meta",
+					"search.includes",
+					"search.data[*].public_metrics",
+					"search.data[*].entities",
+					"search.data[*].url"
+				],
+				"rules": [
+					{
+						"on": "search.data[*]",
+						"kind": "added",
+						"does": "tell",
+						"says": "new post: {text}"
+					}
+				],
+				"ends": {},
+				"every": "1h"
+			}
+		},
+		"person": {
+			"card": "contact",
+			"name": "@{username}",
+			"ids": [
+				"x/user/{username}"
+			],
+			"urls": [
+				"https://x.com/{username}",
+				"https://twitter.com/{username}"
+			],
+			"reads": {
+				"user": {
+					"tool": "get_users_by_username",
+					"args": {
+						"username": "{username}",
+						"user.fields": [
+							"username",
+							"name",
+							"profile_image_url",
+							"description",
+							"location",
+							"public_metrics",
+							"verified"
+						]
+					}
+				}
+			},
+			"fields": {
+				"user": "user.data"
+			},
+			"follow": {
+				"ignore": [
+					"user.data.public_metrics",
+					"user.data.profile_image_url"
+				],
+				"rules": [
+					{
+						"on": "user.data.description",
+						"does": "tell",
+						"says": "new bio: {to}"
+					},
+					{
+						"on": "user.data.name",
+						"does": "tell",
+						"says": "renamed: {to}"
+					},
+					{
+						"on": "user.data.location",
+						"does": "nothing",
+						"says": "moved: {to}"
+					}
+				],
+				"ends": {},
+				"every": "6h"
+			},
+			"normalize": {
+				"username": "x-handle"
+			}
+		}
+	}
+}

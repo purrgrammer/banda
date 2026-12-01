@@ -2,6 +2,13 @@
 
 ## Current work
 
+X is a shipped connection over X's hosted MCP server, signed in to with each owner's own X app, since X bills an
+app's owner for what it reads and posts. A real sign-in through the connect dialog on a throwaway home on port 7788,
+with a pasted client id, named the account @banda_rocks, kept that id in the account's credentials and listed X's
+tools in their groups. Cards for a post, mentions, a search
+and a person, and their watches, are tested against the X API's answer shapes; a live reading waits for prepaid
+credits on the app. Owner acceptance at desktop and phone width remains open ([Connections](connections.md)).
+
 0.1.0 is the first release, for Apple silicon Macs and Linux x64 (.deb), with both command-line archives, the
 Android APK, and the source and notice archives its tag run assembled; its candidate was 0.1.0-alpha.18 plus the
 fixes on main after it. `release acceptance` passed on alpha.18's published downloads: clean installs on a Mac

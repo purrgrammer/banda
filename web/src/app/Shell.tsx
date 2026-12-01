@@ -900,7 +900,13 @@ function Main() {
 							.map(({ name }) => ({ key: `harness:${name}`, card: <HarnessConnectionTile name={name} /> }))}
 						onManage={(connection) => go({ name: "connections", connection })}
 						services={services}
-						connect={(service, close) => <ConnectFlow connection={service.id} onClose={close} />}
+						connect={(service, close) => {
+							// with one account, Manage access changes that account's access, as its row in the details does;
+							// with more, it adds one (each changes its own from the details)
+							const accounts = freshAccounts(shell.capabilities?.connections.find((c) => c.name === service.id));
+							const only = service.choices && accounts.length === 1 ? accounts[0] : undefined;
+							return <ConnectFlow connection={service.id} account={only} onClose={close} />;
+						}}
 					/>
 				</SettingsPage>
 			);

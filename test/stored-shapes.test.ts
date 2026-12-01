@@ -299,6 +299,46 @@ it("reopens current account authority and object readings without a migration", 
 				url: "https://docs.google.com/document/d/1aBcD/edit",
 			},
 		});
+		await keepReading(tx, "x/banda_rocks/post:x/post/30", {
+			connection: "x",
+			account: "banda_rocks",
+			kind: "post",
+			source: "accepted-definition-and-account-generation",
+			at: 795,
+			card: {
+				card: "post",
+				text: "Shipping it banda.rocks",
+				author: "Ana",
+				handle: "@ana_dev",
+				created: "2026-11-28T10:00:00.000Z",
+				replies: 2,
+				reposts: null,
+				likes: 1200,
+				quotes: 0,
+				views: null,
+				quotedHandle: "@bo",
+				quoted: "What do you think?",
+				media: 1,
+				url: "https://x.com/ana_dev/status/30",
+			},
+		});
+		await keepReading(tx, "x/banda_rocks/mentions:x/mentions/2", {
+			connection: "x",
+			account: "banda_rocks",
+			kind: "mentions",
+			source: "accepted-definition-and-account-generation",
+			at: 796,
+			card: {
+				card: "posts",
+				title: "Mentions",
+				place: "mentions",
+				posts: [
+					{ id: "31", author: "Bo", handle: "@bo", text: "cc @banda_rocks", created: "2026-11-28T11:00:00.000Z" },
+				],
+				total: 1,
+				url: "https://x.com/notifications/mentions",
+			},
+		});
 		await keepReading(tx, "gmail/me@example.test/search:gmail/search/from%3Aboss", {
 			connection: "gmail",
 			account: "me@example.test",
@@ -409,6 +449,12 @@ it("reopens current account authority and object readings without a migration", 
 				card: { card: "file", kind: "doc", size: null, name: "Q1 rollout plan" },
 			},
 		);
+		expect((await after.snapshot(Readings, context))?.readings["x/banda_rocks/post:x/post/30"]).toMatchObject({
+			card: { card: "post", handle: "@ana_dev", reposts: null, quoted: "What do you think?" },
+		});
+		expect((await after.snapshot(Readings, context))?.readings["x/banda_rocks/mentions:x/mentions/2"]).toMatchObject({
+			card: { card: "posts", place: "mentions", posts: [{ id: "31", handle: "@bo" }] },
+		});
 		expect(
 			(await after.snapshot(Readings, context))?.readings["gmail/me@example.test/search:gmail/search/from%3Aboss"],
 		).toMatchObject({ card: { card: "messages", search: true, messages: [{ id: "m1", subject: "Numbers" }] } });

@@ -1,15 +1,16 @@
 /** One approval view for direct chats and groups: the daemon's verb, account, stored facts and editable bytes. */
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FieldGroup } from "@/components/ui/field";
 import { ApprovalCard, type ApprovalState, Details, Facts, HostsWarning } from "../chat/Approval.tsx";
 import { EditableText } from "../chat/EditableText.tsx";
 import { FileChanges } from "../chat/FileChanges.tsx";
-import { type Ask, answerWait } from "../lib/api.ts";
+import { type Ask, answerWait, blobFile } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { argList, draftParts, wildcardWarning } from "../lib/chat.ts";
+import { argList, draftParts, type HeldFile, splitHeld, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
 import { scopeOf, scopesOf } from "../lib/permissions.ts";
+import { sizeOf } from "../lib/size.ts";
 import { CONTACT_DRAFT, ContactDraftPreview } from "./ContactDraftPreview.tsx";
 import { DRIVE_DRAFT, DriveDraftPreview } from "./DriveDraftPreview.tsx";
 import { EmailDraftPreview } from "./EmailDraftPreview.tsx";
@@ -61,7 +62,9 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 	const readOnly = wait === undefined || interrupted;
 	const { fields, rest, details } = draftParts(ask);
 	const changes = fileChanges(rest);
-	const facts = argList(changes.rest);
+	// the files a change sends, as its draft names them (a chat's file by sha), wherever they sit: drawn as files
+	const { held, rest: unheld } = splitHeld(changes.rest);
+	const facts = argList(unheld);
 	const emailDraft = ask.tool === "gmail__send_message" && !interrupted;
 	const emailRecipient = emailDraft
 		? (edits.to ?? (typeof ask.args.to === "string" ? ask.args.to : "the chosen recipient"))
@@ -140,6 +143,13 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 					) : facts.length === 0 ? null : (
 						<Facts rows={facts} />
 					)}
+					{held.length === 0 ? null : (
+						<span className="flex flex-col gap-2">
+							{held.map((file) => (
+								<HeldFilePreview key={file.sha} file={file} />
+							))}
+						</span>
+					)}
 					{changes.files.length === 0 ? null : <FileChanges files={changes.files} />}
 					{details.length === 0 ? null : <Details rows={details} />}
 					{preview || fields.length === 0 ? null : (
@@ -194,5 +204,38 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 				wait === undefined ? undefined : attempt("decline", () => answerWait(wait, "deny", "approval"))
 			}
 		/>
+	);
+}
+
+/** The file a change sends, as the owner approves it: an image as itself, any other file by its name and size. */
+function HeldFilePreview({ file }: { file: HeldFile }) {
+	const image = /^image\/(png|jpeg|gif|webp)$/.test(file.mimeType);
+	const [url, setUrl] = useState<string>();
+	useEffect(() => {
+		if (!image) return;
+		let gone = false;
+		blobFile(file.sha).then(
+			(next) => {
+				if (!gone) setUrl(next);
+			},
+			() => {},
+		);
+		return () => {
+			gone = true;
+		};
+	}, [file.sha, image]);
+	return (
+		<span data-held-file="" className="flex flex-col gap-1.5">
+			{image && url !== undefined ? (
+				<img
+					src={url}
+					alt={file.name}
+					className="max-h-48 w-fit max-w-full rounded-md border border-line-soft object-contain"
+				/>
+			) : null}
+			<span className="text-meta text-ink-2 [overflow-wrap:anywhere]">
+				{file.name} · {sizeOf(file.size)}
+			</span>
+		</span>
 	);
 }

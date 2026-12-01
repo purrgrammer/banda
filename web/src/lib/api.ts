@@ -460,7 +460,7 @@ export const actOnCapability = (act: CapabilityAct) =>
 export const signIn = (
 	name: string,
 	agent?: string,
-	choice: { readonly scopes?: readonly string[]; readonly account?: string } = {},
+	choice: { readonly scopes?: readonly string[]; readonly account?: string; readonly client?: string } = {},
 ) =>
 	api<{ url: string } | { code: string; page: string; expires: number } | { connected: true }>(
 		`/capabilities/connections/${name}/signin`,

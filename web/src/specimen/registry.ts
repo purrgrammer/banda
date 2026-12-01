@@ -434,6 +434,7 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: [OBJECT, "web/src/app/SlackDraftPreview.tsx", DRAFT, CONNECT],
 	},
+	{ id: "x", title: "X", group: "connections", status: "app", sources: [OBJECT, DRAFT] },
 	{
 		id: "mcp",
 		title: "Add an MCP connection",

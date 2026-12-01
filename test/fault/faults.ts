@@ -109,6 +109,9 @@ export type FaultPoint =
 	/** A call to a remote server: before it goes, and once it answered, before the store records it. */
 	| "connection:call"
 	| "connection:answered"
+	/** An approved change's media uploaded first: before each upload goes, and once it answered. */
+	| "connection:upload"
+	| "connection:uploaded"
 	/** The listings carried to the build's versions at start: before the commit, and once it is kept. */
 	| "connection:carry"
 	| "connection:carried"

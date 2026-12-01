@@ -74,7 +74,8 @@ export function untilWords(watch: WatchView): string | undefined {
  * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); and, while it cannot look,
  * since when, never "nothing new" ("Can't reach GitHub since today 09:10: …"); stopped by the owner's switch on a tool
  * it reads ("Stopped: You turned off …"); paused at its wakes a day ("Paused
- * itself: it woke 24 times today, the most it may"); behind, that some may be missing
+ * itself: it woke 24 times today, the most it may"); paused at a refusal for payment ("Paused itself: X refused for
+ * payment; add credits, then resume it"); behind, that some may be missing
  * ("Saw today 09:10: lint failed; some changes may be missing"); reading behind, a page a look ("Behind since today
  * 09:10: more came than a page holds, reading a page a look").
  */
@@ -87,6 +88,8 @@ export function sawWords(watch: WatchView, now: number): string | undefined {
 			? "Paused itself: it woke the most times a day it may"
 			: `Paused itself: it woke ${limit} times today, the most it may`;
 	}
+	if (watch.paused === "payment")
+		return `Paused itself: ${watch.object?.service ?? "the service"} refused for payment; add credits, then resume it`;
 	if (watch.failed?.off === true) return `Stopped: ${watch.failed.why}`;
 	if (watch.failed?.run === true) return watch.failed.why.replace(/^./, (first) => first.toUpperCase());
 	if (watch.failed !== undefined)

@@ -56,6 +56,8 @@ const CONNECT_STEPS: readonly {
 	readonly id: string;
 	readonly step: ConnectStep;
 	readonly account?: string;
+	/** Signs in with the owner's own app (X). */
+	readonly ownApp?: boolean;
 }[] = [
 	{ label: "Access to grant", connection: "Google Calendar", id: "calendar", step: { kind: "permissions" } },
 	{ label: "GitHub's access", agent: "Octo", connection: "GitHub", id: "github", step: { kind: "permissions" } },
@@ -135,6 +137,7 @@ const CONNECT_STEPS: readonly {
 			why: "could not start signing in to Slack: Slack signs in only to a banda on port 7787 or 7788, and this one runs on port 7799: start banda with --port 7787 to connect Slack.",
 		},
 	},
+	{ label: "X: your own app", agent: "Otto", connection: "X", id: "x", step: { kind: "permissions" }, ownApp: true },
 	{
 		label: "Slack signed in",
 		agent: "Mara",
@@ -150,6 +153,7 @@ function ConnectSteps() {
 	const [scheme, setScheme] = useState("light");
 	const [scopes, setScopes] = useState<readonly string[]>([]);
 	const [on, setOn] = useState<{ readonly [agent: string]: boolean }>({});
+	const [appId, setAppId] = useState("");
 	const listed = open === undefined ? undefined : CONNECT_STEPS[open];
 	const shown =
 		listed?.step.kind === "agents"
@@ -201,6 +205,11 @@ function ConnectSteps() {
 						show(CONNECT_STEPS.findIndex((each) => each.id === shown.id && each.step.kind === "permissions"))
 					}
 					onAgent={(agent, value) => setOn((was) => ({ ...was, [agent]: value }))}
+					ownApp={
+						shown.ownApp === true
+							? { id: appId, onId: setAppId, callback: "http://127.0.0.1:7787/oauth/callback" }
+							: undefined
+					}
 					style={{ colorScheme: scheme }}
 				/>
 			)}

@@ -79,8 +79,9 @@ export async function openConnected({
 			.snapshot()
 			.tools()
 			.map(({ tool }) => tool.name);
+	const blobs = new BlobStore(join(home, "blobs"));
 	const core = defineCore({
-		blobs: new BlobStore(join(home, "blobs")),
+		blobs,
 		gateway: () => gateway,
 		model: () => FAUX_MODEL,
 		retryDelay: () => 5,
@@ -110,6 +111,7 @@ export async function openConnected({
 		workspace,
 		registry,
 		effect: core.effect,
+		blobs,
 		redirect: () => `http://127.0.0.1:${port}/oauth/callback`,
 		log: (line) => logs.push(line),
 		...(fault === undefined ? {} : { fault }),
@@ -128,6 +130,7 @@ export async function openConnected({
 	await capabilities.reconcile();
 	return {
 		home,
+		blobs,
 		box,
 		harness,
 		core,
@@ -166,7 +169,7 @@ export async function signInAsOwner(
 		choice = {},
 	}: {
 		/** What the account asks for, and the account signed in again. */
-		choice?: { readonly scopes?: readonly string[]; readonly account?: string };
+		choice?: { readonly scopes?: readonly string[]; readonly account?: string; readonly client?: string };
 		fake?: { typeCode(code: string, consent?: boolean): void | Promise<void> };
 		consent?: boolean;
 		/** The agent the account is switched on for: the lead unless said; null for none (as from Settings). */
@@ -214,6 +217,9 @@ export function connectionDefinition({
 	objects,
 	groups,
 	ask,
+	words,
+	files,
+	uploads,
 }: {
 	url: string;
 	service?: string;
@@ -229,6 +235,12 @@ export function connectionDefinition({
 	objects?: unknown;
 	groups?: { readonly [group: string]: readonly string[] };
 	ask?: "always";
+	/** What its tools do, in the owner's words. */
+	words?: { readonly [tool: string]: string };
+	/** The changes that send a chat file, by the argument that carries it. */
+	files?: { readonly [tool: string]: string };
+	/** The changes whose media banda uploads first, as `Connection.uploads`. */
+	uploads?: { readonly [tool: string]: unknown };
 }): string {
 	return JSON.stringify({
 		service,
@@ -244,6 +256,9 @@ export function connectionDefinition({
 		...(objects === undefined ? {} : { objects }),
 		...(groups === undefined ? {} : { groups }),
 		...(ask === undefined ? {} : { ask }),
+		...(words === undefined ? {} : { words }),
+		...(files === undefined ? {} : { files }),
+		...(uploads === undefined ? {} : { uploads }),
 	});
 }
 

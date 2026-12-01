@@ -507,7 +507,18 @@ Settings, never as a screen of its own.
 - **A read runs, a write is a draft.** A read runs when called, and its answer comes back framed as foreign data. A
   tool that runs many routes may read for some exact arguments only, `tool(arg=value)` in the file; any other call of
   it is a write. Every other tool is a write: a draft the owner approves, run once as approved; one the file puts on
-  the floor asks every time.
+  the floor asks every time. What a change answers reaches the model with how it was allowed (the owner approved it,
+  or a permission they gave covered it), so a model never takes a change it was allowed for one it made unasked.
+- **The owner's own app.** Where a service bills the owner of an app for what it reads and writes (X), banda ships no
+  app of its own: each owner makes one, funds it, and gives its client id where they sign in, beside the steps to make
+  it and the callback this banda takes. The id travels with the sign-in into that account's credentials and nowhere
+  else, and signing the account in again keeps it. A scope the definition asks for that none of its choices offers is
+  one every sign-in asks for, signing in again included: nothing the owner picks drops reading or renewal.
+- **Files a change sends.** A change whose service takes a file's bytes in an argument, or lists media it uploads
+  first, names in its definition where they go. The model names a file the chat holds, by its hash, never its bytes;
+  the draft shows that file as itself; and only the approved call carries the bytes, read from the blob store and
+  checked against the approved hash, each upload before the change it serves. A tool that sends a file is never a
+  read.
 - **Tools and accounts.** One tool set per connection. When an agent has more than one account of it, the daemon adds
   a required `account` parameter to each tool and names the accounts in the description; with one, nothing is added.
   Objects, events, drafts and permissions carry their account; a permission binds one account and never covers
@@ -845,7 +856,10 @@ or not the model remembers it.
   removed. A list the service hands only oldest first, by numbered pages (GitHub's reviews and comments), is read at
   its tail: the last pages, found by the object's own count of it or else by how long the last look found it, at most
   three pages a look. A look that cannot reach the end in those pages keeps the list as it was and the watch is behind
-  until one does; one whose pages do not reach back to the newest item the reading held says what may be missing. Every call a connection makes for one account and one method, whoever makes it (a watch, an agent, a
+  until one does; one whose pages do not reach back to the newest item the reading held says what may be missing. A
+  service that takes "newer than" (X's `since_id`, where its tool's schema lists it) is asked only for what is newer
+  than the newest item the reading kept, and the answer is merged into the kept list, so a quiet look hands and bills
+  nothing new; an answer that says it has more than it held says what may be missing. Every call a connection makes for one account and one method, whoever makes it (a watch, an agent, a
   card), waits its turn in one queue, and a refusal that says when to come back holds that queue until then. The
   refusal also teaches the queue the method's limit, as many calls a minute as the service answered before it, so for
   the hour after, a call past it is answered "busy" without being sent: a service meets one refusal an hour from banda,
@@ -880,7 +894,9 @@ or not the model remembers it.
   (looking; can't reach, since when; behind, when a feed's cursor expired or a gap could not be recovered). The row
   says which, in words ("can't reach GitHub since 9:10"); a watch that could not look for an hour draws an error line
   and marks the chat unread, like a failed routine. It never says it is caught up when it is not: a gap it cannot
-  replay is closed by a fresh reading, and the wake that follows says what may have been missed.
+  replay is closed by a fresh reading, and the wake that follows says what may have been missed. A service that
+  refuses for payment (a 402: the owner's app has no credits) would refuse every look until the owner pays, so the
+  watch pauses itself at once and its chat draws one line saying so; the owner's resume looks again.
 - **Pause and resume.** Pause stops looking. Resume looks once and reconciles: what changed meanwhile is one wake
   that says it comes from the pause, never dropped and never replayed as if live. Pause routines on an agent, and
   Pause all routines, hold its watches too; Check now looks at once, as Run now runs.

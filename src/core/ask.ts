@@ -693,6 +693,23 @@ function withValues(words: string, match: JsonObject): string {
  * The result of an effect that ran as the owner edited it, with the model told so: which arguments they changed and
  * their text, the owner's own words, so the agent goes on from what was done rather than what it drafted.
  */
+/**
+ * How a change was allowed to run, said to the model beside what it answered: the owner approved its draft, or it
+ * ran within a permission they gave. Without it a model reading the service's answer alone may say it acted unasked.
+ */
+export function allowedBy(result: ToolExecutionResult, by: "approval" | "permission"): ToolExecutionResult {
+	// a change that failed did not run as allowed: it says it was allowed, and that it did not go through
+	const failed = (result as { isError?: boolean }).isError === true;
+	const note = failed
+		? by === "approval"
+			? "The owner approved this, but it did not go through: nothing was changed by this call as far as banda knows."
+			: "A permission the owner gave allowed this, but it did not go through."
+		: by === "approval"
+			? "The owner approved this before it ran, and it ran once, as approved."
+			: "It ran within a permission the owner gave for it, without asking again.";
+	return { ...result, output: [...(result.output ?? []), { type: "text", text: note }] };
+}
+
 export function withEdits(result: ToolExecutionResult, drafted: JsonObject, ran: JsonObject): ToolExecutionResult {
 	// only text is ever edited; anything else equal in value is no edit, whatever copy of it ran
 	const changed = Object.keys(ran).filter((arg) => typeof ran[arg] === "string" && ran[arg] !== drafted[arg]);
@@ -864,7 +881,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 			await inTurn(api, ctx);
 			const permitted = await withinPermission(api, 1, draft, ctx);
 			if (typeof permitted === "object") return notAllowed(permitted.refused);
-			if (permitted !== undefined) return run(draft.args);
+			if (permitted !== undefined) return allowedBy(await run(draft.args), "permission");
 			// the ask names its task and offers the scopes the daemon allows
 			const asked = await api.commit(async (tx) => {
 				const floor = await floorNow(tx, draft);
@@ -876,7 +893,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 			const final = answer.draft ?? draft.args;
 			const refused = await start(api, 1, { wait: answer.wait }, final, ctx);
 			if (refused !== undefined) return notAllowed(refused);
-			return withEdits(await run(final), draft.args, final);
+			return allowedBy(withEdits(await run(final), draft.args, final), "approval");
 		}
 		// a restart interrupted attempt `last`: what runs is the draft stored when it started, never the call's words
 		const stored = before.draft ?? draft.args;
@@ -889,11 +906,14 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 					if (!(await validToolAuthority(tx, tool.name, tool.authority))) return "the connection tool changed";
 					return tool.allowed?.(tx, stored, Number(api.conversationId));
 				}, ctx);
-				return refused === undefined ? withEdits(await run(stored), draft.args, stored) : notAgain(refused);
+				// it ran once before, approved: the same key makes this run the same change
+				return refused === undefined
+					? allowedBy(withEdits(await run(stored), draft.args, stored), "approval")
+					: notAgain(refused);
 			}
 			const permitted = await withinPermission(api, last, shown, ctx);
 			if (typeof permitted === "object") return notAgain(permitted.refused);
-			if (permitted !== undefined) return withEdits(await run(stored), draft.args, stored);
+			if (permitted !== undefined) return allowedBy(withEdits(await run(stored), draft.args, stored), "permission");
 		}
 		const { permission: _permission, host: _host, ...again } = shown;
 		const answer = await approved(api, `interrupted:${last}`, again, ctx);
@@ -901,6 +921,6 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 		await inTurn(api, ctx);
 		const refused = await start(api, last + 1, { wait: answer.wait }, stored, ctx);
 		if (refused !== undefined) return notAgain(refused);
-		return withEdits(await run(stored), draft.args, stored);
+		return allowedBy(withEdits(await run(stored), draft.args, stored), "approval");
 	};
 }

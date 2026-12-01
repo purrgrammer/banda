@@ -136,6 +136,9 @@ const turn = (received: Received) => {
 	return received;
 };
 
+/** What the model hears after a change the owner approved ran: its answer, then how it was allowed. */
+const APPROVED = "The owner approved this before it ran, and it ran once, as approved.";
+
 describe("a Wait stopped with its tool", () => {
 	it("keeps an answer that came too late, and says it was not used", () => {
 		const input = {
@@ -312,7 +315,7 @@ describe("Wait", () => {
 		});
 		await harness.waitForTask(id as never, context);
 		expect(s.runs.map((r) => [r.tool, r.target])).toEqual([["deploy", "prod"]]);
-		expect(await toolResults(harness, chat)).toEqual(["deployed prod"]);
+		expect(await toolResults(harness, chat)).toEqual([`deployed prod${APPROVED}`]);
 		await harness.close(context);
 	});
 
@@ -403,7 +406,7 @@ describe("Wait", () => {
 		await answer(harness, again!.key, "approve", { gateway: "web", peer: OWNER }, "bearer");
 		await harness.waitForTask(id as never, context);
 		expect(s.runs.map((r) => r.target)).toEqual(["prod", "prod"]);
-		expect(await toolResults(harness, chat)).toEqual(["deployed prod"]);
+		expect(await toolResults(harness, chat)).toEqual([`deployed prod${APPROVED}`]);
 		await harness.close(context);
 	});
 

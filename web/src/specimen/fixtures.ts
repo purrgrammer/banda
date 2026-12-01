@@ -7,6 +7,7 @@ import drive from "../../../shipped/connections/drive.json";
 import github from "../../../shipped/connections/github.json";
 import gmail from "../../../shipped/connections/gmail.json";
 import slack from "../../../shipped/connections/slack.json";
+import x from "../../../shipped/connections/x.json";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import type { Service } from "../chat/Catalogue.tsx";
@@ -379,6 +380,7 @@ const DEFINITIONS: { readonly [id: string]: { readonly scopes?: readonly string[
 	github,
 	gmail,
 	slack,
+	x,
 };
 
 /** The access a connection banda ships offers, from its definition; its default scopes stand for the required row. */
