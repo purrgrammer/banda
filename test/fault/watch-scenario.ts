@@ -366,20 +366,28 @@ export async function watchScenario(
 					: options.issue
 						? ISSUE_WATCH
 						: WATCH);
-			accepted.files[watchPath("banda-142")] = { sha: shaOf(text), text, at: NOW };
-			(await tx.doc(Watches)).watches["banda-142"] = { agent: "mara", since: NOW };
+			accepted.files[watchPath({ name: "banda-142" })] = { sha: shaOf(text), text, at: NOW };
+			(await tx.doc(Watches)).watches["banda-142"] = {
+				path: watchPath({ name: "banda-142" }),
+				agent: "mara",
+				since: NOW,
+			};
 			for (const { name, object } of extra) {
 				const more = watchFile(object, connection.account);
-				accepted.files[watchPath(name)] = { sha: shaOf(more), text: more, at: NOW };
-				(await tx.doc(Watches)).watches[name] = { agent: "mara", since: NOW };
+				accepted.files[watchPath({ name })] = { sha: shaOf(more), text: more, at: NOW };
+				(await tx.doc(Watches)).watches[name] = { path: watchPath({ name }), agent: "mara", since: NOW };
 			}
 			if (options.second) {
 				// a second agent follows the same pull request as the same account: one reading, two watches
 				const otto = `---\nname: Otto\ndescription: Also follows\nconnections: [${via}]\n---\nFollow things too.`;
 				accepted.files["agents/otto.md"] = { sha: shaOf(otto), text: otto, at: NOW };
 				connected.on.otto = { [via]: [accountAs] };
-				accepted.files[watchPath("banda-142-otto")] = { sha: shaOf(text), text, at: NOW };
-				(await tx.doc(Watches)).watches["banda-142-otto"] = { agent: "otto", since: NOW };
+				accepted.files[watchPath({ name: "banda-142-otto" })] = { sha: shaOf(text), text, at: NOW };
+				(await tx.doc(Watches)).watches["banda-142-otto"] = {
+					path: watchPath({ name: "banda-142-otto" }),
+					agent: "otto",
+					since: NOW,
+				};
 			}
 		}, context);
 		// as the daemon does on start: the task, whose first look is the baseline; a watch that cannot even resolve what
@@ -468,7 +476,7 @@ export async function watchScenario(
 		const records = (await harness.snapshot(Watches, context))?.watches ?? {};
 		const record = records["banda-142"] ?? {};
 		const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
-		const live = names.filter((name) => accepted[watchPath(name)] !== undefined);
+		const live = names.filter((name) => accepted[watchPath({ name })] !== undefined);
 		const task = record.task === undefined ? undefined : await harness.getTask(record.task as TaskId, context);
 		const second = records["banda-142-otto"];
 		const key = record.key;

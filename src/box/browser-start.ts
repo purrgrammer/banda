@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 export const BROWSER_UID = 65533;
 
 const PREFERENCES = JSON.stringify({
@@ -10,6 +12,26 @@ const PREFERENCES = JSON.stringify({
 	browser: { enable_spellchecking: false },
 	search: { suggest_enabled: false },
 });
+
+const bandaVersion = (): string =>
+	(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
+/**
+ * The browser says what it is (DESIGN.md "The browser"): Chromium's own desktop Linux user agent without "Headless", so it
+ * agrees with the client hints Chromium sends (which never say headless), and a `banda/<version>` token naming the agent.
+ * `chromium` is the major version of the Chromium installed, read at start (`CHROMIUM_MAJOR`), so a new pin of Debian's
+ * package in box/Dockerfile needs no change here.
+ */
+export function userAgent(chromium: string, banda: string = bandaVersion()): string {
+	if (!/^[0-9A-Za-z.+-]+$/.test(banda)) throw new Error("Invalid banda version");
+	return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromium}.0.0.0 Safari/537.36 banda/${banda}`;
+}
+
+/**
+ * Shell: the major version of the Chromium installed, from its Debian package (the pin in box/Dockerfile,
+ * "156.0.8078.73-1~deb12u1"): a tenth of a second, where asking `chromium --version` takes one and a half.
+ */
+export const CHROMIUM_MAJOR = `dpkg-query -W -f='\${Version}' chromium 2>/dev/null | sed -n 's/^\\([0-9][0-9]*\\)\\..*/\\1/p'`;
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -41,6 +63,8 @@ export function browserStart({
 		'[ -f "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password',
 		'certutil -d "sql:$HOME/.pki/nssdb" -D -n banda >/dev/null 2>&1 || true',
 		`certutil -d "sql:$HOME/.pki/nssdb" -A -n banda -t C,, -i ${quote(trust)}`,
+		`major=$(${CHROMIUM_MAJOR})`,
+		'[ -n "$major" ] || { echo "banda: no Chromium version" >&2; exit 1; }',
 		"exec 3<&0 4>&1 1>&2",
 		[
 			"exec chromium --headless=new --remote-debugging-pipe --no-sandbox --disable-dev-shm-usage",
@@ -49,7 +73,7 @@ export function browserStart({
 			"--disable-features=IsolateOrigins,site-per-process,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AccountConsistency",
 			"--disable-site-isolation-trials --password-store=basic --use-mock-keychain --window-size=1280,800",
 			"--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
-			"--hide-scrollbars --mute-audio about:blank",
+			`--hide-scrollbars --mute-audio --user-agent="${userAgent("$major")}" about:blank`,
 		].join(" "),
 	].join("\n");
 }

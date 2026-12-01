@@ -104,7 +104,7 @@ export const artifacts: AreaModule = {
 				const version = /^\/versions\/(\d{1,6})$/.exec(rest);
 				if (version !== null && method === "GET") {
 					const artifact = await one(id);
-					const found = artifact.versions[Number(version[1]) - 1];
+					const found = artifact.versions.find(({ n }) => n === Number(version[1]));
 					if (found === undefined) throw new BadRequest(`there is no v${version[1]}`, 404);
 					return {
 						file: {
@@ -117,7 +117,7 @@ export const artifacts: AreaModule = {
 				const words = /^\/versions\/(\d{1,6})\/text$/.exec(rest);
 				if (words !== null && method === "GET") {
 					const artifact = await one(id);
-					const found = artifact.versions[Number(words[1]) - 1];
+					const found = artifact.versions.find(({ n }) => n === Number(words[1]));
 					if (found === undefined) throw new BadRequest(`there is no v${words[1]}`, 404);
 					if (!TEXT_KINDS.has(artifact.kind)) throw new BadRequest("it is not text");
 					// as JSON, so the bytes are words for the app to show, never a document of their own

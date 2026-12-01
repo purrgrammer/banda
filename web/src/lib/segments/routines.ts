@@ -41,26 +41,23 @@ declare module "./types.ts" {
 	interface ViewContext {
 		/** The routines, as the control room last said. */
 		readonly routines?: readonly RoutineView[];
+		/** The routines the owner took out of effect after accepting them, by id: when. */
+		readonly routinesRemoved?: { readonly [id: string]: number };
 		/** These items are a routine's run's own conversation: its wake is the routine's words, said as the owner's. */
 		readonly run?: true;
 	}
 }
 
-/** Routine `id`'s file in the workspace: `agents/<agent>/routines/<name>.md`, or a shared `routines/<name>.md`. */
-export const routinePathOf = (id: string): string => {
-	const [first, second] = id.split("/");
-	return second === undefined ? `routines/${first}.md` : `agents/${first}/routines/${second}.md`;
-};
-
 /**
  * How routine `id` stands now, for a line whose call wrote `sha` at `since`: waiting for the owner while any change
  * of it waits; done while what the call wrote is in effect, or was allowed (whatever the owner changed since); removed
- * when it was taken out of effect after the call; declined otherwise (never allowed).
+ * when it was taken out of effect after the call (`removed`: the routines removed, by id); declined otherwise (never
+ * allowed).
  */
 export function routineState(
 	routines: readonly RoutineView[],
 	id: string,
-	removed: { readonly [path: string]: number } | undefined,
+	removed: { readonly [id: string]: number } | undefined,
 	since = 0,
 	sha?: string,
 ): { state: FeedState; routine?: RoutineView } {
@@ -70,7 +67,7 @@ export function routineState(
 		routine?.accepted?.routine !== undefined &&
 		(sha === undefined || routine.accepted.sha === sha || routine.allowed?.includes(sha) === true);
 	if (allowed) return { state: "done", routine };
-	const gone = removed?.[routinePathOf(id)];
+	const gone = removed?.[id];
 	if (gone !== undefined && gone >= since) return { state: "removed" };
 	return routine === undefined ? { state: "declined" } : { state: "declined", routine };
 }
@@ -140,9 +137,9 @@ export const routines: Segmenter = {
 			if (segment.kind !== "routine") return [segment];
 			if (segment.id === undefined) return [{ ...segment, state: settled(segment.key, segment.state, input) }];
 			if (last.get(segment.id) !== i) return [];
-			const { routines, removed, agents } = input.context;
+			const { routines, routinesRemoved, agents } = input.context;
 			if (routines === undefined) return [segment];
-			const now = routineState(routines, segment.id, removed, segment.at, segment.sha);
+			const now = routineState(routines, segment.id, routinesRemoved, segment.at, segment.sha);
 			const agent =
 				now.routine?.agent === undefined ? undefined : agents?.find((each) => each.name === now.routine?.agent);
 			const shown = agent?.accepted?.agent;

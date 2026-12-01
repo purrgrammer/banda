@@ -6,28 +6,32 @@
  * lets a request in.
  */
 import type { Setting } from "../../../src/core/tool-kinds.ts";
-import type {
-	AgentPublicationHistory,
-	AgentView,
-	Answer,
-	Approving,
-	Ask,
-	BrowserView,
-	CapabilitiesView,
-	ChatContext,
-	ChatPrompt,
-	CompanionView,
-	ControlView,
-	FilePreview,
-	Item,
-	LiveEvent,
-	MemoryView,
-	OwnerInput,
-	Posted,
-	PostMessage,
-	Preview,
-	ShellEvent,
-	ViewEvent,
+import {
+	type AgentCreated,
+	type AgentPublicationHistory,
+	type AgentView,
+	type Answer,
+	API,
+	type Approving,
+	type Ask,
+	type BrowserView,
+	type CapabilitiesView,
+	type ChatContext,
+	type ChatPrompt,
+	type CompanionView,
+	type ControlView,
+	type CreateAgent,
+	type FilePreview,
+	type Item,
+	type LiveEvent,
+	type MemoryView,
+	type OwnerInput,
+	type Posted,
+	type PostMessage,
+	type Preview,
+	type ShellEvent,
+	type StatusView,
+	type ViewEvent,
 } from "../../../src/server/api.ts";
 import type { BringPick, BringView } from "../../../src/server/bring.ts";
 import type { DesignedFace } from "../../../src/server/routes/faces.ts";
@@ -105,6 +109,7 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 			...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
 			"content-type": "application/json",
 			...init.headers,
+			"x-banda-api": String(API),
 		},
 	});
 	if (response.status === 401) {
@@ -114,6 +119,11 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 	if (response.status === 403 && transport.identified) for (const listener of deviceRefused) listener();
 	return response;
 }
+
+export { API };
+
+/** The API the daemon speaks, as `GET /api/status` says: 0 for one from before it said any. */
+export const daemonApi = async (): Promise<number> => (await api<StatusView>("/status")).api ?? 0;
 
 /** The daemon answered, and refused: its status, and why in its words. Any other failure did not reach it. */
 export class Refused extends Error {
@@ -322,7 +332,13 @@ export type FactAct =
 			/** For a fact about someone else: the owner's task it serves. */
 			readonly task?: string;
 	  }
-	| { readonly action: "edit"; readonly id: string; readonly text: string }
+	| {
+			readonly action: "edit";
+			readonly id: string;
+			readonly text: string;
+			/** The words the edit started from: a fact changed since is a conflict, not overwritten. */
+			readonly was: string;
+	  }
 	| { readonly action: "delete"; readonly id: string };
 
 /** Read the current files again without replacing an owner's unsaved drafts. */
@@ -342,7 +358,10 @@ export const actOnFact = (act: FactAct) =>
 				}),
 			})
 		: act.action === "edit"
-			? api<MemoryView>(`/memory/${act.id}`, { method: "PUT", body: JSON.stringify({ text: act.text }) })
+			? api<MemoryView>(`/memory/${act.id}`, {
+					method: "PUT",
+					body: JSON.stringify({ text: act.text, was: act.was }),
+				})
 			: api<MemoryView>(`/memory/${act.id}`, { method: "DELETE" });
 
 /** One item of a chat's transcript: the message a fact came from. */
@@ -365,12 +384,20 @@ export const retryAgentPublication = (name: string, id: string, sha: string | nu
 export const designFace = async (description: string, name: string) =>
 	(await api<DesignedFace>("/faces", { method: "POST", body: JSON.stringify({ description, name }) })).definition;
 
-/** Save the owner's reviewed definition; `base` is null when creating a permanent agent. */
-export const saveAgent = (name: string, text: string, base: string | null = null) =>
+/** Save the owner's reviewed definition of agent `name`; `base` is the accepted hash they edited. */
+export const saveAgent = (name: string, text: string, base: string) =>
 	api<AgentView[]>(`/agents/${name}`, { method: "PUT", body: JSON.stringify({ text, base }) });
 
+/** Make a new agent from the owner's reviewed definition: the daemon names it, and answers the id it gave. */
+export const createAgent = (text: string) =>
+	api<AgentCreated>("/agents", { method: "POST", body: JSON.stringify({ text } satisfies CreateAgent) });
+
 /** Owner-entered MCP setup; the server returns its stable connection name, also on a retry. */
-export const addMcp = (config: import("../../../src/core/mcp-config.ts").McpConfig) =>
+export const addMcp = (
+	config:
+		| import("../../../src/core/mcp-config.ts").RemoteMcpConfig
+		| import("../../../src/core/mcp-config.ts").LocalMcpInput,
+) =>
 	api<{ name: string; capabilities: CapabilitiesView }>("/capabilities/mcp", {
 		method: "POST",
 		body: JSON.stringify(config),

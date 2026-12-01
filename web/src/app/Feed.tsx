@@ -16,10 +16,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useContext } from "react";
 import { cn } from "@/lib/cn";
-import { LEAD } from "../../../src/core/agent-id.ts";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
-import { actOnRoutine } from "../areas/routines.ts";
+import { actOnRoutine, movedAway, movedFrom } from "../areas/routines.ts";
 import { actOnWatch } from "../areas/watches.ts";
 import { AvatarCandidateMessage } from "../avatar/CandidateMessage.tsx";
 import { AgentMessage } from "../chat/AgentMessage.tsx";
@@ -188,7 +187,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 					kind: "routine",
 					key: segment.key,
 					state,
-					id: name,
+					id: subject.routine.id,
 					name: subject.routine.name,
 					routine: subject.routine,
 				}}
@@ -209,7 +208,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 /** An agent's name as the app says it, by its id: the lead's is the companion's. */
 function agentNameOf(shell: ReturnType<typeof useShell>, id: string): string {
 	const accepted = shell.agents.find((view) => view.accepted?.agent?.id === id)?.accepted?.agent;
-	if (id === LEAD) return shell.companion?.name ?? accepted?.name ?? "Sancho";
+	if (id === shell.companion?.id) return shell.companion.name ?? accepted?.name ?? "Sancho";
 	return accepted?.name ?? id;
 }
 
@@ -283,6 +282,36 @@ function RoutineLine({
 		return (
 			<Done kind="declined" action={state === "declined" ? "didn't set up" : "stopped"} reference={{ where: title }} />
 		);
+	const all = shell.control?.routines ?? [];
+	// its file moved: the moved file's card asks it, and this removal is part of that answer
+	if (state === "pending" && routine !== undefined && movedAway(all, routine)) return null;
+	const was = routine === undefined ? undefined : movedFrom(all, routine);
+	if (
+		state === "pending" &&
+		routine !== undefined &&
+		was !== undefined &&
+		change?.kind === "added" &&
+		change.routine !== undefined &&
+		change.sha !== undefined
+	) {
+		const { routine: shown, sha } = change;
+		return (
+			<RoutineProposal
+				routine={{
+					agent: who.name,
+					...scope,
+					title,
+					kind: "moved",
+					was: routineTitle(was.name, was.accepted?.routine?.description),
+					when: shown.when,
+					next: [],
+					ask: shown.ask,
+				}}
+				onAllow={() => actOnRoutine(was.id, { action: "move", to: routine.id, sha }).then(showControl)}
+				onDecline={() => actOnRoutine(routine.id, { action: "decline" }).then(showControl)}
+			/>
+		);
+	}
 	if (state === "pending" && routine !== undefined && id !== undefined && change !== undefined) {
 		const shown = change.kind === "removed" ? routine.accepted?.routine : change.routine;
 		return (
@@ -477,17 +506,9 @@ export function FeedView({
 	const shell = useShell();
 	const messageAuthor = (id: string) => {
 		const accepted = shell.agents.find((view) => view.accepted?.agent?.id === id)?.accepted?.agent;
-		if (accepted !== undefined)
-			return {
-				id,
-				name: id === "sancho" ? (shell.companion?.name ?? accepted.name) : accepted.name,
-				face: accepted.face,
-			};
-		return {
-			id,
-			name: id === "sancho" ? (shell.companion?.name ?? "Sancho") : id,
-			face: id === "sancho" ? (shell.companion?.face ?? defaultAvatarFace()) : defaultAvatarFace(),
-		};
+		const lead = id === shell.companion?.id ? shell.companion : undefined;
+		if (accepted !== undefined) return { id, name: lead?.name ?? accepted.name, face: accepted.face };
+		return { id, name: lead?.name ?? id, face: lead?.face ?? defaultAvatarFace() };
 	};
 	const failed = tryAgainAfter(segments);
 	let run: { side: "owner" | "agent"; items: ReactNode[]; at?: number | undefined; key: string } | undefined;
@@ -646,6 +667,7 @@ export function FeedView({
 						state: "pending",
 						folder: "agents",
 						name: own.name,
+						path: `agents/${own.name}.md`,
 						subject: { agent: own },
 					}}
 				/>

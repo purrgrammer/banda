@@ -11,8 +11,9 @@
  */
 import { Type } from "@earendil-works/pi-ai";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import { ARTIFACT_ID, ARTIFACT_SCHEME, type Artifact, Artifacts, quoted } from "../artifacts.ts";
+import { ARTIFACT_ID, type Artifact, Artifacts, quoted } from "../artifacts.ts";
 import { callsOfRun } from "../runs.ts";
+import { ARTIFACT_SCHEME } from "../source-link.ts";
 import type { MessagePart } from "./part.ts";
 
 /** At most this many cards in one message. */
@@ -94,7 +95,7 @@ export const artifacts: MessagePart = {
 				(known.length === 0 ? "; publish it first" : `; this chat's are ${known.join(", ")}`)
 			);
 		}
-		const shown = given.map((id) => ({ id, n: library[id]?.versions.length ?? 0 }));
+		const shown = given.map((id) => ({ id, n: library[id]?.versions.at(-1)?.n ?? 0 }));
 		// the cards a publish of this run already drew at that very version: the app draws them once (`once` in
 		// web/src/lib/segments/artifacts.ts, `groupView` in a room), so the result says so, never a second card
 		const drawn = await drawnThisRun(api, ctx, chat, to, library, shown);

@@ -15,7 +15,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "
 import { type ConversationId, createRegistry, type Harness, type TaskId } from "@earendil-works/pi-durable";
 import { openBox } from "../../src/box/box.ts";
 import { boxEnv } from "../../src/box/tools.ts";
-import { ARTIFACT_EDIT, Artifacts, artifactId, defineArtifacts } from "../../src/core/artifacts.ts";
+import { ARTIFACT_EDIT, Artifacts, defineArtifacts } from "../../src/core/artifacts.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { status } from "../../src/core/status.ts";
@@ -87,8 +87,10 @@ open.resume();
 
 const path = join(box.workspace, "plan.md");
 await mkdir(box.workspace, { recursive: true });
-const id = artifactId(path);
-const versions = async () => (await open.snapshot(Artifacts, context))?.artifacts[id]?.versions ?? [];
+/** The artifact published from `path`, found as a publish finds it: by its path. */
+const artifact = async () =>
+	Object.entries((await open.snapshot(Artifacts, context))?.artifacts ?? {}).find(([, one]) => one.path === path);
+const versions = async () => (await artifact())?.[1].versions ?? [];
 // the companion made it, once: a kill while a write-back has it moved aside leaves no file there, and that is not new
 if (!existsSync(path) && (await versions()).length === 0) await writeFile(path, FIRST);
 
@@ -98,6 +100,7 @@ if (!("turn" in got)) throw new Error(`no Turn: ${JSON.stringify(got)}`);
 await open.waitForTask(got.turn as TaskId<TurnResult>, context);
 const chat = got.chat;
 // the owner edits v1, then restores it: each once the store says it has not happened
+const id = (await artifact())?.[0] ?? "";
 if ((await versions()).length === 1) await library.edit(open, id, EDITED, 1);
 if ((await versions()).length === 2) await library.restore(open, id, 1, 2);
 // every write-back ends

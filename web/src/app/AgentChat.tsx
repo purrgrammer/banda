@@ -1,6 +1,6 @@
 /**
  * An agent's one chat: its title and presence, the feed, the working line, the pill and the
- * composer. Before its first message there is no chat yet: the first message starts it, on the agent's main thread.
+ * composer. Before its first message there is no chat yet: the first message, to the agent alone, starts it.
  * What was rendered is read once the window has focus, so a row's unread follows what the owner saw.
  */
 import { SquareIcon } from "lucide-react";
@@ -12,7 +12,6 @@ import {
 	useConversation,
 } from "@/components/ai-elements/conversation";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
-import { agentMainThread } from "../../../src/core/gateway.ts";
 import { WaitingPill } from "../chat/Approval.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { Bubble, Run } from "../chat/Feed.tsx";
@@ -67,8 +66,7 @@ async function send(
 	const posted = await postMessage({
 		id,
 		text,
-		thread: agentMainThread(agent),
-		...(agent === "sancho" ? {} : { agent }),
+		agent,
 		...(uploaded.length === 0 ? {} : { files: uploaded.map(({ sha, name }) => ({ sha, name })) }),
 	});
 	if ("refused" in posted) throw new Error(posted.refused);
@@ -109,7 +107,7 @@ export function AgentChat({
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
 	// the lead gets every tool; another agent, what its accepted file names
 	const tools =
-		agent === "sancho"
+		agent === shell.companion?.id
 			? undefined
 			: (agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent?.tools ?? []);
 	const mentionables = useMemo(

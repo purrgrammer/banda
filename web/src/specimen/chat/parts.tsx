@@ -53,7 +53,7 @@ import { VoiceMessage } from "../../chat/Voice.tsx";
 import { Named, WatchLine, WatchProposal } from "../../chat/Watch.tsx";
 import { WorkingLine } from "../../chat/WorkingLine.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { SourceLabels } from "../../components/SourceLink.tsx";
+import { SourceAgents, SourceLabels } from "../../components/SourceLink.tsx";
 import { watchWords } from "../../lib/chat.ts";
 import { PLANNING } from "../connections/calendar.tsx";
 import { ANA } from "../connections/contacts.tsx";
@@ -230,7 +230,7 @@ export function Parts() {
 						</Bubble>
 						{/* a mention never breaks across lines; a name too long for the bubble ends in an ellipsis */}
 						<Bubble copy="Loop in @Ana María de la Vega Ortega Fernández Hidalgo too.">
-							Loop in <Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
+							Loop in <Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
 						</Bubble>
 					</Run>
 					<Run who={MARA} time="10:21">
@@ -242,7 +242,8 @@ export function Parts() {
 							{/* a mention near the end of a line moves to the next one whole, face and name together */}
 							<p>
 								Friday is clear for now, but before I book anything I want <Mention who={ATLAS} /> and{" "}
-								<Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the train back.
+								<Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the
+								train back.
 							</p>
 						</Bubble>
 					</Run>
@@ -255,21 +256,26 @@ export function Parts() {
 					</div>
 				</div>
 			</Section>
-			<Section id="source-links" note="An icon identifies the source. An empty label uses its message or name.">
+			<Section
+				id="source-links"
+				note="An icon identifies the source. An empty label uses its message or name. A link written before ids, by the app's own route, still opens."
+			>
 				<SourceLabels.Provider
 					value={async (href) => ({
-						label: href.includes("/artifact/")
+						label: href.includes("artifact")
 							? "Lisbon itinerary"
-							: href.includes("/g/")
+							: href.startsWith("group:") || href.includes("/g/")
 								? "Morning train confirmed"
 								: "Take the 09:15 train",
 					})}
 				>
-					<Markdown>
-						{
-							"[Our decision](#/a/mara?at=42) · [Group discussion](#/g/7?at=12) · [Itinerary](#/artifact/abcdef0123456789)\n\n[](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
-						}
-					</Markdown>
+					<SourceAgents.Provider value={() => "mara"}>
+						<Markdown>
+							{
+								"[Our decision](chat:3/42) · [Group discussion](group:7/12)\n\n[](chat:3/42) · [](group:7/12)\n\n[Our decision](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
+							}
+						</Markdown>
+					</SourceAgents.Provider>
 				</SourceLabels.Provider>
 			</Section>
 			<Section id="message-layout" note="Copy keeps its own space beside the words; headings keep theirs.">
@@ -747,6 +753,20 @@ export function Parts() {
 					/>
 					<RoutineProposal
 						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
+					/>
+					{/* its file renamed by hand: allowed as a move, it is the routine it was, its runs and history kept */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Weekday brief",
+							kind: "moved",
+							was: "Morning brief",
+							when: "Weekdays at 08:00",
+							next: [],
+							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
+						}}
+						onAllow={() => {}}
+						onDecline={() => {}}
 					/>
 					{/* written in one agent's chat into another's folder: it runs as that other agent, and says so */}
 					<RoutineProposal

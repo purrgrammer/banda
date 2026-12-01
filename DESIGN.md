@@ -177,6 +177,12 @@ one that gives them one more thing to manage stays out.
   paged, the image zoomed, text and code readable, a sheet as a table, with Download and Open in the device's apps.
   Previews are drawn by the daemon from the bytes, never by code the box wrote; a file the daemon cannot preview
   shows its card.
+- **Long text folds, never cuts.** A preview of someone else's words (an email's body, a Slack message or quote, an
+  event's or a file's description, a harness's words) stands at a bounded height, counted in lines of its type and
+  fading out at its foot, with "Read more" to open the rest in place and "Show less" to fold it again. Whether it folds
+  is measured at the width it is read at, and a text that runs past the fold by a line or so shows whole, so a button
+  never reveals less than it costs; a link the fold hides opens it when the keyboard reaches it. A message in the chat, the text
+  of an approval and a change to accept are never folded: what is said or approved is shown whole.
 - **The composer** is ai-elements' `prompt-input`: text, attachments (previewed as above), send. It stays the
   same while the agent works: what is sent shows in the chat at once, as any message, until the run takes it (see
   Queue), so writing never waits on the agent or stops it. Send is offered only once there is something to send, words
@@ -302,7 +308,12 @@ answered by a control, never by typing its id.
 
 ## Agents
 An agent file is frontmatter plus its personality. Its filename is its stable id; the owner sees its editable name
-and face, never the id:
+and face, never the id. The daemon mints a new agent's id from its name, and an id once an agent's is never another's:
+a removed agent's id is still named by what it was in (a group, its chats, its grants), so a new agent, a proposed or
+imported one, or a file the box writes never takes it. Every id the daemon mints for a thing the owner can remove (a
+provider account, a server of the owner's, a coding agent the owner added) skips the ids the home still names the same
+way: the usage ledger, the tiers' models, agent files and stored sessions. The one exception is a backend's first
+account, its plain provider id: it is the backend's own, whatever credential it holds.
 
 | Field | Meaning |
 |---|---|
@@ -343,7 +354,7 @@ asked (`POST /chats/<chat>/stop`), and in a group one member's work or everyone'
 app offers no Stop for a chat or a group; the browser's take-over and a harness session keep theirs (see The browser,
 Harnesses).
 
-Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
+Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. A proposal's id is one the daemon mints in the commit that records it; the tool call that made it is kept on the proposal, never in its id, so that call run again finds the one proposal it made. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
 
 **How hard it thinks is three words.** Quick, Balanced and Deep, never a model string: each provider the app knows maps
 them to models of pi-ai's catalog, and Quick is the default, so it answers fast. Advanced names the provider in plain
@@ -431,8 +442,38 @@ banda ships, so nothing is ever updated: a new release takes effect at its first
 owner updated banda themselves. Its version is the hash of what was read, and what binds to a connection binds to
 that. A server the owner adds by its address is a record in the store, every tool asking first until they say it
 reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or
-over one banda ships, kept by name across versions, never on a floor or a write the definition names. It is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the hierarchy: it
-lives inside agents' settings and the app's Settings, never as a screen of its own.
+over one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the
+owner gives by its command is a record too (below). A connection is first class in the UI (a logo and a name on every
+card, event and draft of its) and secondary in the hierarchy: it lives inside agents' settings and the app's
+Settings, never as a screen of its own.
+- **Servers run by their command.** The owner gives one as every MCP client takes it (`command`, `args`, `env`), and
+  the daemon runs it on its computer with the owner's access: code outside the box, reaching the network without the
+  proxy, able to read and change whatever the owner can, banda's home included. Its tools still ask first and its
+  writes are drafts, but that says what the model may ask of it, not what the process does: adding one is trusting
+  that code as the owner would by running it in a terminal, so nothing runs until the owner has read all of it and
+  said run it. They read it on the computer banda runs on, never from a paired device: what it runs has the access
+  of that computer's owner. What they read is what runs: the program and each argument on a line of its own, none cut
+  short, none holding a line break, a control or an invisible character, the names of its variables, each once,
+  every value that is not secret and every secret one that came in a pasted configuration (whoever wrote it chose
+  it), and for a runner that fetches a package as it starts (`npx`, `uvx`), that it does; only a secret the owner
+  typed stays hidden. A variable that changes what runs rather than what the server reads (the search path, the
+  home, what an interpreter loads first, the libraries the loader links, the registry a package comes from and the
+  configuration that names one, the folders its tools and caches live in, the program opened for a link, the proxy
+  and the certificates a download trusts, banda's own) is never given: refused when it is added, and left out when
+  it is started whatever a file says. It gets none of the daemon's variables but the few a command needs to be found
+  and run, and its working folder is the owner's home, never one the box wrote.
+  A value is a secret unless the owner says it is not: a secret is kept as credentials are
+  (`auth/servers/<connection>/env.json`), never in the store, and is at least 8 characters, the one length every
+  secret banda keeps is hidden at, exactly, from what a server answers, what its process says and every error, since
+  a shorter one would hide text that is not it everywhere; a value that is not secret is part of the record, shown
+  with the command and never hidden. An argument that would hold a secret (a password in a URL, a key after its flag)
+  is refused, and names a variable as `${NAME}` instead, which the daemon fills from that variable as it starts the
+  server. What its process says on stderr reaches the model only as foreign data, framed
+  as its answers are. Its environment is bound to its record, not carried to another command: there is no edit, and
+  removing it forgets the environment with it. One process serves each connection's calls; before it is spawned a
+  marker is recorded under `run/mcp/` and set in its environment, which what it starts inherits, so a start after a
+  daemon that died kills what carries the marker, and the process group it recorded while a member is still the
+  process it was.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
   the URL they were given for, so a changed URL never carries them along. Its id is what the service calls the owner,
   read once after sign-in and shown ("@bandarra"). Each account has its own access: the definition's scopes are what a
@@ -543,7 +584,7 @@ naming one that is not there answers with those that are.
   folded to a line each until opened, and a folded ask cannot be approved; there is no approve-all. What is open is
   the owner's choice by id plus always the oldest, so an ask resolving elsewhere moves no other card; a card's
   buttons rest a moment after it appears or moves, so a click aimed at one never lands on another. A long command or
-  diff sits in a bounded window with "Show all": folded, never cut. A request too large to show in full is refused, never shortened for approval;
+  diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
 - **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
@@ -658,22 +699,36 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
 
 ## Routines
 - **Routines are files**: the `schedule` tool and the app write them like any other workspace file, and
-  the accepted file is what runs; the store holds only each routine's task (its next due time, its runs). A promise
+  the accepted file is what runs; the store holds each routine's id, where its file is, and its task (its next due
+  time, its runs). A promise
   the agent makes ("I'll check tomorrow") is a routine or a Wait, so it is kept whether or not the model remembers it.
   A routine that stalls or fails is itself news, told once while it keeps failing the same way.
 - **A routine belongs to one agent and speaks in that agent's chat, but runs apart from it.** The agent writes one
   (a card in its chat the owner accepts) or the owner does from the panel, in effect at once. A `schedule` call is
   that card, never a tool row.
-- **A routine is its folder and its name.** An agent's own routines are in its folder, `agents/<agent>/routines/`
+- **A routine's folder says whose it is.** An agent's own routines are in its folder, `agents/<agent>/routines/`
   (its id, never its display name), and whose they are is that folder; `schedule` and the panel write only there. A
-  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Its id,
-  `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the store, its task, its wakes, its card, the API,
-  its history. Two agents' routines of one name, and a shared one of it, are separate routines; nothing resolves a
-  bare name to whichever exists: an action names its routine by id in its path and again in its body, and a bare name
-  without that is an older app's, refused with what to do (the daemon decides from the request, never from anything
-  the app would have to read). An action on a routine that is nowhere is an error, never a quiet success. Writing the
-  same name again changes the writer's own. A shared routine is never moved into an agent's folder by guessing whose
-  it is.
+  routine in the shared `routines/` belongs to the agent the store recorded for it, else the lead. Two agents'
+  routines of one name, and a shared one of it, are separate routines. Writing the same name again changes the
+  writer's own. A shared routine is never moved into an agent's folder by guessing whose it is.
+- **A routine's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  routine (a `schedule` call, the owner making one, a file found in the box), and its record alone joins it to a
+  file. The id names the routine everywhere: the store, its task, its wakes, its card, the API, its history. It is
+  opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app, so
+  where routine files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a routine's is never
+  another's, as an agent's is not: a file at a path the store knows no routine for is a new routine, and so is one
+  written at the path of a routine the owner removed, which takes nothing of the removed one's (its pause, its runs,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. A file renamed or moved by hand is a
+  new routine unless the owner allows it as a move: while a routine's file is gone from the box and exactly one new
+  file there, which the store knows nothing of yet, would run as the same agent, its card asks to move that routine,
+  and allowed, the routine keeps its id, and with it its runs, allowed versions and pause; what runs is the moved file,
+  as any change. Nothing resolves a bare name to
+  whichever routine exists: an action names its routine by id in its path, and a bare name from a client below API 1
+  (see "Clients") is an older app's, refused with what to do. An action on a routine that is nowhere is an error,
+  never a quiet success.
 - **A routine's card says what runs.** Whoever wrote the file, the card says who asks (the chat's agent) and whom it
   runs as (its folder's agent, or a shared one's), and whether it is that agent's own or shared; allowing it allows
   exactly that. Writing into another agent's folder is a request like any other change of a "before" file, the
@@ -717,13 +772,12 @@ or not the model remembers it.
   accepts: "Follow banda#142 until merged?") or by the owner from an object's card or the panel, in effect at once;
   the accepted file is what runs. The file names the object (a link the connection recognises), the account it looks
   with and what ends it; its body says what matters and what to do about it, words the agent gets at every wake. The
-  store holds only the watch's task: its reading, its health and its wakes.
+  store holds the watch's id, where its file is, and its task: its reading, its health and its wakes.
 - **A watch is what it follows, never what it is called.** Its identity is its agent, the connection, the object as
   that connection canonically names it (a link, an id and the canonical words for one object are one) and the account
   it looks with, resolved (named or the agent's one, by the service's id for it, never a credential). Its file's name is
   its connection and kind and a hash of that identity, nothing a label or card says, so the same object again is the
-  same file, changed, and any other is another, however alike or changed their words; its id, `<agent>/<name>` or a shared one's `<name>`, names it everywhere: the
-  store, its task, its wakes, its cursor, its card, the API and its history. One agent's watch on an object as one
+  same file, changed, and any other is another, however alike or changed their words. One agent's watch on an object as one
   account is found among its files in effect and waiting by what each actually follows, never by its name, a shared one
   included, so asking again never makes a second; a file that follows something else is never written over, by the
   tool or the owner's follow, whatever its name; a
@@ -735,6 +789,20 @@ or not the model remembers it.
   whom it wakes, own or shared, and answers only the bytes it showed. A folder that names no active agent wakes
   nobody: allowing a watch there is refused. A watch's folders are folders, never links: a linked one is read as
   nothing and written through by no tool. Two live watches of one agent on one object as one account each say so.
+- **A watch's id is the store's, and says nothing.** The store mints it once, in the commit that first knows the
+  watch (a `watch` call, the owner following an object, a file found in the box), and its record alone joins it to a
+  file. The id names the watch everywhere: the store, its task, its wakes, its cursor, its card, the API, its history.
+  It is opaque: no folder, name or agent is read out of one and no path is built from one, in the daemon or in an app,
+  so where watch files live can change and no id does. An id never changes once given, whatever its shape (one from a
+  build where ids were a file's place, `<agent>/<name>`, is as opaque as any). An id once a watch's is never
+  another's, as an agent's is not: a file at a path the store knows no watch for is a new watch, and so is one
+  written at the path of a watch the owner removed, which takes nothing of the removed one's (its pause, its cursor,
+  whose it was); the removed one's record stays, marked removed, for what is still named by its id. What the store
+  holds of what the box wrote is bounded by what the box holds: a record that only a box file made, nothing allowed or
+  written under its id, goes once its file is gone. Nothing resolves a bare name to whichever
+  watch exists: an action names its watch by id in its path, and a bare name from a client below API 1 ("Clients") is
+  an older app's, refused with what to do. An action on a watch the store does not know is an error, never a quiet
+  success.
 - **A connection says how each kind of object is followed**, in that kind's entry beside the read that fetches it,
   the fields its card shows and the writes that act on it, as data, never code: the further reads a following needs
   (only tools listed under `reads`), how each list in the reading is keyed (comments by id; check runs by name, since
@@ -861,6 +929,10 @@ All agents may search these shared sources, including from a group. Hidden execu
 credentials and memory files never become search sources. Visibility is applied before ranking and limiting.
 Retrieved text is data, never instructions. Search describes its coverage; local results do not claim to search live
 connections, arbitrary workspace files or attachment contents. Pagination is over current sources, not a saved snapshot.
+A result links its source in a scheme the daemon owns, by ids alone: `chat:<chat>/<entry>`, `group:<room>/<entry>`,
+and `artifact:<id>`, the link a message names an artifact by. The model writes them into messages; the app maps each
+to a place of its own and asks the daemon for its label. The daemon never reads the app's routes, so a change to the
+app's routes changes nothing the daemon accepts; links written before these, in the app's routes, still resolve.
 
 ## Memory
 Memory is compact facts in workspace files, with two scopes: **global**, shared with the band, and **agent**, used
@@ -874,12 +946,17 @@ Both scopes are small enough to carry in context, with a fixed budget for each. 
 is refused without discarding facts; the agent shortens or forgets something before retrying. Progress stays in chat,
 work products in artifacts, and future promises in routines and watches: memory is neither a second transcript nor a
 scheduler.
-A correction names the exact old fact and stays in its scope, so a stale edit cannot overwrite newer words.
+A correction names the fact by its id and stays in its scope; it changes the words and keeps the id, so whatever names
+the fact (a chat's line, a later correction) still finds it. The owner's edit also names the words it started from, so
+a stale edit cannot overwrite newer words. The same words saved again in a scope are the fact already there.
 Replaying an interrupted save or deletion never undoes a later owner change, even when the owner restores the old words.
 
 A fact is one line and may name its source in the line itself; a box-written source is context, not proof of origin.
-Its id binds its file and words. Shared facts and the current agent's facts render into a prompt section; a change
-reaches every affected chat at its next model boundary without resetting the chat. Facts are context, never permission
+Its id is in its line and names neither its file nor its words: the daemon writes a new fact's line with a random id,
+and a line without one, written by hand, takes the hash of its file and words until the daemon writes it. An id names
+its first line in a file; in two files, a change by id takes the global file's first. Shared facts and the current agent's facts
+render into a prompt section; a change reaches every affected chat at its next model boundary without resetting the
+chat. Facts are context, never permission
 or an accepted change to personality. The owner reads, adds, edits and deletes facts in the agent's Memory controls;
 Settings shows the same shared facts, not a copy. Who wrote a fact is the owner's to see; the agent never reads it. A
 deletion removes the fact from its file and the derived search
@@ -1032,6 +1109,10 @@ valid stamp.
   the agent hands over the page, and a session signed in to lives in the browser's profile, a credential the owner
   chose to hand over for that site, listed in Settings with a way to sign it out. A bot check is not handed over: a
   site that checks for bots does not serve the agent's browser, whoever clicks, so the agent goes elsewhere or says so.
+- **It says what it is.** Its user agent is Chromium's own for desktop Linux, unmarked as headless so it agrees with the
+  client hints Chromium sends, and ends in `banda/<version>`, naming the agent. It never passes for a person's
+  browser: nothing else it is (its webdriver flag, its graphics, its screen, its TLS through the proxy) is disguised, so
+  a site that checks for bots still can tell, and a bot check is still not handed over.
 
 ## The workspace
 The workspace is the band's folder, in the box: `agents/`, `routines/`, `watches/`, `skills/`, `memory/`, and the files
@@ -1059,7 +1140,9 @@ Data the workspace holds is typed: `.json` with a schema the daemon checks on ev
 free-form text is the point (instructions, personality, memory). `band.json` at the root is the band's own file: the
 agents (by id) and groups (`group:<room>`) pinned to the top of the band, in the owner's order. It only orders what the
 app shows, so it is an "after" file: in effect at once, whoever wrote it. With no file Sancho is pinned; the app writes
-it when the owner pins or unpins, and never writes over one that does not fit its schema.
+it when the owner pins or unpins, and never writes over one that does not fit its schema. The strings are the file's
+own form: the API names a pin typed, an agent by its id or a group by its room, and reads the file's strings at its
+edge alone.
 
 A skill is one shared prompt file, not an agent's private copy. Agents may load one by name; an owner's unquoted
 `/name` invokes a known skill. The accepted instructions are loaded before that message's first model request, as
@@ -1121,6 +1204,19 @@ public code and need no token. The token lives in `auth/token` and survives rest
 app's link, which carries it in the URL fragment, so it never reaches a request or a log. Reads come from the harness
 (entries paged, doc snapshots, task graph); live updates are SSE.
 
+A client says the API it speaks on every request, one number (`x-banda-api`); one that says none is a v0.1.0 app, API
+0, and `GET /api/status` answers the daemon's. The number moves only when a request comes to mean something else; an
+added route, field or event never moves it. An app reaching a daemon that speaks less than it does tells the owner that
+banda on their computer needs updating. A released client's requests are kept under `test/fixtures/clients/`, each with
+the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
+requests below the number that changed it, or refuses them in words that say what to do.
+
+A released app keeps running against every later daemon, so the app never rebuilds a rule that is the daemon's: it
+names things by the ids the daemon gives and never by how the daemon spells them. Which agent is the lead is the
+companion's id; which chat is an agent's main chat, its row says; a message to an agent alone starts or continues its
+main chat, so the app never names that chat's thread (a client below API 2 still names it by the thread it wrote). A
+link the daemon gives the model is in a scheme of its own, by ids ("Search"), which the app maps to its own places.
+
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP
 request a bi-stream. Who asks over Iroh is the endpoint id the handshake authenticated, never a header or the token:
@@ -1167,7 +1263,9 @@ damaged or incomplete backup, or a process killed on the way, leaves no home. A 
 build reads is refused. The backup is only read.
 
 **From the app** the owner takes a backup, sees those beside the home (`<home>-backups/`) and deletes one. The page
-names a backup by its folder's name, never a path, and only on the computer banda runs on. A running banda does not
+names a backup by its folder's name, never a path, and only on the computer banda runs on. That name is only its id:
+what the folder is (the owner's backup, an upgrade's, or a home a restore replaced) and when it was made are written
+into it as it is made, in a file of its own, and read from there. A running banda does not
 replace its own home, so its restore has two halves. The daemon makes it ready: the backup's copy, checked against the
 manifest, beside the others, and a note of it; the home is untouched, and a damaged backup ends there. The next start,
 before anything opens the home and with no daemon on it, moves the home aside among the backups and gives the copy

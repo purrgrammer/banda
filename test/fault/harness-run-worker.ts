@@ -73,10 +73,14 @@ const harness = await openStore(home, { models, registry, wrapStorage: (storage)
 harness.resume();
 
 // the routine, allowed once
-if ((await harness.snapshot(Accepted, context))?.files[routinePath("tea")] === undefined)
+if ((await harness.snapshot(Accepted, context))?.files[routinePath({ name: "tea" })] === undefined)
 	await harness.commit(async (tx) => {
-		(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(ROUTINE), text: ROUTINE, at: Date.now() };
-		(await tx.doc(Routines)).routines.tea = { since: Date.now() };
+		(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = {
+			sha: shaOf(ROUTINE),
+			text: ROUTINE,
+			at: Date.now(),
+		};
+		(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: Date.now() };
 	}, context);
 await core.reconcile(harness);
 // the owner runs it now: the same click, sent again after a kill

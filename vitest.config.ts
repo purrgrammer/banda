@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import WeightedShardSequencer from "./test/shard-sequencer.ts";
 
 /**
  * Four groups, one after another, so no group's load is what another waits on:
@@ -30,6 +31,8 @@ export default defineConfig({
 		maxWorkers: 6,
 		// what a test's box left behind goes after the run, whatever killed the test
 		globalSetup: ["test/global-setup.ts"],
+		// `--shard` splits by each file's weight on a CI runner, not by a hash of its path (test/shard-sequencer.ts)
+		sequence: { sequencer: WeightedShardSequencer },
 		projects: [
 			{
 				resolve: { alias },

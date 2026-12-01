@@ -8,12 +8,14 @@ import { AREA_HANDLERS } from "../areas/index.ts";
 import {
 	type AgentBrowserView,
 	type AgentView,
+	API,
 	type BrowserView,
 	type CapabilitiesView,
 	type ChatRow,
 	type CompanionView,
 	type ComputerView,
 	type ControlView,
+	daemonApi,
 	type MemoryView,
 	type ShellEvent,
 	shellEvents,
@@ -46,6 +48,8 @@ export interface Shell {
 	readonly loaded: boolean;
 	/** The daemon cannot be reached now. */
 	readonly offline: boolean;
+	/** banda on the computer speaks an older API than this app (`API`): it needs updating. */
+	readonly older: boolean;
 }
 
 /** What each shell event changes in the shell's state, by its type. */
@@ -81,6 +85,7 @@ let state: Shell = {
 	browsers: [],
 	loaded: false,
 	offline: false,
+	older: false,
 };
 const listeners = new Set<() => void>();
 let started = false;
@@ -116,7 +121,18 @@ function takeRows(rows: readonly ChatRow[]): Partial<Shell> {
 	return JSON.stringify(bare) === JSON.stringify(state.rows) ? {} : { rows: bare };
 }
 
+/** Ask the daemon which API it speaks: when the app first reaches it, and when it is back, perhaps another build. */
+function readApi() {
+	daemonApi().then(
+		(api) => {
+			if (api < API !== state.older) set({ older: api < API });
+		},
+		() => {},
+	);
+}
+
 async function run() {
+	readApi();
 	for (let failures = 0; ; ) {
 		const stop = new AbortController();
 		try {
@@ -126,6 +142,7 @@ async function run() {
 					set({ offline: false });
 					// the daemon is back, perhaps with a new build
 					checkForUpdate();
+					readApi();
 				}
 				const handle = HANDLERS[event.type] as ((event: ShellEvent) => Partial<Shell>) | undefined;
 				if (handle !== undefined) set(handle(event));
@@ -160,13 +177,9 @@ export const showAgents = (agents: readonly AgentView[]) => set({ agents });
 export const showCapabilities = (capabilities: CapabilitiesView) => set({ capabilities });
 /** Take what an action answered about chat `chat`'s tab at once, before the stream says it too. */
 export const showBrowser = (chat: number, view: BrowserView) => {
-	const was = state.browsers.find((each) => each.tab === chat);
-	set({
-		browsers: [
-			...state.browsers.filter((each) => each.tab !== chat),
-			{ agent: was?.agent ?? chatAgentOf(state, chat), tab: chat, ...view },
-		],
-	});
+	const agent = state.browsers.find((each) => each.tab === chat)?.agent ?? chatAgentOf(state, chat);
+	if (agent === undefined) return;
+	set({ browsers: [...state.browsers.filter((each) => each.tab !== chat), { agent, tab: chat, ...view }] });
 };
 
 /** Chat `chat`'s tab, in the browser of the agent it runs, as the daemon last said; none until it was opened. */
@@ -198,6 +211,9 @@ export function useChatTier(chat: number | undefined): ChatTierView {
 	return useSyncExternalStore(subscribe, picked, picked);
 }
 
-/** The agent chat `chat` runs, as the chat list says; the companion's when the list does not have it yet. */
-export const chatAgentOf = (shell: Pick<Shell, "rows">, chat: number | undefined): string =>
-	shell.rows.find((row) => row.chat === chat)?.agent ?? "sancho";
+/**
+ * The agent chat `chat` runs, as the chat list says; the companion's when the list does not have it yet; none before
+ * the daemon said who the companion is.
+ */
+export const chatAgentOf = (shell: Pick<Shell, "rows" | "companion">, chat: number | undefined): string | undefined =>
+	shell.rows.find((row) => row.chat === chat)?.agent ?? shell.companion?.id;

@@ -8,6 +8,7 @@
  *
  * Plain data and rules, shared with the web, which says the same things before the daemon refuses them.
  */
+import { freeId } from "./free-id.ts";
 
 /** Every custom provider's id starts so: no pi-ai provider does, and none is an account (`@`) or a path (`/`). */
 export const CUSTOM_PREFIX = "custom-";
@@ -304,7 +305,7 @@ export const originOf = (baseUrl: string): string | undefined => {
 	}
 };
 
-/** The id a new provider named `name` gets, unique among `taken`. */
+/** The id a new provider named `name` gets, unique among `taken`: the providers present, and every id still named. */
 export function customId(name: string, taken: ReadonlySet<string>): string {
 	const base =
 		name
@@ -314,9 +315,7 @@ export function customId(name: string, taken: ReadonlySet<string>): string {
 			.replace(/[^a-z0-9]+/g, "-")
 			.replace(/^-+|-+$/g, "")
 			.slice(0, 32) || "provider";
-	const id = `${CUSTOM_PREFIX}${base}`;
-	if (!taken.has(id)) return id;
-	for (let n = 2; ; n++) if (!taken.has(`${id}-${n}`)) return `${id}-${n}`;
+	return freeId(`${CUSTOM_PREFIX}${base}`, taken);
 }
 
 const whole = (value: number, low: number, high: number) =>

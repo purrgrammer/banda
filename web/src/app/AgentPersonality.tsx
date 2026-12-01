@@ -11,18 +11,18 @@ import { type PersonalityDrafts, personalityDrafts } from "./personality-drafts.
 
 export type { PersonalityDrafts } from "./personality-drafts.ts";
 
-export function personalityFile(agent: string, file: AgentFileView, text: string) {
-	if (agent !== "sancho") return edited(file.text, { personality: text });
-	const words = personalityWords(text);
-	return withPersonality(file.text, typeof words === "string" ? words : text);
-}
-
-export function createPersonalityDrafts(): PersonalityDrafts {
+/** The drafts of each agent's personality; `lead` is the lead's id as the daemon said it, whose go through its picks. */
+export function createPersonalityDrafts(lead: () => string | undefined): PersonalityDrafts {
+	const personalityFile = (agent: string, file: AgentFileView, text: string) => {
+		if (agent !== lead()) return edited(file.text, { personality: text });
+		const words = personalityWords(text);
+		return withPersonality(file.text, typeof words === "string" ? words : text);
+	};
 	return personalityDrafts(
 		async (agent, base, text) => {
 			const next = personalityFile(agent, base, text);
 			let agents: readonly AgentView[];
-			if (agent === "sancho") {
+			if (agent === lead()) {
 				const picks = { personality: text, base: base.sha };
 				await changeCompanion(picks);
 				agents = await api<AgentView[]>("/agents");
