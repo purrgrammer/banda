@@ -138,6 +138,77 @@ describe("a change whose media banda uploads first", () => {
 		]);
 	});
 
+	it("uploads each file with the arguments its media type takes: a GIF as a GIF, an image as an image", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		fake.onCall = async (name) =>
+			name === "send_payment" ? { text: JSON.stringify({ data: { id: `m${fake.calls.length}` } }) } : { text: "ok" };
+		const s = await open(fake);
+		await define(
+			s,
+			"cal",
+			connectionDefinition({
+				url: fake.url,
+				reads: ["list_events", "whoami"],
+				uploads: {
+					create_event: {
+						arg: "title",
+						tool: "send_payment",
+						file: "amount",
+						with: { category: "image" },
+						withType: { "image/gif": { category: "gif" } },
+						id: "data.id",
+						types: ["image/png", "image/gif"],
+					},
+				},
+			}),
+		);
+		const first = await s.say("hello");
+		await s.done(first.turn);
+		const held = async (name: string, mimeType: string, text: string) => {
+			const bytes = Buffer.from(text);
+			const sha = await s.blobs.put(bytes);
+			await s.harness.commit(
+				(tx) => hold(tx, first.chat, { sha, name, mimeType, size: bytes.byteLength }, "owner", 1),
+				context,
+			);
+			return { sha, bytes };
+		};
+		const png = await held("cat.png", "image/png", "a png");
+		const gif = await held("cat.gif", "image/gif", "a gif");
+		s.model.plan([{ tool: "cal__create_event", args: { title: [png.sha, gif.sha], day: "mon" } }]);
+		const ran = await s.say("post the cats");
+		const wait = await until(async () => (await openWaits(s.harness)).find((w) => w.ask.type === "approval"));
+		await answer(s.harness, wait.key, "approve", web, "bearer");
+		await s.done(ran.turn);
+		expect(fake.calls).toEqual([
+			{ tool: "send_payment", args: { category: "image", amount: png.bytes.toString("base64") } },
+			{ tool: "send_payment", args: { category: "gif", amount: gif.bytes.toString("base64") } },
+			{ tool: "create_event", args: { title: ["m1", "m2"], day: "mon" } },
+		]);
+	});
+
+	it("a definition may not upload a media type its own way that it does not take", () => {
+		const read = readDefinition(
+			"cal",
+			connectionDefinition({
+				url: "https://example.com/mcp",
+				reads: ["list_events"],
+				uploads: {
+					create_event: {
+						arg: "title",
+						tool: "send_payment",
+						file: "amount",
+						withType: { "image/gif": { category: "gif" } },
+						id: "data.id",
+						types: ["image/png"],
+					},
+				},
+			}),
+		);
+		expect("errors" in read && read.errors.join()).toContain("uploads image/gif its own way");
+	});
+
 	it("refuses a file of a type or size the service does not take, before asking", async () => {
 		const fake = await startFakeMcp();
 		fakes.push(fake);

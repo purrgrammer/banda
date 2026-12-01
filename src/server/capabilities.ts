@@ -1311,7 +1311,11 @@ export function openCapabilities(options: CapabilityOptions) {
 									remoteCall(
 										client as McpClient,
 										upload.tool,
-										{ ...(upload.with ?? {}), [upload.file]: bytes },
+										{
+											...(upload.with ?? {}),
+											...(upload.withType?.[(file as { mimeType?: string }).mimeType ?? ""] ?? {}),
+											[upload.file]: bytes,
+										},
 										ctx.abortSignal,
 									),
 								// a retry after a refresh goes only while the approved change may still run

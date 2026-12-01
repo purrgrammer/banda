@@ -49,14 +49,8 @@
 		"note": "Changing access signs in again. X charges the app per read and per post; every post banda makes as you still asks you to approve it, every time."
 	},
 	"reads": [
-		"chat_media_download",
 		"get_broadcast",
 		"get_broadcast_chat",
-		"get_chat_conversation",
-		"get_chat_conversation_events",
-		"get_chat_conversations",
-		"get_chat_message_request",
-		"get_chat_message_requests",
 		"get_chat_moderators",
 		"get_communities_by_id",
 		"get_lists_by_id",
@@ -112,8 +106,7 @@
 	"account": "get_users_me.data.username",
 	"floors": {
 		"private": [
-			"create_posts",
-			"send_chat_message"
+			"create_posts"
 		],
 		"account": [
 			"users_id_block",
@@ -149,6 +142,11 @@
 			"file": "media",
 			"with": {
 				"media_category": "tweet_image"
+			},
+			"withType": {
+				"image/gif": {
+					"media_category": "tweet_gif"
+				}
 			},
 			"id": "data.id",
 			"types": ["image/png", "image/jpeg", "image/gif", "image/webp"],

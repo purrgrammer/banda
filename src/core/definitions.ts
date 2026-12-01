@@ -239,6 +239,9 @@ export const Definition = Type.Object(
 						tool: ToolName,
 						file: Type.String({ pattern: "^[A-Za-z0-9_]{1,64}$", description: "The upload's argument for the bytes" }),
 						with: Type.Optional(map(Type.String({ maxLength: 100 }), "^[A-Za-z0-9_]{1,64}$")),
+						withType: Type.Optional(
+							map(map(Type.String({ maxLength: 100 }), "^[A-Za-z0-9_]{1,64}$"), "^[a-z]{1,20}/[a-z0-9.+-]{1,60}$"),
+						),
 						id: Type.String({
 							pattern: "^[A-Za-z0-9_]{1,64}(?:\\.[A-Za-z0-9_]{1,64}){0,3}$",
 							description: "Where the upload's answer says the id, by path (X's `data.id`)",

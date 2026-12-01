@@ -4,7 +4,7 @@
  * (`{data, includes}`), as a spike against api.x.com/mcp recorded them.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { accountField, ceilingOf, requiredOf } from "../src/core/connections.ts";
+import { accountField, accountReadOf, ceilingOf, requiredOf } from "../src/core/connections.ts";
 import { begin, CLIENTS, clientNamed } from "../src/core/oauth.ts";
 import { cardOf, readArgs, recognise } from "../src/core/objects.ts";
 import { definition } from "./fixtures/shipped.ts";
@@ -72,7 +72,18 @@ describe("the X definition", () => {
 		expect(accountField({ data: [] }, "data.username")).toBeUndefined();
 	});
 
-	it("posts, sends a chat message and blocks only on the floor; reads are listed, never guessed", () => {
+	it("names the account's read by its listed name, dots and all, else by what comes before the first dot", () => {
+		expect(accountReadOf("get_users_me.data.username", [])).toEqual({ tool: "get_users_me", field: "data.username" });
+		expect(accountReadOf("get_me.login", ["get_me"])).toEqual({ tool: "get_me", field: "login" });
+		// a server whose tools hold dots: the read the file lists wins, the longest first
+		expect(accountReadOf("ns.whoami.handle", ["ns.whoami", "ns"])).toEqual({ tool: "ns.whoami", field: "handle" });
+		// with none listed, the tool is everything before the first dot
+		expect(accountReadOf("ns.whoami.handle", [])).toEqual({ tool: "ns", field: "whoami.handle" });
+		expect(accountReadOf("whoami", [])).toBeUndefined();
+		expect(accountReadOf("a.b.c.d.e.f", [])).toBeUndefined();
+	});
+
+	it("posts and blocks only on the floor; reads are listed, never guessed", () => {
 		const connection = x();
 		expect(connection.floors).toMatchObject({ create_posts: "private", users_id_block: "account" });
 		expect(connection.reads).toContain("get_posts_by_id");
@@ -83,6 +94,18 @@ describe("the X definition", () => {
 		// list changes are named, so they ask rather than wait switched off, under their own choice
 		expect(connection.needs?.add_lists_member).toEqual(["list.write"]);
 		expect(connection.access?.choices.map((choice) => choice.label)).toContain("Make and change your lists");
+	});
+
+	it("reads no chat (DMs) and sends none: no choice asks for X's dm scopes, so those tools wait for the owner", () => {
+		const connection = x();
+		const choices = (connection.access?.choices ?? []).flatMap((choice) => choice.scopes);
+		expect(choices.filter((scope) => scope.startsWith("dm."))).toEqual([]);
+		const chat = connection.groups?.Chat ?? [];
+		expect(chat).toContain("get_chat_conversations");
+		for (const tool of chat) {
+			expect(connection.reads).not.toContain(tool);
+			expect(Object.hasOwn(connection.floors, tool)).toBe(false);
+		}
 	});
 });
 
@@ -359,6 +382,15 @@ describe("a post's media", () => {
 	it("uploads media as a chat file the owner approves, never as bytes the model writes", () => {
 		expect(definition("x").files).toEqual({ media_upload: "media" });
 		expect(definition("x").reads).not.toContain("media_upload");
+	});
+
+	it("uploads a post's GIF as a GIF and its other images as images", () => {
+		const upload = definition("x").uploads?.create_posts;
+		expect(upload?.with).toEqual({ media_category: "tweet_image" });
+		expect(upload?.withType).toEqual({ "image/gif": { media_category: "tweet_gif" } });
+		expect(upload?.types).toContain("image/gif");
+		// a video goes to X in chunks, which a single upload does not do: not taken
+		expect(upload?.types?.some((type) => type.startsWith("video/"))).toBe(false);
 	});
 });
 

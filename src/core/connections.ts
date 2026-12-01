@@ -199,6 +199,8 @@ export type Upload = {
 	readonly tool: string;
 	readonly file: string;
 	readonly with?: { readonly [arg: string]: string };
+	/** More arguments by the file's media type, over `with` (X's `media_category`: a GIF is `tweet_gif`) */
+	readonly withType?: { readonly [mimeType: string]: { readonly [arg: string]: string } };
 	readonly id: string;
 	/** The media types the service takes, refused while drafting when the file is another */
 	readonly types?: readonly string[];
@@ -287,19 +289,6 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		errors.push(`"client: ${client}" is not a client id: letters, digits, dots, dashes and underscores`);
 	for (const scope of scopes ?? [])
 		if (!/^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(scope)) errors.push(`"${scope}" is not a scope`);
-	const accountRead = fields.account;
-	const accountParts =
-		accountRead === undefined
-			? undefined
-			: // a tool without dots, then the field naming the account, a dotted path into its answer (X's `data.username`)
-				(/^([A-Za-z0-9_-]{1,64})\.([A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,3})$/.exec(accountRead) ??
-				/^([A-Za-z0-9_.-]{1,64})\.([A-Za-z0-9_]{1,64})$/.exec(accountRead));
-	if (accountRead !== undefined && (accountParts === null || accountParts === undefined))
-		errors.push(
-			`"account: ${accountRead}" is a read tool and the field naming you in its answer, such as get_me.login`,
-		);
-	if (accountRead !== undefined && auth === "none")
-		errors.push(`"account" is for a server the owner signs in to: drop it`);
 	const reads: string[] = [];
 	const readsWhen: { [tool: string]: ReadRule[] } = {};
 	for (const item of fields.reads) {
@@ -343,11 +332,25 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		else objects = found.objects;
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
+	const accountRead = fields.account;
+	const accountParts = accountRead === undefined ? undefined : accountReadOf(accountRead, reads);
+	if (accountRead !== undefined && accountParts === undefined)
+		errors.push(
+			`"account: ${accountRead}" is a read tool and the field naming you in its answer, such as get_me.login`,
+		);
+	if (accountRead !== undefined && auth === "none")
+		errors.push(`"account" is for a server the owner signs in to: drop it`);
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
 	for (const [tool, upload] of Object.entries(fields.uploads ?? {}))
 		for (const each of [tool, upload.tool])
 			if (reads.includes(each) || readsWhen[each] !== undefined)
 				errors.push(`"${each}" sends a file, so it is a change the owner approves, never a read: drop one`);
+	for (const [tool, upload] of Object.entries(fields.uploads ?? {}))
+		for (const type of Object.keys(upload.withType ?? {}))
+			if (upload.types !== undefined && !upload.types.includes(type))
+				errors.push(
+					`"${tool}" uploads ${type} its own way, but takes only ${upload.types.join(", ")}: add it or drop it`,
+				);
 	for (const tool of Object.keys(fields.files ?? {}))
 		if (reads.includes(tool) || readsWhen[tool] !== undefined)
 			errors.push(`"${tool}" sends a file, so it is a change the owner approves, never a read: drop one`);
@@ -396,9 +399,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 			...(Object.keys(readsWhen).length === 0 ? {} : { readsWhen }),
 			reads,
 			floors,
-			...(accountParts === null || accountParts === undefined
-				? {}
-				: { account: { tool: accountParts[1] ?? "", field: accountParts[2] ?? "" } }),
+			...(accountParts === undefined ? {} : { account: accountParts }),
 			...(fields.about === undefined ? {} : { about: fields.about }),
 			...(access === undefined ? {} : { access }),
 		},
@@ -955,6 +956,27 @@ async function readPrivate<T>(path: string): Promise<T | undefined> {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * The tool and field of a connection's `account`: `tool.field`, the field a dotted path into its answer (X's
+ * `get_users_me.data.username`). A tool's name may hold dots too, so a read the file lists by a dotted name wins
+ * (`ns.whoami.handle` with `ns.whoami` among its reads is that tool's `handle`); with none listed, the tool is
+ * everything before the first dot.
+ */
+export function accountReadOf(
+	account: string,
+	reads: readonly string[],
+): { readonly tool: string; readonly field: string } | undefined {
+	const listed = reads
+		.filter((tool) => account.startsWith(`${tool}.`))
+		.sort((a, b) => b.length - a.length)
+		.map((tool) => [tool, account.slice(tool.length + 1)] as const);
+	const split = /^([A-Za-z0-9_-]{1,64})\.(.+)$/.exec(account);
+	for (const [tool, field] of [...listed, ...(split === null ? [] : [[split[1] ?? "", split[2] ?? ""] as const])])
+		if (/^[A-Za-z0-9_.-]{1,64}$/.test(tool) && /^[A-Za-z0-9_]{1,64}(?:\.[A-Za-z0-9_]{1,64}){0,3}$/.test(field))
+			return { tool, field };
+	return undefined;
 }
 
 /** The value at `field`, a dotted path, of a read's answer: what names the account. */
