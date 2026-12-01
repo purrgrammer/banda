@@ -158,14 +158,46 @@ it.skipIf(!hasChrome())(
 	},
 );
 
+it.skipIf(!hasChrome() || process.env.BANDA_EXCHANGE_SHOTS === undefined)(
+	"screenshots: opened at a message with earlier pages behind it, and with nothing between them",
+	async () => {
+		const shots = process.env.BANDA_EXCHANGE_SHOTS ?? "";
+		await mkdir(shots, { recursive: true });
+		for (const width of [1440, 390])
+			for (const scheme of ["light", "dark"])
+				await withPage(url, { width, height: 900 }, async (page) => {
+					const suffix = scheme === "dark" ? "-dark" : "";
+					if (scheme === "dark") await page.run("document.documentElement.classList.add('dark')");
+					await page.run("document.querySelector('#drive').style.display = 'none'");
+					// away and back, so the pair opens fresh at c2 with the older page still behind it
+					await page.run("document.querySelector('#quiet').click()");
+					await page.until(`document.querySelector('[data-found]') === null`);
+					await page.run("document.querySelector('#atlas-c2').click()");
+					await page.until(`document.querySelector('[data-found][data-call="c2"]') !== null`);
+					await page.until(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Earlier messages')`);
+					await page.run(
+						`new Promise(done => { const el = document.querySelector('[data-found][data-call="c2"]'); el.addEventListener('transitionend', done, { once: true }); setTimeout(done, 900); })`,
+					);
+					await page.shoot(join(shots, `${width}-exchange-marked-earlier${suffix}.png`));
+					await page.run("document.querySelector('#nobody').click()");
+					await page.until(`document.body.innerText.includes("haven't messaged each other yet")`);
+					await page.shoot(join(shots, `${width}-exchange-empty${suffix}.png`));
+					expect(page.errors()).toEqual([]);
+				});
+	},
+	120_000,
+);
+
 it.skipIf(!hasChrome())("the specimen shows the exchange and its empty states at both widths", async () => {
 	const shots = process.env.BANDA_EXCHANGE_SHOTS;
-	for (const [width, name] of [
-		[1440, "desktop"],
-		[390, "phone"],
+	for (const [width, name, scheme] of [
+		[1440, "desktop", "light"],
+		[390, "phone", "light"],
+		[1440, "desktop", "dark"],
+		[390, "phone", "dark"],
 	] as const)
 		await withPage(
-			`${server.origin}/#/specimen?section=agent-exchange&only=1&scheme=light&width=${name}`,
+			`${server.origin}/#/specimen?section=agent-exchange&only=1&scheme=${scheme}&width=${name}`,
 			{ width, height: 1400 },
 			async (page) => {
 				await page.until(`document.querySelectorAll('[data-call]').length === 3`);
@@ -174,7 +206,7 @@ it.skipIf(!hasChrome())("the specimen shows the exchange and its empty states at
 				expect(await page.run("document.documentElement.scrollWidth <= innerWidth")).toBe(true);
 				if (shots !== undefined) {
 					await mkdir(shots, { recursive: true });
-					await page.shoot(join(shots, `${width}-specimen-exchange.png`));
+					await page.shoot(join(shots, `${width}-specimen-exchange${scheme === "dark" ? "-dark" : ""}.png`));
 				}
 				expect(page.errors()).toEqual([]);
 			},

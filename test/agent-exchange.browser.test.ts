@@ -98,8 +98,13 @@ it.skipIf(!hasChrome())(
 					await withPage(`${server.origin}/#token=${token}`, { width, height: 900 }, async (page) => {
 						const shots = process.env.BANDA_EXCHANGE_SHOTS;
 						if (shots !== undefined) await mkdir(shots, { recursive: true });
+						// each shot in both schemes: the page's own, then forced dark
 						const shoot = async (name: string) => {
-							if (shots !== undefined) await page.shoot(join(shots, `${width}-${name}.png`));
+							if (shots === undefined) return;
+							await page.shoot(join(shots, `${width}-${name}.png`));
+							await page.run("document.documentElement.classList.add('dark')");
+							await page.shoot(join(shots, `${width}-${name}-dark.png`));
+							await page.run("document.documentElement.classList.remove('dark')");
 						};
 						const line = (direction: "in" | "out", call: string) =>
 							`document.querySelector('a[data-agent-message="${direction}"][href$="call=${encodeURIComponent(call)}"]')`;
@@ -179,6 +184,7 @@ it.skipIf(!hasChrome())(
 						// a pair with a stranger is no exchange
 						await page.run("location.hash = '#/x/sancho/ghost'");
 						await page.until('document.body.innerText.includes("This conversation isn\'t in your band.")');
+						await shoot("gone");
 						expect(page.errors()).toEqual([]);
 					});
 			} finally {
