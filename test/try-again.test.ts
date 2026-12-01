@@ -46,6 +46,21 @@ describe("Try again", () => {
 		expect(segments.at(-1)).toMatchObject({ kind: "notice", key: "1:unanswered" });
 		expect(tryAgainAfter(segments)).toBe("1:unanswered");
 	});
+	it("is not offered after a run that messaged another agent", () => {
+		const messaged: Item[] = [
+			asked,
+			{
+				id: 2,
+				role: "assistant",
+				text: "",
+				calls: [{ id: "a1", name: "message_agent", args: { agent: "atlas", text: "Find a train for the owner" } }],
+			},
+			{ id: 3, role: "tool", call: "a1", name: "message_agent", text: "Sent", error: false },
+			{ ...notes, id: 4 },
+		];
+		expect(tryAgainAfter(view(messaged, [], IDLE))).toBeUndefined();
+		expect(view(messaged, [], IDLE).some((segment) => segment.key.endsWith(":unanswered"))).toBe(false);
+	});
 	it("is not offered while the agent works, before it worked, or when the owner stopped it", () => {
 		expect(tryAgainAfter(view([asked, notes], [], { ...IDLE, busy: true }))).toBeUndefined();
 		expect(tryAgainAfter(view([asked], [], IDLE))).toBeUndefined();

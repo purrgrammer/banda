@@ -629,7 +629,7 @@ it acts in the room. Every chat gets them whatever its file lists; `connect` and
 run's final text is its working notes: kept in the chat, in the raw transcript, never sent. **The owner is always
 answered**: a run answering the owner (the newest input in its chat is theirs, a message or a steer) ends in an act
 toward them since they last acted there: a speaking call that went through (words, a question, a reaction when
-nothing needs saying, a publish). A run that
+nothing needs saying, a publish), or a message to another agent that went through, which hands the ask on. A run that
 settles without one is nudged: the daemon queues its own words into the chat ("you ended without answering the
 owner…"), part of the same task and not shown as the owner's, once; a run that still has not acted leaves a notice in
 the chat, "<name> didn't answer.", so the owner never meets silence. A run that failed or was stopped is told as such,
