@@ -24,12 +24,15 @@ import { promisify } from "node:util";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { Connected } from "../src/core/connections.ts";
 import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
 import { routeKey } from "../src/core/gateway.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
+import { Watches } from "../src/core/watches.ts";
 import { startDaemon } from "../src/daemon.ts";
 import type { Expected } from "./fixtures/homes/make.ts";
 import { hostBox } from "./fixtures/host-box.ts";
@@ -88,6 +91,35 @@ describe("a home an earlier build left", () => {
 		try {
 			expect(await store.snapshot(Permissions, context)).toEqual(expected.permissions);
 			expect(await store.snapshot(Devices, context)).toEqual(expected.devices);
+			// each routine under the id it had, its record saying where its file is
+			const routines = (await store.snapshot(Routines, context))?.routines ?? {};
+			expect(Object.fromEntries(Object.entries(routines).map(([id, { path }]) => [id, path]))).toEqual(
+				expected.routines ?? {},
+			);
+			// and each watch
+			const watches = (await store.snapshot(Watches, context))?.watches ?? {};
+			expect(Object.fromEntries(Object.entries(watches).map(([id, { path }]) => [id, path]))).toEqual(
+				expected.watches ?? {},
+			);
+			// the routines and watches the owner removed are marked so, when they were, and no other is: a record in
+			// effect stays live through the step that marks the ones a build before `gone` removed
+			const marked = (records: { [id: string]: { gone?: number } }) =>
+				Object.fromEntries(
+					Object.entries(records).flatMap(([id, { gone }]) => (gone === undefined ? [] : [[id, gone]])),
+				);
+			expect({ routines: marked(routines), watches: marked(watches) }).toEqual(
+				expected.gone ?? { routines: {}, watches: {} },
+			);
+			if (expected.connected !== undefined) {
+				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it
+				const kept = expected.connected as { servers: unknown; public: unknown; versions: number };
+				const { servers, public: anonymous, versions } = (await store.snapshot(Connected, context))!;
+				expect({ servers, public: anonymous, versions }).toEqual({
+					servers: kept.servers,
+					public: kept.public,
+					versions: kept.versions,
+				});
+			}
 			const { routes } = (await store.snapshot(Routes, context))!;
 			for (const thread of threads) {
 				const origin = { gateway: "cli", peer: "owner", ...(thread === "" ? {} : { thread }) };

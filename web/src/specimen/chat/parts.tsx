@@ -17,6 +17,7 @@ import { ApprovalCard, ChangeCard, Details, Facts, WaitingPill } from "../../cha
 import {
 	ArtifactCard,
 	ArtifactImage,
+	ArtifactLink,
 	Browsed,
 	QuestionCard,
 	type QuestionState,
@@ -47,11 +48,12 @@ import {
 	PullRequestCard,
 } from "../../chat/Object.tsx";
 import { RoutineProposal } from "../../chat/Routine.tsx";
+import { RoutineRun, type RunRead } from "../../chat/RoutineRun.tsx";
 import { VoiceMessage } from "../../chat/Voice.tsx";
 import { Named, WatchLine, WatchProposal } from "../../chat/Watch.tsx";
 import { WorkingLine } from "../../chat/WorkingLine.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { SourceLabels } from "../../components/SourceLink.tsx";
+import { SourceAgents, SourceLabels } from "../../components/SourceLink.tsx";
 import { watchWords } from "../../lib/chat.ts";
 import { PLANNING } from "../connections/calendar.tsx";
 import { ANA } from "../connections/contacts.tsx";
@@ -228,7 +230,7 @@ export function Parts() {
 						</Bubble>
 						{/* a mention never breaks across lines; a name too long for the bubble ends in an ellipsis */}
 						<Bubble copy="Loop in @Ana María de la Vega Ortega Fernández Hidalgo too.">
-							Loop in <Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
+							Loop in <Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> too.
 						</Bubble>
 					</Run>
 					<Run who={MARA} time="10:21">
@@ -240,7 +242,8 @@ export function Parts() {
 							{/* a mention near the end of a line moves to the next one whole, face and name together */}
 							<p>
 								Friday is clear for now, but before I book anything I want <Mention who={ATLAS} /> and{" "}
-								<Mention who={{ face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the train back.
+								<Mention who={{ id: "ana", face: sampleFace("sprout", "#56a875"), name: LONG_NAME }} /> to agree on the
+								train back.
 							</p>
 						</Bubble>
 					</Run>
@@ -253,21 +256,26 @@ export function Parts() {
 					</div>
 				</div>
 			</Section>
-			<Section id="source-links" note="An icon identifies the source. An empty label uses its message or name.">
+			<Section
+				id="source-links"
+				note="An icon identifies the source. An empty label uses its message or name. A link written before ids, by the app's own route, still opens."
+			>
 				<SourceLabels.Provider
 					value={async (href) => ({
-						label: href.includes("/artifact/")
+						label: href.includes("artifact")
 							? "Lisbon itinerary"
-							: href.includes("/g/")
+							: href.startsWith("group:") || href.includes("/g/")
 								? "Morning train confirmed"
 								: "Take the 09:15 train",
 					})}
 				>
-					<Markdown>
-						{
-							"[Our decision](#/a/mara?at=42) · [Group discussion](#/g/7?at=12) · [Itinerary](#/artifact/abcdef0123456789)\n\n[](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
-						}
-					</Markdown>
+					<SourceAgents.Provider value={() => "mara"}>
+						<Markdown>
+							{
+								"[Our decision](chat:3/42) · [Group discussion](group:7/12)\n\n[](chat:3/42) · [](group:7/12)\n\n[Our decision](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
+							}
+						</Markdown>
+					</SourceAgents.Provider>
 				</SourceLabels.Provider>
 			</Section>
 			<Section id="message-layout" note="Copy keeps its own space beside the words; headings keep theirs.">
@@ -353,6 +361,21 @@ export function Parts() {
 			<Section id="cards" note="What an agent made, sees, asks, or hands you.">
 				<div className="flex max-w-2xl flex-col gap-3">
 					<ArtifactCard title="Lisbon long weekend" kind="Plan" version="3 versions · you edited the last" />
+					<Group label="An artifact a message's words link: its icon and its title in the Library, opening it; no card">
+						<p className="text-ui text-ink">
+							The plan is in <ArtifactLink title="Lisbon long weekend" kind="Document" href="#/specimen" />, and the
+							budget in{" "}
+							<ArtifactLink
+								title="A budget with a title long enough to be cut short on a phone"
+								kind="Table"
+								href="#/specimen"
+							/>
+							.
+						</p>
+						<p className="text-ui text-ink">
+							Removed since: <ArtifactLink title="the old notes" kind="Artifact" unavailable />.
+						</p>
+					</Group>
 					<Group label="An artifact that is an image: the image, as an attached one shows; a tap opens the artifact">
 						<ArtifactImage src={PAGE} title="Lisbon coast" versions={3} onOpen={() => {}} />
 						<ArtifactImage
@@ -370,20 +393,6 @@ export function Parts() {
 								"https://en.wikipedia.org/wiki/Braga",
 								"https://en.wikipedia.org/wiki/Porto",
 								"https://en.wikipedia.org/wiki/Coimbra",
-							]}
-						/>
-					</Group>
-					<Group label="Reading the web: the pages a stretch of reads read, the same quiet line">
-						<Browsed verb="Read" pages={["https://docs.python.org/3/library/asyncio.html"]} />
-						<Browsed
-							verb="Read"
-							pages={["https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/text-overflow"]}
-						/>
-						<Browsed
-							verb="Read"
-							pages={[
-								"https://www.visitportugal.com/en/content/lisbon-card",
-								"https://en.wikipedia.org/wiki/Lisbon_Metro",
 							]}
 						/>
 					</Group>
@@ -745,6 +754,20 @@ export function Parts() {
 					<RoutineProposal
 						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
 					/>
+					{/* its file renamed by hand: allowed as a move, it is the routine it was, its runs and history kept */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Weekday brief",
+							kind: "moved",
+							was: "Morning brief",
+							when: "Weekdays at 08:00",
+							next: [],
+							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
+						}}
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
 					{/* written in one agent's chat into another's folder: it runs as that other agent, and says so */}
 					<RoutineProposal
 						routine={{
@@ -773,6 +796,27 @@ export function Parts() {
 						onAllow={() => {}}
 						onDecline={() => {}}
 					/>
+					{/* the daemon refused the answer: the card says why and keeps its buttons; stale and gone read apart */}
+					<RoutineProposal
+						routine={{
+							agent: "Atlas",
+							title: "Morning brief",
+							kind: "new",
+							when: "Weekdays at 08:00",
+							next: ["Thu 08:00", "Fri 08:00", "Mon 08:00"],
+							ask: "Tell me what is on my plate today.",
+							schedule: "cron 0 8 * * 1-5",
+						}}
+						problem="Couldn't set it up. Agents/atlas/routines/morning-brief.md changed since you saw it: look again"
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
+					<RoutineProposal
+						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
+						problem="Couldn't stop it. There is no routine sancho/portugal-fun-fact: it is gone from the box and the store"
+						onAllow={() => {}}
+						onDecline={() => {}}
+					/>
 					<Line icon={CalendarClockIcon}>Setting up Morning brief…</Line>
 					<Line icon={CalendarClockIcon}>Morning brief set up · weekdays at 08:00</Line>
 					<Line icon={CalendarXIcon}>Lisbon weekday weather not set up</Line>
@@ -780,6 +824,46 @@ export function Parts() {
 					<Line icon={CalendarClockIcon} time="08:00">
 						Morning brief ran
 					</Line>
+				</div>
+			</Section>
+			<Section
+				id="routine-run"
+				note="A run's line opens its own conversation beneath it, in a box: read only when you open it, and the same parts the chat draws. The routine's name alone opens the routine."
+			>
+				<div className="flex flex-col gap-6">
+					<Group label="Closed: a run that said something, your own Run now, one still going">
+						<div className="flex w-full flex-col gap-3">
+							<RunSpecimen words="Morning brief ran" time="8:00" />
+							<RunSpecimen words="You ran Morning brief" time="12:14" />
+							<RunSpecimen words="Running Morning brief…" working />
+						</div>
+					</Group>
+					<Group label="Open it: nothing was read before; it reads, then shows (try it)">
+						<RunSpecimen words="Morning brief ran" time="8:00" lazy />
+					</Group>
+					<Group label="Reading">
+						<RunSpecimen words="Morning brief ran" time="8:00" open run="reading" />
+					</Group>
+					<Group label="Read: the routine's words as your message, then what it sent; its activity opens from the message, as in a chat">
+						<RunSpecimen words="Morning brief ran" time="8:00" open />
+					</Group>
+					<Group label="Still running: the working line says what it does, and opens its activity">
+						<RunSpecimen words="Running Morning brief…" working open />
+					</Group>
+					<Group label="A run that had nothing to say: the line opens its activity">
+						<RunSpecimen words="You ran Morning brief" time="12:14" open quiet />
+					</Group>
+					<Group label="An older run, from before runs had a conversation of their own">
+						<RunSpecimen
+							words="Morning brief ran"
+							time="8:00"
+							open
+							run={{ none: "This run worked here in the chat: what it did is around this line" }}
+						/>
+					</Group>
+					<Group label="Could not be read">
+						<RunSpecimen words="Morning brief ran" time="8:00" open run={{ failed: "The run could not be loaded" }} />
+					</Group>
 				</div>
 			</Section>
 			<Section
@@ -809,6 +893,22 @@ export function Parts() {
 								account: "@bandarra",
 								wakesADay: 6,
 								ask: "Tell me when it is approved or a check fails.",
+							}}
+						/>
+						{/* a shared watch from before agents had folders, asked for in Otto's chat: it wakes Mara, and her own
+						    follows the same pull request too */}
+						<WatchProposal
+							watch={{
+								agent: "Otto",
+								runsAs: "Mara",
+								shared: true,
+								twin: true,
+								title: "purrgrammer/banda #142",
+								object: <Named>{FOLLOWED.pr.object}</Named>,
+								kind: "changed",
+								until: "merged",
+								account: "@bandarra",
+								ask: "Tell me when it is approved.",
 							}}
 						/>
 						<Line icon={EyeIcon}>
@@ -949,5 +1049,65 @@ function SteerComposer() {
 				))}
 			</ul>
 		</div>
+	);
+}
+
+/** A run's line with its conversation, as the feed will draw it; `lazy` reads only once opened, as the app does. */
+function RunSpecimen({
+	words,
+	time,
+	working = false,
+	open: opened = false,
+	run: given,
+	lazy = false,
+	quiet = false,
+}: {
+	words: string;
+	time?: string;
+	working?: boolean;
+	open?: boolean;
+	run?: RunRead;
+	lazy?: boolean;
+	quiet?: boolean;
+}) {
+	const [open, setOpen] = useState(opened);
+	const [read, setRead] = useState<RunRead>(given ?? (lazy ? "reading" : "read"));
+	return (
+		<RoutineRun
+			words={words}
+			name="Morning brief"
+			onRoutine={() => {}}
+			time={time}
+			working={working}
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				if (next && lazy && read === "reading") setTimeout(() => setRead("read"), 900);
+			}}
+			run={read}
+			onTryAgain={() => setRead("read")}
+		>
+			{/* the routine's own words open its run as the owner's message: they are what the owner asks each time */}
+			<Run time={time}>
+				<Bubble>Tell me what matters today, in five lines. Skip anything that can wait.</Bubble>
+			</Run>
+			{/* its work is inspected as a chat's is: the working line, or the message's own action, opens the activity */}
+			{quiet ? (
+				<Line className="px-0" onClick={() => {}}>
+					It sent nothing: nothing was worth your attention
+				</Line>
+			) : working ? (
+				<WorkingLine who={[MARA]} text="Reading timetable.md…" onOpen={() => {}} />
+			) : (
+				<Run who={MARA} time={time} compact>
+					<Bubble
+						copy="Two things today: the Lisbon flight leaves at 9:40, and Ana moved the review to 16:00."
+						onActivity={() => {}}
+					>
+						<p>Two things today: the Lisbon flight leaves at 9:40, and Ana moved the review to 16:00.</p>
+					</Bubble>
+				</Run>
+			)}
+		</RoutineRun>
 	);
 }

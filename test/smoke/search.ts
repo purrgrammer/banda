@@ -91,7 +91,6 @@ for (const width of [1440, 390]) {
 		return response.json();
 	};
 	try {
-		await api("/skills/shipped", "POST", { add: [] });
 		for (const name of ["mara", "atlas"])
 			await api(`/agents/${name}`, "PUT", {
 				base: null,
@@ -116,8 +115,9 @@ for (const width of [1440, 390]) {
 			await page.until("document.body.textContent.includes('SUNRISE')", 30_000);
 			if (!searched.some((kinds) => ["message", "group", "artifact"].every((kind) => kinds.includes(kind))))
 				throw new Error("search did not cover every source kind");
+			// search links an artifact as a message does, `artifact:<id>`: drawn by its title in the Library
 			await page.until(
-				"[...document.querySelectorAll('[data-source-kind=\"artifact\"]')].some(el=>el.textContent.includes('Lisbon itinerary'))",
+				"[...document.querySelectorAll('[data-artifact-link=\"\"]')].some(el=>el.textContent.includes('Lisbon itinerary'))",
 				30_000,
 			);
 			for (const kind of ["message", "group", "artifact"]) {

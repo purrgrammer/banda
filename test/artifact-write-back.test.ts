@@ -15,7 +15,6 @@ import {
 	ARTIFACT_EDIT,
 	type ArtifactPoint,
 	Artifacts,
-	artifactId,
 	defineArtifacts,
 	lineChanges,
 	publish,
@@ -59,9 +58,10 @@ async function setup(name = "plan.md", hit?: (point: ArtifactPoint, path: string
 	const chat = Number((await h.createConversation({ ownership: { kind: "ownerless" } }, context)).id);
 	await mkdir(box.workspace, { recursive: true });
 	/** The companion writes `text` into the box and publishes it, as a `message_user` call `call` does. */
+	let id = "";
 	const pub = async (text: string, call: string, title?: string) => {
 		await writeFile(path, text);
-		return blobs.exclusive(async () => {
+		const made = await blobs.exclusive(async () => {
 			const sha = await blobs.put(Buffer.from(text));
 			return h.commit(
 				(tx) =>
@@ -77,6 +77,8 @@ async function setup(name = "plan.md", hit?: (point: ArtifactPoint, path: string
 				context,
 			);
 		});
+		id = made.id;
+		return made;
 	};
 	/** Every write-back has ended. */
 	const done = () =>
@@ -95,12 +97,27 @@ async function setup(name = "plan.md", hit?: (point: ArtifactPoint, path: string
 				out.push({ n: (entry.data as { n: number }).n, text: String(entry.model?.[0]?.content) });
 		return out;
 	};
-	const versions = async () => (await h.snapshot(Artifacts, context))?.artifacts[artifactId(path)]?.versions ?? [];
+	const versions = async () => (await h.snapshot(Artifacts, context))?.artifacts[id]?.versions ?? [];
 	const close = async () => {
 		await box.close();
 		await h.close(context);
 	};
-	return { h, blobs, library, path, chat, pub, done, told, versions, close, id: artifactId(path) };
+	return {
+		h,
+		blobs,
+		library,
+		path,
+		chat,
+		pub,
+		done,
+		told,
+		versions,
+		close,
+		/** The artifact the last publish made a version of. */
+		get id() {
+			return id;
+		},
+	};
 }
 
 describe("what the chat is told of the owner's versions", () => {
@@ -190,7 +207,9 @@ describe("a write-back of a removed artifact", () => {
 			await s.pub("A\n", "c1");
 			await s.library.edit(s.h, s.id, "B owner\n", 1); // its write-back waits: the store is not resumed
 			expect(await removeArtifact(s.h, s.id)).toBe(true);
-			await s.pub("C\n", "c2"); // the same path again: another artifact, with the same id
+			const removed = s.id;
+			await s.pub("C\n", "c2"); // the same path again: another artifact, under an id of its own
+			expect(s.id).not.toBe(removed);
 			await s.pub("D\n", "c3");
 			s.h.resume();
 			await s.done();
@@ -200,6 +219,42 @@ describe("a write-back of a removed artifact", () => {
 				{ n: 2, by: "companion", box: undefined },
 			]);
 			expect(await readFile(s.path, "utf8")).toBe("D\n");
+			expect(await s.told()).toEqual([]);
+		} finally {
+			await s.close();
+		}
+	});
+
+	it("never touches an artifact an earlier build made at its path since, under the same id", async () => {
+		const s = await setup();
+		try {
+			await s.pub("A\n", "c1");
+			await s.library.edit(s.h, s.id, "B owner\n", 1);
+			// as an earlier build published the path again after the removal: its id back, a new generation
+			await writeFile(s.path, "C\n");
+			await s.h.commit(async (tx) => {
+				const doc = await tx.doc(Artifacts);
+				doc.made += 1;
+				const version = { n: 1, sha: sha("C\n"), size: 2, at: 2, by: "companion" as const, chat: s.chat, call: "c2" };
+				doc.artifacts[s.id] = {
+					gen: doc.made,
+					title: "Plan",
+					path: s.path,
+					mimeType: "text/markdown",
+					kind: "markdown",
+					chat: s.chat,
+					at: 2,
+					versions: [version],
+					published: { [`${s.chat}:c2`]: 1 },
+					held: version.sha,
+				};
+			}, context);
+			s.h.resume();
+			await s.done();
+			expect((await s.versions()).map(({ n, by, box }) => ({ n, by, box }))).toEqual([
+				{ n: 1, by: "companion", box: undefined },
+			]);
+			expect(await readFile(s.path, "utf8")).toBe("C\n");
 			expect(await s.told()).toEqual([]);
 		} finally {
 			await s.close();

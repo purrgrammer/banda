@@ -74,4 +74,4 @@ export function boxNote(version: ArtifactVersionView, name: string): string | un
 
 /** The version `n` of `artifact`, or its newest when `n` names none. */
 export const versionOf = (artifact: ArtifactView, n?: number) =>
-	(n === undefined ? undefined : artifact.versions[n - 1]) ?? artifact.versions.at(-1);
+	(n === undefined ? undefined : artifact.versions.find((version) => version.n === n)) ?? artifact.versions.at(-1);

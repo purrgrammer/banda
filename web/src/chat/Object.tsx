@@ -7,7 +7,6 @@ import type { LucideIcon } from "lucide-react";
 import {
 	BookMarkedIcon,
 	CalendarIcon,
-	ChevronDownIcon,
 	CircleCheckIcon,
 	CircleDashedIcon,
 	CircleDotIcon,
@@ -42,7 +41,6 @@ import {
 import type { ReactNode } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -58,6 +56,8 @@ import { slackBlocks, slackEmoji, slackLine } from "../lib/slack-text.ts";
 import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
 import { PlainFile } from "./Files.tsx";
+import { INLINE_LINK, INLINE_TEXT } from "./inline.ts";
+import { looksLong, ReadMore } from "./ReadMore.tsx";
 
 export type PullRequest = {
 	readonly repo: string;
@@ -518,9 +518,6 @@ export function slackUrl(value: string | undefined): string | undefined {
  * subtle underline that darkens on hover; without an address, the words alone.
  */
 // a title's width is capped short of a phone's screen, so what follows it on a line (a colon, a time) stays beside it
-const INLINE_LINK =
-	"min-w-0 max-w-[min(20rem,calc(100vw-6rem))] truncate underline decoration-line underline-offset-2 hover:decoration-ink";
-const INLINE_TEXT = "min-w-0 max-w-[min(20rem,calc(100vw-6rem))] truncate";
 
 /** A reference in the owner's words, not another card. Inherit the bubble's ink in either theme. */
 export function ObjectLink({
@@ -808,9 +805,11 @@ export function EmailCard({
 				{message.date}
 				{message.to ? ` · To ${message.to}` : ""}
 			</span>
-			<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
-				{message.body || message.snippet || "No plain text body"}
-			</p>
+			<ReadMore long={looksLong(message.body || message.snippet, 8, 600)}>
+				<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">
+					{message.body || message.snippet || "No plain text body"}
+				</p>
+			</ReadMore>
 			{attachments}
 		</Tile>
 	);
@@ -1063,15 +1062,16 @@ function SlackText({
 	return slackBlocks(slackEmoji(text)).map((block) => {
 		const words = block.lines.join("\n");
 		return block.quote ? (
-			<blockquote
-				key={words}
-				className="line-clamp-3 whitespace-pre-wrap border-l-2 border-line pl-2.5 text-body text-ink-2"
-			>
-				{slackWords(words, mentions)}
-			</blockquote>
+			<ReadMore key={words} lines={3} long={looksLong(words, 3, 240)}>
+				<blockquote className="whitespace-pre-wrap border-l-2 border-line pl-2.5 text-body text-ink-2">
+					{slackWords(words, mentions)}
+				</blockquote>
+			</ReadMore>
 		) : (
 			<Bubble key={words} mine={false}>
-				<p className="line-clamp-6 whitespace-pre-wrap">{slackWords(words, mentions)}</p>
+				<ReadMore lines={6} long={looksLong(words, 6, 480)}>
+					<p className="whitespace-pre-wrap">{slackWords(words, mentions)}</p>
+				</ReadMore>
 			</Bubble>
 		);
 	});
@@ -1399,17 +1399,9 @@ export function EventCard({ event, actions }: { event: CalendarEvent; actions?: 
 				</dl>
 			) : null}
 			{event.description === "" ? null : (
-				<Collapsible className="border-t border-line-soft pt-2">
-					<CollapsibleTrigger asChild>
-						<Button variant="ghost" size="xs" className="group -ml-2 text-ink-2">
-							Description
-							<ChevronDownIcon className="group-data-[state=open]:rotate-180" data-icon="inline-end" />
-						</Button>
-					</CollapsibleTrigger>
-					<CollapsibleContent>
-						<p className="whitespace-pre-wrap pt-1 text-body text-ink [overflow-wrap:anywhere]">{event.description}</p>
-					</CollapsibleContent>
-				</Collapsible>
+				<ReadMore lines={4} long={looksLong(event.description, 4, 320)} className="border-t border-line-soft pt-2">
+					<p className="whitespace-pre-wrap text-body text-ink [overflow-wrap:anywhere]">{event.description}</p>
+				</ReadMore>
 			)}
 			{call === undefined && open === undefined ? null : (
 				<span className="flex flex-wrap items-center gap-2">
@@ -1953,7 +1945,9 @@ export function FileCard({ file, actions }: { file: DriveFile; actions?: ReactNo
 				<span className="shrink-0">{actions}</span>
 			</div>
 			{file.description === "" ? null : (
-				<p className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">{file.description}</p>
+				<ReadMore lines={6} leading="meta" long={looksLong(file.description, 6, 360)}>
+					<p className="whitespace-pre-wrap text-meta text-ink [overflow-wrap:anywhere]">{file.description}</p>
+				</ReadMore>
 			)}
 			{open === undefined ? null : (
 				<span className="flex flex-wrap items-center gap-2">

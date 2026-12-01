@@ -33,7 +33,7 @@ import {
 import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
 import { Confirm } from "./Confirm.tsx";
-import { McpAgents } from "./McpConnection.tsx";
+import { LocalCommandNote, McpAgents } from "./McpConnection.tsx";
 import type { Who } from "./Row.tsx";
 
 /** A tool the list can set. */
@@ -327,7 +327,11 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
 }
 
 /** The access an account was given, in the definition's words where they name it; else the scopes as they are. */
-export function accessWords(account: Pick<AccountView, "scopes" | "stale">, access: ScopeChoices | undefined): string {
+export function accessWords(
+	account: Pick<AccountView, "scopes" | "stale" | "expired">,
+	access: ScopeChoices | undefined,
+): string {
+	if (account.expired === true) return "Its sign-in expired, and the service gave no way to renew it";
 	if (account.stale === true) return "Its sign-in no longer fits this connection";
 	const scopes = account.scopes ?? [];
 	const labels =
@@ -433,6 +437,9 @@ export function ConnectionDetailsView({
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-connection-details={view.name} data-mode={mode}>
 			{about === undefined || about === "" ? null : <p className="text-ui text-ink-2">{about}</p>}
+			{view.accepted?.connection?.local === undefined ? null : (
+				<LocalCommandNote local={view.accepted.connection.local} />
+			)}
 			{/* a change in details is told at the control, or by a toast from the page; the review's Save is beside this */}
 			{error && review ? (
 				<p role="alert" className="break-words text-ui text-danger">

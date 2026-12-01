@@ -6,6 +6,9 @@ import { existsSync } from "node:fs";
 import { open, readFile, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backupHome, MANIFEST } from "./backup.ts";
+import { markGone } from "./format-gone.ts";
+import { routinePaths } from "./format-routine-paths.ts";
+import { watchPaths } from "./format-watch-paths.ts";
 
 /** The earliest format a build still migrates from: 0.1.0-alpha.14's. A home below it is refused. */
 export const FORMAT_FLOOR = 3;
@@ -29,6 +32,19 @@ export const MIGRATIONS: readonly Migration[] = [
 		// which does not know the reason, refuses the home at its start instead of failing on a ticket later.
 		what: "a held request resolved as a repeat of one waiting on the owner",
 		run: async () => {},
+	},
+	{ what: "each routine's record says where its file is", run: (home) => routinePaths(home) },
+	{ what: "each watch's record says where its file is", run: (home) => watchPaths(home) },
+	{
+		// nothing to convert: until now every server the owner added was a record of its address. A server may now be a
+		// command run on this computer (Connected version 3, a version 2 doc read as it is); the format moves so that a
+		// build from before it refuses the home at its start instead of reading such a record as an address it lacks.
+		what: "a server run by its command, beside those reached at an address",
+		run: async () => {},
+	},
+	{
+		what: "each routine and watch the owner removed is marked removed on its record",
+		run: (home) => markGone(home),
 	},
 ];
 
@@ -148,7 +164,7 @@ export async function backupBeforeUpgrade(
 	log: (line: string) => void = () => {},
 ): Promise<string> {
 	const to = `${resolve(home)}-backups/before-format-${from + 1}`;
-	if (!existsSync(join(to, MANIFEST))) await backupHome(home, to, { computer: false });
+	if (!existsSync(join(to, MANIFEST))) await backupHome(home, to, { computer: false, kind: "upgrade" });
 	log(`home: backed up to ${to} before its upgrade`);
 	return to;
 }

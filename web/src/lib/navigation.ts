@@ -2,26 +2,26 @@
 import type { Agent, AgentView, ChatRow, CompanionView } from "../../../src/server/api.ts";
 import { agentMainOf } from "./chats.ts";
 
-/** An agent as a chat names it; `since`, when its file was last accepted, orders it in the band before it has said anything. */
+/**
+ * An agent as a chat names it; `since`, when its file was last accepted, orders it in the band before it has said
+ * anything. The lead's has no `tools`: it gets every one.
+ */
 export type ChatAgent = Pick<Agent, "id" | "name" | "face"> &
 	Partial<Pick<Agent, "tools">> & { readonly since?: number };
 
-/** Whether the first agent's accepted file says it is archived; until the agents are read, it is not. */
-const leadArchived = (agents: readonly AgentView[]) =>
-	agents.some(({ accepted }) => accepted?.agent?.id === "sancho" && accepted.agent.state === "archived");
-
 /**
  * Only accepted, active agents can start conversations; the first agent, by the companion's name, unless it is
- * archived.
+ * archived. None until the daemon said who the companion is: only it knows which agent is the lead.
  */
-export function chatAgents(agents: readonly AgentView[], companion: CompanionView): ChatAgent[] {
-	const lead = agents.find(({ accepted }) => accepted?.agent?.id === "sancho")?.accepted?.agent;
+export function chatAgents(agents: readonly AgentView[], companion: CompanionView | undefined): ChatAgent[] {
+	if (companion === undefined) return [];
+	const lead = agents.find(({ accepted }) => accepted?.agent?.id === companion.id)?.accepted?.agent;
 	return [
-		...(leadArchived(agents)
+		...(lead?.state === "archived"
 			? []
-			: [{ id: "sancho", name: companion.name ?? "Sancho", face: lead?.face ?? companion.face }]),
+			: [{ id: companion.id, name: companion.name ?? "Sancho", face: lead?.face ?? companion.face }]),
 		...agents.flatMap(({ accepted }) =>
-			accepted?.agent?.state === "active" && accepted.agent.id !== "sancho"
+			accepted?.agent?.state === "active" && accepted.agent.id !== companion.id
 				? [{ ...accepted.agent, ...(accepted.at === undefined ? {} : { since: accepted.at }) }]
 				: [],
 		),
@@ -32,36 +32,22 @@ export function chatAgents(agents: readonly AgentView[], companion: CompanionVie
 export type ArchivedAgent = ChatAgent & { readonly at?: number };
 
 /** The archived agents, the most recently archived first; the first agent by the companion's name. */
-export function archivedAgents(agents: readonly AgentView[], companion: CompanionView): ArchivedAgent[] {
+export function archivedAgents(agents: readonly AgentView[], companion: CompanionView | undefined): ArchivedAgent[] {
+	if (companion === undefined) return [];
 	return agents
 		.flatMap(({ accepted }): ArchivedAgent[] =>
 			accepted?.agent?.state !== "archived"
 				? []
 				: [
 						{
-							...(accepted.agent.id === "sancho"
-								? { id: "sancho", name: companion.name ?? "Sancho", face: accepted.agent.face }
+							...(accepted.agent.id === companion.id
+								? { id: companion.id, name: companion.name ?? "Sancho", face: accepted.agent.face }
 								: { id: accepted.agent.id, name: accepted.agent.name, face: accepted.agent.face }),
 							...(accepted.at === undefined ? {} : { at: accepted.at }),
 						},
 					],
 		)
 		.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
-}
-
-/**
- * The name of the agent a chat runs, as an ask from it says who wants something: an accepted agent's own name, else the
- * companion's (the default agent, a chat not found yet, an agent never accepted).
- */
-export function agentNameOf(
-	chat: number,
-	rows: readonly ChatRow[],
-	agents: readonly AgentView[],
-	companion: Pick<CompanionView, "name"> | undefined,
-): string | undefined {
-	const id = rows.find((row) => row.chat === chat)?.agent;
-	const agent = id === undefined || id === "sancho" ? undefined : agents.find((a) => a.accepted?.agent?.id === id);
-	return agent?.accepted?.agent?.name ?? companion?.name;
 }
 
 const stateOf = (chat: ChatRow | undefined) =>
@@ -72,7 +58,11 @@ const stateOf = (chat: ChatRow | undefined) =>
 			: ("idle" as const);
 
 /** One row per agent, the companion first: each opens the agent's main chat; its unread and state are that chat's. */
-export function agentNavigation(agents: readonly AgentView[], rows: readonly ChatRow[], companion: CompanionView) {
+export function agentNavigation(
+	agents: readonly AgentView[],
+	rows: readonly ChatRow[],
+	companion: CompanionView | undefined,
+) {
 	return chatAgents(agents, companion).map((agent) => {
 		const main = agentMainOf(rows, agent.id);
 		return { agent, main, unread: main?.unread ?? 0, state: stateOf(main) };

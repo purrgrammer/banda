@@ -2,12 +2,12 @@
  * Chat surfaces for artifacts, browser views, questions and sign-in handoffs.
  */
 import {
-	BookOpenIcon,
 	CheckIcon,
 	CircleSlashIcon,
 	ClockIcon,
 	ExternalLinkIcon,
 	FileTextIcon,
+	FileXIcon,
 	GlobeIcon,
 	MonitorIcon,
 } from "lucide-react";
@@ -17,6 +17,7 @@ import { cn } from "@/lib/cn";
 import { pathEnds } from "@/lib/ends";
 import { Bubble } from "./Feed.tsx";
 import { ImageFile, MESSAGE_IMAGE_WIDTH } from "./Files.tsx";
+import { INLINE_LINK, INLINE_TEXT } from "./inline.ts";
 import { KeepEnd } from "./KeepEnd.tsx";
 
 /** The frame every card shares: a hairline, the tile radius, the measure. */
@@ -68,6 +69,51 @@ export function ArtifactCard({
 				Open
 			</Button>
 		</Tile>
+	);
+}
+
+/**
+ * An artifact a message's words link, inline: its icon and its title in the Library, a link that opens it in place
+ * (`href`, the app's route to it), never a card. `unavailable`: the Library no longer holds it, so the words the link
+ * was written with stay, marked so, and open nothing.
+ */
+export function ArtifactLink({
+	title,
+	kind,
+	href,
+	unavailable = false,
+}: {
+	title: ReactNode;
+	/** Its kind in words ("Document"), said to a screen reader and on hover. */
+	kind: string;
+	href?: string | undefined;
+	unavailable?: boolean;
+}) {
+	if (unavailable || href === undefined)
+		return (
+			<span
+				data-artifact-link="unavailable"
+				className="inline-flex max-w-full items-baseline gap-1 align-baseline text-ink-2"
+				title="No longer in the Library"
+			>
+				<FileXIcon aria-hidden="true" className="size-3.5 shrink-0 self-center" />
+				<span className={cn(INLINE_TEXT, "line-through")}>{title}</span>
+				<span className="shrink-0">(unavailable)</span>
+			</span>
+		);
+	const named = typeof title === "string" ? title : undefined;
+	return (
+		<span data-artifact-link="" className="inline-flex max-w-full items-baseline gap-1 align-baseline">
+			<FileTextIcon aria-hidden="true" className="size-3.5 shrink-0 self-center" />
+			<a
+				href={href}
+				className={cn(INLINE_LINK, "rounded-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2")}
+				title={named === undefined ? kind : `${kind}: ${named}`}
+				aria-label={named === undefined ? undefined : `${named}, ${kind.toLowerCase()}`}
+			>
+				{title}
+			</a>
+		</span>
 	);
 }
 
@@ -254,11 +300,11 @@ export function SignInCard({ agent, site }: { agent: string; site: string }) {
 }
 
 /**
- * What a stretch of browsing opened (`Browsed`), or of reading the web read (`Read`), where it happened: the page
- * last, a link, and how many more.
+ * What a stretch of browsing opened, where it happened: the page last, a link, and how many more. A page an agent
+ * read with `web_fetch` draws no line (DESIGN.md "The chat"): the sources an answer rests on are in its words, and
+ * every read is in its activity.
  */
-export function Browsed({ pages, verb = "Browsed" }: { pages: readonly string[]; verb?: "Browsed" | "Read" }) {
-	const Icon = verb === "Read" ? BookOpenIcon : GlobeIcon;
+export function Browsed({ pages }: { pages: readonly string[] }) {
 	const [first, ...rest] = pages;
 	if (first === undefined) return null;
 	let shown = first;
@@ -269,8 +315,8 @@ export function Browsed({ pages, verb = "Browsed" }: { pages: readonly string[];
 	// short of room the path gives way in its middle: the host and the page itself stay
 	return (
 		<span className="flex max-w-full items-center gap-2 rounded-full border border-line-soft px-3 py-1.5 text-meta text-ink-2">
-			<Icon aria-hidden="true" className="size-3.5 shrink-0" />
-			<span className="shrink-0">{verb}</span>
+			<GlobeIcon aria-hidden="true" className="size-3.5 shrink-0" />
+			<span className="shrink-0">Browsed</span>
 			<a
 				href={first}
 				target="_blank"

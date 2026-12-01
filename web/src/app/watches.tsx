@@ -24,17 +24,16 @@ import { hrefOf } from "./where.ts";
 
 /** The owner's actions on a watch, wired to the daemon: each in effect at once, the panel drawn from its answer. */
 export const watchActions = {
-	allow: (name: string, sha: string | null) => actOnWatch(name, { action: "accept", sha }).then(showWatching),
-	decline: (name: string) => actOnWatch(name, { action: "decline" }).then(showWatching),
-	check: (name: string) => actOnWatch(name, { action: "check", key: clickKey() }).then(showWatching),
-	pause: (name: string, paused: boolean) =>
-		actOnWatch(name, { action: paused ? "pause" : "resume" }).then(showWatching),
-	remove: (name: string) => actOnWatch(name, { action: "remove" }).then(showWatching),
+	allow: (id: string, sha: string | null) => actOnWatch(id, { action: "accept", sha }).then(showWatching),
+	decline: (id: string) => actOnWatch(id, { action: "decline" }).then(showWatching),
+	check: (id: string) => actOnWatch(id, { action: "check", key: clickKey() }).then(showWatching),
+	pause: (id: string, paused: boolean) => actOnWatch(id, { action: paused ? "pause" : "resume" }).then(showWatching),
+	remove: (id: string) => actOnWatch(id, { action: "remove" }).then(showWatching),
 	edit: (
-		name: string,
+		id: string,
 		sha: string,
 		change: { readonly until?: string | null; readonly wakesADay?: number; readonly ask?: string },
-	) => actOnWatch(name, { action: "edit", sha, ...change }).then(showWatching),
+	) => actOnWatch(id, { action: "edit", sha, ...change }).then(showWatching),
 	follow: (made: Parameters<typeof follow>[0]) =>
 		follow(made).then(({ control, watches }) => showWatching({ control, watches })),
 };
@@ -42,8 +41,8 @@ export const watchActions = {
 /** Agent `agent`'s watches as its panel's rows, each answer wired to the daemon. */
 export const watchRows = (all: readonly WatchView[], agent: string, now: number): WatchRowView[] =>
 	rows(all, agent, now, {
-		allow: (name, sha) => void watchActions.allow(name, sha),
-		decline: (name) => void watchActions.decline(name),
+		allow: (id, sha) => void watchActions.allow(id, sha),
+		decline: (id) => void watchActions.decline(id),
 	});
 
 /**
@@ -105,7 +104,7 @@ export function WatchDetail({
 		if (wakes === undefined) return;
 		setEdit({ step: "saving", ...draft });
 		watchActions
-			.edit(watch.name, sha, {
+			.edit(watch.id, sha, {
 				...(draft.until === until ? {} : { until: draft.until }),
 				...(wakes === (file.wakesADay ?? DEFAULT_WAKES_A_DAY) ? {} : { wakesADay: wakes }),
 				...(draft.ask === file.ask ? {} : { ask: draft.ask }),
@@ -126,6 +125,17 @@ export function WatchDetail({
 				<Facts
 					rows={[
 						["Follows", title],
+						...(watch.twins === undefined || watch.twins.length === 0
+							? []
+							: ([
+									[
+										"Twice",
+										`${watch.twins.length === 1 ? "Another watch" : `${watch.twins.length} other watches`} of ${agent.name} follow it too, as the same account: each wakes on its own`,
+									],
+								] as const)),
+						...(watch.shared === true
+							? ([["File", `${watch.path}, shared by no agent's folder: it wakes ${agent.name}`]] as const)
+							: []),
 						...(edit.step !== "closed"
 							? []
 							: ([
@@ -274,12 +284,12 @@ export function WatchDetail({
 							</Button>
 						)}
 						{watch.done !== undefined ? null : (
-							<Button variant="outline" size="sm" onClick={() => void watchActions.check(watch.name)}>
+							<Button variant="outline" size="sm" onClick={() => void watchActions.check(watch.id)}>
 								Check now
 							</Button>
 						)}
 						{watch.done !== undefined ? null : (
-							<Button variant="outline" size="sm" onClick={() => void watchActions.pause(watch.name, !paused)}>
+							<Button variant="outline" size="sm" onClick={() => void watchActions.pause(watch.id, !paused)}>
 								{paused ? "Resume" : "Pause"}
 							</Button>
 						)}
@@ -291,7 +301,7 @@ export function WatchDetail({
 								action="Stop"
 								keep="Keep following"
 								onConfirm={() =>
-									void watchActions.remove(watch.name).then(() => {
+									void watchActions.remove(watch.id).then(() => {
 										onDone();
 									})
 								}
@@ -305,7 +315,7 @@ export function WatchDetail({
 								variant="destructive"
 								size="sm"
 								onClick={() =>
-									void watchActions.remove(watch.name).then(() => {
+									void watchActions.remove(watch.id).then(() => {
 										onDone();
 									})
 								}

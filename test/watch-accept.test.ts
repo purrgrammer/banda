@@ -10,7 +10,7 @@ import { context, openStore } from "../src/core/store.ts";
 import { defineCore } from "../src/core/turn.ts";
 import { type Looked, watchPath } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
-import { accept } from "../src/server/watches.ts";
+import { accept, watches } from "../src/server/watches.ts";
 import { githubObjectDefinition } from "./fixtures/github-objects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { added, definition, shipping } from "./fixtures/shipped.ts";
@@ -35,13 +35,16 @@ async function setUp() {
 		(await tx.doc(Control)).paused = NOW;
 	}, context);
 	await mkdir(join(box.workspace, "watches"), { recursive: true });
-	await writeFile(join(box.workspace, watchPath("banda-142")), WATCH);
-	const allowed = async () => (await harness.snapshot(Accepted, context))?.files[watchPath("banda-142")]?.sha;
+	await writeFile(join(box.workspace, watchPath({ name: "banda-142" })), WATCH);
+	const allowed = async () => (await harness.snapshot(Accepted, context))?.files[watchPath({ name: "banda-142" })]?.sha;
+	// the watch as a client names it: by the id its view gives
+	const [view] = await watches(harness, workspace, context);
+	const id = view?.id as string;
 	const close = async () => {
 		await harness.close(context);
 		await box.close();
 	};
-	return { harness, workspace, allowed, close };
+	return { harness, workspace, allowed, id, close };
 }
 
 const reconcile = async () => {};
@@ -54,8 +57,8 @@ describe("allowing the agent's watch", () => {
 			looks.push(name);
 			return { outcome: "baseline" };
 		};
-		await accept(s.harness, s.workspace, reconcile, look, "banda-142", shaOf(WATCH), NOW);
-		expect(looks).toEqual(["banda-142"]);
+		await accept(s.harness, s.workspace, reconcile, look, s.id, shaOf(WATCH), NOW);
+		expect(looks).toEqual([s.id]);
 		expect(await s.allowed()).toBe(shaOf(WATCH));
 		await s.close();
 	});
@@ -63,7 +66,7 @@ describe("allowing the agent's watch", () => {
 	it("is refused, and nothing allowed, when its first look fails", async () => {
 		const s = await setUp();
 		const look = async (): Promise<Looked> => ({ outcome: "failed", why: "Not found" });
-		await expect(accept(s.harness, s.workspace, reconcile, look, "banda-142", shaOf(WATCH), NOW)).rejects.toThrow(
+		await expect(accept(s.harness, s.workspace, reconcile, look, s.id, shaOf(WATCH), NOW)).rejects.toThrow(
 			/could not be read: Not found/,
 		);
 		expect(await s.allowed()).toBeUndefined();

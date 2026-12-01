@@ -19,7 +19,7 @@ import {
 	UserIcon,
 	XIcon,
 } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { ChainOfThought, ChainOfThoughtContent } from "@/components/ai-elements/chain-of-thought";
 import { CodeBlock } from "@/components/ai-elements/code-block";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
@@ -36,6 +36,7 @@ import { projectOf } from "../lib/project.ts";
 import { Tile } from "./Cards.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { KeepEnd } from "./KeepEnd.tsx";
+import { looksLong, ReadMore } from "./ReadMore.tsx";
 import { Step, StepWords } from "./Steps.tsx";
 
 export { projectOf };
@@ -691,40 +692,12 @@ export function HarnessMenu({
 	);
 }
 
-/**
- * A long text behind three lines and "Show all": nothing is cut, only folded. Whether the clamp cut anything is
- * measured, not guessed: a narrow screen wraps sooner, and a cut with no way to the rest would lose words.
- */
+/** A harness's words at three lines of `text-ui`, the rest behind "Read more": folded, never cut. */
 function ClampedText({ text, muted = false }: { text: string; muted?: boolean }) {
-	const [all, setAll] = useState(false);
-	const [cut, setCut] = useState(false);
-	const ref = useRef<HTMLParagraphElement>(null);
-	useEffect(() => {
-		if (all) return;
-		const element = ref.current;
-		if (element === null) return;
-		const measure = () => setCut(element.scrollHeight > element.clientHeight + 1);
-		measure();
-		const watcher = new ResizeObserver(measure);
-		watcher.observe(element);
-		return () => watcher.disconnect();
-	}, [all]);
-	// the measure is the truth once mounted; the static guess covers server renders
-	const long = cut || text.split("\n").length > 3 || text.length > 240;
 	return (
-		<div className="flex flex-col items-start gap-1">
-			<p
-				ref={ref}
-				className={cn("text-ui whitespace-pre-wrap", muted ? "text-ink-2" : "text-ink", !all && "line-clamp-3")}
-			>
-				{text}
-			</p>
-			{long && !all ? (
-				<Button variant="ghost" size="xs" onClick={() => setAll(true)}>
-					Show all
-				</Button>
-			) : null}
-		</div>
+		<ReadMore lines={3} leading="ui" long={looksLong(text, 3, 240)}>
+			<p className={cn("text-ui whitespace-pre-wrap", muted ? "text-ink-2" : "text-ink")}>{text}</p>
+		</ReadMore>
 	);
 }
 
@@ -747,7 +720,7 @@ function stepLine(
 	const oneline = (text: string) => text.replace(/\s+/g, " ").trim();
 	switch (step.kind) {
 		case "asked":
-			// what was asked is the session's point: three lines always, "Show all" for the rest, never a click to see it
+			// what was asked is the session's point: three lines always, "Read more" for the rest, never a click to see it
 			return {
 				icon: MessageSquareIcon,
 				words: <span className="shrink-0 text-ink-2 max-sm:order-1">Asked</span>,

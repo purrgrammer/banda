@@ -20,6 +20,7 @@ import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from ".
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
+import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
@@ -31,15 +32,55 @@ export const MAX_DEFINITION_BYTES = 64 * 1024;
 /** How the daemon signs in to a remote server: not at all, with a key the owner types, or with OAuth. */
 export type AuthKind = "none" | "key" | "oauth";
 
-/** A connection, as its definition or record says. */
-export type Connection = {
-	readonly name: string;
-	/** The service, as the owner calls it: "your calendar", "Linear". */
-	readonly service: string;
+/**
+ * A local server's command, as its record keeps it: what the daemon runs on this computer and the names of the
+ * environment variables it is given. A secret's value is kept beside the credentials
+ * (`auth/servers/<connection>/env.json`), never in the store; a value the owner said is not secret is `shown`, here.
+ */
+export type LocalCommand = {
+	readonly command: string;
+	readonly args: readonly string[];
+	/** Every variable's name, sorted. */
+	readonly env: readonly string[];
+	/** The values of the variables that are not secret, by name; every other one of `env` is a secret. */
+	readonly shown?: { readonly [name: string]: string };
+};
+
+/** A local command's copy, as a record or a connection holds it. */
+export const localCommandOf = (local: LocalCommand) => ({
+	command: local.command,
+	args: [...local.args],
+	env: [...local.env],
+	...(local.shown === undefined || Object.keys(local.shown).length === 0 ? {} : { shown: { ...local.shown } }),
+});
+
+/**
+ * A connection, as its definition or record says: a remote server, called at its `url`, or a local one the owner
+ * gave by its command, run by the daemon (`local`). One or the other, never both.
+ */
+export type Connection = RemoteConnection | LocalConnection;
+
+/** A connection whose server is elsewhere, at its address. */
+export type RemoteConnection = ConnectionBase & {
 	/** The server's URL, called by the daemon. */
 	readonly url: string;
 	/** A built-in daemon REST adapter, whose API does not speak MCP. */
 	readonly api?: RestApiName;
+	readonly local?: undefined;
+};
+
+/** A connection whose server is a command the daemon runs on this computer, with the owner's access. Never signed in to. */
+export type LocalConnection = ConnectionBase & {
+	readonly local: LocalCommand;
+	readonly url?: undefined;
+	readonly api?: undefined;
+	readonly auth: "none";
+};
+
+type ConnectionBase = {
+	readonly name: string;
+	/** The service, as the owner calls it: "your calendar", "Linear". */
+	readonly service: string;
 	readonly auth: AuthKind;
 	/** Uncurated remote tools ask every time; only owner-declared reads bypass approval. */
 	readonly ask?: "always";
@@ -137,6 +178,8 @@ export type ConnectionFields = {
 	readonly words?: { readonly [tool: string]: string };
 	readonly service: string | undefined;
 	readonly url: string | undefined;
+	/** A local server's command: given instead of a url, by the owner alone. */
+	readonly local?: LocalCommand;
 	readonly api?: string | undefined;
 	readonly auth?: string | undefined;
 	readonly ask?: string | undefined;
@@ -167,7 +210,16 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const apiName = fields.api;
 	const api = apiName === undefined ? undefined : restApiNamed(apiName);
 	const builtIn = api === undefined ? undefined : REST_APIS[api];
-	if (url === undefined) errors.push('add "url:", the server\'s address');
+	const local = fields.local;
+	if (local !== undefined) {
+		if (url !== undefined) errors.push("a server is reached at its url or run by its command, not both");
+		if (fields.objects !== undefined || fields.account !== undefined || apiName !== undefined)
+			errors.push("a server run by its command has no objects, account or built-in API");
+		if ((fields.auth ?? "none") !== "none") errors.push("a server run by its command is never signed in to");
+		if (local.command.trim() === "") errors.push("give the command that runs the server");
+		if (Object.keys(local.shown ?? {}).some((variable) => !local.env.includes(variable)))
+			errors.push("a shown value is of a variable the command is given");
+	} else if (url === undefined) errors.push('add "url:", the server\'s address');
 	else if (!remoteUrl(url)) errors.push(`"url: ${url}" is not an https address`);
 	if (apiName !== undefined && (builtIn === undefined || url !== builtIn.url))
 		errors.push(
@@ -273,14 +325,16 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (access.required !== undefined && builtIn === undefined)
 			errors.push("a required access is the scopes every account asks for, which only a built-in API has");
 	}
-	if (errors.length > 0 || url === undefined) return { errors };
+	if (errors.length > 0 || (url === undefined && local === undefined)) return { errors };
+	const reached =
+		local !== undefined
+			? { local: localCommandOf(local), auth: "none" as const }
+			: { url: url as string, ...(api === undefined ? {} : { api }), auth: auth as AuthKind };
 	return {
 		connection: {
 			name,
 			service,
-			url,
-			...(api === undefined ? {} : { api }),
-			auth: auth as AuthKind,
+			...reached,
 			...(ask === "always" ? { ask: "always" as const } : {}),
 			...(client === undefined ? {} : { client }),
 			...(scopes === undefined ? {} : { scopes }),
@@ -341,12 +395,27 @@ export type Account = {
  * what connects to it. Its reads are an overlay (`OwnerReads`), as on any connection; its credentials stay with its
  * accounts. `version` moves with each change to it.
  */
-export type Server = {
+export type Server = RemoteServer | LocalServer;
+
+/** A server the owner added by its address. */
+export type RemoteServer = {
 	service: string;
 	url: string;
 	auth: AuthKind;
 	client?: string;
 	scopes?: string[];
+	version: number;
+	at: number;
+};
+
+/**
+ * A server the owner added by its command: run by the daemon on this computer, never signed in to. Its environment's
+ * names, and the values the owner said are not secret: a secret's value is kept as credentials are (`keepServerEnv`).
+ */
+export type LocalServer = {
+	service: string;
+	auth: "none";
+	local: { command: string; args: string[]; env: string[]; shown?: { [name: string]: string } };
 	version: number;
 	at: number;
 };
@@ -402,7 +471,8 @@ type ConnectedValue = {
 export const Connected = defineDoc<ConnectedValue>({
 	kind: "banda.connections",
 	// 2: owner-managed anonymous connections keep their agent switches in `public`; a version 1 doc had none
-	version: 2,
+	// 3: a server may be a command run on this computer (`LocalServer`); a version 2 doc holds only addresses, as they are
+	version: 3,
 	scope: "session",
 	initial: () => ({
 		epoch: 0,
@@ -555,6 +625,17 @@ export function toolName(connection: string, tool: string): string {
 
 /** The connection a server's record is: every tool asks until the owner says it reads; its version is the record's. */
 export function serverConnection(name: string, server: Server): Connection & { version: string } {
+	if ("local" in server)
+		return {
+			name,
+			service: server.service,
+			local: localCommandOf(server.local),
+			auth: "none",
+			ask: "always",
+			reads: [],
+			floors: {},
+			version: `s${server.version}`,
+		};
 	return {
 		name,
 		service: server.service,
@@ -857,6 +938,16 @@ export function fits(credentials: Credentials | undefined, connection: Connectio
 	return requiredOf(connection).every((scope) => asked.includes(scope));
 }
 
+/**
+ * Whether a sign-in has run out at `at` with nothing to renew it: its access token's time, as the server said, is past
+ * and the server gave no refresh token. Only the owner signing in again brings it back; the daemon never does it alone.
+ */
+export function expiredAt(credentials: Credentials | undefined, at: number): boolean {
+	if (credentials === undefined || !("oauth" in credentials)) return false;
+	const { refresh, expires } = credentials.oauth.tokens;
+	return refresh === undefined && expires !== undefined && expires <= at;
+}
+
 /** The scopes a sign-in was given: as the server said when it granted them, else as they were asked for. */
 export const grantedScopes = (credentials: Credentials): readonly string[] =>
 	"oauth" in credentials ? (credentials.oauth.tokens.scopes ?? credentials.oauth.server.scopes ?? []) : [];
@@ -945,8 +1036,43 @@ export async function secrets(home: string): Promise<string[]> {
 				if (credentials.oauth.client.secret !== undefined) found.push(credentials.oauth.client.secret);
 			}
 		}
-	return found.filter((secret) => secret.length >= 8);
+	for (const name of await serversWithEnv(home)) found.push(...Object.values((await serverEnvOf(home, name)) ?? {}));
+	return found.filter((secret) => secret.length >= SECRET_MIN);
 }
+
+// A local server's environment, in `auth/servers/<connection>/env.json`: the values the owner gave its variables, kept
+// as credentials are, written whole before the commit that adds its record and removed with it.
+
+const serversDir = (home: string) => join(home, "auth", "servers");
+const envPath = (home: string, name: string) => join(serversDir(home), name, "env.json");
+
+/** Keep the values of local server `name`'s environment, owner-only, whole. */
+export const keepServerEnv = (home: string, name: string, env: { readonly [variable: string]: string }) =>
+	writePrivate(envPath(home, name), env);
+
+/** The values of local server `name`'s environment, as kept; undefined when none are. */
+export async function serverEnvOf(
+	home: string,
+	name: string,
+): Promise<{ readonly [variable: string]: string } | undefined> {
+	const env = await readPrivate<unknown>(envPath(home, name));
+	if (typeof env !== "object" || env === null || Array.isArray(env)) return undefined;
+	return Object.fromEntries(
+		Object.entries(env as { [variable: string]: unknown }).filter(
+			(entry): entry is [string, string] => typeof entry[1] === "string",
+		),
+	);
+}
+
+/** Forget local server `name`'s environment. */
+export const forgetServerEnv = (home: string, name: string) =>
+	rm(join(serversDir(home), name), { recursive: true, force: true });
+
+/** The connections an environment is kept for. */
+export const serversWithEnv = (home: string): Promise<string[]> =>
+	readdir(serversDir(home))
+		.catch(() => [] as string[])
+		.then((names) => names.filter((name) => !name.startsWith(".")));
 
 /** A sign-in in progress, by its state: written before the owner's browser leaves, taken (once) at the callback. */
 export const keepPending = (home: string, pending: Pending) =>

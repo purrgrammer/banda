@@ -1,11 +1,12 @@
 /** Owner review and acceptance for agent-authored proposals. Nothing in a pending proposal is effective. */
 import type { ConversationId, Harness, JsonObject, Tx } from "@earendil-works/pi-durable";
 import { Accepted, type Agent, agentPath, agentText, shaOf } from "../../core/agents.ts";
+import { freeId } from "../../core/free-id.ts";
 import { editProposal, PROPOSAL_RESULT, type Proposal, Proposals, proposalSummary } from "../../core/proposals.ts";
 import { context } from "../../core/store.ts";
 import type { defineCore } from "../../core/turn.ts";
 import { supersedeAgentPublication } from "../agent-publication.ts";
-import { boxFiles, save, type Workspace } from "../agents.ts";
+import { agentIdsTaken, boxFiles, save, type Workspace } from "../agents.ts";
 import { BadRequest } from "../http.ts";
 import type { AreaModule } from "./area.ts";
 
@@ -137,7 +138,10 @@ async function accept(proposal: Proposal, harness: Harness, workspace: Workspace
 			instructions: proposal.instructions,
 		};
 		text = agentText(candidate);
-		name = proposal.agentId;
+		// the id it proposed, unless another agent has it or one had it once: then the next free one, as any new agent's
+		const taken = await agentIdsTaken(harness, workspace, context, { box: false, except: proposal.id });
+		const same = (await harness.snapshot(Accepted, context))?.files[agentPath(proposal.agentId)]?.text === text;
+		name = same || !taken.has(proposal.agentId) ? proposal.agentId : freeId(proposal.agentId, taken);
 		base = null;
 	} else {
 		text = proposal.result;

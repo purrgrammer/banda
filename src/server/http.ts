@@ -16,44 +16,47 @@ import { defaultAvatarFace } from "../core/avatar-face.ts";
 import { avatarIcons, avatarManifest, ICON_FILES, type IconPath } from "../core/avatar-icon.ts";
 import { type Attachment, safeName, sizeOf, tooBig } from "../core/blobs.ts";
 
-import { INLINE_IMAGES, mainAgentOf, mimeOf, OWNER } from "../core/gateway.ts";
+import { agentMainThread, INLINE_IMAGES, mainAgentOf, mimeOf, type Origin, OWNER } from "../core/gateway.ts";
 import type { PermissionScope } from "../core/permissions.ts";
 import { FULL, GLIMPSE, type Preview, preview } from "../core/preview.ts";
+import type { Status } from "../core/status.ts";
 import type { Approving } from "../core/wait.ts";
 import type { Heard } from "../gateways/cli.ts";
-import type {
-	AgentPublicationHistory,
-	AgentView,
-	Answer,
-	BrowserView,
-	CapabilitiesView,
-	ChatContext,
-	ChatPrompt,
-	ChatRow,
-	CompanionView,
-	ControlView,
-	FilePreview,
-	Item,
-	ItemPage,
-	LiveEvent,
-	MemoryView,
-	OwnerInput,
-	Posted,
-	PostedFile,
-	PostMessage,
-	ShellEvent,
-	ViewEvent,
+import {
+	type AgentCreated,
+	type AgentPublicationHistory,
+	type AgentView,
+	type Answer,
+	API,
+	type BrowserView,
+	type CapabilitiesView,
+	type ChatContext,
+	type ChatPrompt,
+	type ChatRow,
+	type CompanionView,
+	type ControlView,
+	type FilePreview,
+	type Item,
+	type ItemPage,
+	type LiveEvent,
+	type MemoryView,
+	type OwnerInput,
+	type Posted,
+	type PostedFile,
+	type RoutedMessage,
+	type ShellEvent,
+	type ViewEvent,
 } from "./api.ts";
 import type { BringPick, BringView } from "./bring.ts";
 import type { ObjectAsk, ObjectShown } from "./objects.ts";
 import { SERVED_POLICY } from "./policy.ts";
 import { endpointOf } from "./remote.ts";
 import type { Area, AreaReply, AreaRequest } from "./routes/area.ts";
-import type { ShippedSkillsView, SkillView } from "./skills.ts";
+import type { SkillView } from "./skills.ts";
 import type { PageQuery } from "./transcript.ts";
 
 export type Routes = {
-	readonly status: () => Promise<unknown>;
+	readonly status: () => Promise<Status>;
 	readonly companion: () => Promise<CompanionView>;
 	/** Change the companion as the owner picked; throws `BadRequest` with why a pick is refused. */
 	readonly change: (body: Record<string, unknown>) => Promise<CompanionView>;
@@ -86,7 +89,7 @@ export type Routes = {
 	/** The system prompt and tools the chat's model is sent; undefined when there is no such chat. */
 	readonly prompt: (chat: number, at?: number) => Promise<ChatPrompt | undefined>;
 	readonly live: (chat: number, write: (event: LiveEvent) => void, signal: AbortSignal) => Promise<boolean>;
-	readonly post: (message: PostMessage) => Promise<Posted>;
+	readonly post: (message: RoutedMessage) => Promise<Posted>;
 	/** What the daemon takes: how much one file may weigh, in bytes. */
 	readonly limits: () => { readonly fileBytes: number };
 	/** Store an uploaded file as a blob, for a message to name; one no message names is swept within hours. */
@@ -101,8 +104,8 @@ export type Routes = {
 	) => Promise<{ readonly attachment: Attachment; readonly bytes: Buffer } | undefined>;
 	/** The `n`th image of a transcript item, or undefined when there is none. */
 	readonly image: (chat: number, item: number, n: number) => Promise<{ data: Buffer; mimeType: string } | undefined>;
-	/** The chat list, now and whenever they change, until `signal` aborts. */
-	readonly shell: (write: (event: ShellEvent) => void, signal: AbortSignal) => Promise<void>;
+	/** The chat list, now and whenever they change, until `signal` aborts, as a client speaking `api` reads it. */
+	readonly shell: (write: (event: ShellEvent) => void, signal: AbortSignal, api: number) => Promise<void>;
 	/** Stop the chat's run and its queued inputs; false when there is no such chat. */
 	readonly stop: (chat: number) => Promise<boolean>;
 	readonly retry: (task: number) => Promise<boolean>;
@@ -115,10 +118,6 @@ export type Routes = {
 	/** Accept every listed proposal by the hash the owner saw, all or none. */
 	readonly acceptSkills: (wanted: readonly { name: string; sha: string }[]) => Promise<SkillView[]>;
 	readonly saveSkill: (name: string, text: string, base: string | null) => Promise<SkillView[]>;
-	/** The skills banda ships, and whether the owner chose from them at first run. */
-	readonly shippedSkills: () => Promise<ShippedSkillsView>;
-	/** Add the shipped skills picked, accepted; none skips. Either way they are not offered again. */
-	readonly chooseShippedSkills: (names: readonly string[]) => Promise<ShippedSkillsView>;
 	/** What the other harnesses on this computer have to import, and whether the owner chose at first run. */
 	readonly bringable: () => Promise<BringView>;
 	/** Import the skills and agents picked; none skips. Either way the step is not offered again. */
@@ -133,15 +132,18 @@ export type Routes = {
 	readonly retryAgentPublication: (name: string, id: string, sha: string | null) => Promise<AgentView[]>;
 	/** Save the owner's reviewed definition, accepted at once; `base` is null for a new agent. */
 	readonly saveAgent: (name: string, text: string, base: string | null) => Promise<AgentView[]>;
+	/** Make a new agent from the owner's reviewed definition, accepted at once, under an id the daemon mints. */
+	readonly createAgent: (text: string) => Promise<AgentCreated>;
 	/** The control room, from the store. */
 	readonly control: () => Promise<ControlView>;
 	/** Pause everything, or resume. */
 	readonly pause: (paused: boolean) => Promise<ControlView>;
 	/**
-	 * The owner acts on routine `name`: allows the change shown (`sha`, null for a removal), declines it, pauses or resumes
-	 * it, removes it, or sets how often it speaks up (null: as the companion does). Throws `BadRequest` with why not.
+	 * The owner acts on routine `name`, from a client that speaks `api`: allows the change shown (`sha`, null for a
+	 * removal), declines it, pauses or resumes it, removes it, allows a new file in the box as its file moved, or sets how
+	 * often it speaks up (null: as the companion does). Throws `BadRequest` with why not.
 	 */
-	readonly routine: (name: string, action: RoutineAction) => Promise<ControlView>;
+	readonly routine: (name: string, action: RoutineAction, api: number) => Promise<ControlView>;
 	/** What the companion knows, and the core's changes waiting for the owner. */
 	readonly memory: () => Promise<MemoryView>;
 	/** The owner acts on memory; each throws `BadRequest` with why not, and answers with memory as it is after. */
@@ -152,7 +154,8 @@ export type Routes = {
 	readonly capabilities: () => Promise<CapabilitiesView>;
 	/** The owner acts on a connection or a tool; throws `BadRequest` with why not; the capabilities as they are after. */
 	readonly capability: (action: CapabilityAction) => Promise<CapabilitiesView>;
-	readonly addMcp?: (config: unknown) => Promise<{ name: string; capabilities: CapabilitiesView }>;
+	/** The owner adds an MCP server; `onDevice` when a paired device asks, which may not add one run by its command. */
+	readonly addMcp?: (config: unknown, onDevice: boolean) => Promise<{ name: string; capabilities: CapabilitiesView }>;
 	/**
 	 * Start signing in to a connection: the page the owner's browser opens, or the code they type on the server's page.
 	 * `scopes`, what the account asks for (else the file's default); `account`, a known account signed in again.
@@ -238,7 +241,7 @@ export type CapabilityAction =
 /** What the owner does to memory from the app. */
 export type FactAction =
 	| { readonly action: "add"; readonly body: Record<string, unknown> }
-	| { readonly action: "edit"; readonly id: string; readonly text: unknown }
+	| { readonly action: "edit"; readonly id: string; readonly text: unknown; readonly was?: unknown }
 	| { readonly action: "delete"; readonly id: string };
 
 /** What the owner does to a routine from the app. */
@@ -249,7 +252,9 @@ export type RoutineAction =
 			/** The owner's edit of what the agent wrote, made before allowing it (`RoutineChange`). */
 			readonly change?: { readonly when?: string; readonly description?: string; readonly ask?: string };
 	  }
-	| { readonly action: "decline" | "pause" | "resume" | "remove" };
+	| { readonly action: "decline" | "pause" | "resume" | "remove" }
+	/** Allow routine `to`, the box's new file, as this one's file moved; `sha` is the hash of `to`'s file shown. */
+	| { readonly action: "move"; readonly to: string; readonly sha: string };
 
 /** The built web UI (`npm run build:web`); the same path from `src/server` and `dist/server`. */
 /** A connection's version as the app sends it back: a definition's hash or a record's counter, with its overlay's. */
@@ -315,6 +320,7 @@ export function handler(
 
 	async function serve(req: IncomingMessage, res: ServerResponse) {
 		const url = new URL(req.url ?? "/", "http://local");
+		const api = apiOf(req.headers["x-banda-api"]);
 		const device = endpointOf(req.socket);
 		if (device === undefined) {
 			const local = [`127.0.0.1:${port()}`, `localhost:${port()}`];
@@ -334,6 +340,7 @@ export function handler(
 					path: url.pathname.slice("/api".length),
 					url,
 					json: () => json(req, PAIR_BODY),
+					api,
 					device,
 					signal: gone.signal,
 				});
@@ -417,7 +424,7 @@ export function handler(
 		const route = `${req.method} ${path}`;
 		const gone = new AbortController();
 		res.on("close", () => gone.abort(new Error("client went away")));
-		if (route === "GET /status") return reply(res, 200, await routes.status());
+		if (route === "GET /status") return reply(res, 200, { ...(await routes.status()), api: API });
 		if (route === "GET /companion") return reply(res, 200, await routes.companion());
 		if (route === "PUT /companion") return reply(res, 200, await routes.change(await json(req)));
 		if (route === "POST /say") {
@@ -531,7 +538,7 @@ export function handler(
 			return download(res, { name: url.searchParams.get("name") ?? "file", mimeType: found.mimeType }, found.bytes);
 		}
 		if (route === "POST /messages") {
-			const { id, thread, chat, text, files: posted, agent } = await json(req);
+			const { id, thread: named, chat, text, files: posted, agent } = await json(req);
 			if (typeof id !== "string" || !UUID.test(id)) return reply(res, 400, { error: "id must be a UUID" });
 			const files = postedFiles(posted);
 			if (files === undefined) return reply(res, 400, { error: "files are up to ten {sha, name} of uploaded blobs" });
@@ -539,14 +546,23 @@ export function handler(
 				return reply(res, 400, { error: "text or files are required" });
 			const attached = files.length === 0 ? {} : { files };
 			if (chat !== undefined) {
-				if (thread !== undefined || typeof chat !== "number" || !Number.isSafeInteger(chat) || chat < 1)
+				if (named !== undefined || typeof chat !== "number" || !Number.isSafeInteger(chat) || chat < 1)
 					return reply(res, 400, { error: "chat is a chat's id, without a thread" });
 				return reply(res, 200, await routes.post({ id, chat, text, ...attached }));
+			}
+			// from API 2 the agent alone names its main chat, by the thread the daemon gives it; below, the app named it
+			let thread = named;
+			if (named === undefined && api >= 2) {
+				if (typeof agent !== "string" || mainAgentOf(webThread(agentMainThread(agent))) !== agent)
+					return reply(res, 400, {
+						error: "agent is the id of the agent whose main chat this is, or chat names a chat",
+					});
+				thread = agentMainThread(agent);
 			}
 			// a new thread is the browser's UUID or a permanent agent's stable main thread
 			if (typeof thread !== "string")
 				return reply(res, 400, { error: "thread must be a UUID, or an agent's main one" });
-			const mainAgent = mainAgentOf({ gateway: "web", peer: OWNER, thread });
+			const mainAgent = mainAgentOf(webThread(thread));
 			if (!UUID.test(thread) && mainAgent === undefined)
 				return reply(res, 400, { error: "thread must be a UUID, or an agent's main one" });
 			if (agent !== undefined && typeof agent !== "string")
@@ -587,13 +603,6 @@ export function handler(
 				await routes.acceptSkills(accept.map(({ name, sha }: { name: string; sha: string }) => ({ name, sha }))),
 			);
 		}
-		if (route === "GET /skills/shipped") return reply(res, 200, await routes.shippedSkills());
-		if (route === "POST /skills/shipped") {
-			const { add } = await json(req);
-			if (!Array.isArray(add) || !add.every((name) => typeof name === "string"))
-				return reply(res, 400, { error: "add is the names of the shipped skills picked; none skips" });
-			return reply(res, 200, await routes.chooseShippedSkills(add));
-		}
 		if (route === "GET /bring") return reply(res, 200, await routes.bringable());
 		if (route === "POST /bring") {
 			const { skills, agents } = await json(req);
@@ -631,6 +640,11 @@ export function handler(
 			return reply(res, 405, { error: "method not allowed" });
 		}
 		if (route === "GET /agents") return reply(res, 200, await routes.agents());
+		if (route === "POST /agents") {
+			const { text } = await json(req);
+			if (typeof text !== "string") return reply(res, 400, { error: "text is the reviewed agent definition" });
+			return reply(res, 200, await routes.createAgent(text));
+		}
 		const agent = /^\/agents\/([a-z0-9-]+)(?:\/(accept|decline|publication|publications))?$/.exec(path);
 		if (agent !== null) {
 			const [, name = "", action] = agent;
@@ -684,11 +698,11 @@ export function handler(
 		}
 		if (route === "POST /control/pause") return reply(res, 200, await routes.pause(true));
 		if (route === "POST /control/resume") return reply(res, 200, await routes.pause(false));
-		const routine = /^\/routines\/((?:[a-z0-9-]+\/)?[a-z0-9-]+)\/(accept|decline|pause|resume|remove)$/.exec(path);
+		const routine = /^\/routines\/((?:[a-z0-9-]+\/)?[a-z0-9-]+)\/(accept|decline|pause|resume|remove|move)$/.exec(path);
 		if (routine !== null && req.method === "POST") {
 			const [, name = "", action] = routine;
+			const body = await json(req, JSON_BODY, action !== "accept");
 			if (action === "accept") {
-				const body = await json(req);
 				const { sha, when, description, ask } = body;
 				// what the owner may edit of what an agent wrote is its text, never its limits or its name
 				const unknown = Object.keys(body).find((key) => !["sha", "when", "description", "ask"].includes(key));
@@ -705,13 +719,21 @@ export function handler(
 					...(description === undefined ? {} : { description }),
 					...(ask === undefined ? {} : { ask }),
 				};
-				return reply(res, 200, await routes.routine(name, { action, sha, change }));
+				return reply(res, 200, await routes.routine(name, { action, sha, change }, api));
+			}
+			if (action === "move") {
+				const { to, sha } = body;
+				if (typeof to !== "string" || to === "" || to.length > 64)
+					return reply(res, 400, { error: "to is the id of the routine its file moved to" });
+				if (typeof sha !== "string" || !/^[0-9a-f]{64}$/.test(sha))
+					return reply(res, 400, { error: "sha is the hash of the moved file shown" });
+				return reply(res, 200, await routes.routine(name, { action, to, sha }, api));
 			}
 
 			return reply(
 				res,
 				200,
-				await routes.routine(name, { action: action as "decline" | "pause" | "resume" | "remove" }),
+				await routes.routine(name, { action: action as "decline" | "pause" | "resume" | "remove" }, api),
 			);
 		}
 		if (route === "GET /memory") return reply(res, 200, await routes.memory());
@@ -719,8 +741,10 @@ export function handler(
 		const fact = /^\/memory\/(m[0-9a-f]{10})$/.exec(path);
 		if (fact !== null) {
 			const [, id = ""] = fact;
-			if (req.method === "PUT")
-				return reply(res, 200, await routes.fact({ action: "edit", id, text: (await json(req)).text }));
+			if (req.method === "PUT") {
+				const { text, was } = await json(req);
+				return reply(res, 200, await routes.fact({ action: "edit", id, text, was }));
+			}
 			if (req.method === "DELETE") return reply(res, 200, await routes.fact({ action: "delete", id }));
 			return reply(res, 405, { error: "method not allowed" });
 		}
@@ -780,7 +804,7 @@ export function handler(
 		}
 		if (route === "GET /capabilities") return reply(res, 200, await routes.capabilities());
 		if (route === "POST /capabilities/mcp" && routes.addMcp !== undefined)
-			return reply(res, 200, await routes.addMcp(await json(req)));
+			return reply(res, 200, await routes.addMcp(await json(req), device !== undefined));
 		// the owner adds a server by its address: the daemon finds how it signs in, writes its file and allows it
 		if (route === "POST /capabilities/connections")
 			return reply(res, 200, await routes.capability({ action: "address", url: (await json(req)).url }));
@@ -902,7 +926,7 @@ export function handler(
 									if (!found) write({ type: "live", chat, event: { type: "gone" } });
 								})
 						: Promise.resolve();
-				await Promise.all([routes.shell(write, gone.signal), live]);
+				await Promise.all([routes.shell(write, gone.signal, api), live]);
 				return true;
 			});
 		}
@@ -1002,6 +1026,7 @@ export function handler(
 				path,
 				url,
 				json: () => json(req),
+				api,
 				...(device === undefined ? {} : { device }),
 				signal: gone.signal,
 			});
@@ -1152,7 +1177,14 @@ function reply(res: ServerResponse, code: number, body: unknown) {
 	res.writeHead(code, { "content-type": "application/json", "content-encoding": "gzip" }).end(gzipSync(text));
 }
 
-/** A request the daemon refuses as given: answered 400 with its message. */
+/** The owner's web thread `thread`, as the origin it names. */
+const webThread = (thread: string): Origin => ({ gateway: "web", peer: OWNER, thread });
+
+/** The API a request's client speaks (`x-banda-api`); one that says none, or no whole number, is a v0.1.0 app's: 0. */
+export function apiOf(header: string | string[] | undefined): number {
+	return typeof header === "string" && /^\d{1,9}$/.test(header) ? Number(header) : 0;
+}
+
 /** A request the daemon refuses, with why; `status` 400 unless said otherwise (413 for a body too large). */
 export class BadRequest extends Error {
 	readonly status: number;
@@ -1249,10 +1281,12 @@ function permissionOf(value: unknown): PermissionScope | undefined | null {
 }
 
 /** A request's body as a JSON object, refused (413) past `limit` as an upload is. */
-async function json(req: IncomingMessage, limit = JSON_BODY): Promise<Record<string, unknown>> {
+async function json(req: IncomingMessage, limit = JSON_BODY, orEmpty = false): Promise<Record<string, unknown>> {
 	const text = (await uploaded(req, "the body", limit, () => `the body may be ${sizeOf(limit)} at most`)).toString(
 		"utf8",
 	);
+	// an action that needs nothing said may be sent with no body at all
+	if (orEmpty && text.trim() === "") return {};
 	let body: unknown;
 	try {
 		body = JSON.parse(text);

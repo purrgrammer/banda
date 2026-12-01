@@ -14,7 +14,7 @@ export function AvatarCandidateMessage({ agent, definition }: { agent: string; d
 		<AvatarCandidateCard
 			definition={definition}
 			current={current.face}
-			name={(agent === "sancho" ? shell.companion?.name : current.name) ?? "Your agent"}
+			name={(agent === shell.companion?.id ? shell.companion.name : current.name) ?? "Your agent"}
 			onUse={(face) => saveEdit(agent, { face }, shell.agents, shell.companion, showAgents)}
 		/>
 	);
