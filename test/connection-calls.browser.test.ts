@@ -1,6 +1,7 @@
 /**
- * Settings > Usage shows the tool calls made on each connection's server: a row per connection and account with its
- * total, opened to the split by what asked for them and to its tools, and it fits a phone's width.
+ * Settings > Usage shows the tool calls made on each connection's server: a row per connection and account, named by
+ * the account's label (its key for one since removed), with its total, opened to the split by what asked for them and
+ * to its tools, and it fits a phone's width.
  */
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type WebServer, webServer } from "./helpers.ts";
@@ -29,7 +30,7 @@ for (const [width, stage] of [
 				`${rows}.map((li) => [...li.querySelectorAll('summary span')].filter((span) => span.children.length === 0 && !span.closest('[aria-hidden="true"]')).map((span) => span.textContent))`,
 			);
 			expect(shown).toEqual([
-				["X", "studio", "103 calls"],
+				["X", "Studio", "103 calls"],
 				["GitHub", "ana", "39 calls"],
 				["X", "2 calls"],
 			]);

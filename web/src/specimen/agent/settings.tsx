@@ -123,6 +123,8 @@ const usage = (
 			],
 		}}
 		connectionName={(name) => ({ x: "X", github: "GitHub" })[name]}
+		// GitHub's ana was signed out since: her calls stay, under her key
+		accountName={(connection, account) => (connection === "x" && account === "studio" ? "Studio" : undefined)}
 	/>
 );
 

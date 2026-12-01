@@ -804,6 +804,11 @@ function Main() {
 									shell.capabilities?.connections.find((each) => each.name === name)?.accepted?.connection?.service ??
 									shell.capabilities?.shipped?.find((each) => each.name === name)?.connection.service
 								}
+								accountName={(name, account) =>
+									shell.capabilities?.connections
+										.find((each) => each.name === name)
+										?.accounts?.find((each) => each.account === account)?.label
+								}
 								agent={(id) => {
 									const one = [...agents, ...archived].find((agent) => agent.id === id);
 									return { name: one?.name ?? id, ...(one === undefined ? {} : { face: one.face }) };

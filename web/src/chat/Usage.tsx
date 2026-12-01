@@ -182,9 +182,11 @@ const calls = (n: number) => `${count.format(n)} ${n === 1 ? "call" : "calls"}`;
 function ConnectionCalls({
 	rows,
 	connectionName,
+	accountName,
 }: {
 	rows: readonly ConnectionCallRow[];
 	connectionName?: ((name: string) => string | undefined) | undefined;
+	accountName?: ((connection: string, account: string) => string | undefined) | undefined;
 }) {
 	const groups = byAccount(rows);
 	return (
@@ -208,7 +210,9 @@ function ConnectionCalls({
 										<span className="flex min-w-0 flex-1 items-baseline gap-1.5">
 											<span className="truncate text-ui font-medium text-ink">{name}</span>
 											{group.account === "" ? null : (
-												<span className="truncate text-meta text-ink-2">{group.account}</span>
+												<span className="truncate text-meta text-ink-2">
+													{accountName?.(group.connection, group.account) ?? group.account}
+												</span>
 											)}
 										</span>
 										<span className="whitespace-nowrap text-ui tabular-nums text-ink">{calls(group.total)}</span>
@@ -250,12 +254,15 @@ export function UsagePanel({
 	agent,
 	modelName,
 	connectionName,
+	accountName,
 }: {
 	report: UsagePage;
 	agent: (id: string) => AgentLabel;
 	modelName?: (id: string) => string | undefined;
 	/** A connection's service, by its name. */
 	connectionName?: (name: string) => string | undefined;
+	/** An account's label, by its connection and key: none for an account since removed. */
+	accountName?: (connection: string, account: string) => string | undefined;
 }) {
 	const [group, setGroup] = useState<Group>("agent");
 	const { total, byAgent, byProvider, byModel, system } = report;
@@ -325,7 +332,7 @@ export function UsagePanel({
 					</p>
 				</>
 			)}
-			<ConnectionCalls rows={report.connections} connectionName={connectionName} />
+			<ConnectionCalls rows={report.connections} connectionName={connectionName} accountName={accountName} />
 		</section>
 	);
 }
