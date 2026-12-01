@@ -18,7 +18,6 @@ import { parseArgs } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { containerName, dockerAvailable, VOLUMES } from "../src/box/container.ts";
-import { Harnesses } from "../src/core/harness.ts";
 import { Control } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { resolveHome } from "../src/home.ts";
@@ -79,33 +78,17 @@ export async function forkHome(from: string, to: string, options: ForkOptions = 
 		done.push("auth/providers.json (linked)");
 	}
 
-	// nothing runs on its own in the fork until the owner resumes it: routines paused, and every coding-agent session the
-	// source had open ended as stopped, so the fork's daemon neither runs it again in the source's folders nor wakes its
-	// agent to say it stopped (a turn on the owner's provider)
+	// nothing runs on its own in the fork until the owner resumes it
 	const harness = await openStore(to, { models: createModels(), registry: createRegistry() });
-	let stopped = 0;
 	try {
 		await harness.commit(async (tx) => {
 			const control = await tx.doc(Control);
 			control.paused ??= Date.now();
-			for (const session of Object.values((await tx.doc(Harnesses)).sessions))
-				if (session.ended === undefined) {
-					session.state = "stopped";
-					session.ended = Date.now();
-					delete session.stop;
-					delete session.asks;
-					delete session.answers;
-					delete session.home;
-					delete session.marker;
-					delete session.groups;
-					session.steps = session.steps.filter((step) => step.kind !== "steered" || step.taken);
-					stopped += 1;
-				}
 		}, context);
 	} finally {
 		await harness.close(context);
 	}
-	done.push("routines paused", `coding-agent sessions stopped (${stopped})`);
+	done.push("routines paused");
 
 	const computer = join(from, "computer");
 	if (options.volumes !== false && (await exists(join(computer, "workspace")))) {
@@ -192,9 +175,7 @@ async function main() {
 	console.log(
 		`run it: BANDA_HOME=${to} node dist/cli/index.js serve --port 0${done.includes("computer workspace") ? " --box microvm" : ""}`,
 	);
-	console.log(
-		"routines are paused there and open coding-agent sessions stopped; resume routines in the app if you want them to run",
-	);
+	console.log("routines are paused there; resume them in the app if you want them to run");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

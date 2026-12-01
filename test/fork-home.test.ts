@@ -85,7 +85,6 @@ it("forks a home's store and setup, pauses its routines, and leaves the source a
 			"auth/egress.json",
 			"auth/providers.json (linked)",
 			"routines paused",
-			expect.stringMatching(/^coding-agent sessions stopped \(\d+\)$/),
 		]);
 		expect(await control(to)).toMatchObject({ chat: 7, paused: expect.any(Number) });
 		expect(readFileSync(join(to, "blobs", "ab", "abcd"), "utf8")).toBe("bytes");
@@ -115,15 +114,10 @@ describe("the processes a forked store remembers", () => {
 
 	/** A home's store with the harness sessions installed, as its daemon opens it; nothing runs until `resume`. */
 	async function open(home: string) {
-		// the chats its sessions woke, each a turn on the owner's provider
-		const woke: number[] = [];
 		const made = defineHarnesses({
 			home,
 			definitions,
-			followUp: async (_tx, chat) => {
-				woke.push(chat);
-				return 0;
-			},
+			followUp: async () => 0,
 			log: () => {},
 			openMs: 20_000,
 		});
@@ -136,7 +130,7 @@ describe("the processes a forked store remembers", () => {
 				async (tx) => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id),
 				context,
 			);
-		return { harness, made, sessions, chat, woke };
+		return { harness, made, sessions, chat };
 	}
 
 	const forkOf = async (from: string) => {
@@ -271,7 +265,7 @@ describe("the processes a forked store remembers", () => {
 		});
 	}
 
-	it("stops in the fork a session its source had open, so nothing runs in the source's folders, nor kills its processes", async () => {
+	it("starts a session anew in the fork without taking on the groups its source recorded", async () => {
 		const from = dir("banda-main-");
 		const folder = dir("banda-folder-");
 		const foreign = sleeper();
@@ -279,7 +273,7 @@ describe("the processes a forked store remembers", () => {
 		const main = await open(from);
 		try {
 			const chat = await main.chat();
-			// not yet sent to its harness: a fork's daemon would start it, in the source's folder, on this computer
+			// not yet sent to its harness: the fork's daemon starts it, and then records processes of its own
 			const task = await main.harness.commit(async (tx) => {
 				const id = await main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "ask npm test" });
 				Object.assign((await tx.doc(Harnesses)).sessions[id] ?? {}, { home: from, marker: "gone", groups });
@@ -289,23 +283,15 @@ describe("the processes a forked store remembers", () => {
 			const to = await forkOf(from);
 			const fork = await open(to);
 			try {
-				// ended by the fork itself, before its daemon runs anything: nothing to start, and no agent woken to hear it
-				const ended = (await fork.sessions())[task];
-				expect(ended?.state).toBe("stopped");
-				expect(ended?.ended).toEqual(expect.any(Number));
-				expect(ended?.asks ?? []).toEqual([]);
-				expect(ended?.marker).toBeUndefined();
-				await fork.made.reconcile(fork.harness, context);
 				fork.harness.resume();
-				await new Promise((done) => setTimeout(done, 300));
-				expect(fork.woke).toEqual([]);
-				expect((await fork.sessions())[task]?.state).toBe("stopped");
+				await until(async () => (await fork.sessions())[task]?.asks?.[0]);
+				const session = (await fork.sessions())[task];
+				expect(session?.home).toBe(to);
+				expect(session?.groups?.map((group) => group.id) ?? []).not.toContain(foreign.pid);
 				expect(running(foreign.pid)).toBe(true);
 			} finally {
 				await fork.harness.close(context);
 			}
-			// the source's own session is as it was
-			expect((await main.sessions())[task]?.stop).toBeUndefined();
 		} finally {
 			await main.harness.close(context);
 		}
