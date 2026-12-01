@@ -297,7 +297,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			read: (connection, account, tool, args, authority, ctx) =>
 				reader === undefined
 					? Promise.resolve({ failed: "banda is still starting" })
-					: reader.readFor(connection, account, tool, args, authority, ctx),
+					: reader.readFor(connection, account, tool, args, authority, "watch", ctx),
 			writeSkill: async (chat, requestId, entry, ctx) => {
 				const conversation = await harness?.conversation(chat as ConversationId, ctx);
 				if (conversation === undefined) throw new Error(`chat ${chat} is gone`);

@@ -22,6 +22,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { TaskId } from "@earendil-works/pi-durable";
+import { ConnectionCalls } from "../../src/core/connection-calls.ts";
 import { Connected } from "../../src/core/connections.ts";
 import { OWNER } from "../../src/core/gateway.ts";
 import { Permissions } from "../../src/core/permissions.ts";
@@ -277,6 +278,11 @@ console.log(
 		due,
 		open: (await openWaits(s.harness)).length,
 		commits: faults.hits("commit:after"),
+		// every call counted for the calendar, whatever asked for it
+		counted: Object.values((await s.harness.snapshot(ConnectionCalls, context))?.connections.cal ?? {})
+			.flatMap((tools) => Object.values(tools))
+			.flatMap((counts) => Object.values(counts))
+			.reduce((sum, n) => sum + n, 0),
 		points: Object.fromEntries(
 			(
 				[
@@ -284,6 +290,7 @@ console.log(
 					"connection:carried",
 					"connection:stays-write",
 					"connection:call",
+					"connection:counted",
 					"connection:answered",
 					"answer",
 					"model",
