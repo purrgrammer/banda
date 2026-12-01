@@ -10,6 +10,7 @@ import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-d
 import { expect, it } from "vitest";
 import { Accepted, agentPath, LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { EffectRun } from "../src/core/ask.ts";
+import { ConnectionCalls } from "../src/core/connection-calls.ts";
 import { Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
 import { HOME_FORMAT } from "../src/core/format.ts";
@@ -838,4 +839,24 @@ it("reads auth/providers.json as stored: credentials by account, and the labels 
 	// a file that does not fit its schema is refused, never read as no credentials
 	await writeFile(join(home, "auth", "providers.json"), JSON.stringify({ credentials: { anthropic: { key: "x" } } }));
 	await expect(credentials.read("anthropic")).rejects.toThrow(/schema/);
+});
+
+it("reopens connection calls as stored, by connection, account, tool and source, without a migration", async () => {
+	const home = await tempHome();
+	const connections = {
+		x: { ana: { search: { watch: 12, chat: 3 }, post: { approved: 1 } } },
+		// a connection that signs in to none, under the account ""
+		cal: { "": { list_events: { card: 2 } } },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(ConnectionCalls)).connections, structuredClone(connections));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(ConnectionCalls, context))?.connections).toEqual(connections);
+	} finally {
+		await after.close(context);
+	}
 });
