@@ -105,12 +105,14 @@ it.each(["approve", "archive"])(
 		}
 		const stored = await openStore(home, { models, registry: createRegistry() });
 		let execution: number;
+		let parent: number;
 		try {
 			const runs = Object.entries((await stored.snapshot(RoutineRuns, context))?.runs ?? {});
 			expect(runs).toHaveLength(1);
 			const [run] = runs;
 			assert.ok(run);
 			execution = Number(run[0]);
+			parent = run[1].chat;
 			expect((await stored.snapshot(AgentChats, context))?.chats[execution]).toBeUndefined();
 		} finally {
 			await stored.close(context);
@@ -185,6 +187,12 @@ it.each(["approve", "archive"])(
 				edits: {},
 			});
 			await until(() => sent.length === 1);
+			expect(sent).toEqual([request]);
+			// the run's report of what the request answered lands in its parent's chat, as the owner reads it
+			const Rows = Type.Array(Type.Object({ chat: Type.Number(), excerpt: Type.Optional(Type.String()) }));
+			await until(async () =>
+				(await call(second, "/chats", Rows)).find((row) => row.chat === parent)?.excerpt?.includes(REPORT),
+			);
 			expect(sent).toEqual([request]);
 			expect((await call(second, "/status", Waits)).waits).toEqual([]);
 		} finally {
