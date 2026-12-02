@@ -35,6 +35,7 @@ import type { FileUIPart } from "@/components/ai-elements/types";
 import { cn } from "@/lib/cn";
 import { slashQuery } from "../../../src/core/skill-tokens.ts";
 import { localPreview, type Preview } from "../lib/api.ts";
+import { applyMention, insertSkill, sendable, skillChoices } from "../lib/composer.ts";
 import { readDraft, readDraftFiles, saveDraft, saveDraftFiles } from "../lib/drafts.ts";
 import { mentionQuery } from "../lib/mentions.ts";
 import { Face } from "./Face.tsx";
@@ -162,7 +163,7 @@ export function Composer({
  */
 function Send({ shown }: { shown: number }) {
 	const { textInput, attachments } = usePromptInputController();
-	const empty = textInput.value.trim() === "" && attachments.files.length === 0 && shown === 0;
+	const empty = !sendable(textInput.value, attachments.files.length + shown);
 	return (
 		<PromptInputSubmit className="rounded-full bg-ink text-paper hover:bg-ink/85" aria-label="Send" disabled={empty}>
 			<ArrowUpIcon className="size-4" />
@@ -278,15 +279,12 @@ function MentionPicker({ members }: { members: readonly Who[] }) {
 			? []
 			: members.filter((member) => member.name.toLowerCase().startsWith(query.query.toLowerCase())).slice(0, 6);
 	const pick = (member: Who) => {
-		const now = caretNow();
-		const found = mentionQuery(textInput.value, now);
-		if (found === undefined) return;
-		const before = textInput.value.slice(0, found.start);
-		const after = textInput.value.slice(now);
-		textInput.setInput(`${before}@${member.name} ${after.replace(/^\s/, "")}`);
+		const picked = applyMention(textInput.value, caretNow(), member.name);
+		if (picked === undefined) return;
+		textInput.setInput(picked.text);
 		setActive(0);
 		// the caret goes after the name as soon as the new text is in the field, before the next key is read
-		placing.current = before.length + member.name.length + 2;
+		placing.current = picked.caret;
 	};
 	useEffect(() => {
 		if (shown.length === 0) return;
@@ -376,26 +374,18 @@ function SkillPicker({
 	const shown =
 		query === undefined || closed === textInput.value || document.activeElement !== field()
 			? []
-			: skills
-					// every match: the ones the name starts with first, then by name; the list scrolls
-					.filter((skill) => skill.name.includes(query.query))
-					.sort(
-						(a, b) =>
-							Number(b.name.startsWith(query.query)) - Number(a.name.startsWith(query.query)) ||
-							a.name.localeCompare(b.name),
-					);
+			: // every match: the ones the name starts with first, then by name; the list scrolls
+				skillChoices(skills, query.query);
 	const list = useRef<HTMLDivElement>(null);
 	const current = Math.min(active, shown.length - 1);
 	useEffect(() => {
 		list.current?.querySelector(`[data-option="${current}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [current]);
 	const pick = (name: string) => {
-		const found = slashQuery(textInput.value, caretNow());
-		if (found === undefined) return;
-		const before = textInput.value.slice(0, found.start);
-		const after = textInput.value.slice(found.end).replace(/^\s/, "");
-		textInput.setInput(`${before}/${name} ${after}`);
-		placing.current = before.length + name.length + 2;
+		const picked = insertSkill(textInput.value, caretNow(), name);
+		if (picked === undefined) return;
+		textInput.setInput(picked.text);
+		placing.current = picked.caret;
 		setActive(0);
 	};
 	useEffect(() => {
