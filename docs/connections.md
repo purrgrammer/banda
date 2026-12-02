@@ -129,9 +129,9 @@ desktop and phone width.
   ends done just before Claude Code reacts to what its background command or subagent found, and that reaction is
   lost. Alternatives: owe a run for each item a list drops while idle (hangs, until Stop, if Claude Code never runs
   one); hold for a stated time after the list empties; or keep the harness past the end and wake its agent again
-- [ ] Harnesses: decide what a harness that reports no background work gets (every v1 harness, pi, and codex-acp
-  2.5.0 over v2): it ends closed with its turn and banda stops what is left; holding it open until Stop, or for a
-  stated time, are the alternatives
+- [x] Harnesses: what a harness that reports no background work gets (every v1 harness, pi, and codex-acp 2.5.0
+  over v2). Decided: closed at turn end (2026-12-02); banda stops what is left, and the card and the agent's wake say
+  that whether everything finished is not known
 - [ ] Harnesses: a v1 session that ended while a subagent it started was live (seen before ACP v2) is not explained; v2
   does not show it gone
 - [ ] Harnesses: a harness that took a prompt in and reports no run nor idle for it (claude-agent-acp's
