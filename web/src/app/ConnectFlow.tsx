@@ -10,7 +10,16 @@ import { toast } from "sonner";
 import type { AccountView } from "../../../src/server/api.ts";
 import { ConnectCard, ConnectDialog } from "../chat/Connect.tsx";
 import { actOnCapability, labelAccount, runsOnDevice, signIn, switchAccount } from "../lib/api.ts";
-import { asksName, connectState, connectStep, freshAccounts, type Phase, scopeChoicesOf } from "../lib/connect.ts";
+import {
+	asksName,
+	connectState,
+	connectStep,
+	startingScopes as firstScopes,
+	freshAccounts,
+	type Phase,
+	scopeChoicesOf,
+	signInBody,
+} from "../lib/connect.ts";
 import { chatAgents } from "../lib/navigation.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
 
@@ -97,14 +106,7 @@ export function ConnectFlow({
 	);
 	const offered = scopeChoicesOf(shipped?.access, shipped?.connection.required);
 	// the access it asks for starts as what it has now, as far as the definition still offers it
-	const startingScopes =
-		signingAgain?.scopes === undefined || offered === undefined
-			? currentScopes
-			: signingAgain.scopes.filter(
-					(scope) =>
-						(offered.required?.scopes ?? []).includes(scope) ||
-						offered.choices.some((choice) => choice.scopes.includes(scope)),
-				);
+	const startingScopes = firstScopes(signingAgain, offered, currentScopes);
 	const choices = offered !== undefined;
 	const band = useMemo(() => chatAgents(shell.agents, shell.companion), [shell.agents, shell.companion]);
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -133,10 +135,7 @@ export function ConnectFlow({
 				if (shipped === undefined) throw new Error(`${service} is not one banda can connect yet.`);
 				showCapabilities(await actOnCapability({ action: "add", name: connection }));
 			}
-			const started = await signIn(connection, agent?.id, {
-				...(choices ? { scopes: pickedScopes } : {}),
-				...(signingAgain === undefined ? {} : { account: signingAgain.account }),
-			});
+			const started = await signIn(connection, agent?.id, signInBody(choices, pickedScopes, signingAgain));
 			const page = "url" in started ? started.url : "page" in started ? started.page : undefined;
 			if (page === undefined) tab?.close();
 			else tab?.location.replace(page);

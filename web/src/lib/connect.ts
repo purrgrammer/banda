@@ -136,3 +136,35 @@ export function connectStep(input: {
 		return { kind: "starting" };
 	return state;
 }
+
+/**
+ * The access a sign-in asks for at first: for an account signed in to again, what it has now as far as the definition
+ * still offers it (required, or in one of its choices); else the connection's current scopes.
+ */
+export function startingScopes(
+	signingAgain: Pick<AccountView, "scopes"> | undefined,
+	offered: ScopeChoices | undefined,
+	current: readonly string[],
+): readonly string[] {
+	if (signingAgain?.scopes === undefined || offered === undefined) return current;
+	return signingAgain.scopes.filter(
+		(scope) =>
+			(offered.required?.scopes ?? []).includes(scope) ||
+			offered.choices.some((choice) => choice.scopes.includes(scope)),
+	);
+}
+
+/**
+ * What starting a sign-in sends besides the agent: the access picked, where the connection offers a choice, and the
+ * account it signs in to again, so that signing in as anyone else changes nothing for that account.
+ */
+export function signInBody(
+	choices: boolean,
+	picked: readonly string[],
+	signingAgain: Pick<AccountView, "account"> | undefined,
+): { readonly scopes?: readonly string[]; readonly account?: string } {
+	return {
+		...(choices ? { scopes: picked } : {}),
+		...(signingAgain === undefined ? {} : { account: signingAgain.account }),
+	};
+}
