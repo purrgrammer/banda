@@ -234,9 +234,20 @@ for (const width of [1440, 390])
 					// no face on the reply, then or after a reload
 					// the reply's own run in the feed's list: the part of the feed that holds it and not the owner's words before it
 					const replyFaces = `(()=>{const of=(t)=>[...document.querySelectorAll('[data-message-bubble]')].find(b=>b.innerText.includes(t));const asked=of('${marker}');let n=of('Reply from sancho: ${marker}');while(!n.parentElement.contains(asked))n=n.parentElement;return n.querySelectorAll('[role="img"]').length})()`;
+					// both bubbles it reads, in the feed: the text can show (a preview, the line) before the reply's bubble does
+					const bubbles = `[['the owner\\'s message', '${marker}'], ['Sancho\\'s reply', 'Reply from sancho: ${marker}']].filter(([, t]) => ![...document.querySelectorAll('[data-message-bubble]')].some(b => b.innerText.includes(t))).map(([what]) => what)`;
+					const inFeed = async () => {
+						try {
+							await page.until(`(${bubbles}).length === 0`);
+						} catch {
+							throw new Error(`not in the feed as a message: ${(await page.run<string[]>(bubbles)).join("; ")}`);
+						}
+					};
+					await inFeed();
 					expect(await page.run(replyFaces)).toBe(0);
 					await page.reload();
 					await page.until(`document.body.innerText.includes('Reply from sancho: ${marker}')`);
+					await inFeed();
 					expect(await page.run(replyFaces)).toBe(0);
 					expect(await page.run(`document.documentElement.scrollWidth <= innerWidth`)).toBe(true);
 					expect(page.errors()).toEqual([]);
