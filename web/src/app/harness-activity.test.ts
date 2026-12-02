@@ -71,6 +71,9 @@ it("tracks recorded working, permission, completed and interrupted states in the
 	for (const state of ["done", "stopped", "interrupted", "failed"] as const)
 		expect(harnessActivity([{ ...one, state, ended: 2 }], [3])).toEqual({ sessions: [], waiting: false });
 	expect(harnessActivity([one], [4]).sessions).toEqual([]);
+	// finished on evidence and held for its own follow-up: still live, still in the menu with its Stop
+	const settling = { ...one, state: "settling" as const };
+	expect(harnessActivity([settling], [3])).toEqual({ sessions: [settling], waiting: false });
 	// nothing is worded here any more: no label for a header line to show
 	expect(Object.keys(harnessActivity([one, asking], [3]))).toEqual(["sessions", "waiting"]);
 });

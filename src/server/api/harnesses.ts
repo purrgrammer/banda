@@ -33,6 +33,8 @@ export type HarnessSessionView = {
 	readonly continuation?: "native" | "summary";
 	/** Its agent stopped it, not the owner. */
 	readonly stoppedBy?: "agent";
+	/** How many runs it started on its own after its background work ended: its follow-ups in this session. */
+	readonly followUps?: number;
 	readonly state: HarnessState;
 	readonly at: number;
 	readonly ended?: number;
@@ -41,6 +43,8 @@ export type HarnessSessionView = {
 	readonly dropped: number;
 	/** The harness's asks open now, oldest first. */
 	readonly asks?: readonly HarnessAsk[];
+	/** Live with its turn over, how many pieces of work its agent reports running on in the background (ACP v2). */
+	readonly background?: number;
 };
 
 export type HarnessesView = {

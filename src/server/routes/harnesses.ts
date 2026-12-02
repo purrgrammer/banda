@@ -367,6 +367,7 @@ export const harnessesArea: AreaModule = {
 						...(session.continues === undefined ? {} : { continues: session.continues }),
 						...(session.continuation === undefined ? {} : { continuation: session.continuation }),
 						...(session.stoppedBy === undefined ? {} : { stoppedBy: session.stoppedBy }),
+						...(session.followUps === undefined ? {} : { followUps: session.followUps }),
 						state: session.state,
 						at: session.at,
 						...(session.ended === undefined ? {} : { ended: session.ended }),
@@ -374,6 +375,12 @@ export const harnessesArea: AreaModule = {
 						steps: relative(session.steps, session.folder),
 						dropped: session.dropped,
 						...(session.asks === undefined || session.asks.length === 0 ? {} : { asks: session.asks }),
+						// its turn is over and the agent reports work running on: the card says it works in the background
+						...(session.ended === undefined &&
+						session.background?.foreground === "idle" &&
+						session.background.running > 0
+							? { background: session.background.running }
+							: {}),
 					}))
 					.sort((a, b) => b.at - a.at),
 			};

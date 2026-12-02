@@ -109,6 +109,49 @@ describe("applyUpdate", () => {
 			{ kind: "said", text: "done" },
 		]);
 	});
+
+	it("keeps each message its own step: a follow-up's words are never glued to the turn's last (ACP v2)", () => {
+		// as claude-agent-acp sends a turn's last words, then Claude Code's follow-up on its background task
+		const steps: HarnessStep[] = [{ kind: "asked", text: "run it in the background" }];
+		const chunk = (messageId: string, text: string) =>
+			applyUpdate(steps, { sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } });
+		chunk("m1", "start");
+		chunk("m1", "ed");
+		chunk("m2", "saw it");
+		expect(steps.slice(1)).toEqual([
+			{ kind: "said", text: "started", message: "m1" },
+			{ kind: "said", text: "saw it", message: "m2" },
+		]);
+		const session: HarnessSession = {
+			chat: 1,
+			agent: "sancho",
+			harness: "claude-code",
+			folder: "~/p",
+			prompt: "run it",
+			state: "done",
+			at: 0,
+			ended: 1,
+			steps,
+			dropped: 0,
+			notes: [],
+			followUps: 1,
+		};
+		// its agent reads the last message whole, the earlier one as a line of its own
+		const result = resultOf(1, session) as { said: string; earlier: string[] };
+		expect(result.said).toBe("saw it");
+		expect(result.earlier).toEqual(["started"]);
+		// thoughts the same way
+		applyUpdate(steps, { sessionUpdate: "agent_thought_chunk", messageId: "t1", content: { type: "text", text: "a" } });
+		applyUpdate(steps, { sessionUpdate: "agent_thought_chunk", messageId: "t2", content: { type: "text", text: "b" } });
+		expect(steps.slice(-2).map((step) => "text" in step && step.text)).toEqual(["a", "b"]);
+	});
+
+	it("runs chunks with no message id on as one step, as ACP v1 sends them", () => {
+		const steps: HarnessStep[] = [];
+		applyUpdate(steps, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "do" } });
+		applyUpdate(steps, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ne" } });
+		expect(steps).toEqual([{ kind: "said", text: "done" }]);
+	});
 });
 
 describe("keepUpdate", () => {
@@ -313,7 +356,7 @@ describe("a harness session", () => {
 		}, context);
 		await until(() => s.woke.length > 0);
 		const ended = (await s.session())[task];
-		expect(ended?.state).toBe("done");
+		expect(ended?.state).toBe("closed");
 		expect(ended?.call).toBe("c1");
 		expect(ended?.steps.map((step) => step.kind)).toEqual(["asked", "edit", "run", "steered", "decided", "said"]);
 		// the decided step keeps the ask's kind: the folded row says "You allowed: run a command", never the command
@@ -329,7 +372,7 @@ describe("a harness session", () => {
 			files: [{ path: "src/a.ts", added: 2, removed: 1 }],
 		});
 		expect(s.woke[0]?.text).toContain(`call harness__fake with session ${task}`);
-		expect(s.woke).toEqual([expect.objectContaining({ chat: s.chat, key: `harness:${task}`, state: "done" })]);
+		expect(s.woke).toEqual([expect.objectContaining({ chat: s.chat, key: `harness:${task}`, state: "closed" })]);
 		await s.harness.close(context);
 	});
 
@@ -384,7 +427,7 @@ describe("a harness session", () => {
 			.split("\n")
 			.map((line) => JSON.parse(line) as { [key: string]: unknown });
 		expect(entries).toContainEqual(expect.objectContaining({ closed: sessionId }));
-		expect((await s.session())[task]?.state).toBe("done");
+		expect((await s.session())[task]?.state).toBe("closed");
 		await s.harness.close(context);
 	});
 
@@ -435,7 +478,7 @@ describe("a harness session", () => {
 			await answerAsk(tx, task, asks[0]?.id ?? "", true);
 		}, context);
 		await until(() => s.woke.length > 0);
-		expect((await s.session())[task]?.state).toBe("done");
+		expect((await s.session())[task]?.state).toBe("closed");
 		await s.harness.close(context);
 	});
 
@@ -475,6 +518,33 @@ describe("a harness session", () => {
 		expect((await s.session())[task]?.state).toBe("interrupted");
 		await s.harness.close(context);
 	});
+
+	for (const [stop, ended] of [
+		[false, "done"],
+		[true, "stopped"],
+	] as const)
+		it(`a restart that finds a session settling ends it ${ended}, never interrupted: it had finished on evidence`, async () => {
+			const s = await setup();
+			const task = await s.harness.commit(async (tx) => {
+				const id = await s.made.begin(tx, {
+					chat: s.chat,
+					agent: "sancho",
+					harness: "fake",
+					folder: s.folder,
+					ask: "say hi",
+				});
+				const session = (await tx.doc(Harnesses)).sessions[id]!;
+				session.prompted = true;
+				session.state = "settling";
+				if (stop) session.stop = true;
+				return id;
+			}, context);
+			await until(() => s.woke.length > 0);
+			expect((await s.session())[task]?.state).toBe(ended);
+			// the ask was not sent again: no harness ran
+			expect(s.woke).toHaveLength(1);
+			await s.harness.close(context);
+		});
 });
 
 describe("a harness's account", () => {
@@ -722,7 +792,7 @@ describe("following up on a session", () => {
 		const second = await s.begin("say second", first);
 		await until(() => s.woke.length === 2);
 		const after = (await s.sessions())[second];
-		expect(after).toMatchObject({ continues: first, resume: opened, state: "done", continuation: "native" });
+		expect(after).toMatchObject({ continues: first, resume: opened, state: "closed", continuation: "native" });
 		// what it replayed ("words from before", a read of old.txt) is not this session's
 		expect(after?.steps.map((step) => step.kind)).toEqual(["asked", "said"]);
 		const log = await s.logged();
@@ -745,7 +815,7 @@ describe("following up on a session", () => {
 		const second = await s.begin("say second", first);
 		await until(() => s.woke.length === 2);
 		const after = (await s.sessions())[second];
-		expect(after).toMatchObject({ continues: first, resume: opened, state: "done", continuation: "native" });
+		expect(after).toMatchObject({ continues: first, resume: opened, state: "closed", continuation: "native" });
 		// nothing replayed: the second session's steps are its own
 		expect(after?.steps.map((step) => step.kind)).toEqual(["asked", "said"]);
 		const log = await s.logged();
@@ -798,7 +868,7 @@ describe("following up on a session", () => {
 		vi.stubEnv("FAKE_ACP_REFUSE_REOPEN", "1");
 		const second = await s.begin("say second", first);
 		await until(() => s.woke.length === 2);
-		expect((await s.sessions())[second]).toMatchObject({ state: "done", continuation: "summary" });
+		expect((await s.sessions())[second]).toMatchObject({ state: "closed", continuation: "summary" });
 		const prompts = (await s.logged()).flatMap((entry) => (entry.prompt === undefined ? [] : [entry.prompt]));
 		expect(prompts[1]).toContain("<earlier-work>");
 		expect(prompts[1]?.endsWith("say second")).toBe(true);
