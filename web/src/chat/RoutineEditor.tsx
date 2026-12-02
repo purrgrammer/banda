@@ -1,5 +1,5 @@
 /**
- * A routine's editor, the owner's own (DESIGN.md "The app", the panel's Activity tab): what it is for, when it runs
+ * A routine's editor, the owner's own (DESIGN.md "The app", the panel's Work tab): what it is for, when it runs
  * (a preset, "Every weekday at 8:00", "Every day at…", "Every Monday at…", every few hours, once, or a cron line),
  * what the agent does each run; then Save, and for one that exists Run now, Pause and Delete, which asks first. "+"
  * opens the same form, empty. It replaces the panel's tabs under a bar that leads back.

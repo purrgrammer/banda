@@ -1,6 +1,6 @@
 /**
  * The panel: the chat's right-hand column on the desktop, a sheet from the header on the phone. An agent's is the
- * agent's whole home: who it is over five tabs (library, activity, access, memory, about); a file or artifact the owner
+ * agent's whole home: who it is over four tabs (work, access, memory, about); a file or artifact the owner
  * opens replaces it until Back. The browser is not here: the chat already shows it. A group's panel lists its members.
  */
 import {
@@ -104,23 +104,30 @@ export function PanelSection({
 	);
 }
 
-export type PanelTab = "library" | "activity" | "access" | "memory" | "about";
+export type PanelTab = "work" | "access" | "memory" | "about";
+
+/** What the Work tab shows: each section only when it holds something; one quiet line when neither does. */
+export type WorkSections = { readonly library: boolean; readonly activity: boolean };
+
+/** The Work tab's sections, from what the agent made (its Library) and what wakes it on its own (routines, watches). */
+export function workSections({
+	library,
+	routines,
+	watches,
+}: {
+	library: number;
+	routines: number;
+	watches: number;
+}): WorkSections {
+	return { library: library > 0, activity: routines + watches > 0 };
+}
 
 /**
- * The tab a panel opens on: its Library when it published something; else Activity when it has routines or watches;
- * else Access when it can reach nothing yet; else About, where the agent becomes the owner's own.
+ * The tab a panel opens on: Work when either of its sections holds something; else Access when it can reach nothing
+ * yet; else About, where the agent becomes the owner's own.
  */
-export function firstTab({
-	routines,
-	connected,
-	library = 0,
-}: {
-	routines: number;
-	connected: boolean;
-	library?: number;
-}): PanelTab {
-	if (library > 0) return "library";
-	if (routines > 0) return "activity";
+export function firstTab({ work, connected }: { work: WorkSections; connected: boolean }): PanelTab {
+	if (work.library || work.activity) return "work";
 	return connected ? "about" : "access";
 }
 
@@ -128,7 +135,7 @@ export function firstTab({
 const TAB_SCROLLS = "min-h-0 flex-1 overflow-y-auto";
 
 /**
- * An agent's panel: its face and its name over five tabs, opening on the one `firstTab` picks. Everything about the
+ * An agent's panel: its face and its name over four tabs, opening on the one `firstTab` picks. Everything about the
  * agent lives here, so it has no settings page of its own.
  */
 export function AgentPanel({
@@ -136,8 +143,7 @@ export function AgentPanel({
 	state = "idle",
 	paused = false,
 	tab,
-	library,
-	routines,
+	work,
 	access,
 	memory,
 	about,
@@ -150,9 +156,8 @@ export function AgentPanel({
 	paused?: boolean;
 	/** The tab open; `firstTab` picks it. */
 	tab: PanelTab;
-	library: ReactNode;
-	/** The Activity tab: what wakes the agent on its own, its routines and its watches. */
-	routines: ReactNode;
+	/** The Work tab: what the agent made, then what it does on its own (`Work`). */
+	work: ReactNode;
 	access: ReactNode;
 	memory: ReactNode;
 	about: ReactNode;
@@ -167,17 +172,13 @@ export function AgentPanel({
 				<Identity who={who} state={state} paused={paused} onChange={onIdentity} />
 			</div>
 			<TabsList aria-label={`About ${who.name}`}>
-				<TabsTrigger value="library">Library</TabsTrigger>
-				<TabsTrigger value="activity">Activity</TabsTrigger>
+				<TabsTrigger value="work">Work</TabsTrigger>
 				<TabsTrigger value="access">Access</TabsTrigger>
 				<TabsTrigger value="memory">Memory</TabsTrigger>
 				<TabsTrigger value="about">About</TabsTrigger>
 			</TabsList>
-			<TabsContent value="library" className={TAB_SCROLLS}>
-				{library}
-			</TabsContent>
-			<TabsContent value="activity" className={TAB_SCROLLS}>
-				{routines}
+			<TabsContent value="work" className={TAB_SCROLLS}>
+				{work}
 			</TabsContent>
 			<TabsContent value="access" className={cn(TAB_SCROLLS, "flex flex-col gap-8 px-4 py-5 *:shrink-0")}>
 				{access}
@@ -298,33 +299,77 @@ const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop 
 const LIBRARY_FIRST = 5;
 
 /**
- * The agent's Library: what it published, one row per artifact at its current version (`libraryOf`), the newest
- * first; a tap opens the artifact's page. Five show, and "Show all" lists the rest in place.
+ * The Work tab: what the agent made (its Library), then what it does on its own (Activity: its routines and watches).
+ * `sections` says which show (`workSections`); with neither, one quiet line says what will, and keeps the two ways
+ * to start: a routine (Add a routine) and a watch (`follow`, the Watching section's link).
+ */
+export function Work({
+	agent,
+	sections,
+	library,
+	activity,
+	follow,
+	onAddRoutine,
+}: {
+	agent: string;
+	sections: WorkSections;
+	library: ReactNode;
+	activity: ReactNode;
+	/** With nothing in Work, how the owner follows a link: the Watching section, empty. */
+	follow?: ReactNode;
+	onAddRoutine?: (() => void) | undefined;
+}) {
+	if (!sections.library && !sections.activity)
+		return (
+			<>
+				<PanelSection>
+					<div className="flex flex-col items-start gap-2 rounded-field bg-paper-2 p-3">
+						<p className="text-ui text-ink-2">
+							Nothing here yet. What {agent} makes for you, a document, a table, a page, lands here, with the routines
+							and watches that wake it on its own.
+						</p>
+						{onAddRoutine === undefined ? null : (
+							<Button variant="outline" size="sm" onClick={onAddRoutine}>
+								<PlusIcon />
+								Add a routine
+							</Button>
+						)}
+					</div>
+				</PanelSection>
+				{follow}
+			</>
+		);
+	return (
+		<>
+			{sections.library ? library : null}
+			{sections.activity ? (
+				<div className="flex flex-col">
+					<h3 className="px-4 pt-4 text-meta font-semibold text-ink-2">Activity</h3>
+					{activity}
+				</div>
+			) : null}
+		</>
+	);
+}
+
+/**
+ * The Work tab's Library: what the agent published, one row per artifact at its current version (`libraryOf`), the
+ * newest first; a tap opens the artifact's page. Five show, and "Show all" lists the rest in place.
  */
 export function Library({
-	agent,
 	rows,
 	hrefOf,
 	kindWords,
 }: {
-	agent: string;
 	rows: readonly LibraryRow[];
 	hrefOf: (id: string) => string;
 	/** An artifact's kind in words ("Document"). */
 	kindWords: (kind: string) => string;
 }) {
 	const [all, setAll] = useState(false);
-	if (rows.length === 0)
-		return (
-			<PanelSection>
-				<p className="rounded-field bg-paper-2 p-3 text-ui text-ink-2">
-					Nothing yet. What {agent} publishes for you, a document, a table, a page, lands here.
-				</p>
-			</PanelSection>
-		);
 	const shown = all ? rows : rows.slice(0, LIBRARY_FIRST);
 	return (
-		<PanelSection>
+		<PanelSection title="Library">
 			<ul className="-mx-2 flex flex-col">
 				{shown.map((row) => (
 					<li key={row.id}>

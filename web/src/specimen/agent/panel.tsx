@@ -24,6 +24,8 @@ import {
 	Routines,
 	Watching,
 	type WatchRowView,
+	Work,
+	workSections,
 } from "../../chat/Panel.tsx";
 import { RoutineDetail } from "../../chat/RoutineDetail.tsx";
 import { RoutineEditor } from "../../chat/RoutineEditor.tsx";
@@ -167,18 +169,25 @@ function AgentPanelOf({
 				tab={
 					tab ??
 					firstTab({
-						library: library.length,
-						routines: routines.length,
+						work: workSections({ library: library.length, routines: routines.length, watches: watches.length }),
 						connected: connections.some((row) => row.accounts.length > 0),
 					})
 				}
 				{...(state === undefined ? {} : { state })}
-				library={<Library agent={who.name} rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
-				routines={
-					<>
-						<Routines agent={who.name} routines={routines} allPaused={paused} />
-						<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
-					</>
+				work={
+					<Work
+						agent={who.name}
+						sections={workSections({ library: library.length, routines: routines.length, watches: watches.length })}
+						onAddRoutine={() => {}}
+						follow={<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />}
+						library={<Library rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
+						activity={
+							<>
+								<Routines agent={who.name} routines={routines} allPaused={paused} />
+								<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
+							</>
+						}
+					/>
 				}
 				access={
 					<>
@@ -225,7 +234,7 @@ export function PanelSections() {
 			>
 				{phone ? null : <Band rows={ROWS} selected="mara" />}
 				{phone ? null : <MaraChat panelOpen />}
-				<AgentPanelOf who={MARA} state="waiting" phone={phone} tab="activity" />
+				<AgentPanelOf who={MARA} state="waiting" phone={phone} tab="work" />
 			</Section>
 			<Section
 				id="thinking-tiers"
@@ -283,14 +292,14 @@ export function PanelSections() {
 				note="The agent's home: what it published, what it does on its own, access, memory and who it is."
 			>
 				<div className="flex flex-wrap items-start gap-4">
-					<Specimen label="Library: one row per artifact at its current version, five, then Show all">
+					<Specimen label="Work: the Library (five, then Show all), then Activity (routines, then watches)">
 						<AgentPanelOf who={MARA} state="waiting" />
 					</Specimen>
-					<Specimen label="Library, nothing published yet">
-						<AgentPanelOf who={OCTO} tab="library" library={[]} />
+					<Specimen label="Work with nothing published: Activity alone">
+						<AgentPanelOf who={OCTO} tab="work" library={[]} />
 					</Specimen>
-					<Specimen label="Activity: routines, then watches">
-						<AgentPanelOf who={MARA} tab="activity" />
+					<Specimen label="Work with nothing in it: one quiet line, Add a routine, and Follow">
+						<AgentPanelOf who={OCTO} tab="work" library={[]} routines={[]} watches={[]} />
 					</Specimen>
 					<Specimen label="Access: connections, then what it may do without asking">
 						<AgentPanelOf who={MARA} tab="access" />
@@ -314,7 +323,7 @@ export function PanelSections() {
 						<AgentPanelOf who={SANCHO} routines={[]} facts={[]} permissions={[]} />
 					</Specimen>
 					<Specimen label="No routines or watches yet: Add takes a link">
-						<AgentPanelOf who={OCTO} tab="activity" routines={[]} watches={[]} />
+						<AgentPanelOf who={OCTO} tab="work" routines={[]} watches={[]} />
 					</Specimen>
 					<Specimen label="Every watch's state: looking, waiting for you, can't reach, behind, paused at its wakes a day, done, ended by authority">
 						<Panel name="Mara">

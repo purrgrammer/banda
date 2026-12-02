@@ -18,7 +18,7 @@ import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
-import { AgentPanel, firstTab, Library, Panel, Routines, Watching } from "../chat/Panel.tsx";
+import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
 import { SkillCatalogue } from "../chat/Skill.tsx";
 import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
@@ -459,7 +459,7 @@ function Main() {
 			// an agent's routines and watches wake in its chat; their times are read when the daemon last pushed them
 			const routines = routineRows(shell.control?.routines ?? [], where.id, pushedAt);
 			const watches = watchRows(shell.watches ?? [], where.id, pushedAt);
-			// a routine's editor and a watch's detail are opened from the Activity tab, and closing one goes back to it
+			// a routine's editor and a watch's detail are opened from the Work tab, and closing one goes back to it
 			const backToRoutines = () => {
 				setEditing(undefined);
 				setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
@@ -531,6 +531,27 @@ function Main() {
 				shell.artifacts ?? [],
 				new Set(shell.rows.filter((each) => each.agent === where.id).map((each) => each.chat)),
 			);
+			const sections = workSections({
+				library: library.length,
+				routines: routines.length,
+				watches: watches.length,
+			});
+			// the agent's watches, and Follow, which takes a link: in Activity, or under Work's empty line when it is empty
+			const watching = (
+				<Watching
+					agent={who.name}
+					watches={watches}
+					allPaused={shell.control?.paused !== undefined}
+					inline={(key, name) => (
+						<FollowedObject chat={row?.chat} agent={{ id: where.id, name: who.name }} reference={key} fallback={name} />
+					)}
+					onOpen={(id) => setEditing({ agent: where.id, watch: id })}
+					onFollow={(link) => watchActions.follow({ agent: where.id, object: link })}
+					onCheck={(id) => void watchActions.check(id)}
+					onPause={(id, paused) => void watchActions.pause(id, paused)}
+					onRemove={(id) => void watchActions.remove(id)}
+				/>
+			);
 			const agentPanel = (
 				<Panel name={who.name} phone={phone || !beside} onClose={() => (phone ? setSheet(false) : setPanel(false))}>
 					{editor ?? (
@@ -542,56 +563,41 @@ function Main() {
 							// Access while it can reach nothing (until the daemon says what it can, as if it could); once
 							// opened on Access, connecting there keeps it there, so the card the owner is on stays
 							tab={(() => {
-								if (focus?.agent === where.id) return "activity";
+								if (focus?.agent === where.id) return "work";
 								const suggested = firstTab({
-									library: library.length,
-									routines: routines.length + watches.length,
+									work: sections,
 									connected: shell.capabilities === undefined || reachesSomething(shell.capabilities, where.id),
 								});
 								if (suggested === "access") onAccess.current.add(where.id);
 								return suggested === "about" && onAccess.current.has(where.id) ? "access" : suggested;
 							})()}
-							library={
-								<Library
+							work={
+								<Work
 									agent={who.name}
-									rows={library}
-									hrefOf={(id) => hrefOf({ name: "artifact", id })}
-									kindWords={kindWords}
-								/>
-							}
-							routines={
-								<>
-									<Routines
-										agent={who.name}
-										routines={routines}
-										allPaused={shell.control?.paused !== undefined}
-										watching={watches.length > 0}
-										onAllPaused={(paused) => void setPaused(paused).then(showControl)}
-										onAdd={() => setEditing({ agent: where.id })}
-										onOpen={(id) => setEditing({ agent: where.id, routine: id })}
-										onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
-										onRunNow={(id) => void runRoutineNow(id)}
-										onPause={(id, paused) => void pauseRoutine(id, paused)}
-									/>
-									<Watching
-										agent={who.name}
-										watches={watches}
-										allPaused={shell.control?.paused !== undefined}
-										inline={(key, name) => (
-											<FollowedObject
-												chat={row?.chat}
-												agent={{ id: where.id, name: who.name }}
-												reference={key}
-												fallback={name}
+									sections={sections}
+									onAddRoutine={() => setEditing({ agent: where.id })}
+									library={
+										<Library rows={library} hrefOf={(id) => hrefOf({ name: "artifact", id })} kindWords={kindWords} />
+									}
+									activity={
+										<>
+											<Routines
+												agent={who.name}
+												routines={routines}
+												allPaused={shell.control?.paused !== undefined}
+												watching={watches.length > 0}
+												onAllPaused={(paused) => void setPaused(paused).then(showControl)}
+												onAdd={() => setEditing({ agent: where.id })}
+												onOpen={(id) => setEditing({ agent: where.id, routine: id })}
+												onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
+												onRunNow={(id) => void runRoutineNow(id)}
+												onPause={(id, paused) => void pauseRoutine(id, paused)}
 											/>
-										)}
-										onOpen={(id) => setEditing({ agent: where.id, watch: id })}
-										onFollow={(link) => watchActions.follow({ agent: where.id, object: link })}
-										onCheck={(id) => void watchActions.check(id)}
-										onPause={(id, paused) => void watchActions.pause(id, paused)}
-										onRemove={(id) => void watchActions.remove(id)}
-									/>
-								</>
+											{watching}
+										</>
+									}
+									follow={watching}
+								/>
 							}
 							access={
 								<AccessTab
