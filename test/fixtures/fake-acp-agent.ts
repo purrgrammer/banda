@@ -27,7 +27,7 @@
  * before its turn's `running`; every `state_update` carries the full `background` list, and a list change repeats the
  * state without a stop reason; an item's final status comes before the list that drops it; `session/cancel` stops the
  * foreground only, `terminal/cancel` and `tool_call/cancel` one item, `session/close` all of them; a prompt a cancel
- * withdrew before it was taken in is refused with -32800. The mode is the `mode` config option (FAKE_ACP_NO_MODE=1
+ * withdrew before it was taken in is refused with -32800 (FAKE_ACP_CLOSE_HANG=1: `session/close` is never answered). The mode is the `mode` config option (FAKE_ACP_NO_MODE=1
  * offers none). FAKE_ACP_V2=unreported is the same with no list on any state, as codex-acp 2.5.0 sends. v2-only lines:
  *   bg <ms>                a background command (a timer, no process) that ends after ms
  *   monitor <ms>           a background tool call that ends after ms
@@ -452,6 +452,8 @@ jsonLines(process.stdin, (line) => {
 		}
 		case "session/close": {
 			const sessionId = String(params.sessionId);
+			// FAKE_ACP_CLOSE_HANG=1: a close it never answers, and that ends nothing
+			if (process.env.FAKE_ACP_CLOSE_HANG === "1") return record({ closeIgnored: sessionId });
 			if (!sessions.has(sessionId))
 				return send({ id: message.id, error: { code: -32002, message: "no such session" } });
 			sessions.delete(sessionId);

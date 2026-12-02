@@ -15,7 +15,10 @@ type Summary = {
 };
 
 let n = 0;
-const run = async (schedules: readonly (readonly Fault[])[], mode?: "continue" | "note" | "v2" | "v2stop") => {
+const run = async (
+	schedules: readonly (readonly Fault[])[],
+	mode?: "continue" | "note" | "v2" | "v2stop" | "v2stophang",
+) => {
 	// a mark no other run shares, so a command that outlived its process is this run's
 	const mark = `banda-harness-fault-${process.pid}-${n++}`;
 	const { last, kills } = await runWorker(
@@ -103,6 +106,7 @@ describe("a harness session under faults", () => {
 	for (const [mode, finished] of [
 		["v2", "done"],
 		["v2stop", "stopped"],
+		["v2stophang", "stopped"],
 	] as const)
 		it(`sweep over ACP v2 (${mode}): a turn that ends while reported background work runs ends ${finished}, never earlier`, async () => {
 			const clean = await run([], mode);
@@ -110,12 +114,21 @@ describe("a harness session under faults", () => {
 			expect(clean.state).toBe(finished);
 			const points: Fault[] = [
 				...sweep(clean.commits),
-				...(mode === "v2stop"
+				...(mode === "v2"
 					? ([
-							{ point: "harness:cancel-item", hit: 1, kind: "kill" },
-							{ point: "harness:cancel-item", hit: 1, kind: "error" },
+							{ point: "harness:settle", hit: 1, kind: "kill" },
+							{ point: "harness:settle", hit: 1, kind: "error" },
 						] as const)
-					: []),
+					: ([
+							{ point: "harness:stop-close", hit: 1, kind: "kill" },
+							{ point: "harness:stop-close", hit: 1, kind: "error" },
+							...(mode === "v2stophang"
+								? ([
+										{ point: "harness:cancel-item", hit: 1, kind: "kill" },
+										{ point: "harness:cancel-item", hit: 1, kind: "error" },
+									] as const)
+								: []),
+						] as const)),
 			];
 			await pool(
 				2,

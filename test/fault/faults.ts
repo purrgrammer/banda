@@ -177,7 +177,11 @@ export type FaultPoint =
 	| "harness:ask"
 	| "harness:note"
 	/** ACP v2: Stop's cancel of one piece of background work a list names. */
-	| "harness:cancel-item";
+	| "harness:cancel-item"
+	/** ACP v2: a session done on evidence starts to settle, held for the harness's own follow-up. */
+	| "harness:settle"
+	/** ACP v2: Stop's session/close, sent before any cancel. */
+	| "harness:stop-close";
 export type Fault = { readonly point: FaultPoint; readonly hit: number; readonly kind: "kill" | "error" };
 
 export class InjectedFault extends Error {

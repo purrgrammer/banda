@@ -17,7 +17,10 @@ const FAKE = join(import.meta.dirname, "fixtures/fake-acp-agent.ts");
 
 type Logged = { [field: string]: unknown };
 
-async function setup(env: { [name: string]: string }, { stopMs }: { stopMs?: number } = {}) {
+async function setup(
+	env: { [name: string]: string },
+	{ stopMs, settleMs = 3000 }: { stopMs?: number; settleMs?: number } = {},
+) {
 	const home = await tempHome();
 	const folder = await mkdtemp(join(homedir(), ".banda-test-folder-"));
 	onTestFinished(() => rm(folder, { recursive: true, force: true }));
@@ -40,6 +43,8 @@ async function setup(env: { [name: string]: string }, { stopMs }: { stopMs?: num
 		},
 		log: () => {},
 		openMs: 20_000,
+		// longer than the fake's follow-up delay (FAKE_ACP_FOLLOW_MS, 1.5 s), shorter than SETTLE_MS so tests stay quick
+		settleMs,
 		...(stopMs === undefined ? {} : { stopMs }),
 	});
 	const registry = createRegistry();
@@ -92,7 +97,7 @@ describe("a harness session over ACP v2", () => {
 		});
 	});
 
-	it("Stop cancels the background work too, not only the turn, and ends without waiting out its clock", async () => {
+	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		const task = await s.begin("bg 600000\nmonitor 600000\nsay watching");
 		await until(async () => {
@@ -104,8 +109,29 @@ describe("a harness session over ACP v2", () => {
 		await until(() => s.woke.length === 1);
 		expect(Date.now() - asked).toBeLessThan(15_000);
 		expect((await s.sessions())[task]?.state).toBe("stopped");
-		const cancelled = (await s.logged()).filter((entry) => entry.cancelItem !== undefined);
-		expect(cancelled.map((entry) => entry.listed)).toEqual([true, true]);
+		const log = await s.logged();
+		// session/close, the one request that ends what a cancel spares; once, and nothing cancelled one by one after
+		expect(log.filter((entry) => entry.closed !== undefined)).toHaveLength(1);
+		expect(log.some((entry) => entry.cancelItem !== undefined || entry.cancel !== undefined)).toBe(false);
+	});
+
+	it("Stop whose close goes unanswered cancels the turn and each listed item, still before its clock", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_CLOSE_HANG: "1" }, { stopMs: 20_000 });
+		const task = await s.begin("bg 600000\nmonitor 600000\nsay watching");
+		await until(async () => {
+			const one = (await s.sessions())[task];
+			return one?.background?.foreground === "idle" && one.background.items.length === 2;
+		});
+		const asked = Date.now();
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+		expect(Date.now() - asked).toBeLessThan(15_000);
+		expect((await s.sessions())[task]?.state).toBe("stopped");
+		const log = await s.logged();
+		const order = log.flatMap((entry) =>
+			entry.closeIgnored !== undefined ? ["close"] : entry.cancelItem !== undefined ? ["item"] : [],
+		);
+		expect(order).toEqual(["close", "item", "item"]);
 	});
 
 	it("a note sent mid-turn is taken in after it, and the session ends only after its turn too", async () => {
@@ -196,27 +222,58 @@ describe("a harness session over ACP v2", () => {
 	});
 
 	/**
-	 * Claude Code's own follow-up on a finished background command (the run its task notification starts) must reach
-	 * the session before it ends done. In claude-agent-acp 0.100.0's order the list empties under `idle` first and the
-	 * follow-up's `running` comes only with the model's first output, so the session ends before it: this fails today
-	 * (`it.fails`), and passes once the order is fixed. The proposed adapter order (next test) passes with banda as is.
+	 * Claude Code's own follow-up on a finished background command (the run its task notification starts). In
+	 * claude-agent-acp 0.100.0's order the list empties under `idle` first and the follow-up's `running` comes only with
+	 * the model's first message (1.1 to 2.2 s later in the recorded sessions): the session settles, its process alive,
+	 * and the follow-up continues it on the same card; its agent wakes once, after it, with its words.
 	 */
-	it.fails("keeps a done session open for Claude Code's follow-up on its background command (0.100.0's order)", async () => {
+	it("settles a done session for Claude Code's follow-up, which continues it, and wakes its agent once after (0.100.0's order)", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "1500" });
 		const task = await s.begin("bgfollow 300 the tests passed, committing\nsay started the tests");
+		// done on evidence, held for the follow-up: settling, nobody woken yet
+		await until(async () => (await s.sessions())[task]?.state === "settling");
+		expect(s.woke).toEqual([]);
 		await until(() => s.woke.length === 1);
-		expect((await s.sessions())[task]?.state).toBe("done");
+		const ended = (await s.sessions())[task];
+		expect(ended?.state).toBe("done");
+		expect(ended?.continued).toBe(1);
 		expect(s.result(s.woke[0]?.text).said).toContain("the tests passed, committing");
+		expect(s.result(s.woke[0]?.text).continued).toBe(1);
+		expect(s.woke[0]?.text).toContain("after going on by itself once");
+		expect((await s.logged()).some((entry) => entry.followedUp !== undefined)).toBe(true);
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		expect(s.woke).toHaveLength(1);
 	});
 
-	it("today ends done before that follow-up, its words never reaching the wake: the defect, pinned", async () => {
-		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "1500" });
-		const task = await s.begin("bgfollow 300 the tests passed, committing\nsay started the tests");
+	it("ends done once the window passes with no follow-up, never continued", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "6000" }, { settleMs: 1500 });
+		const task = await s.begin("bgfollow 300 too late to be heard\nsay started the tests");
+		await until(async () => (await s.sessions())[task]?.state === "settling");
 		await until(() => s.woke.length === 1);
-		expect((await s.sessions())[task]?.state).toBe("done");
+		const ended = (await s.sessions())[task];
+		expect(ended?.state).toBe("done");
+		expect(ended?.continued).toBeUndefined();
 		expect(s.result(s.woke[0]?.text).said).toBe("started the tests");
-		expect((await s.logged()).some((entry) => entry.backgroundEnded !== undefined)).toBe(true);
-		expect((await s.logged()).some((entry) => entry.followedUp !== undefined)).toBe(false);
+	});
+
+	it("does not settle a session whose background work never ended past its turn: done at once", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" }, { settleMs: 60_000 });
+		const asked = Date.now();
+		const task = await s.begin("say all done");
+		await until(() => s.woke.length === 1);
+		expect(Date.now() - asked).toBeLessThan(30_000);
+		expect((await s.sessions())[task]?.state).toBe("done");
+	});
+
+	it("Stop while it settles ends it stopped, at once", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "60000" }, { settleMs: 60_000, stopMs: 20_000 });
+		const task = await s.begin("bgfollow 300 never heard\nsay started the tests");
+		await until(async () => (await s.sessions())[task]?.state === "settling");
+		const asked = Date.now();
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+		expect(Date.now() - asked).toBeLessThan(15_000);
+		expect((await s.sessions())[task]?.state).toBe("stopped");
 	});
 
 	it("keeps it open when the adapter opens the follow-up's run before the list drops the command", async () => {

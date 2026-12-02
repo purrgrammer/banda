@@ -101,6 +101,8 @@ export type HarnessState =
 	| "starting"
 	| "working"
 	| "waiting"
+	/** Done on evidence after background work ended with its turn over: held a moment for the agent's own follow-up. */
+	| "settling"
 	| "done"
 	| "closed"
 	| "stopped"
@@ -212,6 +214,8 @@ export type HarnessSession = {
 	sessionId?: string;
 	/** ACP v2 only: its foreground and background work as last reported, committed on each change. */
 	background?: HarnessBackground;
+	/** How many runs the harness started on its own while it settled (a follow-up on finished work), each a continuation. */
+	continued?: number;
 };
 
 /** What the owner connected: one folder per harness, and the agents it is on for. */
@@ -257,6 +261,15 @@ export const MAX_NOTES = 50;
 const OPEN_MS = 60_000;
 /** How long a harness told to stop has to end its turn before it is ended, its process and all it started with it. */
 const STOP_MS = 15_000;
+/**
+ * How long a session that is done on evidence stays open, its process alive, when background work ended after its turn:
+ * Claude Code answers a finished background task with a run of its own, reported (claude-agent-acp 0.100.0) only once
+ * the list is empty and its first message is written, 1.1 to 2.2 s later in the recorded sessions
+ * (test/fixtures/acp/claude-*.jsonl). No frame says one is coming, so a bounded wait is the only evidence of none.
+ */
+const SETTLE_MS = 15_000;
+/** How many such runs one session may continue with; past it, a session done on evidence ends done. */
+const CONTINUATIONS_MAX = 3;
 /** Background items a session's record keeps, listed and ended each. */
 const BACKGROUND_KEPT = 32;
 /** The last lines of a harness's stderr kept, for the reason a failed session gives. */
@@ -606,10 +619,14 @@ const firstLine = (text: string) =>
 
 /** How a session ended, as the agent reads it. */
 function howItEnded(session: HarnessSession, reason?: string): string {
+	const continued =
+		(session.continued ?? 0) === 0
+			? ""
+			: `, after going on by itself ${session.continued === 1 ? "once" : `${session.continued} times`} when its background work ended`;
 	return session.state === "done"
 		? reason === undefined
-			? "finished"
-			: `finished short (${reason})`
+			? `finished${continued}`
+			: `finished short (${reason})${continued}`
 		: session.state === "closed"
 			? `ended its turn${reason === undefined ? "" : ` short (${reason})`}; it does not report work left running in the background, so whether everything it started had finished is not known`
 			: session.state === "stopped"
@@ -642,6 +659,7 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		session: task,
 		ended: cut(howItEnded(session, reason), 500),
 		...(session.continuation === undefined ? {} : { continuation: session.continuation }),
+		...(session.continued === undefined ? {} : { continued: session.continued }),
 		minutes: Math.round(((session.ended ?? session.at) - session.at) / 6000) / 10,
 		said: cut(said.at(-1) ?? "", 4000),
 		earlier: said
@@ -753,6 +771,8 @@ export type HarnessOptions = {
 	/** How long a harness gets to start a session; a minute unless a test says. */
 	readonly openMs?: number;
 	readonly stopMs?: number;
+	/** How long a session done on evidence waits for a follow-up of the harness's own; SETTLE_MS unless a test says. */
+	readonly settleMs?: number;
 };
 
 type SessionInput = { readonly harness: string };
@@ -879,7 +899,8 @@ export function defineHarnesses(options: HarnessOptions) {
 					// what a process before this one left running goes, whatever happens next
 					killLeftovers(session);
 					if (session.prompted === true) {
-						await ending(tx, id, "interrupted", service);
+						// one that was settling had finished on evidence: only a follow-up it may have started is lost
+						await ending(tx, id, session.state === "settling" ? "done" : "interrupted", service);
 						return terminal;
 					}
 					if (session.stop === true || definition === undefined || !harnessPlatform()) {
@@ -956,6 +977,9 @@ export function defineHarnesses(options: HarnessOptions) {
 						session.dropped += lost;
 						if (Object.keys(infos).length > 0) session.updates = infos;
 						if (work !== undefined) session.background = work;
+						if (settleClock !== undefined) session.state = "settling";
+						else if (session.state === "settling") session.state = "working";
+						if (continued > 0) session.continued = continued;
 						bounded(session);
 						return undefined;
 					}, ctx);
@@ -1047,7 +1071,8 @@ export function defineHarnesses(options: HarnessOptions) {
 				let canClose = false;
 				// the session told goodbye (session/close) when the agent takes it: best effort, its group is killed either way
 				const closeOpened = async () => {
-					if (connection === undefined || sessionId === undefined || !canClose) return;
+					// Stop sent it already: answered, or not answered in time, it is not sent twice
+					if (connection === undefined || sessionId === undefined || !canClose || closeTried) return;
 					let wait: NodeJS.Timeout | undefined;
 					await Promise.race([
 						closeSession(connection, sessionId).catch(() => {}),
@@ -1081,19 +1106,64 @@ export function defineHarnesses(options: HarnessOptions) {
 				const taken = new Set<number>(start.notes.flatMap((note, index) => (note.sent === true ? [index] : [])));
 				let finished: (state: HarnessState) => void = () => {};
 				let stopClock: NodeJS.Timeout | undefined;
+				// settling: done on evidence, held for the harness's own follow-up until this clock runs out
+				let settleClock: NodeJS.Timeout | undefined;
+				let settled = false;
+				let continued = 0;
 				const over = new Promise<HarnessState>((resolve) => {
 					finished = (state) => {
 						clearTimeout(stopClock);
+						clearTimeout(settleClock);
+						settleClock = undefined;
 						closing = true;
 						resolve(state);
 					};
 				});
-				// Stop asks the harness to end its turn and does not depend on its answer: one that ignores it is ended
+				// Stop's session/close is under way: cancels wait for its answer, and go only if it fails
+				let stopClosing = false;
+				// Stop sent session/close: the session's goodbye at its end is not sent again
+				let closeTried = false;
+				// Stop does not depend on the harness's answer: one that ignores it is ended at Stop's clock. Over v2 it closes
+				// the session first: a cancel stops the foreground only (Claude Code's background work and subagents outlive
+				// it; recorded in test/fixtures/acp/claude-cancel-close.jsonl), and session/close ends all of it. A close
+				// refused or unanswered within CLOSE_MS falls back to cancelling the turn and each listed item.
 				const stopTurn = () => {
 					if (closing || connection === undefined || sessionId === undefined) return;
+					stopClock ??= setTimeout(() => finished("stopped"), options.stopMs ?? STOP_MS);
+					if (life?.protocol === 2 && canClose && !closeTried) {
+						closeTried = true;
+						stopClosing = true;
+						void stopByClose(connection, sessionId);
+						return;
+					}
 					cancel(connection, sessionId);
 					cancelListed();
-					stopClock ??= setTimeout(() => finished("stopped"), options.stopMs ?? STOP_MS);
+					check();
+				};
+				const stopByClose = async (open: AcpConnection, session: string) => {
+					let wait: NodeJS.Timeout | undefined;
+					let closed = false;
+					try {
+						fault("harness:stop-close");
+						closed = await Promise.race([
+							closeSession(open, session).then(
+								() => true,
+								() => false,
+							),
+							new Promise<boolean>((resolve) => {
+								wait = setTimeout(() => resolve(false), CLOSE_MS);
+							}),
+						]);
+					} catch (error) {
+						options.log(`${definition.name}: Stop's close failed: ${(error as Error).message}`);
+					} finally {
+						clearTimeout(wait);
+					}
+					stopClosing = false;
+					if (closing) return;
+					if (closed) return finished("stopped");
+					cancel(open, session);
+					cancelListed();
 					check();
 				};
 				// v2: Stop reaches what runs on past the turn, each item once: a cancel spares background work
@@ -1119,11 +1189,39 @@ export function defineHarnesses(options: HarnessOptions) {
 				const check = () => {
 					if (closing || busy > 0 || life === undefined) return;
 					const verdict = life.verdict(open.size);
-					if (verdict.kind === "open") return;
+					if (verdict.kind === "open") {
+						// work of its own while it settled: a continuation of the same session, on the same card
+						if (settleClock !== undefined) {
+							clearTimeout(settleClock);
+							settleClock = undefined;
+							settled = false;
+							continued++;
+							schedule();
+						}
+						return;
+					}
 					if (cancelled) return finished("stopped");
 					if (failedTurn !== undefined) {
 						why ??= failedTurn;
 						return finished("failed");
+					}
+					if (verdict.kind === "quiet" && life.awaitsFollowUp && !settled && continued < CONTINUATIONS_MAX) {
+						if (settleClock !== undefined) return;
+						try {
+							fault("harness:settle");
+						} catch (error) {
+							// done on evidence all the same: only the wait for a follow-up is skipped
+							options.log(`${definition.name}: ${(error as Error).message}`);
+							return finished("done");
+						}
+						settleClock = setTimeout(() => {
+							settleClock = undefined;
+							settled = true;
+							schedule();
+							check();
+						}, options.settleMs ?? SETTLE_MS);
+						schedule();
+						return;
 					}
 					finished(verdict.kind === "quiet" ? "done" : "closed");
 				};
@@ -1179,7 +1277,7 @@ export function defineHarnesses(options: HarnessOptions) {
 						} else ended(update.stopReason);
 					}
 					if (changed) {
-						if (cancelled) cancelListed();
+						if (cancelled && !stopClosing) cancelListed();
 						schedule();
 					}
 					check();
@@ -1674,7 +1772,9 @@ export async function sessionOf(
 						? "waiting on the owner"
 						: session.background?.foreground === "idle" && session.background.running > 0
 							? `working: its turn is over and ${session.background.running} piece(s) of work it reports run on in the background`
-							: session.state
+							: session.state === "settling"
+								? "finished, held a moment in case it goes on by itself about the background work that just ended"
+								: session.state
 				}, for ${ago(at - session.at).replace(" ago", "")}`
 			: `${howItEnded(session, session.outcome)}, ${ago(at - session.ended)}`;
 	const waiting = (session.asks ?? []).map((ask) => `- ${ask.command}`);

@@ -26,8 +26,11 @@ const scheduleJson = rest.at(-1) ?? "[]";
 const mode = rest.length > 1 ? rest[0] : undefined;
 const continuing = mode === "continue";
 const noting = mode === "note";
-const v2 = mode === "v2" || mode === "v2stop";
+// v2stophang: Stop's session/close is never answered, so Stop falls back to cancelling each listed item
+const stopping = mode === "v2stop" || mode === "v2stophang";
+const v2 = mode === "v2" || stopping;
 if (v2) process.env.FAKE_ACP_V2 = "1";
+if (mode === "v2stophang") process.env.FAKE_ACP_CLOSE_HANG = "1";
 const NOTE = "say followed up";
 const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
 const FAKE = join(import.meta.dirname, "../fixtures/fake-acp-agent.ts");
@@ -37,7 +40,7 @@ process.env.FAKE_ACP_LOG = join(home, "fake.jsonl");
 const ASK = continuing
 	? `ask npm test\nbackground ${mark}\nsay again`
 	: v2
-		? `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nbg ${mode === "v2stop" ? 600_000 : 300}\nsay fixed`
+		? `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nbg ${stopping ? 600_000 : 300}\nsay fixed`
 		: `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nsay fixed`;
 /** The ended session a follow-up goes on from: its harness's session is what the fake reopens. */
 const EARLIER = 9999;
@@ -62,6 +65,8 @@ const made = defineHarnesses({
 		return 0;
 	},
 	log: () => {},
+	// its background command ends after its turn, so a done session settles: briefly here, so a sweep is not all waiting
+	settleMs: 500,
 	fault: (point) => faults.hit(point as never),
 });
 const registry = createRegistry();
@@ -114,7 +119,7 @@ for (;;) {
 			await harness.commit((tx) => answerAsk(tx, task, ask.id, true), context);
 	// its turn over, its background command running on: the owner stops it
 	if (
-		mode === "v2stop" &&
+		stopping &&
 		session?.stop !== true &&
 		session?.background?.foreground === "idle" &&
 		session.background.items.length > 0

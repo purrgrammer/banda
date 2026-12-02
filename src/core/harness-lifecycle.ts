@@ -90,6 +90,10 @@ export class Lifecycle {
 	/** Sessions whose latest state left the list out, after one that named work: that list stands. */
 	#lost = new Set<string>();
 	#ended: EndedItem[] = [];
+	/** A list dropped work while the root's foreground was idle, and no run of the root's has started since. */
+	#endedIdle = false;
+	/** The list being read dropped an item. */
+	#dropped = false;
 
 	constructor(protocol: 1 | 2, root: string) {
 		this.protocol = protocol;
@@ -132,13 +136,21 @@ export class Lifecycle {
 	 */
 	state(session: string, state: string, stopReason: unknown, background: unknown): boolean {
 		const items = backgroundOf(session, background);
+		this.#dropped = false;
 		const changed = this.#list(session, items);
-		if (session !== this.root) return changed;
+		const dropped = this.#dropped;
+		if (session !== this.root) {
+			if (dropped && this.#foreground === "idle") this.#endedIdle = true;
+			return changed;
+		}
 		const foreground: Foreground =
 			state === "idle" || state === "running" || state === "requires_action" ? state : "unknown";
 		this.#foreground = foreground;
-		if (foreground === "running" || foreground === "requires_action")
+		if (foreground === "running" || foreground === "requires_action") {
+			this.#endedIdle = false;
 			for (const prompt of this.#prompts.values()) if (prompt.accepted) prompt.held = true;
+		}
+		if (dropped && foreground === "idle") this.#endedIdle = true;
 		if (foreground === "idle") {
 			// an idle ends the foreground work that held a prompt; one taken in but not yet run waits for its run, or for
 			// an idle that ends work (it carries a stop reason: a repeated snapshot carries none) after it was taken in
@@ -183,6 +195,7 @@ export class Lifecycle {
 						const status = this.#finals.get(key(item));
 						this.#finals.delete(key(item));
 						this.#ended.push(status === undefined ? item : { ...item, status });
+						this.#dropped = true;
 						if (this.#ended.length > ENDED_KEPT) this.#ended.shift();
 					}
 		}
@@ -224,6 +237,15 @@ export class Lifecycle {
 	/** The pieces of work it reports running on: the root's list, each subagent counted once with its own work. */
 	get running(): number {
 		return (this.#lists.get(this.root) ?? []).length;
+	}
+
+	/**
+	 * Work ended while its turn was over, and the root has not run since: an agent may answer that on its own (Claude
+	 * Code's follow-up on a finished background task starts a run after the list empties), so a quiet session that
+	 * awaits one is not yet taken for finished (harness.ts settles it).
+	 */
+	get awaitsFollowUp(): boolean {
+		return this.#endedIdle;
 	}
 
 	/** Items lists dropped, with the final status sent for each, when one was. */
