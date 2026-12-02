@@ -275,7 +275,7 @@ for (const width of [390, 1440])
 
 						// a quiet run is said in words and opens nothing
 						if (phone) await click(page, named("Sancho: open its panel"));
-						await click(page, button("Routines"));
+						await click(page, button("Activity"));
 						await click(page, named("Quiet check"));
 						await page.until(shows("Said nothing"));
 						expect(await page.run<number>(`document.querySelectorAll('[data-run]').length`)).toBe(1);
@@ -284,7 +284,7 @@ for (const width of [390, 1440])
 						await darkToo("5-quiet-run");
 
 						// the failed run of another routine opens at its own wake too
-						await click(page, button("Routines"));
+						await click(page, button("Activity"));
 						await click(page, named("Flaky check"));
 						await page.until(shows("Failed: invalid request: FAIL fixture"));
 						await click(page, runButton("Failed"));
@@ -293,7 +293,7 @@ for (const width of [390, 1440])
 
 						// Pause and Resume, in effect at once
 						if (phone) await click(page, named("Sancho: open its panel"));
-						await click(page, button("Routines"));
+						await click(page, button("Activity"));
 						await click(page, named("Morning brief"));
 						await click(page, button("Pause"));
 						await page.until(button("Resume"));
@@ -349,8 +349,8 @@ for (const width of [390, 1440])
 						await page.until(`!${shows("Waiting for you")} && (${detailEdit})?.disabled === false`);
 
 						// Back: the list, on the Routines tab
-						await click(page, button("Routines"));
-						await page.until(`${button("Routines")}?.getAttribute('aria-selected') === 'true'`);
+						await click(page, button("Activity"));
+						await page.until(`${button("Activity")}?.getAttribute('aria-selected') === 'true'`);
 						await page.until(named("Quiet check"));
 						await shot("10-back-to-list");
 					});

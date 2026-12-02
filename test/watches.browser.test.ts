@@ -159,7 +159,7 @@ for (const width of [390, 1440])
 
 					await page.run(`location.hash='#/a/mara'`);
 					await click(page, named("Mara: open its panel"));
-					await click(page, button("Routines"));
+					await click(page, button("Activity"));
 					await page.until(shows("Watching"));
 					await shot("3-watching-empty");
 					await click(page, button("Add"));
@@ -249,8 +249,8 @@ for (const width of [390, 1440])
 					await click(page, button("Stop", `document.querySelector('[role="alertdialog"]')`));
 					await page.until(`!document.querySelector('[role="alertdialog"]')`);
 					await page.until(`!${row}`);
-					// back where the owner was: the Routines tab, its Watching empty again
-					await page.until(`${button("Routines")}?.getAttribute('aria-selected') === 'true'`);
+					// back where the owner was: the Activity tab, its Watching empty again
+					await page.until(`${button("Activity")}?.getAttribute('aria-selected') === 'true'`);
 					await page.until(shows("Paste a link and"));
 					await shot("12-stopped");
 				});

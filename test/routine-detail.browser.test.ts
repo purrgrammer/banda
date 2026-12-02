@@ -172,7 +172,7 @@ for (const width of [390, 1280])
 				expect(posted).toEqual(["/api/routines/mara/morning-brief/pause"]);
 				await page.until(`!!${button("Resume")} && document.querySelector('main').innerText.includes('Paused')`);
 				await page.run(`${button("Edit")}.click()`);
-				await page.run(`${button("Routines")}.click()`);
+				await page.run(`${button("Activity")}.click()`);
 				expect(await page.run<string[]>(`window.handed`)).toEqual(["edit", "back"]);
 				expect(page.errors()).toEqual([]);
 			});
