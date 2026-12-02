@@ -74,10 +74,10 @@ interrupted sign-in, disconnect, tool switches and tools a server adds later.
 **Harnesses.** Any ACP agent, shipped as a file or added by its command line, connected in a folder per agent; one
 tool starts a session without a draft; the harness's asks, the owner's notes and Stop in the chat; the agent woken once
 at the end. A fake ACP harness (test/fixtures/fake-acp-agent.ts) stands in for the real ones in tests, in v1 or, with
-`FAKE_ACP_V2`, in v2 orders read from claude-agent-acp 0.100.0 and codex-acp 2.5.0's source (short of Claude Code's
-own follow-up run on finished background work, below); when a
-session may end is a pure function of what the harness said (test/harness-lifecycle.test.ts, a property over a
-simulated v2 agent); the session runs under test/harness.faults.test.ts (a kill at every commit and harness boundary,
+`FAKE_ACP_V2`, in v2 orders read from claude-agent-acp 0.100.0 and codex-acp 2.5.0's source; real sessions of the
+installed harnesses are recorded (scripts/acp-record.ts), cut to what the lifecycle reads (scripts/acp-scrub.ts) and
+replayed (test/fixtures/acp/); when a session may end is a pure function of what the harness said
+(test/harness-lifecycle.test.ts, a property over a simulated v2 agent and the replays); the session runs under test/harness.faults.test.ts (a kill at every commit and harness boundary,
 over v1 and v2, with Stop reaching background work). Real runs use a scratch repository in a throwaway home, at
 desktop and phone width.
 
@@ -120,20 +120,21 @@ desktop and phone width.
 - [ ] Harnesses: their asks reach the owner only in the web app, not on other gateways; the agent still hears the end
 - [ ] Harnesses: a step may flicker between flushes (a note the harness has not taken yet); sessions are keyed by the model's call id, as artifacts and groups are
 - [ ] Harnesses: the adapters are not in a release (Claude Code's SDK is Anthropic's, all rights reserved); Connections says how to install them
-- [ ] Harnesses: the ACP v2 lifecycle is shown against the fake only; real Claude Code and Codex runs (a backgrounded
-  command, a monitor and its cancel, an async subagent with a command and an ask of its own, cancel and close with
-  work listed, a note during a live subagent, the adapter killed with work listed then resumed, a model's own
-  `nohup`, Codex with a background terminal) need paid model calls the owner has not authorized yet
-- [ ] Harnesses: decide how Claude Code's own follow-up on finished background work is kept. claude-agent-acp reports
-  that run only at the model's first output, after the list has emptied (its `startAutonomousCycle`), so a session
-  ends done just before Claude Code reacts to what its background command or subagent found, and that reaction is
-  lost. Alternatives: owe a run for each item a list drops while idle (hangs, until Stop, if Claude Code never runs
-  one); hold for a stated time after the list empties; or keep the harness past the end and wake its agent again
+- [x] Harnesses: real Claude Code, Codex and pi sessions recorded and replayed (2026-12-02): a background command and
+  its follow-up, an async subagent with an ask of its own, a note during it, cancel and close with work listed, a
+  terminal's cancel, Codex with no list, pi over v1
+- [ ] Harnesses: not recorded yet: the adapter killed with work listed then resumed (kills are not run locally), and a
+  model's own `nohup`/`setsid` (seen only as a shell from Claude Code's shell snapshot whose environment `ps -E` does
+  not show, its command carrying the marker)
+- [x] Harnesses: Claude Code's own follow-up on finished background work is kept: a session done on evidence settles
+  (DESIGN.md "A session done on evidence settles"), and the follow-up continues it
+- [ ] Harnesses: a follow-up whose first message takes longer than `SETTLE_MS` after the list empties is still lost: the
+  bound is from three recorded runs (1.1 to 2.2 s); a harness that announced its follow-up would remove the clock
 - [x] Harnesses: what a harness that reports no background work gets (every v1 harness, pi, and codex-acp 2.5.0
   over v2). Decided: closed at turn end (2026-12-02); banda stops what is left, and the card and the agent's wake say
   that whether everything finished is not known
-- [ ] Harnesses: a v1 session that ended while a subagent it started was live (seen before ACP v2) is not explained; v2
-  does not show it gone
+- [x] Harnesses: a v1 session that ended while a subagent it started was live is not reproduced with claude-agent-acp
+  0.100.0: over v1 the turn's answer waits for the async subagent's work, so banda's close comes after it (recorded)
 - [ ] Harnesses: a harness that took a prompt in and reports no run nor idle for it (claude-agent-acp's
   `/remote-control`), or that stops sending lists after naming work, holds its session until Stop
 - [ ] Harnesses: on macOS a process a harness started that left its group and its parent (a double fork) escapes the

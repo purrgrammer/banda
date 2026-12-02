@@ -609,13 +609,15 @@ naming one that is not there answers with those that are.
   waits on the owner; nothing is said beneath the chat's name, of a session's work or of its asks, so the name never
   moves as an ask opens and is answered. Stop answers them all, and before the ask was sent,
   stops it from being sent. The owner steers in their own words: a note is sent to the harness as a
-  prompt it takes after its current step. Stop cancels the turn and each piece of work the harness lists running in
-  the background (its own cancel for a command, a tool call or a subagent; work with no cancel of its own ends the
-  session at once, by `session/close`), and a harness that has not ended them within seconds is ended, with all it started. Stop acts at once, with no
+  prompt it takes after its current step. Over v2, Stop closes the session first (`session/close`): a cancel stops only
+  the foreground, and Claude Code's background command outlives it while a close ends it (recorded). A close not
+  answered within seconds falls back to cancelling the turn and each piece of work the harness lists running in the
+  background (its own cancel for a command, a tool call or a subagent; work with no cancel of its own ends the session
+  at once); over v1, Stop cancels the turn. A harness that has not ended within seconds is ended, with all it started. Stop acts at once, with no
   confirmation: a stopped session keeps its record, and the agent can follow it up (native resume where the harness
   supports it, otherwise a fresh session handed a summary of what happened). A follow-up takes up the conversation,
   not the work Stop ended: a background command or a subagent it stopped is not running again until the harness starts it again.
-- **Unless stopped, a session ends on what the harness says, never on a clock.** A turn's end is not the session's: Claude Code ends a
+- **Unless stopped, a session ends on what the harness says; one bounded wait is the only clock.** A turn's end is not the session's: Claude Code ends a
   turn while a background command, a monitor or a subagent it started runs on. Over ACP v2 (spoken to an agent that
   answers 2; v1 otherwise) a prompt is answered once the harness took it in, its foreground is reported as states, and
   a harness that reports background work lists all of it on each: left out is "not reported", never "nothing runs".
@@ -628,6 +630,17 @@ naming one that is not there answers with those that are.
   after one that named work leaves that list standing (the work may still run, so it is not killed); after an empty
   one it is unknown again. An ask the harness withdraws leaves the owner's view. A piece of work a list drops is ended
   with the final status the harness sent first, or with none said, never taken for completed.
+- **A session done on evidence settles for the harness's own follow-up.** Claude Code answers background work that
+  ended after its turn with a run of its own, and claude-agent-acp reports that run only once the list is empty and the
+  run's first message is written; no frame says one is coming. So a session done on evidence whose background work
+  ended while its turn was over is held, its process alive, for `SETTLE_MS` (15 s: the recorded follow-ups came 1.1 to
+  2.2 s after the list emptied, and a bound well past them keeps a slower model's first message without holding every
+  session); its card says "Finishing". Work of its own in that time (a run, a list naming work, an ask, a prompt taken
+  in) continues the same session on the same card, which then says "continued"; the wait passing quiet ends it done.
+  `CONTINUATIONS_MAX` (3) bounds a harness that keeps answering itself: past it, it ends done at its next quiet. A
+  session whose work never ended past its turn, or that ends closed, does not wait. Its agent wakes once, at the real
+  end; Stop ends a settling session as any other; a restart that finds one settling ends it done (only a follow-up
+  it may have started is lost), never interrupted. Both bounds are constants, not settings.
 - **Once, and then the agent hears.** The ask is sent at most once: a restart after it was sent ends the session
   interrupted, never sends it again, and a session whose task ended without ending it ends failed. Either way, and
   when the harness finishes, its agent wakes once with what was done, fenced as foreign data: how it ended, what it
