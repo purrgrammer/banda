@@ -9,4 +9,9 @@ describe("a coding session's state in words", () => {
 		expect(announceOf("closed", "Codex")).toBe("Codex ended its turn");
 		expect(announceOf("done", "Claude Code")).toBe("Claude Code finished");
 	});
+
+	it("says a session held for its own follow-up is finishing, and still live", () => {
+		expect(stateWordsOf("settling", "0:40")).toBe("Finishing 0:40");
+		expect(announceOf("settling", "Claude Code")).toBe("Claude Code is finishing");
+	});
 });
