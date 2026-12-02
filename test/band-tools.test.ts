@@ -23,8 +23,10 @@ import { BandCalls, readBandReceipt } from "../src/core/band-tools.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { type CoreOptions, defineCore, type TurnResult } from "../src/core/turn.ts";
+import { Watches } from "../src/core/watches.ts";
 import { agentWorkingBase, finishAgentPublication, queueAgentPublication } from "../src/server/agent-publication.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { receiptOf } from "../src/server/transcript.ts";
@@ -279,7 +281,7 @@ describe("create_agent", () => {
 		}
 	});
 
-	it("refuses the id of an agent that was removed while its chat, permissions or routines are still here", async () => {
+	it("refuses the id of an agent that was removed while its chat, permissions, routines or watches are still here", async () => {
 		const { harness, say, results } = await start((said) =>
 			said === "Hire."
 				? [
@@ -301,6 +303,9 @@ describe("create_agent", () => {
 					at: 1,
 					wait: 1,
 				};
+				// its routine, in its own folder, and a shared watch it wrote: each keyed by its minted id
+				(await tx.doc(Routines)).routines.rab3cd5ef7g = { path: "agents/old-hand/routines/standup.md" };
+				(await tx.doc(Watches)).watches.wab3cd5ef7g = { path: "watches/pr.md", agent: "old-hand" };
 				// an id whose chat is still routed, with no removal recorded
 				(await tx.doc(AgentChats)).chats["77"] = "ghost";
 			}, context);
@@ -308,13 +313,15 @@ describe("create_agent", () => {
 			const [taken, haunted] = await results(chat);
 			expect(taken?.error).toBe(true);
 			expect(taken?.text).toContain(
-				"Not created: that id belonged to an agent that was removed, and its removal, its permissions are still here",
+				"Not created: that id belonged to an agent that was removed, and its removal, its permissions, its routines, its watches are still here",
 			);
 			expect(haunted?.text).toContain("and its chat is still here");
 			const files = (await harness.snapshot(Accepted, context))?.files ?? {};
 			expect(files[agentPath("old-hand")]).toBeUndefined();
 			expect(files[agentPath("ghost")]).toBeUndefined();
 			expect((await harness.snapshot(Permissions, context))?.permissions.p1).toMatchObject({ agent: "old-hand" });
+			expect((await harness.snapshot(Routines, context))?.routines.rab3cd5ef7g).toBeDefined();
+			expect((await harness.snapshot(Watches, context))?.watches.wab3cd5ef7g).toBeDefined();
 		} finally {
 			await harness.close(context);
 		}
