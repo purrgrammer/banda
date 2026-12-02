@@ -32,6 +32,45 @@ const DESTRUCTIVE_VERBS = new Set([
 	"Sign out",
 ]);
 
+type CardProps = {
+	agent: string;
+	/** What will happen, in words: "Comment on purrgrammer/banda #34". */
+	what: string;
+	/** The primary button: the effect's own verb. */
+	verb: string;
+	/** A recovery ask skips another attempt rather than declining a new action. */
+	declineLabel?: string | undefined;
+	/** The account it acts as, where it has one: "@bandarra on GitHub". */
+	as?: string | undefined;
+	/** The object it acts on, drawn as its card. */
+	object?: ReactNode;
+	/** The text the owner may edit before it goes. */
+	text?: string | undefined;
+	/** A native prompt without a rich preview uses the same surface as a message. */
+	bubble?: boolean;
+	state?: ApprovalState;
+	/** The buttons stand but take nothing yet: a card that just appeared or moved must hold still before a click lands. */
+	disabled?: boolean | undefined;
+	/** Run it as stored (or with the owner's edit); `scoped`: the one scope offered was ticked. */
+	onApprove?: (scoped: boolean, text?: string) => unknown | Promise<unknown>;
+	onDecline?: () => unknown | Promise<unknown>;
+};
+
+/**
+ * A card that offers a scope names the ask it answers (its wait, undefined once answered), so the scope's tick is that
+ * ask's alone (`scope-tick.ts`): it cannot be left out where a scope is given.
+ */
+export type ApprovalCardProps = CardProps &
+	(
+		| { readonly scope?: undefined; readonly ask?: string | undefined }
+		| {
+				/** The one scope offered: "Don't ask again for this task". */
+				readonly scope: string;
+				/** The ask it answers (its wait): the scope's tick is this ask's alone. */
+				readonly ask: string | undefined;
+		  }
+	);
+
 export function ApprovalCard({
 	agent,
 	what,
@@ -47,33 +86,7 @@ export function ApprovalCard({
 	disabled = false,
 	onApprove,
 	onDecline,
-}: {
-	agent: string;
-	/** What will happen, in words: "Comment on purrgrammer/banda #34". */
-	what: string;
-	/** The primary button: the effect's own verb. */
-	verb: string;
-	/** A recovery ask skips another attempt rather than declining a new action. */
-	declineLabel?: string | undefined;
-	/** The account it acts as, where it has one: "@bandarra on GitHub". */
-	as?: string | undefined;
-	/** The object it acts on, drawn as its card. */
-	object?: ReactNode;
-	/** The text the owner may edit before it goes. */
-	text?: string | undefined;
-	/** The one scope offered: "Don't ask again for this task". */
-	scope?: string | undefined;
-	/** A native prompt without a rich preview uses the same surface as a message. */
-	bubble?: boolean;
-	state?: ApprovalState;
-	/** The ask it answers (its wait): the scope's tick is this ask's alone. */
-	ask?: string | undefined;
-	/** The buttons stand but take nothing yet: a card that just appeared or moved must hold still before a click lands. */
-	disabled?: boolean | undefined;
-	/** Run it as stored (or with the owner's edit); `scoped`: the one scope offered was ticked. */
-	onApprove?: (scoped: boolean, text?: string) => unknown | Promise<unknown>;
-	onDecline?: () => unknown | Promise<unknown>;
-}) {
+}: ApprovalCardProps) {
 	const [tick, setTick] = useReducer(scopeTick, ask, unticked);
 	const scoped = tickedFor(tick, ask);
 	const [editing, setEditing] = useState(state.kind === "open" && state.editing === true);
