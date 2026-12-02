@@ -481,8 +481,9 @@ export function cancel(connection: AcpConnection, sessionId: string): void {
 
 /**
  * Stop one piece of work a v2 list names: a terminal by `terminal/cancel`, a tool call by `tool_call/cancel`, a subagent
- * by `session/cancel` on its own session. Another kind has no method of its own: `session/close` ends it. An item that
- * ended meanwhile is refused (invalid params): that refusal is the race, and resolves as well.
+ * by `session/cancel` on its own session. Another kind has no method of its own, and nothing is sent here: the caller
+ * ends the session for it. An item that ended meanwhile is refused (invalid params): that refusal is the race, and
+ * resolves as well.
  */
 export async function cancelItem(
 	connection: AcpConnection,

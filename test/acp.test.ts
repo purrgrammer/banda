@@ -231,6 +231,26 @@ describe("acp session capabilities", () => {
 		});
 	});
 
+	it("speaks v1 to an agent that answers 2 in v1's shape: the answer's shape decides, not its number", async () => {
+		const calls: string[] = [];
+		const connection: AcpConnection = {
+			pid: undefined,
+			request: async <T>(method: string) => {
+				calls.push(method);
+				if (method === "initialize")
+					return { protocolVersion: 2, agentCapabilities: { sessionCapabilities: { close: {} } } } as T;
+				return { sessionId: "n1" } as T;
+			},
+			notify: () => {},
+			close: async () => {},
+			exited: new Promise(() => {}),
+		};
+		const opened = await openSession(connection, { cwd: "/w", mode: "acceptEdits" });
+		expect(opened).toEqual({ sessionId: "n1", protocol: 1, loaded: false, canClose: true });
+		// its mode the v1 way: no v2 config option demanded of it
+		expect(calls).toEqual(["initialize", "session/new", "session/set_mode"]);
+	});
+
 	it("refuses a v2 agent whose mode option does not offer the mode, before anything is sent", async () => {
 		const connection: AcpConnection = {
 			pid: undefined,
