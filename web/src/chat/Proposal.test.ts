@@ -1,13 +1,16 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+/**
+ * An agent's proposal card: an update previews its fields before and after with no private id, and the text the owner
+ * may edit is theirs once accepted: accepting sends only what they changed, and refuses a change that would not run.
+ */
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import type { Proposal } from "../../../src/core/proposals.ts";
 import { proposalView } from "../../../src/server/proposals.ts";
-import { ProposalCard } from "./Proposal.tsx";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { declineWords, proposalText } from "./proposal-text.ts";
 
-describe("an agent's proposal card", () => {
-	it("previews an agent update as field changes, with instructions behind details", () => {
+describe("an agent's update, as its card is given it", () => {
+	it("previews each field before and after, and never the agent's private id", () => {
 		const proposal: Proposal = {
 			id: "private-id",
 			chat: 1,
@@ -22,85 +25,65 @@ describe("an agent's proposal card", () => {
 			state: "pending",
 		};
 		const shown = proposalView(proposal);
-		if (shown === undefined) throw new Error("valid proposal did not produce a preview");
-		const html = renderToStaticMarkup(createElement(ProposalCard, { proposal: shown, state: "pending" }));
-		expect(html).toContain("Update Mara");
-		expect(html).toContain("Trip planner.");
-		expect(html).toContain("Travel planner.");
-		expect(html).toContain("New personality.");
-		expect(html).toContain("Old personality.");
-		expect(html).not.toContain("private-agent-id");
-		expect(html).toContain("Instructions");
-		expect(html).not.toContain("What it was");
+		if (shown?.kind !== "agentChange") throw new Error("valid proposal did not produce a preview");
+		// what the card draws of it: the two definitions, before and after
+		const words = JSON.stringify([shown.beforeAgent, shown.proposedAgent]);
+		for (const text of ["Trip planner.", "Travel planner.", "Old personality.", "New personality."])
+			expect(words).toContain(text);
+		expect(words).not.toContain("private-agent-id");
+		expect(declineWords(shown.kind)).toBe("Keep current");
+		expect(declineWords("agent")).toBe("Cancel");
+	});
+});
+
+const line = fc.oneof(
+	fc.constantFrom("", " ", "Writes drafts", "two\nlines", "a".repeat(241)),
+	fc.string({ maxLength: 12 }),
+);
+const text = fc.record({ description: line, instructions: line }, { requiredKeys: [] });
+const state = fc.constantFrom("pending", "accepted", "declined" as const);
+
+describe("a proposal's text", () => {
+	it("sends only what the owner changed, and shows it as theirs: typed while pending, accepted after", () => {
+		fc.assert(
+			fc.property(text, text, state, fc.option(text, { nil: undefined }), (proposed, typed, at, edited) => {
+				const { shown, changes, editedAny } = proposalText(proposed, typed, at, edited);
+				for (const field of ["description", "instructions"] as const) {
+					const changed =
+						proposed[field] !== undefined && typed[field] !== undefined && typed[field] !== proposed[field];
+					expect(changes[field]).toBe(changed ? typed[field] : undefined);
+					const expected =
+						(at === "pending" ? typed[field] : at === "accepted" ? (edited?.[field] ?? typed[field]) : undefined) ??
+						proposed[field] ??
+						"";
+					expect(shown(field)).toBe(expected);
+				}
+				expect(editedAny).toBe(
+					(["description", "instructions"] as const).some(
+						(field) => proposed[field] !== undefined && shown(field) !== proposed[field],
+					),
+				);
+				// declined, the agent's text shows: nothing of the owner's was taken
+				if (at === "declined") expect(editedAny).toBe(false);
+			}),
+			{ numRuns: pbtRuns(300) },
+		);
 	});
 
-	it("labels declining a new agent proposal as Cancel", () => {
-		const proposal: Proposal = {
-			id: "new-agent",
-			chat: 1,
-			from: "mara",
-			kind: "agent",
-			agentId: "researcher",
-			name: "Researcher",
-			face: defaultAvatarFace(),
-			description: "Finds sources.",
-			instructions: "Research carefully.",
-			at: 1,
-			state: "pending",
-		};
-		const html = renderToStaticMarkup(createElement(ProposalCard, { proposal, state: "pending" }));
-		expect(html).toContain(">Cancel</button>");
-		expect(html).not.toContain("Keep as is");
-	});
-
-	it("draws the text as the agent's with a quiet Edit, and an accepted edit as the owner's", () => {
-		const proposal: Extract<Proposal, { kind: "agent" }> = {
-			id: "agent-1",
-			chat: 1,
-			from: "sancho",
-			kind: "agent",
-			agentId: "writer",
-			name: "Writer",
-			face: defaultAvatarFace(),
-			description: "Writes drafts",
-			instructions: "Write clearly.",
-			at: 1,
-			state: "pending",
-		};
-		const pending = renderToStaticMarkup(
-			createElement(ProposalCard, { proposal, state: "pending", onAct: async () => "accepted" as const }),
-		);
-		expect(pending).toContain("Edit description");
-		expect(pending).toContain("Edit instructions");
-		expect(pending).not.toContain("Edited by you");
-		const accepted = renderToStaticMarkup(
-			createElement(ProposalCard, {
-				proposal: { ...proposal, state: "accepted" },
-				state: "accepted",
-				edited: { description: "Writes short drafts" },
+	it("refuses to accept a change to an empty or many-line description, one past 240 characters, or empty instructions", () => {
+		fc.assert(
+			fc.property(text, text, (proposed, typed) => {
+				const { changes, invalid, blocked } = proposalText(proposed, typed, "pending", undefined);
+				const description = typed.description ?? proposed.description ?? "";
+				const bad = {
+					description: description.trim() === "" || /[\r\n]/.test(description) || description.length > 240,
+					instructions: (typed.instructions ?? proposed.instructions ?? "").trim() === "",
+				};
+				expect(invalid.description !== undefined).toBe(bad.description);
+				expect(invalid.instructions !== undefined).toBe(bad.instructions);
+				expect(blocked).toBe((Object.keys(changes) as ("description" | "instructions")[]).some((field) => bad[field]));
 			}),
+			{ numRuns: pbtRuns(300) },
 		);
-		expect(accepted).toContain("Writes short drafts");
-		expect(accepted).toContain("Edited by you");
-		expect(accepted).not.toContain("Edit description");
-		// a group has no text of an agent's to edit
-		const group = renderToStaticMarkup(
-			createElement(ProposalCard, {
-				proposal: {
-					id: "g",
-					chat: 1,
-					from: "a",
-					kind: "group",
-					name: "G",
-					members: ["a", "b"],
-					memberNames: ["A", "B"],
-					at: 1,
-					state: "pending",
-				},
-				state: "pending",
-				onAct: async () => "accepted" as const,
-			}),
-		);
-		expect(group).not.toContain(">Edit<");
 	});
 });
