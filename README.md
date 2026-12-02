@@ -52,7 +52,7 @@ Download from [banda.rocks](https://banda.rocks/#downloads) or the
 |---|---|
 | macOS 14+, Apple silicon | desktop app (`.dmg`) or command line (`.tar.gz`) |
 | Linux x64 (Debian 12, Ubuntu 22.04 or newer) | desktop app (`.deb`) or command line (`.tar.gz`); your account needs `/dev/kvm` |
-| Android (arm64) | `.apk` from the releases page, or [Zapstore](https://zapstore.dev) |
+| Android (arm64) | `.apk` from the releases page, or [Zapstore](https://zapstore.dev/apps/app.banda) |
 | iPhone, or any browser | the web app at [app.banda.rocks](https://app.banda.rocks/) |
 
 The phone and the web app pair with banda on your computer (Settings → Devices) and reach it from anywhere. The
