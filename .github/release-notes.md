@@ -19,7 +19,7 @@ banda 0.2.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 - An agent's routines and watches live in its own folder in the workspace. A routine renamed or moved by hand can be allowed as a move, and keeps its runs and history.
 - Long previews of others' words (an email, a Slack message, a coding agent's words) fold behind Read more. The agents' browser tells sites it is banda, not a headless Chrome.
 - An artifact an agent names in a message is shown by its title and opens it.
-- The app and banda say which version of their API they speak. An app newer than banda on your computer says banda needs updating; the 0.1.0 phone app still works with 0.2.0.
+- The app and banda say which version of their API they speak. An app newer than banda on your computer says banda needs updating; the 0.1.0 phone app still pairs and chats with 0.2.0, but shows no runs for a routine: update it to 0.2.0.
 - Signing in to an MCP server asks for a refresh token where the server allows one, and says when a sign-in has run out.
 
 **What it does not do yet.** The app has no Stop for a chat's run, other than the live browser's: a run stops when its work ends, or when the agent is archived. A coding agent's session has its own Stop. A run cut short by a crash goes on when banda opens again, and its chat may say "Stopped" where it was interrupted. All your agents share one computer, and nothing inside it keeps one agent's files or sign-ins from another's.
