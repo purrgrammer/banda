@@ -19,8 +19,8 @@
  * (test/fixtures/acp/claude-*.jsonl). No frame says one is coming, so a bounded wait is the only evidence of none.
  */
 export const SETTLE_MS = 15_000;
-/** How many such runs one session may continue with; past it, a session done on evidence ends done. */
-export const CONTINUATIONS_MAX = 3;
+/** How many such follow-ups one session may have; past it, a session done on evidence ends done. */
+export const FOLLOW_UPS_MAX = 3;
 
 export type Foreground = "idle" | "running" | "requires_action" | "unknown";
 

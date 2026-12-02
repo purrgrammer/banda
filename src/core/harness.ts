@@ -33,8 +33,8 @@ import { type DiffPart, V2Updates } from "./acp-v2.ts";
 import { freeId } from "./free-id.ts";
 import {
 	type BackgroundItem,
-	CONTINUATIONS_MAX,
 	type EndedItem,
+	FOLLOW_UPS_MAX,
 	type Foreground,
 	Lifecycle,
 	SETTLE_MS,
@@ -222,8 +222,8 @@ export type HarnessSession = {
 	sessionId?: string;
 	/** ACP v2 only: its foreground and background work as last reported, committed on each change. */
 	background?: HarnessBackground;
-	/** How many runs the harness started on its own while it settled (a follow-up on finished work), each a continuation. */
-	continued?: number;
+	/** How many runs the harness started on its own while it settled: its follow-ups on work that ended after its turn. */
+	followUps?: number;
 };
 
 /** What the owner connected: one folder per harness, and the agents it is on for. */
@@ -622,14 +622,14 @@ const firstLine = (text: string) =>
 
 /** How a session ended, as the agent reads it. */
 function howItEnded(session: HarnessSession, reason?: string): string {
-	const continued =
-		(session.continued ?? 0) === 0
+	const byItself =
+		(session.followUps ?? 0) === 0
 			? ""
-			: `, after going on by itself ${session.continued === 1 ? "once" : `${session.continued} times`} when its background work ended`;
+			: `, after going on by itself ${session.followUps === 1 ? "once" : `${session.followUps} times`} when its background work ended`;
 	return session.state === "done"
 		? reason === undefined
-			? `finished${continued}`
-			: `finished short (${reason})${continued}`
+			? `finished${byItself}`
+			: `finished short (${reason})${byItself}`
 		: session.state === "closed"
 			? `ended its turn${reason === undefined ? "" : ` short (${reason})`}; it does not report work left running in the background, so whether everything it started had finished is not known`
 			: session.state === "stopped"
@@ -662,7 +662,7 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		session: task,
 		ended: cut(howItEnded(session, reason), 500),
 		...(session.continuation === undefined ? {} : { continuation: session.continuation }),
-		...(session.continued === undefined ? {} : { continued: session.continued }),
+		...(session.followUps === undefined ? {} : { followUps: session.followUps }),
 		minutes: Math.round(((session.ended ?? session.at) - session.at) / 6000) / 10,
 		said: cut(said.at(-1) ?? "", 4000),
 		earlier: said
@@ -989,7 +989,7 @@ export function defineHarnesses(options: HarnessOptions) {
 						// an ask's "waiting" is never written over: the owner is what it waits on
 						if (settleClock !== undefined && session.state !== "waiting") session.state = "settling";
 						else if (session.state === "settling") session.state = "working";
-						if (continued > 0) session.continued = continued;
+						if (followUps > 0) session.followUps = followUps;
 						bounded(session);
 						return undefined;
 					}, ctx);
@@ -1121,7 +1121,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				// settling: done on evidence, held for the harness's own follow-up until this clock runs out
 				let settleClock: NodeJS.Timeout | undefined;
 				let settled = false;
-				let continued = 0;
+				let followUps = 0;
 				const over = new Promise<HarnessState>((resolve) => {
 					finished = (state) => {
 						clearTimeout(stopClock);
@@ -1197,13 +1197,13 @@ export function defineHarnesses(options: HarnessOptions) {
 						}
 					}
 				};
-				// the settling ends: by work of the harness's own (`continued`, counted), or by a prompt banda sent (a note of
+				// the settling ends: by work of the harness's own (`followUps`, counted), or by a prompt banda sent (a note of
 				// the owner's or its agent's: ordinary work, never counted as the harness going on by itself)
 				const unsettle = (own: boolean) => {
 					clearTimeout(settleClock);
 					settleClock = undefined;
 					settled = false;
-					if (own) continued++;
+					if (own) followUps++;
 					schedule();
 				};
 				// whether it may end now: only on what the agent said (harness-lifecycle.ts), and one bounded settle
@@ -1211,7 +1211,7 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (closing || busy > 0 || life === undefined) return;
 					const verdict = life.verdict(open.size);
 					if (verdict.kind === "open") {
-						// work of its own while it settled (a run, a list naming work, an ask): a continuation of the same
+						// work of its own while it settled (a run, a list naming work, an ask): a follow-up in the same
 						// session, on the same card. A prompt banda sent has already ended the settling, uncounted (send)
 						if (settleClock !== undefined) unsettle(true);
 						return;
@@ -1221,7 +1221,7 @@ export function defineHarnesses(options: HarnessOptions) {
 						why ??= failedTurn;
 						return finished("failed");
 					}
-					if (verdict.kind === "quiet" && life.awaitsFollowUp && !settled && continued < CONTINUATIONS_MAX) {
+					if (verdict.kind === "quiet" && life.awaitsFollowUp && !settled && followUps < FOLLOW_UPS_MAX) {
 						if (settleClock !== undefined) return;
 						try {
 							fault("harness:settle");
@@ -1259,7 +1259,7 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (connection === undefined || sessionId === undefined || life === undefined) return;
 					const id = ++prompts;
 					const lifecycle = life;
-					// a note reopens the session's ordinary work: a settling it ends is not a continuation, and one that
+					// a note reopens the session's ordinary work: a settling it ends is not a follow-up, and one that
 					// already ran out may settle again after it
 					if (settleClock !== undefined) unsettle(false);
 					settled = false;

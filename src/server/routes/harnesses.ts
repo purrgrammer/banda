@@ -367,7 +367,7 @@ export const harnessesArea: AreaModule = {
 						...(session.continues === undefined ? {} : { continues: session.continues }),
 						...(session.continuation === undefined ? {} : { continuation: session.continuation }),
 						...(session.stoppedBy === undefined ? {} : { stoppedBy: session.stoppedBy }),
-						...(session.continued === undefined ? {} : { continued: session.continued }),
+						...(session.followUps === undefined ? {} : { followUps: session.followUps }),
 						state: session.state,
 						at: session.at,
 						...(session.ended === undefined ? {} : { ended: session.ended }),

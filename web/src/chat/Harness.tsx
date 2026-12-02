@@ -61,7 +61,7 @@ export type HarnessStep =
 
 /**
  * `closed`: its turn ended, and its agent does not report what runs on, so banda stopped what was left. `settling`:
- * finished, held a moment after its background work ended in case it goes on by itself (a continuation).
+ * finished, held a moment after its background work ended in case it follows up by itself.
  */
 export type HarnessState =
 	| "working"
@@ -102,8 +102,8 @@ export type HarnessSessionView = {
 	readonly stoppedBy?: "agent" | undefined;
 	/** Working with its turn over: how many pieces of work it reports running on in the background. */
 	readonly background?: number | undefined;
-	/** How many times it went on by itself after its background work ended: the card says "continued". */
-	readonly continued?: number | undefined;
+	/** How many times it went on by itself after its background work ended: the card says "followed up". */
+	readonly followUps?: number | undefined;
 };
 
 /**
@@ -369,11 +369,11 @@ export function changesOf(steps: readonly HarnessStep[]): { files: number; added
 	};
 }
 
-/** It went on by itself after its background work ended: the same session, continued, on the same card. */
-function ContinuedTag() {
+/** It went on by itself after its background work ended: a follow-up in the same session, on the same card. */
+function FollowedUpTag() {
 	return (
 		<span className="shrink-0 text-meta text-ink-2" title="It went on by itself after its background work ended">
-			continued
+			followed up
 		</span>
 	);
 }
@@ -646,7 +646,7 @@ export function HarnessCard({
 					<span className="truncate text-meta text-ink-2" title={folder}>
 						{projectOf(folder)}
 					</span>
-					{(session.continued ?? 0) > 0 ? <ContinuedTag /> : null}
+					{(session.followUps ?? 0) > 0 ? <FollowedUpTag /> : null}
 				</span>
 				{summary}
 			</span>
@@ -914,7 +914,7 @@ export function HarnessTranscript({
 				/>
 				<span className="font-medium text-ink">{session.harness}</span>
 				<span className="min-w-0 truncate text-meta text-ink-2">{projectOf(session.folder)}</span>
-				{(session.continued ?? 0) > 0 ? <ContinuedTag /> : null}
+				{(session.followUps ?? 0) > 0 ? <FollowedUpTag /> : null}
 				<span className="ml-auto shrink-0 text-meta text-ink-2 tabular-nums">
 					{stateWordsOf(session.state, session.elapsed, session.background)}
 				</span>

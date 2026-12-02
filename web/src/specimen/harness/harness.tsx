@@ -609,7 +609,7 @@ export function HarnessSection() {
 			</Section>
 			<Section
 				id="harness-background"
-				note="Its turn over, work it reports runs on (a background command, a monitor, a subagent): still live, and Stop stops that work too. Once that work ended it is finishing, held a moment in case it goes on by itself; if it does, the same card says continued. One whose coding agent never reports such work ends with its turn, and says that banda stopped what was left."
+				note="Its turn over, work it reports runs on (a background command, a monitor, a subagent): still live, and Stop stops that work too. Once that work ended it is finishing, held a moment in case it goes on by itself; if it does, the same card says followed up. One whose coding agent never reports such work ends with its turn, and says that banda stopped what was left."
 			>
 				<div className="flex max-w-md flex-col gap-3">
 					<HarnessCard
@@ -624,11 +624,11 @@ export function HarnessSection() {
 						onOpen={() => {}}
 					/>
 					<HarnessCard
-						session={{ ...sessionAt("working", []), elapsed: "2:44", continued: 1 }}
+						session={{ ...sessionAt("working", []), elapsed: "2:44", followUps: 1 }}
 						onStop={() => {}}
 						onOpen={() => {}}
 					/>
-					<HarnessCard session={{ ...sessionAt("done", []), elapsed: "2:52", continued: 1 }} onOpen={() => {}} />
+					<HarnessCard session={{ ...sessionAt("done", []), elapsed: "2:52", followUps: 1 }} onOpen={() => {}} />
 					<HarnessCard
 						session={{
 							...sessionAt("done", []),

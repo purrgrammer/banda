@@ -134,7 +134,7 @@ describe("applyUpdate", () => {
 			steps,
 			dropped: 0,
 			notes: [],
-			continued: 1,
+			followUps: 1,
 		};
 		// its agent reads the last message whole, the earlier one as a line of its own
 		const result = resultOf(1, session) as { said: string; earlier: string[] };

@@ -33,8 +33,8 @@ export type HarnessSessionView = {
 	readonly continuation?: "native" | "summary";
 	/** Its agent stopped it, not the owner. */
 	readonly stoppedBy?: "agent";
-	/** How many runs it started on its own after its background work ended, each continuing this session. */
-	readonly continued?: number;
+	/** How many runs it started on its own after its background work ended: its follow-ups in this session. */
+	readonly followUps?: number;
 	readonly state: HarnessState;
 	readonly at: number;
 	readonly ended?: number;
