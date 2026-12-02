@@ -19,7 +19,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { jsonLines } from "../src/core/acp.ts";
 import { resolveHarness, SHIPPED_HARNESSES, shippedHarnesses } from "../src/core/harness-files.ts";
 import { Lifecycle } from "../src/core/harness-lifecycle.ts";
