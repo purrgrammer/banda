@@ -78,7 +78,7 @@ jobs:
 
   mac-install:
     name: clean install (mac-arm64)
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       APP: /Applications/banda.app/Contents
@@ -173,7 +173,7 @@ jobs:
   # the app and the daemon's part of the upgrade; the computer cannot start on this runner
   upgrade-mac:
     name: upgrade (mac-arm64)
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       APP: /Applications/banda.app/Contents
