@@ -10,8 +10,9 @@ import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, use
 import { isSourceHref } from "../app/where.ts";
 import { blocksApart } from "../lib/blocks.ts";
 import { codePlugin } from "../lib/highlight.ts";
+import { ARTIFACT_HREF, linkedArtifact, linkedBlob, ownUrl } from "../lib/link-targets.ts";
 import { plainText } from "../lib/plain.ts";
-import { BlobFile, linkedBlob } from "./Blob.tsx";
+import { BlobFile } from "./Blob.tsx";
 import { MentionChip, useMentioned } from "./MentionChip.tsx";
 import { SourceReference } from "./SourceLink.tsx";
 
@@ -27,12 +28,7 @@ export const MarkdownArtifacts = createContext<((id: string | undefined, words: 
 	undefined,
 );
 
-/** A link's target in the artifact scheme, whatever follows: drawn by `Link` as an artifact or its words, never navigated. */
-const ARTIFACT_HREF = /^artifact:/i;
-
-/** The artifact a link names, `artifact:<id>`, or undefined when it names none. */
-export const linkedArtifact = (href: string | undefined) =>
-	href === undefined ? undefined : /^artifact:([0-9a-f]{16})$/.exec(href)?.[1];
+export { linkedArtifact };
 
 /**
  * A link: one to a blob (`[name](sha256:<hex>)`) is the file itself; a mention of a known agent its chip; one to an
@@ -96,11 +92,7 @@ const Streamdown = lazy(async () => {
 	// a blob link, a link to an object's id, a link's artifact (drawn by `Link`, never navigated) and a source link
 	// (mapped by `Link`) survive; every other URL is made safe as Streamdown makes it
 	const urlTransform: typeof defaultUrlTransform = (url, key, node) =>
-		linkedBlob(url) !== undefined ||
-		/^object:[a-z][a-z0-9-]{0,63}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,399}$/.test(url) ||
-		(key === "href" && (ARTIFACT_HREF.test(url) || isSourceHref(url)))
-			? url
-			: defaultUrlTransform(url, key, node);
+		ownUrl(url, key) ? url : defaultUrlTransform(url, key, node);
 	return {
 		default: (props: Parameters<typeof Streamdown>[0]) => (
 			<Streamdown rehypePlugins={rehypePlugins} urlTransform={urlTransform} components={{ a: Link }} {...props} />

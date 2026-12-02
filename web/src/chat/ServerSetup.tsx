@@ -31,6 +31,7 @@ import {
 	type ServerKind,
 } from "../../../src/core/custom-providers.ts";
 import type { CustomProviderSave, CustomProviderView, ListingView } from "../areas/custom-providers.ts";
+import { sendsToWords } from "../lib/destination-words.ts";
 import { Confirm } from "./Confirm.tsx";
 import { failureWords } from "./CustomProviders.tsx";
 
@@ -423,14 +424,7 @@ export function ServerSetup({
 		setBusy(false);
 		setRefused(why);
 	};
-	const where =
-		"error" in destination
-			? undefined
-			: destination.place === "computer"
-				? `Sends to ${destination.host}: ${here ? "this computer, where banda runs" : "the computer banda runs on, not this phone"}.`
-				: destination.place === "network"
-					? `Sends to ${destination.host}, on your network.${destination.secure ? "" : needsKey ? " Over http, its key and what you ask cross your network unencrypted." : " Over http, what you ask crosses your network unencrypted."}`
-					: `Sends everything the band says to ${destination.host}, on the internet.`;
+	const where = "error" in destination ? undefined : sendsToWords(destination, here, needsKey);
 	const listingFailed = listing !== undefined && !listing.ok ? listing : undefined;
 	/** A model's row: in the start list (a radio), the keep list (a checkbox), or an edit's one list (a checkbox). */
 	const row = (entry: Entry, mode: "start" | "keep" | "edit") => {

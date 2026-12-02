@@ -19,20 +19,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
-import { type CheckFailure, type Destination, modelName, SERVER_KINDS } from "../../../src/core/custom-providers.ts";
+import { type CheckFailure, modelName, SERVER_KINDS } from "../../../src/core/custom-providers.ts";
 import { TIERS } from "../../../src/core/tiers.ts";
 import type { Checked, CustomProviderSave, CustomProviderView } from "../areas/custom-providers.ts";
+import { placeWords } from "../lib/destination-words.ts";
 import { ServerMark } from "./ProviderMark.tsx";
 import { ServerSetup } from "./ServerSetup.tsx";
 import { Block, RowOf, Rows } from "./Settings.tsx";
 
-/** Where an address sends things, in the owner's words; on a phone, the computer is still banda's, never the phone. */
-export function placeWords(destination: Pick<Destination, "place" | "secure">, here: boolean): string {
-	if (destination.place === "computer")
-		return here ? "On this computer" : "On the computer banda runs on, not this phone";
-	if (destination.place === "network") return destination.secure ? "On your network" : "On your network, over http";
-	return "On the internet";
-}
+export { placeWords };
 
 /** A check's outcome in a line. */
 export function checkedWords(checked: Checked, host: string): string {
