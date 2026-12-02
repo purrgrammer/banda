@@ -81,9 +81,10 @@ describe("an endpoint that is not a paired device", () => {
 		}
 	});
 
-	it("holds a connection a short while, and only so many at once, the oldest making room; a paired device is held to neither", async () => {
+	it("holds only so many connections at once, the oldest making room; a paired device is held to none", async () => {
 		const phone = await testDevice();
-		const { remote, ticket, changes } = await rig(new Set([phone.id]));
+		// a life far longer than the test, so the oldest goes only to make room, never because its time ran out first
+		const { remote, ticket, changes } = await rig(new Set([phone.id]), { ...LIMITS, lifeMs: 120_000 });
 		const strangers = await Promise.all([testDevice(), testDevice(), testDevice()]);
 		try {
 			// one after the other: the first is the one held longest
@@ -105,12 +106,25 @@ describe("an endpoint that is not a paired device", () => {
 				expect.stringMatching(/^HTTP\/1\.1 200 /),
 			]);
 			expect(changes.length).toBeGreaterThan(0);
-			// an unpaired connection is let go of once its time is up: the device dials again for its next look
-			expect(await second.closed()).toMatch(/again/);
 			expect(remote.connected(phone.id)).toBe(true);
 		} finally {
 			for (const each of strangers) await each.close();
 			await phone.close();
+			await remote.close();
+		}
+	});
+
+	it("holds a connection a short while: once its time is up it is let go of, and the device dials again", async () => {
+		const { remote, ticket } = await rig(new Set());
+		const stranger = await testDevice();
+		try {
+			const started = Date.now();
+			const connection = await stranger.dial(ticket);
+			expect((await exchange(connection, GET)).text).toMatch(/^HTTP\/1\.1 200 /);
+			expect(await connection.closed()).toMatch(/again/);
+			expect(Date.now() - started).toBeGreaterThanOrEqual(LIMITS.lifeMs - 50);
+		} finally {
+			await stranger.close();
 			await remote.close();
 		}
 	});

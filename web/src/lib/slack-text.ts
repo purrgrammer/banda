@@ -54,3 +54,7 @@ export const slackLine = (text: string): string =>
 	slackBlocks(slackEmoji(text))
 		.flatMap((block) => block.lines)
 		.join(" ");
+
+/** How many messages a Slack search matches, as its card's head says it: nothing for none or for a count unknown. */
+export const searchFacts = (total: number | null): string =>
+	total === null || total === 0 ? "" : `About ${total} ${total === 1 ? "match" : "matches"}`;

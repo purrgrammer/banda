@@ -168,6 +168,7 @@ export function DoneSection() {
 										what="Reach flights.example"
 										verb="Allow"
 										scope="Don't ask again for this task"
+										ask="specimen"
 										state={{ kind: "done", words: "Allowed for this task · 9:05" }}
 									/>
 								}

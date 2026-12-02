@@ -12,6 +12,7 @@ import type { ChatAgent } from "../lib/navigation.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import type { BandRow } from "./band.ts";
 import { matchAgents, matchPages, matchSkills } from "./palette.ts";
+import { staleOf, targetOf } from "./search-target.ts";
 import type { Where } from "./where.ts";
 
 /** The text around the first word of the query that matches, for the result's line. */
@@ -112,31 +113,10 @@ export function SearchDialog({
 	});
 	const close = () => onOpenChange(false);
 	const pick = (value: string) => {
-		const [kind = "", rest = ""] = value.split(/:(.*)/s);
-		if (kind === "recent") {
-			const row = rows.find((each) => each.id === rest);
-			if (row === undefined) return;
-			close();
-			return onGo(row.to);
-		}
-		if (kind === "agent") {
-			close();
-			return onGo({ name: "agent", id: rest });
-		}
-		if (kind === "skill") {
-			close();
-			return onGo({ name: "skill", id: rest });
-		}
-		if (kind === "page") {
-			close();
-			return onGo({ name: rest as "skills" | "connections" | "settings" });
-		}
-		const hit = found?.hits[Number(rest)];
-		if (hit === undefined) return;
+		const to = targetOf(value, rows, found, trimmed);
+		if (to === undefined) return;
 		close();
-		if (hit.kind === "chat") onGo({ name: "agent", id: hit.agent, at: hit.entry });
-		else if (hit.kind === "group") onGo({ name: "group", room: hit.room, at: hit.entry });
-		else onGo({ name: "artifact", id: hit.id });
+		onGo(to);
 	};
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -155,7 +135,7 @@ export function SearchDialog({
 					pages={matchPages(trimmed)}
 					hits={hits}
 					searching={searching}
-					stale={found !== undefined && found.for !== trimmed}
+					stale={staleOf(found, trimmed)}
 					onRetry={failed ? () => setTries((n) => n + 1) : undefined}
 					onPick={pick}
 					phone={phone}

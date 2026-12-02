@@ -5,84 +5,20 @@
  */
 import { useEffect, useState } from "react";
 import type { ObjectShown } from "../../../src/server/objects.ts";
-import type { DoneKind } from "../chat/Done.tsx";
 import { ObjectLink } from "../chat/Object.tsx";
 import { api } from "../lib/api.ts";
+import { approvalKind, didNotWords, didWords, openCards, past } from "./done-rows.ts";
 
-const seenOpen = new Set<string>();
+const cards = openCards();
 
 /** A card drawn open: it may settle here. */
-export function sawOpen(key: string): void {
-	seenOpen.add(key);
-}
-
+export const sawOpen = cards.sawOpen;
 /** It was open on this page: its settling is seen, so it folds rather than appearing folded. */
-export function wasOpen(key: string): boolean {
-	return seenOpen.has(key);
-}
-
+export const wasOpen = cards.wasOpen;
 /** It folded as the owner watched: drawn again (the chat left and come back to), it is the row from the start. */
-export function sawFold(key: string): void {
-	seenOpen.delete(key);
-}
+export const sawFold = cards.sawFold;
 
-const IRREGULAR: Record<string, string> = {
-	buy: "bought",
-	do: "did",
-	make: "made",
-	pay: "paid",
-	put: "put",
-	run: "ran",
-	send: "sent",
-	set: "set",
-	write: "wrote",
-	label: "labelled",
-};
-
-/** An effect's verb, done: Comment → commented, Merge → merged, Send → sent, Stop → stopped. */
-export function past(verb: string): string {
-	const word = verb.toLowerCase();
-	const irregular = IRREGULAR[word];
-	if (irregular !== undefined) return irregular;
-	if (word.endsWith("e")) return `${word}d`;
-	if (/[^aeiou]y$/.test(word)) return `${word.slice(0, -1)}ied`;
-	// one short syllable ending consonant-vowel-consonant doubles: stop, ship, tag, plan, submit
-	if (/^(?:[^aeiou]*[aeiou][^aeiouwxy]|submit|commit|omit)$/.test(word)) return `${word}${word.at(-1)}ed`;
-	return `${word}ed`;
-}
-
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-/** What an approved effect did, from its card's words: "Comment on banda #34" → "commented on banda #34". */
-export function didWords(label: string, verb: string): string {
-	const [first = "", ...rest] = label.split(" ");
-	if (first.toLowerCase() === verb.toLowerCase()) return [past(verb), ...rest].join(" ");
-	return `${past(verb)}: ${lower(label)}`;
-}
-
-/** What a declined or unanswered effect did not do: "Comment on banda #34" → "didn't comment on banda #34". */
-export function didNotWords(label: string, outcome: "declined" | "expired" | "cancelled"): string {
-	if (outcome === "expired") return `not done, no answer in time: ${lower(label)}`;
-	if (outcome === "cancelled") return `stopped before it ran: ${lower(label)}`;
-	return `didn't ${lower(label)}`;
-}
-
-/** The row's kind, by the effect's verb and words: its icon. Anything else is a permission used. */
-export function approvalKind(verb: string, label: string): DoneKind {
-	const word = verb.toLowerCase();
-	const words = label.toLowerCase();
-	if (word === "comment" || word === "reply") return "comment";
-	if (word === "merge") return "merge";
-	if (word === "push" || word === "commit") return "push";
-	if (word === "label") return "label";
-	if (word === "close") return "close";
-	if (word === "review" || word === "approve") return "review";
-	if (word === "send" || word === "email" || word === "post") return "send";
-	if (word === "book" || word === "buy" || word === "pay" || word === "order") return "book";
-	if (word === "create" || word === "open")
-		return words.includes("pull request") ? "pull-request" : words.includes("issue") ? "issue" : "permission";
-	return "permission";
-}
+export { approvalKind, didNotWords, didWords, past };
 
 type Readable = Extract<ObjectShown, { shown: "card" }>["card"];
 

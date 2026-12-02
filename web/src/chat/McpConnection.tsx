@@ -17,27 +17,14 @@ import {
 	type LocalMcpConfig,
 	localMcpConfig,
 	pastedServer,
-	splitCommandLine,
 } from "../../../src/core/mcp-command.ts";
 import type { LocalMcpInput, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
+import { commandInput, type EnvRow, pastedSecrets } from "../lib/mcp-command-input.ts";
 import { Face } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
 
 /** How the owner gives a server: by its address, or by the command that runs it on this computer. */
 export type McpServerKind = "address" | "command";
-
-/**
- * One variable of a command's environment, as the form holds it: a secret unless the owner says it is not. `typed` says
- * the owner typed its value: a value that came from a paste is shown at review, secret or not, since whoever wrote the
- * configuration chose it.
- */
-type EnvRow = {
-	readonly key: number;
-	readonly name: string;
-	readonly value: string;
-	readonly secret: boolean;
-	readonly typed: boolean;
-};
 
 export function McpServerForm({
 	busy,
@@ -109,44 +96,14 @@ export function McpServerForm({
 		}
 	};
 
-	/** What the form says, as the daemon will be sent it. */
-	const commandInput = (): LocalMcpInput | string => {
-		let words: string[];
-		try {
-			words = splitCommandLine(line);
-		} catch (error) {
-			return (error as Error).message;
-		}
-		const [command, ...args] = words;
-		if (command === undefined) return "Give the command to run.";
-		const given = env.filter((each) => each.name.trim() !== "" || each.value !== "");
-		const named = given.find((each) => each.name.trim() === "");
-		if (named !== undefined) return "Give each value its variable's name.";
-		// one value to a name: the review shows each row, so two of one name would show one that does not run
-		const twice = given.find((each, n) => given.findIndex((other) => other.name.trim() === each.name.trim()) !== n);
-		if (twice !== undefined) return `${twice.name.trim()} is given twice: keep one value for it, and remove the other.`;
-		return {
-			command,
-			args,
-			env: Object.fromEntries(given.map((each) => [each.name.trim(), each.value])),
-			shown: given.filter((each) => !each.secret).map((each) => each.name.trim()),
-			...(service.trim() ? { service: service.trim() } : {}),
-		};
-	};
-
 	/** Check the command by the daemon's rules, then show the owner all of what would run, before anything does. */
 	const review = () => {
 		setProblem("");
-		const input = commandInput();
+		const input = commandInput(line, env, service);
 		if (typeof input === "string") return setProblem(input);
 		try {
 			const config = localMcpConfig(input);
-			const pasted = Object.fromEntries(
-				env
-					.filter((each) => each.secret && !each.typed && each.name.trim() !== "")
-					.map((each) => [each.name.trim(), each.value]),
-			);
-			setReviewing({ input, config, pasted });
+			setReviewing({ input, config, pasted: pastedSecrets(env) });
 		} catch (error) {
 			setProblem((error as Error).message);
 		}

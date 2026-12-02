@@ -13,7 +13,7 @@ what exists, what is proposed and what is only a spike.
 - Each group has a folder (`foundation/`, `chat/`, `screens/`, `agent/`, `connections/`, `harness/`, `states/`,
   `explorations/`); `stage.tsx` holds `Section`, `Group` and `Labelled`; `fixtures.ts` holds the band's data.
 - A section's contents mount the first time it comes near the view, so opening the page costs only what is on screen;
-  a browser test that reads one section opens it with `only=1`.
+  `?section=<id>&only=1` opens one section alone.
 - `registry.test.ts` renders the page on the server and fails when a rendered section is not registered, a registered
   one does not render at the width it says, ids repeat, or a source path does not exist.
 
@@ -27,8 +27,8 @@ what exists, what is proposed and what is only a spike.
    design takes them.
 3. Run `npm run test:fast -- web/src/specimen/registry.test.ts`, then look at it in the browser at both widths.
 
-A focused page of its own (`#/specimen/<name>`) is for a flow a browser test drives end to end; add it to `url.ts` and
-the route, and keep a section in the page that links to it.
+A focused page of its own (`#/specimen/<name>`) is for a flow to look at end to end; add it to `url.ts` and the route,
+and keep a section in the page that links to it. The specimen is for the eye: no test drives it in a browser.
 
 ## Retiring a section
 

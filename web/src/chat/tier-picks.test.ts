@@ -1,7 +1,9 @@
 /** A pick of a chat's tier shows at once, falls back with a notice when the store refuses it, and the last pick wins. */
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import type { Tier } from "../../../src/core/tiers.ts";
-import { shownTier, tierPicks } from "./tier-picks.ts";
+import { TIERS, type Tier } from "../../../src/core/tiers.ts";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
 
 /** A selector over a store holding `held`, whose saves wait until the test answers them. */
 function selector(held: Tier = "balanced") {
@@ -161,5 +163,17 @@ describe("a pick of a chat's tier", () => {
 		expect(it_.shown()).toBe("quick");
 		await it_.saves[1]?.ok();
 		expect(it_.shown()).toBe("quick");
+	});
+});
+
+describe("the selector's offer", () => {
+	it("offers a pick only when it can take effect, and says why not otherwise", () => {
+		fc.assert(
+			fc.property(fc.option(fc.constantFrom(...TIERS), { nil: undefined }), fc.boolean(), (tier, custom) => {
+				expect(tierPickable(tier, custom)).toBe(!custom && tier !== undefined);
+				expect(tierNote(tier, custom) === undefined).toBe(tierPickable(tier, custom));
+			}),
+			{ numRuns: pbtRuns(50) },
+		);
 	});
 });

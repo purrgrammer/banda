@@ -16,7 +16,7 @@ export function GmailSection() {
 			id="gmail"
 			note="Choose Google access before connecting. Sends and mailbox changes always ask for your approval."
 		>
-			<div className="grid gap-6 lg:grid-cols-2">
+			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<EmailCard
 					message={{
 						from: "Ana García <ana@example.com>",

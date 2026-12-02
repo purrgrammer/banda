@@ -7,6 +7,7 @@ import { type MouseEvent, useEffect, useState } from "react";
 import Zoom from "react-medium-image-zoom";
 import "react-medium-image-zoom/dist/styles.css";
 import { blobFile } from "../lib/api.ts";
+import { linkedBlob } from "../lib/link-targets.ts";
 import { inNativeShell, saveAndSay } from "../lib/save-file.ts";
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -21,11 +22,7 @@ const saveInShell = (name: string, url: string) => (event: MouseEvent<HTMLAnchor
 /** Whether a file shows inline, by its name. */
 export const isImage = (name: string) => IMAGE.test(name);
 
-/** The blob a `sha256:` link names, or undefined when it names none. */
-export function linkedBlob(href: string | undefined): string | undefined {
-	const sha = href?.startsWith("sha256:") ? href.slice("sha256:".length) : undefined;
-	return sha !== undefined && /^[0-9a-f]{64}$/.test(sha) ? sha : undefined;
-}
+export { linkedBlob };
 
 /** A blob's object URL once fetched; undefined meanwhile, or when it cannot be. */
 export function useBlobUrl(sha: string | undefined): string | undefined {

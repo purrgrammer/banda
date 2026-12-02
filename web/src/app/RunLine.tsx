@@ -8,10 +8,11 @@ import type { RoutineLineRun } from "../../../src/server/api.ts";
 import { Line } from "../chat/Line.tsx";
 import { RoutineRun, type RunRead, RunReading } from "../chat/RoutineRun.tsx";
 import type { Who } from "../chat/Row.tsx";
-import { api, Refused } from "../lib/api.ts";
+import { api } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
 import { useReadTranscript } from "../lib/transcript.ts";
+import { readOutcome } from "../lib/transcript-items.ts";
 import { ActivitySheet } from "./Activity.tsx";
 import { FeedView } from "./Feed.tsx";
 import { useViewContext } from "./view-context.ts";
@@ -50,7 +51,7 @@ export function RunLine({
 			(error: unknown) =>
 				setTrouble(
 					// a run from before runs had conversations of their own: what it did is in this chat, around its line
-					error instanceof Refused && error.status === 404
+					readOutcome(error) === "missing"
 						? { none: "This run worked here in the chat: what it did is around this line" }
 						: { failed: "The run could not be read" },
 				),

@@ -52,7 +52,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { sizeOf } from "../lib/size.ts";
-import { slackBlocks, slackEmoji, slackLine } from "../lib/slack-text.ts";
+import { searchFacts, slackBlocks, slackEmoji, slackLine } from "../lib/slack-text.ts";
 import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
 import { PlainFile } from "./Files.tsx";
@@ -1144,17 +1144,7 @@ function SlackMessagesCard({
 	if (list.search)
 		return (
 			<Tile className="flex flex-col gap-3 p-3.5" data-slack-card="search">
-				<SlackHead
-					title={list.title}
-					url={url}
-					mono
-					facts={
-						list.total === null || list.total === 0
-							? ""
-							: `About ${list.total} ${list.total === 1 ? "match" : "matches"}`
-					}
-					actions={actions}
-				/>
+				<SlackHead title={list.title} url={url} mono facts={searchFacts(list.total)} actions={actions} />
 				{list.messages.length === 0 ? (
 					<p className="text-meta text-ink-2">No messages match yet</p>
 				) : (

@@ -4,13 +4,14 @@
  * change card: an agent's change to itself, shown in full.
  */
 import { CheckIcon, ChevronRightIcon, CircleSlashIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useReducer, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Textarea } from "@/components/ui/textarea";
 import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
+import { scopeTick, tickedFor, unticked } from "./scope-tick.ts";
 
 export type ApprovalState =
 	| { readonly kind: "open"; readonly editing?: boolean }
@@ -31,21 +32,7 @@ const DESTRUCTIVE_VERBS = new Set([
 	"Sign out",
 ]);
 
-export function ApprovalCard({
-	agent,
-	what,
-	verb,
-	declineLabel,
-	as,
-	object,
-	text,
-	scope,
-	bubble = false,
-	state = { kind: "open" },
-	disabled = false,
-	onApprove,
-	onDecline,
-}: {
+type CardProps = {
 	agent: string;
 	/** What will happen, in words: "Comment on purrgrammer/banda #34". */
 	what: string;
@@ -59,8 +46,6 @@ export function ApprovalCard({
 	object?: ReactNode;
 	/** The text the owner may edit before it goes. */
 	text?: string | undefined;
-	/** The one scope offered: "Don't ask again for this task". */
-	scope?: string | undefined;
 	/** A native prompt without a rich preview uses the same surface as a message. */
 	bubble?: boolean;
 	state?: ApprovalState;
@@ -69,8 +54,41 @@ export function ApprovalCard({
 	/** Run it as stored (or with the owner's edit); `scoped`: the one scope offered was ticked. */
 	onApprove?: (scoped: boolean, text?: string) => unknown | Promise<unknown>;
 	onDecline?: () => unknown | Promise<unknown>;
-}) {
-	const [scoped, setScoped] = useState(false);
+};
+
+/**
+ * A card that offers a scope names the ask it answers (its wait, undefined once answered), so the scope's tick is that
+ * ask's alone (`scope-tick.ts`): it cannot be left out where a scope is given.
+ */
+export type ApprovalCardProps = CardProps &
+	(
+		| { readonly scope?: undefined; readonly ask?: string | undefined }
+		| {
+				/** The one scope offered: "Don't ask again for this task". */
+				readonly scope: string;
+				/** The ask it answers (its wait): the scope's tick is this ask's alone. */
+				readonly ask: string | undefined;
+		  }
+	);
+
+export function ApprovalCard({
+	agent,
+	what,
+	verb,
+	declineLabel,
+	as,
+	object,
+	text,
+	scope,
+	bubble = false,
+	state = { kind: "open" },
+	ask,
+	disabled = false,
+	onApprove,
+	onDecline,
+}: ApprovalCardProps) {
+	const [tick, setTick] = useReducer(scopeTick, ask, unticked);
+	const scoped = tickedFor(tick, ask);
 	const [editing, setEditing] = useState(state.kind === "open" && state.editing === true);
 	const [draft, setDraft] = useState(text ?? "");
 	const [busy, setBusy] = useState(false);
@@ -115,7 +133,7 @@ export function ApprovalCard({
 								id={scopeId}
 								checked={scoped}
 								disabled={busy}
-								onCheckedChange={(on) => setScoped(on === true)}
+								onCheckedChange={(on) => setTick({ type: "tick", ask, on: on === true })}
 							/>
 							<label htmlFor={scopeId} className="min-w-0 [overflow-wrap:anywhere]">
 								{scope}

@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import type { DevicesView, DeviceView, PairingRequestView } from "../../../src/server/api.ts";
 import { QrCode } from "../components/QrCode.tsx";
-import { fingerprint } from "../lib/pairing.ts";
+import { approvedName, fingerprint } from "../lib/pairing.ts";
 import { Confirm } from "./Confirm.tsx";
 import { Block, RowOf, Rows } from "./Settings.tsx";
 
@@ -236,11 +236,11 @@ function Pairing({
 function RequestRow({ request, now, act }: { request: PairingRequestView; now: number; act: DevicesActions }) {
 	const [name, setName] = useState(request.name);
 	const [matched, setMatched] = useState(false);
-	const trimmed = name.trim();
+	const approved = approvedName(name, matched);
 	const matchId = `match-${request.id}`;
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
-		if (trimmed !== "" && matched) act.onApprove?.(request.id, trimmed);
+		if (approved !== undefined) act.onApprove?.(request.id, approved);
 	};
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-3 p-3.5" aria-label={`${request.name} asks to pair`}>
@@ -276,7 +276,7 @@ function RequestRow({ request, now, act }: { request: PairingRequestView; now: n
 					className="sm:flex-1"
 				/>
 				<div className="flex gap-2">
-					<Button type="submit" size="sm" disabled={trimmed === "" || !matched} className="flex-1 sm:flex-none">
+					<Button type="submit" size="sm" disabled={approved === undefined} className="flex-1 sm:flex-none">
 						Approve
 					</Button>
 					<Button

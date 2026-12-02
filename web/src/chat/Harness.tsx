@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { capEnds, commandEnds, pathEnds } from "@/lib/ends";
 import { askSummary } from "../app/harness-activity.ts";
+import { markSource } from "../lib/harness-mark.ts";
 import { projectOf } from "../lib/project.ts";
 import { Tile } from "./Cards.tsx";
 import { Confirm } from "./Confirm.tsx";
@@ -106,10 +107,9 @@ export function HarnessMark({
 	className?: string;
 }) {
 	const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-	const own = logo === undefined ? undefined : `/harnesses/${logo}.svg`;
-	const providers = provider === undefined ? undefined : `/providers/${provider}.svg`;
-	const src = [own, providers].find((one) => one !== undefined && !failed.has(one));
-	if (src === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const mark = markSource(logo, provider, failed);
+	if (mark === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const { src } = mark;
 	return (
 		<img
 			key={src}
@@ -117,7 +117,7 @@ export function HarnessMark({
 			alt=""
 			onError={() => setFailed((before) => new Set(before).add(src))}
 			// the provider logos are monochrome and padded inside their box: a size up reads as large as GitHub's mark
-			className={cn("size-6", src === providers && "dark:invert", className)}
+			className={cn("size-6", mark.provider && "dark:invert", className)}
 		/>
 	);
 }
@@ -710,6 +710,45 @@ function Raw({ text }: { text: string }) {
 	);
 }
 
+/**
+ * A step's folded row in words: its verb and what it acts on, and whether that is code. A row waiting on the owner or
+ * decided by them never shows a command, whole or in part: the ask's kind in words, the command whole once opened.
+ */
+export function stepWords(
+	step: Exclude<HarnessStep, { kind: "asked" }>,
+	folder: string,
+	agent?: string,
+	root?: string,
+): { readonly verb: string; readonly object: string; readonly code: boolean } {
+	const oneline = (text: string) => text.replace(/\s+/g, " ").trim();
+	switch (step.kind) {
+		case "steered":
+			return {
+				verb: `${step.from === "agent" ? `${agent ?? "Its agent"} followed up` : "You said"}${step.taken ? "" : " · after this step"}`,
+				object: oneline(step.text),
+				code: false,
+			};
+		case "decided":
+			return {
+				verb: step.allowed ? "You allowed:" : "You denied:",
+				object: askSummary(step.ask ?? "other"),
+				code: false,
+			};
+		case "read":
+			return { verb: "Read", object: relativeTo(step.path, folder, root), code: true };
+		case "thought":
+			return { verb: "Thought", object: oneline(step.text), code: false };
+		case "edit":
+			return { verb: "Edited", object: relativeTo(step.path, folder, root), code: true };
+		case "run":
+			return headlineOf(step, folder, root);
+		case "waiting":
+			return { verb: "Waiting on you to allow:", object: askSummary(step.ask ?? "other"), code: false };
+		case "said":
+			return { verb: "Said", object: oneline(step.text), code: false };
+	}
+}
+
 /** One step as a one-line row: its icon, its phrase, and what expands. `always` shows folded or not: the ask. */
 function stepLine(
 	step: HarnessStep,
@@ -717,49 +756,37 @@ function stepLine(
 	agent?: string,
 	root?: string,
 ): { icon: LucideIcon; words: ReactNode; detail?: ReactNode; always?: ReactNode } {
-	const oneline = (text: string) => text.replace(/\s+/g, " ").trim();
+	if (step.kind === "asked")
+		// what was asked is the session's point: three lines always, "Read more" for the rest, never a click to see it
+		return {
+			icon: MessageSquareIcon,
+			words: <span className="shrink-0 text-ink-2 max-sm:order-1">Asked</span>,
+			always: <ClampedText text={step.text} />,
+		};
+	const said = <StepWords {...stepWords(step, folder, agent, root)} />;
 	switch (step.kind) {
-		case "asked":
-			// what was asked is the session's point: three lines always, "Read more" for the rest, never a click to see it
-			return {
-				icon: MessageSquareIcon,
-				words: <span className="shrink-0 text-ink-2 max-sm:order-1">Asked</span>,
-				always: <ClampedText text={step.text} />,
-			};
 		case "steered":
 			return {
 				icon: step.from === "agent" ? BotIcon : UserIcon,
-				words: (
-					<StepWords
-						verb={`${step.from === "agent" ? `${agent ?? "Its agent"} followed up` : "You said"}${step.taken ? "" : " · after this step"}`}
-						object={oneline(step.text)}
-						code={false}
-					/>
-				),
+				words: said,
 				detail: <ClampedText text={step.text} />,
 			};
 		// a folded row never shows a command in part: the kind in words folded, the command whole once opened
 		case "decided":
 			return {
 				icon: step.allowed ? CheckIcon : XIcon,
-				words: (
-					<StepWords
-						verb={step.allowed ? "You allowed:" : "You denied:"}
-						object={askSummary(step.ask ?? "other")}
-						code={false}
-					/>
-				),
+				words: said,
 				detail: <Raw text={step.command} />,
 			};
 		case "read":
 			return {
 				icon: FileTextIcon,
-				words: <StepWords verb="Read" object={relativeTo(step.path, folder, root)} code />,
+				words: said,
 			};
 		case "thought":
 			return {
 				icon: BrainIcon,
-				words: <StepWords verb="Thought" object={oneline(step.text)} code={false} />,
+				words: said,
 				detail: <ClampedText text={step.text} muted />,
 			};
 		case "edit":
@@ -767,7 +794,7 @@ function stepLine(
 				icon: PencilIcon,
 				words: (
 					<>
-						<StepWords verb="Edited" object={relativeTo(step.path, folder, root)} code />
+						{said}
 						{step.added === undefined || step.removed === undefined ? null : (
 							<span className="shrink-0 text-meta tabular-nums max-sm:order-2">
 								<span className="text-alive">+{step.added}</span> <span className="text-danger">−{step.removed}</span>
@@ -781,23 +808,22 @@ function stepLine(
 					),
 			};
 		case "run": {
-			const { verb, object, code } = headlineOf(step, folder, root);
 			return {
 				icon: TerminalIcon,
-				words: <StepWords verb={verb} object={object} code={code} />,
+				words: said,
 				detail: <Terminal command={step.command} output={step.output ?? ""} isStreaming={step.running !== false} />,
 			};
 		}
 		case "waiting":
 			return {
 				icon: CircleAlertIcon,
-				words: <StepWords verb="Waiting on you to allow:" object={askSummary(step.ask ?? "other")} code={false} />,
+				words: said,
 				detail: <Raw text={step.command} />,
 			};
 		case "said":
 			return {
 				icon: MessageSquareIcon,
-				words: <StepWords verb="Said" object={oneline(step.text)} code={false} />,
+				words: said,
 				detail: <ClampedText text={step.text} />,
 			};
 	}

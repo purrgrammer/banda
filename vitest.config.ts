@@ -3,10 +3,16 @@ import { defineConfig } from "vitest/config";
 import WeightedShardSequencer from "./test/shard-sequencer.ts";
 
 /**
- * Four groups, one after another, so no group's load is what another waits on:
- * - unit: every file that is none of the others, each holding one of the machine's file slots (as many as it has cores);
- * - browser: the files that drive Chrome and Vite (`*.browser.test.ts`), each holding one of the machine's browser slots
- *   (test/slots.ts) while it runs: a file waits for one before its clock starts, however many runs are on the machine;
+ * Five groups, one after another, so no group's load is what another waits on. `npm test` runs the first two, in Node
+ * alone: no Chrome, no Vite; the rest are runs of their own.
+ * - web: the web app's logic (`web/src/**`), pure functions and small stores with no DOM, no daemon and no process: no
+ *   slot, since a file is milliseconds of one core and waiting for a slot would cost it more than it holds;
+ * - unit: every other file that is none of the others, each holding one of the machine's file slots (as many as it has
+ *   cores): many start a daemon, a store or a process;
+ * - browser (`npm run test:browser`): the files that drive Chrome and Vite (`*.browser.test.ts`), each holding one of
+ *   the machine's browser slots (test/slots.ts) while it runs: a file waits for one before its clock starts, however
+ *   many runs are on the machine. Only what the browser itself is the subject of (AGENTS.md): the hosted app's policy
+ *   and its pairing through the browser's own endpoint, the artifact sandbox, the box's browser;
  * - faults: the fault-injection suites (`*.faults.test.ts`), one file at a time: each runs a pool of killed worker
  *   processes of its own, and all of them side by side, with the unit files beside them, starved each other and every
  *   test of their time budgets;
@@ -36,7 +42,11 @@ export default defineConfig({
 		projects: [
 			{
 				resolve: { alias },
-				test: { name: "unit", include: ["test/**/*.test.ts", "web/src/**/*.test.ts"], exclude: [...FAULTS, ...BOX, ...BROWSER], setupFiles: ["test/file-slot.ts"], env, ...timeouts },
+				test: { name: "web", include: ["web/src/**/*.test.ts"], env, ...timeouts },
+			},
+			{
+				resolve: { alias },
+				test: { name: "unit", include: ["test/**/*.test.ts"], exclude: [...FAULTS, ...BOX, ...BROWSER], setupFiles: ["test/file-slot.ts"], env, ...timeouts },
 			},
 			{
 				resolve: { alias },
