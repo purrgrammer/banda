@@ -37,25 +37,47 @@ describe("watches in the app", () => {
 			{ object: summary.object, ask: summary.ask },
 			{ error: false, text: "Wrote", receipt: wrote },
 		);
-		const line = (watches: WatchView[], removed?: { [path: string]: number }) =>
-			view(items, [], idle, { watches, ...(removed === undefined ? {} : { removed }) }).flatMap(shown);
+		const line = (watches: WatchView[], watchesRemoved?: { [id: string]: number }) =>
+			view(items, [], idle, { watches, ...(watchesRemoved === undefined ? {} : { watchesRemoved }) }).flatMap(shown);
 		expect(
 			line([
 				{
 					agent: "mara",
 					id: "banda-142",
 					name: "banda-142",
+					path: "watches/banda-142.md",
 					state: "allow",
 					change: { kind: "added", sha: SHA, watch: summary },
 				},
 			]),
 		).toEqual(["Wants to follow https://github.com/acme/banda/pull/142"]);
 		const accepted = { sha: SHA, watch: summary };
-		expect(line([{ agent: "mara", id: "banda-142", name: "banda-142", state: "active", accepted, object }])).toEqual([
-			"Followed acme/banda #142",
-		]);
 		expect(
-			line([{ agent: "mara", id: "banda-142", name: "banda-142", state: "paused", accepted, object, paused: "owner" }]),
+			line([
+				{
+					agent: "mara",
+					id: "banda-142",
+					name: "banda-142",
+					path: "watches/banda-142.md",
+					state: "active",
+					accepted,
+					object,
+				},
+			]),
+		).toEqual(["Followed acme/banda #142"]);
+		expect(
+			line([
+				{
+					agent: "mara",
+					id: "banda-142",
+					name: "banda-142",
+					path: "watches/banda-142.md",
+					state: "paused",
+					accepted,
+					object,
+					paused: "owner",
+				},
+			]),
 		).toEqual(["Paused following acme/banda #142"]);
 		expect(
 			line([
@@ -63,6 +85,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-142",
 					name: "banda-142",
+					path: "watches/banda-142.md",
 					state: "done",
 					accepted,
 					object,
@@ -71,7 +94,7 @@ describe("watches in the app", () => {
 			]),
 		).toEqual(["Finished following acme/banda #142: merged"]);
 		expect(line([])).toEqual(["Isn't following banda-142"]);
-		expect(line([], { "watches/banda-142.md": NOW })).toEqual(["Stopped following banda-142"]);
+		expect(line([], { "banda-142": NOW })).toEqual(["Stopped following banda-142"]);
 		expect(
 			view(
 				call(2, {}, { error: true, text: "Not written: no connection can follow that link." }),
@@ -158,6 +181,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-142",
 					name: "banda-142",
+					path: "watches/banda-142.md",
 					state: "active",
 					accepted,
 					object,
@@ -170,6 +194,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-150",
 					name: "banda-150",
+					path: "watches/banda-150.md",
 					state: "allow",
 					change: { kind: "added", sha: SHA, watch: summary },
 				},
@@ -177,6 +202,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-98",
 					name: "banda-98",
+					path: "watches/banda-98.md",
 					state: "failing",
 					accepted,
 					object,
@@ -187,6 +213,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-77",
 					name: "banda-77",
+					path: "watches/banda-77.md",
 					state: "done",
 					accepted,
 					object,
@@ -196,17 +223,19 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "banda-60",
 					name: "banda-60",
+					path: "watches/banda-60.md",
 					state: "done",
 					accepted,
 					object,
 					failed: { at: NOW, why: "GitHub is not connected for Mara", since: NOW },
 					done: { at: NOW, why: "GitHub as @bandarra was switched off for Mara", authority: true },
 				},
-				{ agent: "otto", id: "other", name: "other", state: "active", accepted, object },
+				{ agent: "otto", id: "other", name: "other", path: "watches/other.md", state: "active", accepted, object },
 				{
 					agent: "mara",
 					id: "banda-150b",
 					name: "banda-150b",
+					path: "watches/banda-150b.md",
 					state: "active",
 					accepted,
 					object,
@@ -247,6 +276,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "x",
 					name: "x",
+					path: "watches/x.md",
 					state: "paused",
 					accepted: { sha: SHA, watch: { ...summary, wakesADay: 24 } },
 					paused: "limit",
@@ -260,9 +290,9 @@ describe("watches in the app", () => {
 		expect(rows[0]?.behind).toBe(false);
 		expect(rows[5]?.behind).toBe(true);
 		expect(rows[5]?.saw).toMatch(/^Saw today 09:00.*: lint failed; some changes may be missing$/);
-		expect(sawWords({ agent: "mara", id: "x", name: "x", state: "active", looked: NOW }, NOW)).toMatch(
-			/^Looked today 09:00.*, nothing new$/,
-		);
+		expect(
+			sawWords({ agent: "mara", id: "x", name: "x", path: "watches/x.md", state: "active", looked: NOW }, NOW),
+		).toMatch(/^Looked today 09:00.*, nothing new$/);
 		// stopped by the owner's switch: it says so in those words, never "can't reach"
 		expect(
 			sawWords(
@@ -270,6 +300,7 @@ describe("watches in the app", () => {
 					agent: "mara",
 					id: "x",
 					name: "x",
+					path: "watches/x.md",
 					state: "failing",
 					failed: { at: NOW, since: NOW, off: true, why: 'You turned off "issue read" for GitHub.' },
 				},
@@ -277,7 +308,15 @@ describe("watches in the app", () => {
 			),
 		).toBe('Stopped: You turned off "issue read" for GitHub.');
 		// reading behind: a walk of pages is open, and the row says since when until it reaches what it kept
-		const walking = { agent: "mara", id: "x", name: "x", state: "active" as const, looked: NOW, pages: { since: NOW } };
+		const walking = {
+			agent: "mara",
+			id: "x",
+			name: "x",
+			path: "watches/x.md",
+			state: "active" as const,
+			looked: NOW,
+			pages: { since: NOW },
+		};
 		expect(sawWords(walking, NOW)).toMatch(/^Behind since today 09:00.*: more came than a page holds/);
 		expect(watchRows([{ ...walking, accepted: { sha: SHA, watch: summary } }], "mara", NOW)[0]?.behind).toBe(true);
 	});

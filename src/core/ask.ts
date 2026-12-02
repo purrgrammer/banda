@@ -536,7 +536,7 @@ export function publishTool({ asking, sending, blobs, limit, venue }: Speaking):
 				const found = await publishedBy(tx, chat, api.callId);
 				if (found === undefined) return undefined;
 				const artifact = (await tx.doc(Artifacts)).artifacts[found.id];
-				const version = artifact?.versions[found.n - 1];
+				const version = artifact?.versions.find(({ n }) => n === found.n);
 				// a version is this call's when it made it; the same bytes as the newest made none
 				return {
 					...found,

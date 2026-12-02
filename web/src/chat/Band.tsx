@@ -279,3 +279,10 @@ function Menu({
 export function BandNotice({ children }: { children: ReactNode }) {
 	return <p className="rounded-field bg-paper-3 px-3 py-2 text-meta text-ink-2">{children}</p>;
 }
+
+/** banda on the computer speaks an older API than this app: some of the app's requests mean nothing to it. */
+export function OlderBanda() {
+	return (
+		<BandNotice>banda on your computer is older than this app. Update banda there to use everything here.</BandNotice>
+	);
+}

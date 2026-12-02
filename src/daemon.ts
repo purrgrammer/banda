@@ -54,6 +54,7 @@ import { backupBeforeUpgrade, migrateHome } from "./core/format.ts";
 import { type Gateway, INLINE_IMAGES, mimeOf, OWNER, routeKey } from "./core/gateway.ts";
 import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
+import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
@@ -74,13 +75,12 @@ import { answer, dismissQuestion, revive } from "./core/wait.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
-
 import { publicationHistory } from "./server/agent-publication.ts";
-import { accept, agents, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
-import type { ComputerView, OwnerInput, Posted, PostMessage, ViewEvent } from "./server/api.ts";
+import { accept, agents, create, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
+import type { ComputerView, OwnerInput, Posted, RoutedMessage, ViewEvent } from "./server/api.ts";
 import { acceptedIconFace } from "./server/avatar-icon-face.ts";
 import { bringable, chooseBring } from "./server/bring.ts";
-import { type Capabilities, openCapabilities } from "./server/capabilities.ts";
+import { type Capabilities, openCapabilities, watchRead } from "./server/capabilities.ts";
 import { change, companion, validPicks } from "./server/companion.ts";
 import { openDevices } from "./server/devices.ts";
 import { BadRequest, handler } from "./server/http.ts";
@@ -93,10 +93,12 @@ import {
 	accept as acceptRoutine,
 	control,
 	decline as declineRoutine,
+	move as moveRoutine,
 	remove as removeRoutine,
+	requested as requestedRoutine,
 } from "./server/routines.ts";
 import { seenBy } from "./server/seen.ts";
-import { acceptSkill, acceptSkills, chooseShippedSkills, saveSkill, shippedSkills, skills } from "./server/skills.ts";
+import { acceptSkill, acceptSkills, saveSkill, skills } from "./server/skills.ts";
 import {
 	chatContext,
 	chatPrompt,
@@ -292,10 +294,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const core = defineCore({
 			blobs,
 			registry,
-			read: (connection, account, tool, args, authority, ctx) =>
-				reader === undefined
-					? Promise.resolve({ failed: "banda is still starting" })
-					: reader.readFor(connection, account, tool, args, authority, ctx),
+			read: watchRead(() => reader),
 			writeSkill: async (chat, requestId, entry, ctx) => {
 				const conversation = await harness?.conversation(chat as ConversationId, ctx);
 				if (conversation === undefined) throw new Error(`chat ${chat} is gone`);
@@ -569,6 +568,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			known: (model) => models.getModel(model.provider, model.modelId) !== undefined,
 		};
 		let capabilitiesChanged = () => {};
+		// a local server a daemon killed outright left running is stopped before any is started again
+		sweepLocalServers(home, log);
 		// connections: what is in effect is installed before anything resumes
 		const capabilities = openCapabilities({
 			home,
@@ -727,7 +728,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 
 		// a message as the owner: the blobs are checked and the message that holds them received under one lock, so no
 		// sweep comes between
-		const post = async ({ id, text, files = [], ...to }: PostMessage): Promise<Posted> =>
+		const post = async ({ id, text, files = [], ...to }: RoutedMessage): Promise<Posted> =>
 			blobs.exclusive(async () => {
 				const attachments = [];
 				const seen = [];
@@ -883,10 +884,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							);
 						return true;
 					},
-					shell: (write, signal) =>
+					shell: (write, signal, api) =>
 						shell(
 							open,
 							{
+								api,
 								agents: listAgents,
 								memory: () => memory(desk, Date.now()),
 								control: () => control(open, workspace, Date.now()),
@@ -908,8 +910,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					acceptSkill: (name, sha) => changingWorkspace(() => acceptSkill(open, workspace, name, sha)),
 					acceptSkills: (wanted) => changingWorkspace(() => acceptSkills(open, workspace, wanted)),
 					saveSkill: (name, text, base) => changingWorkspace(() => saveSkill(open, workspace, name, text, base)),
-					shippedSkills: () => shippedSkills(open, workspace),
-					chooseShippedSkills: (names) => changingWorkspace(() => chooseShippedSkills(open, workspace, names)),
 					bringable: () => bringable(open, workspace),
 					chooseBring: (picks) =>
 						changingWorkspace(async () => {
@@ -927,6 +927,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					agentPublications: (name, before) => publicationHistory(open, workspace, name, before),
 					retryAgentPublication: (name, id, sha) =>
 						changingWorkspace(() => retryPublication(open, workspace, name, id, sha)),
+					createAgent: (text) =>
+						changingWorkspace(async () => {
+							const created = await create(open, workspace, text, core.agentChanged);
+							await settleAgents();
+							return created;
+						}),
 					saveAgent: (name, text, base) =>
 						changingWorkspace(async () => {
 							const views = await save(open, workspace, name, text, base, core.agentChanged);
@@ -939,9 +945,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						else await resume(open, core.reconcile, Date.now());
 						return control(open, workspace, Date.now());
 					},
-					routine: (name, act) =>
+					routine: (path, act, api) =>
 						changingWorkspace(async () => {
 							const now = Date.now();
+							const name = requestedRoutine(path, api);
 							if (act.action === "accept")
 								await acceptRoutine(
 									open,
@@ -954,6 +961,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									act.change,
 									(tx, agent, fields) => core.routineEdited(tx, agent, name, fields),
 								);
+							else if (act.action === "move")
+								await moveRoutine(open, workspace, core.reconcile, name, act.to, act.sha, now);
 							else if (act.action === "decline") await declineRoutine(open, workspace, name);
 							else if (act.action === "remove") await removeRoutine(open, workspace, core.reconcile, name, now);
 							else {
@@ -972,14 +981,14 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						changingWorkspace(async () => {
 							const now = Date.now();
 							if (act.action === "add") await addFact(desk, act.body, now);
-							else if (act.action === "edit") await editFact(desk, act.id, act.text, now);
+							else if (act.action === "edit") await editFact(desk, act.id, act.text, now, act.was);
 							else await removeFact(desk, act.id);
 							return memory(desk, now);
 						}),
 					item: (chat, entry) => item(open, chat, entry),
 					capabilities: () => capabilitiesView(),
-					addMcp: async (config) => ({
-						name: await capabilities.addMcp(config),
+					addMcp: async (config, onDevice) => ({
+						name: await capabilities.addMcp(config, undefined, onDevice),
 						capabilities: await capabilitiesView(),
 					}),
 					capability: async (act) => {

@@ -13,7 +13,7 @@ import type { CapabilitiesView } from "../src/server/api.ts";
 import { world } from "./fault/watch-scenario.ts";
 import { githubObjectDefinition, startGithubObjects } from "./fixtures/github-objects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, webServer } from "./helpers.ts";
+import { shellWatches, tempHome, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_WATCHES_SHOTS;
@@ -105,7 +105,6 @@ for (const width of [390, 1440])
 			const connection = async () =>
 				(await api<CapabilitiesView>("/capabilities")).connections.find((each) => each.name === "github");
 			try {
-				await skipShippedSkills(daemon.port, token);
 				await api("/agents/mara", "PUT", {
 					base: null,
 					text: "---\nname: Mara\ndescription: Follows things\nconnections: [github]\n---\nFollow things for the owner.\n",
@@ -192,7 +191,7 @@ for (const width of [390, 1440])
 
 					// its first look is its baseline: GitHub changing before it would be no change at all
 					await page.until(shows("nothing new"));
-					// the owner's own follow is in its agent's folder, named by the object and what it is: its id is both
+					// the owner's own follow is in its agent's folder, named by the object and what it is; its id is the store's
 					const owned = await readdir(join(home, "workspace/agents"), { withFileTypes: true });
 					const found = await Promise.all(
 						owned
@@ -200,17 +199,19 @@ for (const width of [390, 1440])
 							.map(async (entry) =>
 								(await readdir(join(home, "workspace/agents", entry.name, "watches")).catch(() => []))
 									.filter((file) => file.endsWith(".md"))
-									.map((file) => `${entry.name}/${file.slice(0, -3)}`),
+									.map((file) => `agents/${entry.name}/watches/${file}`),
 							),
 					);
-					const watchName = found.flat()[0];
-					if (watchName === undefined) throw new Error("the followed watch has no file");
+					const path = found.flat()[0];
+					if (path === undefined) throw new Error("the followed watch has no file");
+					const watchId = (await shellWatches(base, token)).find((each) => each.path === path)?.id;
+					if (watchId === undefined) throw new Error(`no watch is at ${path}`);
 					const controlY = () => page.run<number>(`(${button("Check now")}).getBoundingClientRect().y`);
 					const beforeStatus = await controlY();
-					await api(`/watches/${watchName}/pause`, "POST", {});
+					await api(`/watches/${watchId}/pause`, "POST", { id: watchId });
 					await page.until(button("Resume"));
 					expect(await controlY(), "status rows do not move the owner's controls").toBe(beforeStatus);
-					await api(`/watches/${watchName}/resume`, "POST", {});
+					await api(`/watches/${watchId}/resume`, "POST", { id: watchId });
 					await page.until(button("Pause"));
 					expect(await controlY()).toBe(beforeStatus);
 					step = 1;

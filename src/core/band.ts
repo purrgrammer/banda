@@ -3,7 +3,8 @@
  * the owner's order, and whether their tiles sit in the middle of the row (Settings, Appearance). Data, not prose, so
  * it is typed: `BandFile` is its schema, checked on every read. A file like memory, not a definition: it takes effect
  * at once, whoever wrote it, and only changes what the app shows. A pin names an agent by its id (`sancho`) or a group
- * by its room (`group:3`). With no file, Sancho is pinned; an empty list pins nothing.
+ * by its room (`group:3`): the file's form, which the API speaks typed (`Pin` in server/api). With no file, Sancho is
+ * pinned; an empty list pins nothing.
  */
 import { type Static, Type } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";

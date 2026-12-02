@@ -24,17 +24,16 @@ import { hrefOf } from "./where.ts";
 
 /** The owner's actions on a watch, wired to the daemon: each in effect at once, the panel drawn from its answer. */
 export const watchActions = {
-	allow: (name: string, sha: string | null) => actOnWatch(name, { action: "accept", sha }).then(showWatching),
-	decline: (name: string) => actOnWatch(name, { action: "decline" }).then(showWatching),
-	check: (name: string) => actOnWatch(name, { action: "check", key: clickKey() }).then(showWatching),
-	pause: (name: string, paused: boolean) =>
-		actOnWatch(name, { action: paused ? "pause" : "resume" }).then(showWatching),
-	remove: (name: string) => actOnWatch(name, { action: "remove" }).then(showWatching),
+	allow: (id: string, sha: string | null) => actOnWatch(id, { action: "accept", sha }).then(showWatching),
+	decline: (id: string) => actOnWatch(id, { action: "decline" }).then(showWatching),
+	check: (id: string) => actOnWatch(id, { action: "check", key: clickKey() }).then(showWatching),
+	pause: (id: string, paused: boolean) => actOnWatch(id, { action: paused ? "pause" : "resume" }).then(showWatching),
+	remove: (id: string) => actOnWatch(id, { action: "remove" }).then(showWatching),
 	edit: (
-		name: string,
+		id: string,
 		sha: string,
 		change: { readonly until?: string | null; readonly wakesADay?: number; readonly ask?: string },
-	) => actOnWatch(name, { action: "edit", sha, ...change }).then(showWatching),
+	) => actOnWatch(id, { action: "edit", sha, ...change }).then(showWatching),
 	follow: (made: Parameters<typeof follow>[0]) =>
 		follow(made).then(({ control, watches }) => showWatching({ control, watches })),
 };
@@ -42,8 +41,8 @@ export const watchActions = {
 /** Agent `agent`'s watches as its panel's rows, each answer wired to the daemon. */
 export const watchRows = (all: readonly WatchView[], agent: string, now: number): WatchRowView[] =>
 	rows(all, agent, now, {
-		allow: (name, sha) => void watchActions.allow(name, sha),
-		decline: (name) => void watchActions.decline(name),
+		allow: (id, sha) => void watchActions.allow(id, sha),
+		decline: (id) => void watchActions.decline(id),
 	});
 
 /**
@@ -135,7 +134,7 @@ export function WatchDetail({
 									],
 								] as const)),
 						...(watch.shared === true
-							? ([["File", `watches/${watch.name}.md, shared by no agent's folder: it wakes ${agent.name}`]] as const)
+							? ([["File", `${watch.path}, shared by no agent's folder: it wakes ${agent.name}`]] as const)
 							: []),
 						...(edit.step !== "closed"
 							? []

@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import type { OpenWait, Status } from "../core/status.ts";
 import { type Ask, fieldLines } from "../core/wait.ts";
 import { ownerToken, readDaemonFile, resolveHome, webLink } from "../home.ts";
+import { API } from "../server/api.ts";
 
 const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
 	version: string;
@@ -254,13 +255,20 @@ function describe(ask: Ask, key: string): string {
 	return `  ${ask.question}${options}${fields}\n  ${how}`;
 }
 
+/** What every request to the daemon says: the owner's token, and the API this build speaks (DESIGN.md "Clients"). */
+const headers = (token: string) => ({
+	authorization: `Bearer ${token}`,
+	"content-type": "application/json",
+	"x-banda-api": String(API),
+});
+
 /** POST `body` to `path` and yield each line of the newline-delimited JSON answer. */
 async function* stream(home: string, path: string, body: unknown): AsyncGenerator<unknown> {
 	const daemon = await readDaemonFile(home);
 	if (daemon?.port === undefined || daemon.token === undefined) throw new Error(`no banda daemon runs on ${home}`);
 	const response = await fetch(`http://127.0.0.1:${daemon.port}${path}`, {
 		method: "POST",
-		headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" },
+		headers: headers(daemon.token),
 		body: JSON.stringify(body),
 	});
 	if (!response.ok || response.body === null) {
@@ -284,7 +292,7 @@ async function call(home: string, method: string, path: string, body?: unknown):
 	if (daemon?.port === undefined || daemon.token === undefined) throw new Error(`no banda daemon runs on ${home}`);
 	const response = await fetch(`http://127.0.0.1:${daemon.port}${path}`, {
 		method,
-		headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" },
+		headers: headers(daemon.token),
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 	const json = (await response.json()) as { error?: string };

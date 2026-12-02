@@ -92,7 +92,7 @@ function feedFollowsMemory(summary: Summary) {
 					`${words}: its fact is in memory`,
 				).toBe(true);
 				expect(
-					summary.lines.some((line) => line.startsWith(`- ${segment.fact?.text} <!--`)),
+					summary.lines.some((line) => line.startsWith(`- ${segment.view?.text} <!--`)),
 					`${words}: its file has it`,
 				).toBe(true);
 				done.push(words);

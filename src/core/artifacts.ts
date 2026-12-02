@@ -15,7 +15,7 @@
  *   anywhere in it reruns it to the same end.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord";
 import {
@@ -59,12 +59,12 @@ export type Version = {
 
 export type Artifact = {
 	/**
-	 * Which artifact of its path it is: removing one and publishing the path again makes another, with the same id and
-	 * a new generation, so a write-back made for the one never touches the other.
+	 * Which artifact it is, in the order they were made: a write-back made for one never touches another under the same
+	 * id, as a home holds when an earlier build gave a path published again after a removal its id back.
 	 */
 	readonly gen: number;
 	title: string;
-	/** Where it lives in the box: the absolute path it was first published from. */
+	/** Where it lives in the box: the absolute path it was first published from, by which a publish finds it. */
 	readonly path: string;
 	readonly mimeType: string;
 	readonly kind: ArtifactKind;
@@ -94,13 +94,18 @@ export const Artifacts = defineDoc<{ artifacts: { [id: string]: Artifact }; made
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
-/** An artifact's id: stable for its path, so publishing the same file again is its next version. */
-export const artifactId = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 16);
+/**
+ * A new artifact's id: minted, never made from its path, so it holds wherever the workspace lives in the box and a path
+ * published again after a removal is another artifact. Publishing the same file again finds the artifact by its path.
+ */
+function mint(artifacts: { readonly [id: string]: Artifact }): string {
+	for (;;) {
+		const id = randomBytes(8).toString("hex");
+		if (artifacts[id] === undefined) return id;
+	}
+}
 
 export const ARTIFACT_ID = /^[0-9a-f]{16}$/;
-
-/** The scheme an artifact is linked by in a message's text, `[words](artifact:<id>)`, as a blob is by `sha256:`. */
-export const ARTIFACT_SCHEME = "artifact:";
 
 const KINDS: { readonly [mimeType: string]: ArtifactKind } = {
 	"text/markdown": "markdown",
@@ -178,10 +183,10 @@ export async function publish(
 	if (unseen(file.path)) throw new Refused(`${quoted(file.path)}: its name holds a control or invisible character`);
 	const title = file.title === undefined ? undefined : plainLine(file.title) || undefined;
 	const change = file.change === undefined ? undefined : plainLine(file.change) || undefined;
-	const id = artifactId(file.path);
 	const doc = await tx.doc(Artifacts);
 	const { artifacts } = doc;
 	const mimeType = mimeOf(file.path);
+	const id = Object.keys(artifacts).find((key) => artifacts[key]?.path === file.path) ?? mint(artifacts);
 	if (artifacts[id] === undefined) doc.made = (doc.made ?? 0) + 1;
 	artifacts[id] ??= {
 		gen: doc.made,
@@ -575,7 +580,7 @@ export function defineArtifacts(options: {
 				return runtime.commit(async (tx) => {
 					const now = (await tx.doc(Artifacts)).artifacts[input.id];
 					if (now?.gen === input.gen) {
-						const version = now.versions[input.n - 1];
+						const version = now.versions.find((v) => v.n === input.n);
 						if (version !== undefined) version.box = box;
 						// the box holds the owner's bytes now, unless a publish read newer ones from it meanwhile
 						if (box === "written" && now.held === held) now.held = input.sha;
@@ -735,9 +740,9 @@ export function defineArtifacts(options: {
 				harness.commit(async (tx) => {
 					const artifact = (await tx.doc(Artifacts)).artifacts[id];
 					if (artifact === undefined) throw new Refused("no such artifact", 404);
-					const old = artifact.versions[n - 1];
+					const old = artifact.versions.find((version) => version.n === n);
 					if (old === undefined) throw new Refused(`there is no v${n}`, 404);
-					const newest = artifact.versions.length;
+					const newest = artifact.versions.at(-1)?.n ?? 0;
 					if (base !== undefined && base !== newest)
 						throw new Refused(`it changed since you opened it: v${newest} is the newest now`, 409);
 					return ownerVersion(tx, id, { sha: old.sha, size: old.size, base: newest, restored: n }, Date.now());

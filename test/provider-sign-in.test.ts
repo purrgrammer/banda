@@ -38,6 +38,7 @@ async function start(timeoutMs?: number) {
 			method,
 			path,
 			url: new URL(`http://127.0.0.1/api${path}`),
+			api: 1,
 			json: async () => body,
 			signal: new AbortController().signal,
 		});

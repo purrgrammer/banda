@@ -9,7 +9,16 @@
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
 import type { WatchTroubleData } from "../../../src/core/watches.ts";
-import type { Answer, Ask, Item, PermissionScope, Queued, RunningTool, ShownWait } from "../../../src/server/api.ts";
+import type {
+	Answer,
+	Ask,
+	Item,
+	PermissionScope,
+	Queued,
+	RoutineView,
+	RunningTool,
+	ShownWait,
+} from "../../../src/server/api.ts";
 import { routineTitle } from "../app/titles.ts";
 import { permissionWhen } from "./permissions.ts";
 import { SEGMENTERS } from "./segments/index.ts";
@@ -601,7 +610,7 @@ export function view(
 				key: `${item.id}`,
 				text:
 					item.routine !== undefined
-						? troubleWords(item.routine)
+						? troubleWords(item.routine, context.routines)
 						: item.watch !== undefined
 							? watchTroubleWords(item.watch)
 							: item.text,
@@ -625,9 +634,9 @@ export function view(
 				key: `${item.id}`,
 				text:
 					item.owner === true
-						? `You ran ${routineTitle(item.routine, item.text)}`
-						: `${routineTitle(item.routine, item.text)} ran`,
-				title: routineTitle(item.routine, item.text),
+						? `You ran ${titleOf(context.routines, item.routine, item.text)}`
+						: `${titleOf(context.routines, item.routine, item.text)} ran`,
+				title: titleOf(context.routines, item.routine, item.text),
 				routine: item.routine,
 				...(item.owner === true ? { owner: true as const } : {}),
 				...(item.at === undefined ? {} : { at: item.at }),
@@ -665,12 +674,12 @@ export function view(
 	];
 }
 
-/** What a run shows that is not the agent saying anything: its browsing and reading, and the working line. */
-const QUIET: ReadonlySet<string> = new Set(["browsed", "read", "working"]);
+/** What a run shows that is not the agent saying anything: its browsing, and the working line. */
+const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 
 /**
  * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words or the
- * next wake, shows nothing but its browsing and reading draws neither its line nor those. A run that said something,
+ * next wake, shows nothing but its browsing draws neither its line nor that. A run that said something,
  * asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
  * line goes. The working line stays wherever it is.
  */
@@ -735,9 +744,18 @@ export function watchTroubleWords(data: WatchTroubleData): string {
 	return `${data.name} · can't reach ${data.service ?? "it"} since ${time} · ${data.why}`;
 }
 
+/**
+ * Routine `id`'s title where a line holds only its id and what it is for (a wake, its trouble): its name as the
+ * daemon reports it now, as words; what it is for once the routine is gone, or while the routines are not known yet.
+ */
+function titleOf(routines: readonly RoutineView[] | undefined, id: string, description: string): string {
+	const name = routines?.find((each) => each.id === id)?.name;
+	return name === undefined ? description : routineTitle(name, description);
+}
+
 /** A routine in trouble, in the owner's words: which, and what went wrong. */
-export function troubleWords(data: TroubleData): string {
-	const title = routineTitle(data.routine, data.description);
+export function troubleWords(data: TroubleData, routines?: readonly RoutineView[]): string {
+	const title = titleOf(routines, data.routine, data.description);
 	if (data.trouble === "failed") return `${title} failed: ${failureWords(data.why)}`;
 	if (data.trouble === "stalled") {
 		const time = new Date(data.due).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });

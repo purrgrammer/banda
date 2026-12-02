@@ -50,11 +50,8 @@ for (const width of [390, 1440])
 				expect(await page.run(`${section}.querySelector('[data-event-response="declined"]') !== null`)).toBe(true);
 				expect(await page.run(`${section}.querySelector('h3.line-through') !== null`)).toBe(true);
 				expect(await page.run(`${section}.querySelector('[data-object-inline]') !== null`)).toBe(true);
-				expect(await text("Bring last quarter's numbers.")).toBe(false);
-				await page.run(
-					`[...${section}.querySelectorAll('button')].find((b) => b.innerText.includes('Description')).click()`,
-				);
-				await page.until(`${section}.innerText.includes("Bring last quarter's numbers.")`);
+				// a short description shows whole, with no button to open it
+				expect(await text("Bring last quarter's numbers.")).toBe(true);
 				expect(
 					await page.run(
 						`[...${section}.querySelectorAll('[data-scheme]')].every((frame) => frame.scrollWidth <= frame.clientWidth)`,

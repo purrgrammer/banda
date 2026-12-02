@@ -9,13 +9,12 @@ import { PlugIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { DEFAULT_FACE } from "../../../src/core/choices.ts";
-import type { CompanionView, FactView } from "../../../src/server/api.ts";
-import { centreBand, pinRow, useBand } from "../areas/band.ts";
+import type { FactView } from "../../../src/server/api.ts";
+import { centreBand, pinChat, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
-import { actOnRoutine, clickKey } from "../areas/routines.ts";
+import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
-import { Band, BandNotice } from "../chat/Band.tsx";
+import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -29,7 +28,7 @@ import { desktop } from "../lib/desktop.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
 import { setTheme, useTheme } from "../lib/prefs.ts";
-import { showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
+import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
 import { AgentPersonality, createPersonalityDrafts } from "./AgentPersonality.tsx";
@@ -48,9 +47,9 @@ import { McpSetup } from "./McpSetup.tsx";
 import { NewSheet } from "./NewSheet.tsx";
 import { useAskNotifications, useNotify } from "./notify.ts";
 import { FollowedObject } from "./Objects.tsx";
-import { Onboarding, SkillsOnboarding, useShippedSkills } from "./Onboarding.tsx";
+import { Onboarding } from "./Onboarding.tsx";
 import { ownerEdits } from "./owner-edits.ts";
-import { EditRoutine, RoutineHistory, routineRows } from "./routines.tsx";
+import { EditRoutine, pauseRoutine, RoutineHistory, routineRows, runRoutineNow } from "./routines.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
 import { SettingsBackups } from "./SettingsBackups.tsx";
 import { SettingsCustomProviders } from "./SettingsCustomProviders.tsx";
@@ -120,7 +119,6 @@ const usePanelBeside = () => useMedia("(min-width: 62rem)");
 
 export function Shell() {
 	const tiers = useTiers();
-	const [shipped, setShipped] = useShippedSkills();
 	const [brought, setBrought] = useBring();
 	// first run until the band can think: a provider with a credential, and not one from outside banda that the owner
 	// never picked (a stale ANTHROPIC_API_KEY would otherwise skip this screen and fail every answer)
@@ -131,26 +129,16 @@ export function Shell() {
 				<Onboarding />
 			</div>
 		);
-	// right after the provider, once: in the desktop app, what the other harnesses on this computer have; when the owner
-	// brings nothing from them (or there are none), the skills banda ships
-	if (brought === undefined || shipped === undefined) return <div className="h-svh bg-paper" />;
+	// right after the provider, once, in the desktop app: what the other harnesses on this computer have
+	if (brought === undefined) return <div className="h-svh bg-paper" />;
 	if (!brought.view.chosen)
 		return (
 			<div className="h-svh bg-paper">
 				<BringOnboarding
 					view={brought.view}
 					harnesses={brought.harnesses}
-					onChosen={(next, brought) => {
-						if (brought) setShipped({ ...shipped, chosen: true });
-						setBrought({ view: next });
-					}}
+					onChosen={(next) => setBrought({ view: next })}
 				/>
-			</div>
-		);
-	if (!shipped.chosen)
-		return (
-			<div className="h-svh bg-paper">
-				<SkillsOnboarding view={shipped} onChosen={setShipped} />
 			</div>
 		);
 	return <Main />;
@@ -167,7 +155,7 @@ function Main() {
 	// Debounce typing, but submit identity picks at once. Each agent's saves use the newest accepted file.
 	const latest = useRef(shell);
 	latest.current = shell;
-	const [personalityDrafts] = useState(createPersonalityDrafts);
+	const [personalityDrafts] = useState(() => createPersonalityDrafts(() => latest.current.companion?.id));
 	const [edit] = useState(() =>
 		ownerEdits((agent, change) =>
 			attempt("save the agent's changes", async () => {
@@ -215,10 +203,12 @@ function Main() {
 	const day = useMidnight();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: a push, or the day turning, is what moves it
 	const pushedAt = useMemo(() => Date.now(), [shell.control, shell.watches, day]);
-	const companion: CompanionView = shell.companion ?? { face: DEFAULT_FACE };
+	const companion = shell.companion;
 	const agents = useMemo(() => chatAgents(shell.agents, companion), [shell.agents, companion]);
 	// archived agents leave the band, but a group's history and Settings still name them
 	const archived = useMemo(() => archivedAgents(shell.agents, companion), [shell.agents, companion]);
+	/** Who runs chat `chat`; nobody named before the daemon said who the companion is. */
+	const whoRuns = (chat: number) => whoOf(agents, chatAgentOf(shell, chat) ?? "");
 	// who wrote a fact, for the owner alone: the agent's context never carries it (DESIGN.md "Memory")
 	const originOf = (fact: FactView) => {
 		const from = fact.from;
@@ -235,8 +225,8 @@ function Main() {
 		onAdd: async (fact: NewFactSpec) => {
 			showMemory(await actOnFact({ action: "add", ...fact }));
 		},
-		onEdit: async (id: string, text: string) => {
-			showMemory(await actOnFact({ action: "edit", id, text }));
+		onEdit: async (id: string, text: string, was: string) => {
+			showMemory(await actOnFact({ action: "edit", id, text, was }));
 		},
 		onForget: async (id: string) => {
 			showMemory(await actOnFact({ action: "delete", id }));
@@ -247,8 +237,9 @@ function Main() {
 	const waiting = useMemo(() => {
 		const words = (name: string, description?: string) => routineTitle(name, description);
 		return [
-			...(shell.control?.routines ?? []).flatMap((routine) =>
-				routine.change === undefined
+			...(shell.control?.routines ?? []).flatMap((routine, _, all) =>
+				// a routine whose file moved is asked once, as the moved file
+				routine.change === undefined || movedAway(all, routine)
 					? []
 					: [
 							{
@@ -256,9 +247,11 @@ function Main() {
 								words:
 									routine.change.kind === "removed"
 										? `stop ${words(routine.name, routine.accepted?.routine?.description)}?`
-										: routine.change.kind === "changed"
-											? `change ${words(routine.name, routine.change.routine?.description)}?`
-											: `set up ${words(routine.name, routine.change.routine?.description)}?`,
+										: routine.moves !== undefined
+											? `move ${words(routine.name, routine.change.routine?.description)}?`
+											: routine.change.kind === "changed"
+												? `change ${words(routine.name, routine.change.routine?.description)}?`
+												: `set up ${words(routine.name, routine.change.routine?.description)}?`,
 							},
 						],
 			),
@@ -376,12 +369,19 @@ function Main() {
 			rows={rows}
 			pinned={pinned}
 			centred={centred}
-			onPin={pinRow}
+			onPin={(id, on) => {
+				const to = rows.find((row) => row.id === id)?.to;
+				if (to !== undefined) pinChat(to, on);
+			}}
 			phone={phone}
 			selected={selected}
 			loading={!shell.loaded}
 			{...(phone ? { className: "w-full" } : {})}
-			{...(shell.offline ? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> } : {})}
+			{...(shell.offline
+				? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> }
+				: shell.older
+					? { notice: <OlderBanda /> }
+					: {})}
 			onSelect={(id) => {
 				const row = rows.find((each) => each.id === id);
 				if (row !== undefined) go(row.to);
@@ -553,10 +553,8 @@ function Main() {
 										onAdd={() => setEditing({ agent: where.id })}
 										onOpen={(id) => setEditing({ agent: where.id, routine: id })}
 										onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
-										onRunNow={(id) => void actOnRoutine(id, { action: "run", key: clickKey() }).then(showControl)}
-										onPause={(id, paused) =>
-											void actOnRoutine(id, { action: paused ? "pause" : "resume" }).then(showControl)
-										}
+										onRunNow={(id) => void runRoutineNow(id)}
+										onPause={(id, paused) => void pauseRoutine(id, paused)}
 									/>
 									<Watching
 										agent={who.name}
@@ -691,7 +689,7 @@ function Main() {
 					id={where.id}
 					phone={phone}
 					v={where.v}
-					nameOf={(chat) => whoOf(agents, agentOf(chat) ?? "sancho").name}
+					nameOf={(chat) => whoRuns(chat).name}
 					sourceOf={sourceOf}
 					onBack={(chat) => {
 						const source = chat === undefined ? undefined : sourceOf(chat);
@@ -802,6 +800,15 @@ function Main() {
 						usage={
 							<SettingsUsage
 								modelName={(id) => tiers?.catalog.find((model) => model.id === id)?.name}
+								connectionName={(name) =>
+									shell.capabilities?.connections.find((each) => each.name === name)?.accepted?.connection?.service ??
+									shell.capabilities?.shipped?.find((each) => each.name === name)?.connection.service
+								}
+								accountName={(name, account) =>
+									shell.capabilities?.connections
+										.find((each) => each.name === name)
+										?.accounts?.find((each) => each.account === account)?.label
+								}
 								agent={(id) => {
 									const one = [...agents, ...archived].find((agent) => agent.id === id);
 									return { name: one?.name ?? id, ...(one === undefined ? {} : { face: one.face }) };
@@ -916,7 +923,7 @@ function Main() {
 			{phone && where.name === "home" ? null : <main className="flex min-w-0 flex-1">{main}</main>}
 			{/* mounted while closed, so Esc or a click outside keeps a half-written agent */}
 			<NewSheet open={making} onOpenChange={setMaking} agents={agents} onGo={go} />
-			<BrowserDialog who={(chat) => whoOf(agents, shell.rows.find((each) => each.chat === chat)?.agent ?? "sancho")} />
+			<BrowserDialog who={whoRuns} />
 			<SearchDialog
 				open={searching}
 				onOpenChange={setSearching}

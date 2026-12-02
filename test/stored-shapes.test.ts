@@ -3,22 +3,26 @@
  * definition's version, never read as missing. Each case writes the earlier shape with that version's definition,
  * closes the store, and reads it back through today's.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
 import { Accepted, agentPath, LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { EffectRun } from "../src/core/ask.ts";
+import { ConnectionCalls } from "../src/core/connection-calls.ts";
 import { Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
+import { HOME_FORMAT } from "../src/core/format.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
+import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
+import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
-import { Followed } from "../src/core/watches.ts";
+import { Followed, Watches } from "../src/core/watches.ts";
 import { AgentPublications, queueAgentPublication } from "../src/server/agent-publication.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -114,6 +118,36 @@ it("reopens the exact pending owner publication and accepted bytes without a mig
 			state: { kind: "pending" },
 		});
 		expect((await after.snapshot(Accepted, context))?.files[agentPath(LEAD)]).toEqual(file);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens proposals as stored, each naming its tool call, and one from before ids were minted without", async () => {
+	const home = await tempHome();
+	const before = await open(home);
+	const group = { chat: 3, from: "sancho", kind: "group", name: "Research", members: ["sancho", "reader"] };
+	const proposals = {
+		// this build's: a minted id, and the tool call that made it (`task`, `call`), added to the record (Proposals 1)
+		pab3cd5ef7g: {
+			...group,
+			id: "pab3cd5ef7g",
+			memberNames: ["Sancho", "Reader"],
+			at: 2,
+			state: "pending",
+			task: 7,
+			call: "toolu_01Ab",
+		},
+		// an earlier build's: its id is the call's, and its record names none
+		"8:toolu_02Cd": { ...group, id: "8:toolu_02Cd", memberNames: ["Sancho", "Reader"], at: 1, state: "pending" },
+	};
+	await before.commit(async (tx) => {
+		(await tx.doc(Proposals)).proposals = JSON.parse(JSON.stringify(proposals));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Proposals, context))?.proposals).toEqual(proposals);
 	} finally {
 		await after.close(context);
 	}
@@ -428,6 +462,91 @@ it("reads connections stored before anonymous MCP access (Connected version 1) w
 	}
 });
 
+it("reads connections stored before servers run by their command (Connected version 2) as they were", async () => {
+	const home = await tempHome();
+	type V2 = {
+		epoch: number;
+		connections: { [name: string]: never };
+		off: { [tool: string]: "owner" | "waiting" };
+		accounts: { [connection: string]: never };
+		on: { [agent: string]: never };
+		public: { [connection: string]: string[] };
+		added: { [connection: string]: { at: number } };
+		servers: {
+			[connection: string]: {
+				service: string;
+				url: string;
+				auth: "none" | "key" | "oauth";
+				version: number;
+				at: number;
+			};
+		};
+		reads: { [connection: string]: never };
+		versions: number;
+	};
+	const v2 = defineDoc<V2>({
+		kind: "banda.connections",
+		version: 2,
+		scope: "session",
+		initial: () => ({
+			epoch: 0,
+			connections: {},
+			off: {},
+			accounts: {},
+			on: {},
+			public: {},
+			added: {},
+			servers: {},
+			reads: {},
+			versions: 0,
+		}),
+		checkpointWhen: () => true,
+	});
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const doc = await tx.doc(v2);
+		doc.versions = 1;
+		doc.servers.docs = { service: "Docs", url: "https://docs.example/mcp", auth: "none", version: 1, at: 5 };
+		doc.public.docs = [LEAD];
+	}, context);
+	const stored = await before.snapshot(v2, context);
+	await before.close(context);
+
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Connected, context)).toEqual(stored);
+		await after.commit(async (tx) => {
+			const doc = await tx.doc(Connected);
+			doc.versions++;
+			doc.servers.wallet = {
+				service: "Wallet",
+				auth: "none",
+				local: {
+					command: "npx",
+					args: ["-y", "wallet-mcp"],
+					env: ["WALLET_KEY", "WALLET_NETWORK"],
+					shown: { WALLET_NETWORK: "mainnet" },
+				},
+				version: doc.versions,
+				at: 6,
+			};
+		}, context);
+		expect((await after.snapshot(Connected, context))?.servers).toEqual({
+			...stored?.servers,
+			wallet: expect.objectContaining({
+				local: {
+					command: "npx",
+					args: ["-y", "wallet-mcp"],
+					env: ["WALLET_KEY", "WALLET_NETWORK"],
+					shown: { WALLET_NETWORK: "mainnet" },
+				},
+			}),
+		});
+	} finally {
+		await after.close(context);
+	}
+});
+
 it("reopens devices, an invite claimed and a request waiting as they were stored", async () => {
 	const home = await tempHome();
 	const phone = "a".repeat(64);
@@ -501,6 +620,208 @@ it("reopens current harness authority, continuation and process identities uncha
 	}
 });
 
+it("reads routines stored by their place (format 4) under the ids they had, each record with its file's path", async () => {
+	const home = await tempHome();
+	// as format 4 stored them: the id is the file's place, and no record says a path
+	const Stored = defineDoc<{ routines: { [id: string]: { agent?: string; since?: number; wakes?: number[] } } }>({
+		kind: "banda.routines",
+		version: 1,
+		scope: "session",
+		initial: () => ({ routines: {} }),
+		checkpointWhen: () => true,
+	});
+	const text = "---\ndescription: Tea\nevery: 1d\n---\nTea.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const { routines } = await tx.doc(Stored);
+		routines["mara/tea"] = { agent: "mara", since: 5, wakes: [6, 7] };
+		routines.tea = { agent: "mara" };
+		routines.gone = { since: 2 };
+		// a key that named no place was no routine's
+		routines["a/b/c"] = {};
+		const { files } = await tx.doc(Accepted);
+		files["agents/mara/routines/tea.md"] = file;
+		files["routines/tea.md"] = file;
+		// accepted, and no record yet
+		files["agents/mara/routines/brief.md"] = file;
+		files["routines/standup.md"] = file;
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "4\n");
+	const expected = {
+		"mara/tea": { path: "agents/mara/routines/tea.md", agent: "mara", since: 5, wakes: [6, 7] },
+		tea: { path: "routines/tea.md", agent: "mara" },
+		gone: { path: "routines/gone.md", since: 2 },
+		"mara/brief": { path: "agents/mara/routines/brief.md" },
+		standup: { path: "routines/standup.md" },
+	};
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Routines, context))?.routines).toEqual(expected);
+	} finally {
+		await after.close(context);
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "4 to 5\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Routines, context))?.routines).toEqual(expected);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
+	}
+});
+
+it("reads watches stored by their place (format 5) under the ids they had, each record with its file's path", async () => {
+	const home = await tempHome();
+	// as format 5 stored them: the id is the file's place, and no record says a path
+	const Stored = defineDoc<{ watches: { [id: string]: { agent?: string; since?: number; seen?: number } } }>({
+		kind: "banda.watches",
+		version: 1,
+		scope: "session",
+		initial: () => ({ watches: {} }),
+		checkpointWhen: () => true,
+	});
+	const text = "---\nobject: https://github.com/o/r/pull/1\n---\nTell me.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const { watches } = await tx.doc(Stored);
+		watches["mara/pr"] = { agent: "mara", since: 5, seen: 3 };
+		watches.pr = { agent: "mara" };
+		watches.gone = { since: 2 };
+		// a key that named no place was no watch's
+		watches["a/b/c"] = {};
+		const { files } = await tx.doc(Accepted);
+		files["agents/mara/watches/pr.md"] = file;
+		files["watches/pr.md"] = file;
+		// accepted, and no record yet
+		files["agents/mara/watches/issue.md"] = file;
+		files["watches/standup.md"] = file;
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "5\n");
+	const expected = {
+		"mara/pr": { path: "agents/mara/watches/pr.md", agent: "mara", since: 5, seen: 3 },
+		pr: { path: "watches/pr.md", agent: "mara" },
+		gone: { path: "watches/gone.md", since: 2 },
+		"mara/issue": { path: "agents/mara/watches/issue.md" },
+		standup: { path: "watches/standup.md" },
+	};
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(expected);
+	} finally {
+		await after.close(context);
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "5 to 6\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Watches, context))?.watches).toEqual(expected);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
+	}
+});
+
+it("marks the routines and watches a build before `gone` removed (format 7) removed, and no other record", async () => {
+	const home = await tempHome();
+	const text = "---\ndescription: Tea\nevery: 1d\n---\nTea.\n";
+	const file = { sha: shaOf(text), text, at: 1 };
+	// as format 7 stored them: a removal left the record as it was, once in effect (its `sha`) and nothing there now
+	const records = (kind: "routines" | "watches") => ({
+		// removed by the owner's own Remove: no removal time kept
+		removed: { path: `${kind}/removed.md`, agent: "mara", since: 1, sha: file.sha },
+		// its removal in the box allowed: when, kept by path
+		allowed: { path: `${kind}/allowed.md`, agent: "mara", since: 1, sha: file.sha },
+		// in effect, though a file at its path was removed once
+		live: { path: `${kind}/live.md`, since: 1, sha: file.sha },
+		// a file the box proposed at a removed one's path, never allowed
+		proposed: { path: `${kind}/allowed.md` },
+		// already marked
+		marked: { path: `${kind}/marked.md`, sha: file.sha, gone: 3 },
+	});
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(Routines)).routines, records("routines"));
+		Object.assign((await tx.doc(Watches)).watches, records("watches"));
+		const accepted = await tx.doc(Accepted);
+		accepted.files["routines/live.md"] = file;
+		accepted.files["watches/live.md"] = file;
+		accepted.removed = {
+			"routines/allowed.md": 5,
+			"watches/allowed.md": 6,
+			"routines/live.md": 4,
+			"watches/live.md": 4,
+			"routines/marked.md": 2,
+		};
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "7\n");
+	const upgraded = Date.now();
+	const after = await open(home);
+	let routines: { [id: string]: { gone?: number } } = {};
+	let watches: { [id: string]: { gone?: number } } = {};
+	try {
+		routines = (await after.snapshot(Routines, context))?.routines ?? {};
+		watches = (await after.snapshot(Watches, context))?.watches ?? {};
+	} finally {
+		await after.close(context);
+	}
+	for (const [stored, allowed] of [
+		[routines, 5],
+		[watches, 6],
+	] as const) {
+		expect(stored.removed?.gone).toBeGreaterThanOrEqual(upgraded);
+		expect(stored.allowed?.gone).toBe(allowed);
+		expect(stored.marked?.gone).toBe(3);
+		expect(stored.live?.gone).toBeUndefined();
+		expect(stored.proposed?.gone).toBeUndefined();
+	}
+	// the step again, on the home it left (a kill before the mark moved): nothing more changes
+	await writeFile(join(home, "format"), "7 to 8\n");
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await again.snapshot(Watches, context))?.watches).toEqual(watches);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await again.close(context);
+	}
+});
+
+it("reopens routine and watch records as stored now, a removed one's `gone` among them, without a migration", async () => {
+	const home = await tempHome();
+	const routines = {
+		// minted, in effect, an agent's
+		rabcdefghjk: { path: "agents/mara/routines/tea.md", agent: "mara", since: 5, sha: "a".repeat(64) },
+		// removed by the owner: its record stays, marked, for what its id still names
+		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
+		// one only a box file made
+		rxyz2345678: { path: "routines/standup.md" },
+	};
+	const watches = {
+		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
+		wmnpqrstuvw: { path: "agents/mara/watches/pr.md", agent: "mara", since: 2, gone: 4 },
+		wxyz2345678: { path: "watches/issue.md" },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(Routines)).routines, structuredClone(routines));
+		Object.assign((await tx.doc(Watches)).watches, structuredClone(watches));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
+	} finally {
+		await after.close(context);
+	}
+});
+
 it("reads auth/providers.json as stored: credentials by account, and the labels the owner gave accounts", async () => {
 	const home = await tempHome();
 	const shape = {
@@ -518,4 +839,24 @@ it("reads auth/providers.json as stored: credentials by account, and the labels 
 	// a file that does not fit its schema is refused, never read as no credentials
 	await writeFile(join(home, "auth", "providers.json"), JSON.stringify({ credentials: { anthropic: { key: "x" } } }));
 	await expect(credentials.read("anthropic")).rejects.toThrow(/schema/);
+});
+
+it("reopens connection calls as stored, by connection, account, tool and source, without a migration", async () => {
+	const home = await tempHome();
+	const connections = {
+		x: { ana: { search: { watch: 12, chat: 3 }, post: { approved: 1 } } },
+		// a connection that signs in to none, under the account ""
+		cal: { "": { list_events: { card: 2 } } },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign((await tx.doc(ConnectionCalls)).connections, structuredClone(connections));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(ConnectionCalls, context))?.connections).toEqual(connections);
+	} finally {
+		await after.close(context);
+	}
 });

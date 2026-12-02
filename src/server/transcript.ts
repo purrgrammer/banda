@@ -39,7 +39,7 @@ import { ChatReads } from "../core/chat-reads.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
-import { type Origin, type Outbound, OWNER } from "../core/gateway.ts";
+import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { Permissions } from "../core/permissions.ts";
@@ -59,7 +59,6 @@ import {
 	RoutineRuns,
 	type RoutineSaidData,
 	Routines,
-	routineRef,
 	TROUBLE,
 	type TroubleData,
 	WAKE,
@@ -89,7 +88,6 @@ import {
 	WAKE as WATCH_WAKE,
 	type WatchTroubleData,
 	type WatchWakeData,
-	watchRef,
 } from "../core/watches.ts";
 import type {
 	AgentView,
@@ -113,6 +111,7 @@ import type {
 	ToolNote,
 	TurnUsage,
 } from "./api.ts";
+import { API } from "./api.ts";
 import { companion } from "./companion.ts";
 import { approvalLabel, doing } from "./doing.ts";
 import { proposalView } from "./proposals.ts";
@@ -239,8 +238,7 @@ export function receiptOf(tool: string, isError: boolean, details: unknown): Rec
 		const { name, sha, change } = receipt;
 		// a receipt with no id is from before agents had folders, when every file a call wrote was a shared one
 		const id = typeof receipt.id === "string" ? receipt.id : name;
-		if (kind === "watch") return watchRef(id) === undefined ? undefined : { kind, id, name, sha, change };
-		return routineRef(id) === undefined ? undefined : { kind, id, name, sha, change };
+		return { kind, id, name, sha, change };
 	}
 	return undefined;
 }
@@ -499,6 +497,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			);
 			return {
 				...row,
+				...(isAgentMain(row.origin) ? { main: true as const } : {}),
 				unread: await unread(harness, row.chat, reads[row.chat] ?? 0, ctx),
 				read: reads[row.chat] ?? 0,
 				...(last === undefined
@@ -761,6 +760,8 @@ export type ShellSources = {
 	readonly browsers?: () => readonly AgentBrowserView[];
 	/** The areas' own events and the docs they watch (`routes/area.ts`). */
 	readonly areas?: readonly Area[];
+	/** The API the stream's client speaks (`x-banda-api`), whose form the areas' events take; this build's when absent. */
+	readonly api?: number;
 };
 
 export type ShellChange = "all" | "computer" | "browsers";
@@ -775,7 +776,7 @@ type RuntimeShellPart = Exclude<ShellChange, "all">;
  */
 export async function shell(
 	harness: Harness,
-	{ agents, control, memory, computer, capabilities, browsers, areas = [] }: ShellSources,
+	{ agents, control, memory, computer, capabilities, browsers, areas = [], api = API }: ShellSources,
 	subscribe: (listener: (change: ShellChange) => void) => () => void,
 	write: (event: ShellEvent) => void,
 	signal: AbortSignal,
@@ -806,7 +807,7 @@ export async function shell(
 	const pushArea = async (area: Area) => {
 		if (area.shell === undefined) return;
 		try {
-			for (const event of await area.shell()) {
+			for (const event of await area.shell(api)) {
 				const now = JSON.stringify(event);
 				if (told.get(event.type) === now) continue;
 				told.set(event.type, now);

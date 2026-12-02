@@ -18,7 +18,7 @@ import { readDaemonFile } from "../src/home.ts";
 import type { CapabilitiesView, WatchView } from "../src/server/api.ts";
 import { githubObjectDefinition, startGithubObjects } from "./fixtures/github-objects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { echoModels, skipShippedSkills, tempHome, webServer } from "./helpers.ts";
+import { echoModels, tempHome, webServer } from "./helpers.ts";
 import { hasChrome, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_WATCHES_SHOTS;
@@ -150,7 +150,6 @@ for (const width of [390, 1440])
 			const pages = (at: number, method: string) =>
 				asked.filter((each) => each.step === at && each.method === method).map((each) => each.page);
 			try {
-				await skipShippedSkills(daemon.port, token);
 				await api("/agents/mara", "PUT", {
 					base: null,
 					text: "---\nname: Mara\ndescription: Follows things\nconnections: [github]\n---\nFollow things for the owner.\n",
@@ -164,12 +163,12 @@ for (const width of [390, 1440])
 				while ((await connection())?.state !== "connected") await new Promise((resolve) => setTimeout(resolve, 50));
 
 				// the owner follows it; its first look is the baseline: 160 of each, the newest in it, no wake
-				const made = await api<{ name: string }>("/watches", "POST", { agent: "mara", object: LINK });
-				const name = made.name;
+				const made = await api<{ id: string }>("/watches", "POST", { agent: "mara", object: LINK });
+				const { id } = made;
 				const check = async (key: string) =>
 					(
-						await api<{ looked: unknown; watches: WatchView[] }>(`/watches/${name}/check`, "POST", { key })
-					).watches.find((each) => each.name === name);
+						await api<{ looked: unknown; watches: WatchView[] }>(`/watches/${id}/check`, "POST", { id, key })
+					).watches.find((each) => each.id === id);
 				// the baseline's look runs on its own; a look now waits for it, and changes nothing (the world has not moved)
 				const deadline = Date.now() + 20_000;
 				while (pages(0, "get_reviews").length < 2) {

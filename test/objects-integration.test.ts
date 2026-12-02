@@ -507,10 +507,17 @@ it("a card's follow line names the watches on it whose files stand: one stopped,
 	const key = readingKey("alice", "github:issue:acme/banda#35");
 	const text = "---\nobject: https://github.com/acme/banda/issues/35\naccount: alice\n---\nTell me.\n";
 	await s.harness.commit(async (tx) => {
-		(await tx.doc(Accepted)).files[watchPath("banda-35")] = { text, sha: shaOf(text), at: 1 };
+		(await tx.doc(Accepted)).files[watchPath({ name: "banda-35" })] = { text, sha: shaOf(text), at: 1 };
 		const { watches } = await tx.doc(Watches);
 		for (const name of ["banda-35", "banda-35-2"])
-			watches[name] = { agent: "reader", since: 1, key, ref: "github:issue:acme/banda#35", sha: shaOf(text) };
+			watches[name] = {
+				path: watchPath({ name }),
+				agent: "reader",
+				since: 1,
+				key,
+				ref: "github:issue:acme/banda#35",
+				sha: shaOf(text),
+			};
 	}, context);
 	const shown = await s.service.show(s.chat, [{ ref: "https://github.com/acme/banda/issues/35" }]);
 	expect(shown[0]).toMatchObject({ shown: "card", follow: { by: [{ watch: "banda-35", agent: "reader" }] } });

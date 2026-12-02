@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import {
+	MINTED,
 	parseRoutine,
 	RoutineRefused,
 	RoutineRuns,
@@ -280,12 +281,12 @@ describe("a routine's time zone", () => {
 				routine: { when: "Weekdays at 08:00, Lisbon time", zone: "Europe/Lisbon" },
 			});
 			const sha = (waiting.change as { sha: string }).sha;
-			const allowed = await post<ControlView>("/routines/sancho/weather/accept", { sha });
+			const allowed = await post<ControlView>(`/routines/${waiting.id}/accept`, { sha });
 			const runs = allowed.routines.find((each) => each.name === "weather")?.nextRuns ?? [];
 			expect(runs.map((at) => localTime(at, "Europe/Lisbon").slice(11))).toEqual(["08:00", "08:00", "08:00"]);
 
 			// the owner moves it: its time is still Lisbon's
-			const moved = await post<ControlView>("/routines/sancho/weather/when", { when: "cron 30 7 * * 1-5", sha });
+			const moved = await post<ControlView>(`/routines/${waiting.id}/when`, { when: "cron 30 7 * * 1-5", sha });
 			const view = moved.routines.find((each) => each.name === "weather");
 			expect(view?.accepted?.routine).toMatchObject({ when: "Weekdays at 07:30, Lisbon time", zone: "Europe/Lisbon" });
 			expect((view?.nextRuns ?? []).map((at) => localTime(at, "Europe/Lisbon").slice(11))).toEqual([
@@ -407,8 +408,8 @@ describe("run now", () => {
 		const harness = await openStore(home, { models, registry, now: () => time.clock.now, setTimer: time.setTimer });
 		harness.resume();
 		await harness.commit(async (tx) => {
-			(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(text), text, at: START };
-			(await tx.doc(Routines)).routines.tea = { since: START };
+			(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = { sha: shaOf(text), text, at: START };
+			(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: START };
 		}, context);
 		await core.reconcile(harness);
 		return { harness, core, gate, gateway, time };
@@ -542,7 +543,7 @@ describe("a routine rewritten in its chat", () => {
 					return routine?.change !== undefined &&
 						"routine" in routine.change &&
 						routine.change.routine?.schedule === `cron ${cron}`
-						? (routine.change as { sha: string })
+						? { id: routine.id, sha: (routine.change as { sha: string }).sha }
 						: undefined;
 				});
 			const items = async () => {
@@ -560,20 +561,22 @@ describe("a routine rewritten in its chat", () => {
 
 			await say("tea every day at four", "c1", "0 16 * * *");
 			const first = await waiting("0 16 * * *");
-			await post("/routines/sancho/tea/accept", { sha: first.sha });
+			await post(`/routines/${first.id}/accept`, { sha: first.sha });
 			expect(await feed()).toEqual([["done", "Routine scheduled: Tea time"]]);
 
 			// rewritten under the same name: a change of the routine in effect, which waits for the owner
 			await say("make it five", "c2", "0 17 * * *");
 			const second = await waiting("0 17 * * *");
+			// the same routine, under the id its first write was given
+			expect(second.id).toBe(first.id);
 			await until(async () => ((await receipts()).length === 2 ? true : undefined));
 			expect(await receipts()).toEqual([
-				{ kind: "routine", id: "sancho/tea", name: "tea", sha: first.sha, change: "added" },
-				{ kind: "routine", id: "sancho/tea", name: "tea", sha: second.sha, change: "changed" },
+				{ kind: "routine", id: first.id, name: "tea", sha: first.sha, change: "added" },
+				{ kind: "routine", id: first.id, name: "tea", sha: second.sha, change: "changed" },
 			]);
 			expect(await feed()).toEqual([["pending", "Routine change: Tea time · waiting for you"]]);
 			// declined: the box gets the version in effect back, and the line says the change was not made
-			await post("/routines/sancho/tea/decline", {});
+			await post(`/routines/${first.id}/decline`, {});
 			await until(async () =>
 				(await api<ControlView>("/control")).routines.find(
 					(routine) => routine.name === "tea" && routine.change === undefined,
@@ -584,11 +587,11 @@ describe("a routine rewritten in its chat", () => {
 			// rewritten again and allowed: changed, and still so once the owner moves when it runs
 			await say("six, then", "c3", "0 18 * * *");
 			const third = await waiting("0 18 * * *");
-			await post("/routines/sancho/tea/accept", { sha: third.sha });
+			await post(`/routines/${first.id}/accept`, { sha: third.sha });
 			expect(await feed()).toEqual([["done", "Routine changed: Tea time"]]);
 			const tea = (await api<ControlView>("/control")).routines.find((routine) => routine.name === "tea");
 			expect(tea?.allowed).toEqual([first.sha, third.sha]);
-			await post("/routines/sancho/tea/when", { when: "cron 0 19 * * *", sha: third.sha });
+			await post(`/routines/${first.id}/when`, { when: "cron 0 19 * * *", sha: third.sha });
 			expect(await feed()).toEqual([["done", "Routine changed: Tea time"]]);
 		} finally {
 			await started.close();
@@ -610,7 +613,7 @@ describe("routines through the API", () => {
 			);
 			expect(waiting.state).toBe("allow");
 			const sha = (waiting.change as { sha: string }).sha;
-			const allowed = await post<ControlView>("/routines/sancho/tea/accept", { sha });
+			const allowed = await post<ControlView>(`/routines/${waiting.id}/accept`, { sha });
 			const tea = allowed.routines.find((routine) => routine.name === "tea");
 			expect(tea).toMatchObject({ state: "active", accepted: { routine: { schedule: "cron 0 16 * * *" } } });
 			expect(tea?.nextRuns).toHaveLength(3);
@@ -618,12 +621,12 @@ describe("routines through the API", () => {
 			expect(tea?.week).toHaveLength(7);
 
 			// not a schedule; a version they did not see
-			await expect(post("/routines/sancho/tea/when", { when: "soon", sha })).rejects.toThrow(/400/);
+			await expect(post(`/routines/${waiting.id}/when`, { when: "soon", sha })).rejects.toThrow(/400/);
 			await expect(
-				post("/routines/sancho/tea/when", { when: "cron 0 8 * * 1-5", sha: "0".repeat(64) }),
+				post(`/routines/${waiting.id}/when`, { when: "cron 0 8 * * 1-5", sha: "0".repeat(64) }),
 			).rejects.toThrow(/409/);
 			const before = await readFile(file, "utf8");
-			const moved = await post<ControlView>("/routines/sancho/tea/when", { when: "cron 0 8 * * 1-5", sha });
+			const moved = await post<ControlView>(`/routines/${waiting.id}/when`, { when: "cron 0 8 * * 1-5", sha });
 			const after = await readFile(file, "utf8");
 			expect(after).toBe(before.replace("cron: 0 16 * * *", "cron: 0 8 * * 1-5"));
 			const edited = moved.routines.find((routine) => routine.name === "tea");
@@ -641,7 +644,7 @@ describe("routines through the API", () => {
 				expect([1, 2, 3, 4, 5]).toContain(new Date(at).getDay());
 			}
 			expect(
-				moved.activity.some((event) => event.routine === "sancho/tea" && /You changed when it runs/.test(event.what)),
+				moved.activity.some((event) => event.routine === waiting.id && /You changed when it runs/.test(event.what)),
 			).toBe(true);
 
 			// the box changes it: that waits for the owner, and their edit over it is refused
@@ -649,14 +652,22 @@ describe("routines through the API", () => {
 			await until(async () =>
 				(await api<ControlView>("/control")).routines.find((routine) => routine.change !== undefined),
 			);
-			await expect(post("/routines/sancho/tea/when", { when: "every 2h", sha: shaOf(after) })).rejects.toThrow(/409/);
+			await expect(post(`/routines/${waiting.id}/when`, { when: "every 2h", sha: shaOf(after) })).rejects.toThrow(
+				/409/,
+			);
 			await writeFile(file, after);
 
 			// run now: once per click
-			await post("/routines/sancho/tea/run", { key: "click-1" });
-			await post("/routines/sancho/tea/run", { key: "click-1" });
-			await expect(post("/routines/sancho/tea/run", { key: "no spaces" })).rejects.toThrow(/400/);
-			await expect(post("/routines/nope/run", { key: "click-2" })).rejects.toThrow(/404/);
+			await post(`/routines/${waiting.id}/run`, { key: "click-1" });
+			await post(`/routines/${waiting.id}/run`, { key: "click-1" });
+			await expect(post(`/routines/${waiting.id}/run`, { key: "no spaces" })).rejects.toThrow(/400/);
+			await expect(
+				api("/routines/nope/run", {
+					method: "POST",
+					headers: { "x-banda-api": "1" },
+					body: JSON.stringify({ key: "click-2" }),
+				}),
+			).rejects.toThrow(/404/);
 			const ran = await until(async () => {
 				const view = (await api<ControlView>("/control")).routines.find((routine) => routine.name === "tea");
 				return view?.last !== undefined && view.running !== true ? view : undefined;
@@ -688,7 +699,10 @@ describe("the owner's own routine, from the panel", () => {
 				when: "cron 0 8 * * 1-5",
 				ask: "Tell me what is on my plate today.",
 			});
-			expect(made).toMatchObject({ id: "sancho/morning-brief", name: "morning-brief" });
+			// its id is the store's, minted as it is made: neither its name nor its agent is part of it
+			expect(made.name).toBe("morning-brief");
+			expect(made.id).toMatch(MINTED);
+			for (const part of ["morning", "brief", "sancho", "/"]) expect(made.id).not.toContain(part);
 			const brief = made.control.routines.find((routine) => routine.name === "morning-brief");
 			// in effect at once, never waiting for anyone to allow it, and the agent's
 			expect(brief).toMatchObject({
@@ -712,7 +726,7 @@ describe("the owner's own routine, from the panel", () => {
 
 			// an edit rewrites only its lines, bound to the version seen
 			const sha = brief?.accepted?.sha as string;
-			const edited = await post<ControlView>("/routines/sancho/morning-brief/edit", {
+			const edited = await post<ControlView>(`/routines/${made.id}/edit`, {
 				sha,
 				description: "Morning plate",
 				ask: "What needs me first?",
@@ -724,12 +738,12 @@ describe("the owner's own routine, from the panel", () => {
 					.replace("Tell me what is on my plate today.", "What needs me first?"),
 			);
 			expect(edited.routines.find((routine) => routine.name === "morning-brief")?.accepted?.sha).toBe(shaOf(after));
-			await expect(post("/routines/sancho/morning-brief/edit", { sha, ask: "Stale." })).rejects.toThrow(/409/);
+			await expect(post(`/routines/${made.id}/edit`, { sha, ask: "Stale." })).rejects.toThrow(/409/);
 
 			// paused and resumed, then deleted
-			const paused = await post<ControlView>("/routines/sancho/morning-brief/pause", {});
+			const paused = await post<ControlView>(`/routines/${made.id}/pause`, {});
 			expect(paused.routines.find((routine) => routine.name === "morning-brief")).toMatchObject({ state: "paused" });
-			const removed = await post<ControlView>("/routines/sancho/morning-brief/remove", {});
+			const removed = await post<ControlView>(`/routines/${made.id}/remove`, {});
 			expect(removed.routines.map((routine) => routine.name)).toEqual(["morning-brief-2"]);
 			expect(existsSync(file)).toBe(false);
 		} finally {
@@ -763,14 +777,14 @@ describe("the owner edits a routine an agent proposed, before allowing it", () =
 				[{ sha: null, ask: "Something else." }, /400/],
 				[{ sha: "0".repeat(64), ask: "Something else." }, /409/],
 			] as const)
-				await expect(post("/routines/sancho/tea/accept", body), JSON.stringify(body)).rejects.toThrow(why);
+				await expect(post(`/routines/${waiting.id}/accept`, body), JSON.stringify(body)).rejects.toThrow(why);
 			expect((await api<ControlView>("/control")).routines.find((each) => each.name === "tea")?.accepted).toBe(
 				undefined,
 			);
 			expect(await readFile(file, "utf8")).toBe(written);
 
 			// what it is for, given back as the agent wrote it, is no edit: the notice names only what changed
-			const allowed = await post<ControlView>("/routines/sancho/tea/accept", {
+			const allowed = await post<ControlView>(`/routines/${waiting.id}/accept`, {
 				sha,
 				description: "Tea time",
 				when: "cron 0 9 * * *",

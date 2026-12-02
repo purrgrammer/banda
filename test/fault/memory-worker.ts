@@ -16,11 +16,11 @@ import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import {
 	agentMemoryPath,
-	factId,
 	GLOBAL_MEMORY,
 	type MemoryFiles,
 	MemoryLock,
 	memoryExtension,
+	parseFacts,
 } from "../../src/core/memory.ts";
 import { Search } from "../../src/core/search.ts";
 import { searchService } from "../../src/core/search-service.ts";
@@ -104,7 +104,11 @@ const respond = (ctx: { messages: readonly Message[] }) => {
 			? fauxToolCall("remember", {
 					fact: "Prefers aisle seats",
 					scope: "global",
-					replaces: factId(GLOBAL_MEMORY, FACTS[0]!),
+					// the fact keeps its id when corrected, so a rerun after a kill names the same one
+					replaces: parseFacts(
+						GLOBAL_MEMORY,
+						readFileSync(join(box.workspace, GLOBAL_MEMORY), { encoding: "utf8", flag: "a+" }),
+					).find((fact) => fact.text === FACTS[0] || fact.text === "Prefers aisle seats")!.id,
 				})
 			: said.startsWith("recall")
 				? fauxToolCall("recall", { query: "seats hotels flies" })

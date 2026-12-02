@@ -1,0 +1,1151 @@
+{
+	"about": "Every request the v0.1.0 web app sends the daemon, read from the tag's web/src, and the outcome each gets from this build. A released client's requests are kept here and never change: a build that changes what one of them means either keeps the old meaning for requests below the API number that changed it, or refuses them with words that say what to do (DESIGN.md \"Clients\"). test/released-clients.test.ts replays them in this order, without x-banda-api, as that app sends them. A path's and a body's {placeholder} is taken as `from` says the app takes it; an outcome is `reads` (fields of the answer the app reads; `[]` for each item of a list) or `words` (a refusal, as this build words it). `stream` lists the events a stream's first frames carry. `note` says why an outcome is what it is.",
+	"app": "0.1.0",
+	"api": 0,
+	"left out": {
+		"POST /api/faces": "designs a face with the owner's model, which answers in a shape only a real model gives",
+		"POST /api/capabilities/connections/{connection}/public": "only a connection that needs no account is public to an agent; GitHub needs one",
+		"POST /api/capabilities/connections/{connection}/accounts/{account}/label": "only an account its server did not name takes a label",
+		"POST /api/devices/invites": "an invite needs remote reach, through n0's relays",
+		"POST /api/skills/shipped": "sent only for a shipped skill the owner picked, and GET /api/skills/shipped offers none to this build's daemon",
+		"GET /api/chats/{chat}/browser, POST /api/chats/{chat}/browser/control, POST /api/chats/{chat}/browser/input, DELETE /api/browsers/{agent}/sites/{site}, POST /api/computer/browser/prepare": "the box's browser: a real box and Chrome in it",
+		"GET /api/chats/{chat}/items/{item}/images/{n}": "an image in a transcript comes from a tool's result (the box's browser, a screenshot), never from the owner's message alone",
+		"POST /api/proposals/{proposal}": "a proposal is made by an agent's tool against a connection's draft or another agent's file; nothing the owner's API seeds",
+		"POST /api/agents/{agent}/publication": "a publication to retry exists only after a box write-back failed",
+		"POST /api/bring, GET /api/bring": "reads the other coding agents' folders in this computer's own home, which a test must not read",
+		"GET /api/harnesses, POST /api/harnesses, GET /api/harnesses/folders, POST /api/harnesses/{harness}/connect|switch|disconnect|remove, POST /api/harnesses/sessions/{task}/steer|stop|answer": "coding agents: commands installed on this computer, and their sessions",
+		"PUT /api/tiers": "picks a provider the owner signed in to",
+		"POST /api/providers/{provider}, DELETE /api/providers/{provider}, POST /api/providers/{provider}/accounts, PUT /api/providers/{provider}/label, DELETE /api/providers/{provider}/sign-in, POST /api/providers/{provider}/answer, GET /api/providers/{provider}/models, POST /api/providers/{provider}/refresh": "sign-ins to model providers and their model lists, over the network",
+		"POST /api/custom-providers/{provider}/check, POST /api/custom-providers/list": "ask the owner's model server, over the network",
+		"POST /api/capabilities/mcp, POST /api/capabilities/connections": "add a connection at an address the owner typed: a server elsewhere",
+		"POST /api/capabilities/connections/{connection}/add": "the replay adds GitHub as it seeds, since its watches and objects need it signed in",
+		"POST /api/capabilities/connections/{connection}/key, POST /api/capabilities/connections/{connection}/disconnect": "no connection banda ships takes a key or disconnects without an account elsewhere",
+		"POST /api/objects/attachment": "a file a Gmail message or a Slack thread holds",
+		"GET /api/search/source": "names where a link in a message came from: a link an agent's tool read on the network",
+		"POST /api/devices/requests/{request}/approve, POST /api/devices/requests/{request}/deny, PUT /api/devices/{device}, POST /api/devices/{device}/revoke, GET /api/devices/pair, POST /api/devices/pair": "a device asks over Iroh, through n0's relays",
+		"POST /api/backups, DELETE /api/backups/kept/{backup}, POST /api/backups/kept/{backup}/restore, DELETE /api/backups/restore, DELETE /api/backups/failure": "a backup copies the box's volumes: a real box"
+	},
+	"requests": [
+		{
+			"method": "GET",
+			"path": "/api/events",
+			"stream": ["chats", "companion", "control", "agents", "memory"],
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/events?chat={chat}",
+			"stream": ["chats", "live"],
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/chats/{chat}/events",
+			"stream": ["ready"],
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/chats/{chat}/items?through={entry}",
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"entry": "the tail Item.id the live stream said"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["items"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/chats/{chat}/prompt",
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["system", "tools"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/chats/{chat}/read",
+			"body": {
+				"through": "{entry}"
+			},
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"entry": "the newest Item.id shown"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/chats/{chat}/tier",
+			"body": {
+				"tier": "deep"
+			},
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["tier"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/chats/{chat}/stop",
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/limits",
+			"outcome": {
+				"status": 200,
+				"reads": ["fileBytes"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/blobs",
+			"upload": {
+				"type": "text/plain",
+				"name": "notes.txt",
+				"text": "tea at five"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["sha", "name", "mimeType", "size"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/previews",
+			"upload": {
+				"type": "text/plain",
+				"name": "notes.txt",
+				"text": "tea at five"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["preview"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/messages",
+			"body": {
+				"id": "{uuid}",
+				"chat": "{chat}",
+				"text": "the notes",
+				"files": [
+					{
+						"sha": "{blob}",
+						"name": "notes.txt"
+					}
+				]
+			},
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"blob": "POST /api/blobs's sha",
+				"uuid": "a new message's id, made in the browser"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["chat"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/chats/{chat}/messages/{message}/files/{n}",
+			"bytes": true,
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"message": "the id of the message_user call that sent the file (a sent file's `call`)",
+				"n": "the file's place among the call's files"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/chats/{chat}/messages/{message}/files/{n}/preview",
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"message": "the id of the message_user call that sent the file (a sent file's `call`)",
+				"n": "the file's place among the call's files"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["preview"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/blobs/{blob}",
+			"bytes": true,
+			"from": {
+				"blob": "FilePart.sha, of a file a message sent"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/blobs/{blob}/preview?name=notes.txt",
+			"from": {
+				"blob": "FilePart.sha, with FilePart.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["preview"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/companion",
+			"body": {
+				"name": "Sancho"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["name"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/waits/{wait}",
+			"body": {
+				"answer": "Blue",
+				"type": "question",
+				"via": "web"
+			},
+			"from": {
+				"wait": "OpenWait.key, a question open in a chat's feed"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["chat"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/waits/{other_wait}/dismiss",
+			"from": {
+				"other_wait": "OpenWait.key, another question open"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["chat"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/agents/{agent}/hosts",
+			"body": {
+				"host": "example.com"
+			},
+			"from": {
+				"agent": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["routines", "activity", "permissions", "removed"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/permissions/{permission}/revoke",
+			"from": {
+				"permission": "ControlView.permissions[].id"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["routines", "activity", "permissions", "removed"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/control/pause",
+			"outcome": {
+				"status": 200,
+				"reads": ["routines", "activity", "permissions", "removed"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/control/resume",
+			"outcome": {
+				"status": 200,
+				"reads": ["routines", "activity", "permissions", "removed"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/agents",
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/agents/{agent}",
+			"body": {
+				"text": "---\nname: Curro\ndescription: Drafts summaries, briefly\n---\nCurro drafts summaries.\n",
+				"base": "{agent_sha}"
+			},
+			"from": {
+				"agent": "AgentView.name",
+				"agent_sha": "AgentView.accepted.sha"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/agents/{agent}/accept",
+			"body": {
+				"sha": "{agent_change}"
+			},
+			"from": {
+				"agent": "AgentView.name",
+				"agent_change": "AgentView.change.sha, the box's change"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/agents/{agent}/decline",
+			"body": {
+				"sha": "{agent_change}"
+			},
+			"from": {
+				"agent": "AgentView.name",
+				"agent_change": "AgentView.change.sha, the box's change"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/agents/{agent}/publications",
+			"from": {
+				"agent": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["items"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/memory",
+			"outcome": {
+				"status": 200,
+				"reads": ["facts", "budget"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/memory",
+			"body": {
+				"text": "Likes tea at five",
+				"scope": "global"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["facts", "budget"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/memory/{fact}",
+			"body": {
+				"text": "Likes green tea at five"
+			},
+			"from": {
+				"fact": "MemoryView.facts[].id"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["facts", "budget"]
+			}
+		},
+		{
+			"method": "DELETE",
+			"path": "/api/memory/{fact}",
+			"from": {
+				"fact": "MemoryView.facts[].id"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["facts", "budget"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines",
+			"body": {
+				"agent": "sancho",
+				"description": "Morning brief",
+				"when": "every 4h",
+				"ask": "Say what is on today.",
+				"zone": "Europe/Lisbon"
+			},
+			"from": {
+				"agent": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["name", "control"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/accept",
+			"body": {
+				"sha": "{routine_change}"
+			},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)",
+				"routine_change": "RoutineView.change.sha"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/decline",
+			"body": {},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/edit",
+			"body": {
+				"sha": "{routine_sha}",
+				"when": "every 2h"
+			},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)",
+				"routine_sha": "RoutineView.accepted.sha"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/run",
+			"body": {
+				"key": "{uuid}"
+			},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)",
+				"uuid": "a new click"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/pause",
+			"body": {},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/resume",
+			"body": {},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/routines/{routine}/remove",
+			"body": {},
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a routine by its name alone, {routine}, which may be a shared routine or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/routines/{routine}/runs",
+			"note": "a read by its exact id, which this build never makes a bare name: the old app's history of a routine reads as none",
+			"from": {
+				"routine": "RoutineView.name (ControlView.routines[], the shell's control event)"
+			},
+			"outcome": {
+				"status": 404,
+				"words": "no such routine"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches",
+			"body": {
+				"agent": "{watcher}",
+				"object": "https://github.com/acme/banda/pull/142"
+			},
+			"from": {
+				"watcher": "AgentView.name, an agent that uses GitHub"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["name", "control", "watches"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/check",
+			"body": {
+				"key": "{uuid}"
+			},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)",
+				"uuid": "a new click"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/edit",
+			"body": {
+				"sha": "{watch_sha}",
+				"ask": "Tell me when it is merged."
+			},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)",
+				"watch_sha": "WatchView.accepted.sha"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/pause",
+			"body": {},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/resume",
+			"body": {},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/accept",
+			"body": {
+				"sha": "{watch_change}"
+			},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)",
+				"watch_change": "WatchView.change.sha, the box's change"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/decline",
+			"body": {},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/watches/{watch}/remove",
+			"body": {},
+			"from": {
+				"watch": "WatchView.name (the shell's watches event)"
+			},
+			"outcome": {
+				"status": 400,
+				"words": "this app names a watch by its name alone, {watch}, which may be a shared watch or an agent's own: update the app, then try again"
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/skills/{skill}",
+			"body": {
+				"text": "---\nname: tea\ndescription: Brews tea\n---\nBrew it.\n",
+				"base": null
+			},
+			"from": {
+				"skill": "a new skill's name, typed"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/skills",
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/skills/{skill}/accept",
+			"body": {
+				"sha": "{skill_change}"
+			},
+			"from": {
+				"skill": "SkillView.name",
+				"skill_change": "SkillView.change.sha, the box's change"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/skills",
+			"body": {
+				"accept": [
+					{
+						"name": "{skill}",
+						"sha": "{skill_change}"
+					}
+				]
+			},
+			"from": {
+				"skill": "SkillView.name",
+				"skill_change": "SkillView.change.sha, the box's change"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].name"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/skills/shipped",
+			"note": "banda ships no skills since; the old app reads any failure here as none to offer, and so never sends POST /api/skills/shipped",
+			"outcome": {
+				"status": 405,
+				"words": "method not allowed"
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/tiers",
+			"outcome": {
+				"status": 200,
+				"reads": ["provider", "presets", "providers"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/providers",
+			"outcome": {
+				"status": 200,
+				"reads": ["[].id", "[].name"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/custom-providers",
+			"outcome": {
+				"status": 200,
+				"reads": ["providers"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/custom-providers",
+			"body": {
+				"provider": {
+					"name": "Local",
+					"kind": "openai",
+					"baseUrl": "http://127.0.0.1:9/v1",
+					"key": "none",
+					"billing": "none",
+					"models": [
+						{
+							"id": "small",
+							"images": false,
+							"reasoning": false,
+							"contextWindow": 32768,
+							"maxTokens": 4096,
+							"source": {
+								"listed": false,
+								"limits": "owner"
+							}
+						}
+					]
+				},
+				"start": "small"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["id"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/custom-providers/{provider}",
+			"body": {
+				"provider": {
+					"name": "Local box",
+					"kind": "openai",
+					"baseUrl": "http://127.0.0.1:9/v1",
+					"key": "none",
+					"billing": "none",
+					"models": [
+						{
+							"id": "small",
+							"images": false,
+							"reasoning": false,
+							"contextWindow": 32768,
+							"maxTokens": 4096,
+							"source": {
+								"listed": false,
+								"limits": "owner"
+							}
+						}
+					]
+				}
+			},
+			"from": {
+				"provider": "CustomProvidersView.providers[].id"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "DELETE",
+			"path": "/api/custom-providers/{provider}",
+			"from": {
+				"provider": "CustomProvidersView.providers[].id"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/refresh",
+			"body": {},
+			"from": {
+				"connection": "CapabilitiesView.connections[].name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["connections", "shipped"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/tools",
+			"body": {
+				"settings": {
+					"pull_request_read": "ask"
+				},
+				"version": "{connection_version}"
+			},
+			"from": {
+				"connection": "CapabilitiesView.connections[].name",
+				"connection_version": "ConnectionView.accepted.version"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["connections", "shipped"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/accounts/{account}/switch",
+			"body": {
+				"agent": "{watcher}",
+				"on": true
+			},
+			"from": {
+				"connection": "CapabilitiesView.connections[].name",
+				"account": "ConnectionView.accounts[].account",
+				"watcher": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["connections", "shipped"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/objects",
+			"body": {
+				"chat": "{chat}",
+				"asks": [
+					{
+						"ref": "https://github.com/acme/banda/pull/142",
+						"agent": "{watcher}"
+					}
+				]
+			},
+			"from": {
+				"chat": "ChatRow.chat, from the shell's chats event (the chat on screen)",
+				"watcher": "the chat's agent, AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["[].shown"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/signin",
+			"body": {
+				"agent": "{watcher}"
+			},
+			"from": {
+				"connection": "CapabilitiesView.connections[].name",
+				"watcher": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/accounts/{account}/signout",
+			"from": {
+				"connection": "CapabilitiesView.connections[].name",
+				"account": "ConnectionView.accounts[].account"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["connections", "shipped"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/capabilities/connections/{connection}/remove",
+			"body": {},
+			"from": {
+				"connection": "CapabilitiesView.connections[].name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["connections", "shipped"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/search?q=tea",
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/usage",
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/band",
+			"outcome": {
+				"status": 200,
+				"reads": ["pinned"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/band",
+			"body": {
+				"centred": true
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["pinned", "centred"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/band/pin",
+			"body": {
+				"pin": "{agent}",
+				"on": true
+			},
+			"from": {
+				"agent": "a band row's AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["pinned"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/groups",
+			"body": {
+				"members": ["{agent}"],
+				"name": "Trips"
+			},
+			"from": {
+				"agent": "AgentView.name"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["room"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/groups/{room}",
+			"from": {
+				"room": "GroupRow.room (the shell's groups event)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["room", "name", "members", "messages", "latest"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/groups/{room}",
+			"body": {
+				"name": "Trips 2026",
+				"add": ["sancho"]
+			},
+			"from": {
+				"room": "GroupRow.room (the shell's groups event)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["room", "name", "members", "messages", "latest"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/groups/{room}/messages",
+			"body": {
+				"key": "{uuid}",
+				"text": "Lisbon in May?",
+				"mentions": []
+			},
+			"from": {
+				"room": "GroupRow.room (the shell's groups event)",
+				"uuid": "a new message"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["room", "name", "members", "messages", "latest"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/groups/{room}/read",
+			"body": {
+				"through": "{latest}"
+			},
+			"from": {
+				"room": "GroupRow.room (the shell's groups event)",
+				"latest": "GroupView.latest"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": []
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/groups/{room}/archive",
+			"body": {
+				"archived": true
+			},
+			"from": {
+				"room": "GroupRow.room (the shell's groups event)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["room", "name", "members", "messages", "latest"]
+			}
+		},
+		{
+			"method": "PUT",
+			"path": "/api/groups/limits",
+			"body": {
+				"members": 4,
+				"depth": 3,
+				"chain": 10
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["members", "depth", "chain"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/artifacts/{artifact}",
+			"from": {
+				"artifact": "ArtifactView.id (the shell's artifacts event, or an artifact's receipt in a chat)"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["id", "title", "path", "kind", "versions", "chat"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/artifacts/{artifact}/versions/{version}/text",
+			"from": {
+				"artifact": "ArtifactView.id (the shell's artifacts event, or an artifact's receipt in a chat)",
+				"version": "ArtifactView.versions[].n"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["text"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/artifacts/{artifact}/versions",
+			"body": {
+				"text": "# Trip\n\nLisbon, then Porto.\n",
+				"base": "{newest}"
+			},
+			"from": {
+				"artifact": "ArtifactView.id (the shell's artifacts event, or an artifact's receipt in a chat)",
+				"newest": "ArtifactView.versions.at(-1).n"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["id", "title", "path", "kind", "versions", "chat"]
+			}
+		},
+		{
+			"method": "POST",
+			"path": "/api/artifacts/{artifact}/restore",
+			"body": {
+				"n": "{version}",
+				"base": "{newest}"
+			},
+			"from": {
+				"artifact": "ArtifactView.id (the shell's artifacts event, or an artifact's receipt in a chat)",
+				"version": "ArtifactView.versions[0].n",
+				"newest": "ArtifactView.versions.at(-1).n"
+			},
+			"outcome": {
+				"status": 200,
+				"reads": ["id", "title", "path", "kind", "versions", "chat"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/devices",
+			"outcome": {
+				"status": 200,
+				"reads": ["devices", "requests"]
+			}
+		},
+		{
+			"method": "GET",
+			"path": "/api/backups",
+			"outcome": {
+				"status": 200,
+				"reads": ["backups"]
+			}
+		}
+	]
+}

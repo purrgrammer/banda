@@ -23,7 +23,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { ControlView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { skipShippedSkills, tempHome, until, webServer } from "./helpers.ts";
+import { tempHome, until, webServer } from "./helpers.ts";
 import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_SHOTS;
@@ -134,28 +134,33 @@ for (const width of [390, 1440])
 			await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
 			const { daemon, base, token, api, requests } = await daemonOn(home);
 			const routines = async () => (await api<ControlView>("/control")).routines;
+			/** The routine named `name` in `agent`'s folder, or the shared one, as the app reads it. */
+			const at = async (name: string, agent?: string) =>
+				(await routines()).find(
+					(each) =>
+						each.name === name && (agent === undefined ? each.shared === true : !each.shared && each.agent === agent),
+				);
+			const idOf = async (name: string, agent?: string) => {
+				const id = (await at(name, agent))?.id;
+				if (id === undefined) throw new Error(`no routine ${name}`);
+				return id;
+			};
 			const say = (text: string, agent: string) =>
 				api("/messages", "POST", { id: randomUUID(), thread: `agent:${agent}`, agent, text });
 			const workspace = join(home, "workspace");
 			try {
-				await skipShippedSkills(daemon.port, token);
 				await until(async () => existsSync(join(workspace, "agents", "sancho.md")));
 				await api("/agents/curro", "PUT", { text: CURRO, base: null });
 				// a shared routine of the name, allowed: it runs as the lead, Sancho
 				await mkdir(join(workspace, "routines"), { recursive: true });
 				await writeFile(join(workspace, "routines", `${NAME}.md`), SHARED);
-				await until(async () => (await routines()).find((each) => each.id === NAME)?.change !== undefined);
-				await api(`/routines/${NAME}/accept`, "POST", { sha: shaOf(SHARED) });
+				await until(async () => (await at(NAME))?.change !== undefined);
+				const shared = await idOf(NAME);
+				await api(`/routines/${shared}/accept`, "POST", { sha: shaOf(SHARED) });
 				await say("curro writes into sancho", "curro");
 				await say("sancho schedules", "sancho");
-				await until(
-					async () => (await routines()).find((each) => each.id === "sancho/probe")?.change !== undefined,
-					30_000,
-				);
-				await until(
-					async () => (await routines()).find((each) => each.id === `sancho/${NAME}`)?.change !== undefined,
-					30_000,
-				);
+				await until(async () => (await at("probe", "sancho"))?.change !== undefined, 30_000);
+				await until(async () => (await at(NAME, "sancho"))?.change !== undefined, 30_000);
 
 				const server = await webServer({
 					server: { proxy: { "/api": { target: base, changeOrigin: true, headers: { origin: base } } } },
@@ -184,12 +189,10 @@ for (const width of [390, 1440])
 						expect(await page.run<boolean>(shows("It wakes Curro"))).toBe(false);
 						await shot("1-probe-card-in-curro-chat");
 						await click(page, button("Set it up"));
-						await until(
-							async () => (await routines()).find((each) => each.id === "sancho/probe")?.change === undefined,
-						);
+						await until(async () => (await at("probe", "sancho"))?.change === undefined);
 						await shot("2-probe-allowed");
 						// what the card said is what runs: Sancho, never Curro
-						await api("/routines/sancho/probe/run", "POST", { key: "probe" });
+						await api(`/routines/${await idOf("probe", "sancho")}/run`, "POST", { key: "probe" });
 						const probe = await until(async () => requests.find((each) => each.text.includes("PROBE ASK")), 30_000);
 						expect(probe.system).not.toContain("CURRO INSTRUCTIONS");
 						// Sancho is the lead: its prompt is the lead's
@@ -204,11 +207,8 @@ for (const width of [390, 1440])
 
 						// Curro's own routine of the name beside the shared one, which runs as Sancho: no twins, no warning
 						await say("curro schedules", "curro");
-						await until(
-							async () => (await routines()).find((each) => each.id === `curro/${NAME}`)?.change !== undefined,
-							30_000,
-						);
-						expect((await routines()).find((each) => each.id === `curro/${NAME}`)?.twins).toBeUndefined();
+						await until(async () => (await at(NAME, "curro"))?.change !== undefined, 30_000);
+						expect((await at(NAME, "curro"))?.twins).toBeUndefined();
 						await page.run(`location.hash='#/a/curro'`);
 						await page.until(shows("CURRO ASK"));
 						await page.until(shows("Curro's own routine"));
@@ -217,13 +217,10 @@ for (const width of [390, 1440])
 
 						// the other way: the lead writes into Curro's folder; its card in Sancho's chat says Curro, and it runs as
 						// Curro, with none of the lead's prompt
-						const pending = (await routines()).find((each) => each.id === `sancho/${NAME}`)?.change as { sha: string };
-						await api(`/routines/sancho/${NAME}/accept`, "POST", { sha: pending.sha });
+						const pending = (await at(NAME, "sancho"))?.change as { sha: string };
+						await api(`/routines/${await idOf(NAME, "sancho")}/accept`, "POST", { sha: pending.sha });
 						await say("sancho writes into curro", "sancho");
-						await until(
-							async () => (await routines()).find((each) => each.id === "curro/probe2")?.change !== undefined,
-							30_000,
-						);
+						await until(async () => (await at("probe2", "curro"))?.change !== undefined, 30_000);
 						await page.run(`location.hash='#/a/sancho'`);
 						await page.until(shows("PROBE2 ASK"));
 						await page.until(shows("Sancho asks to set up a routine for Curro"));
@@ -231,10 +228,8 @@ for (const width of [390, 1440])
 						await page.until(shows("It wakes Curro on its own, with Curro's instructions and access"));
 						await shot("5-lead-writes-into-curro");
 						await click(page, button("Set it up"));
-						await until(
-							async () => (await routines()).find((each) => each.id === "curro/probe2")?.change === undefined,
-						);
-						await api("/routines/curro/probe2/run", "POST", { key: "probe2" });
+						await until(async () => (await at("probe2", "curro"))?.change === undefined);
+						await api(`/routines/${await idOf("probe2", "curro")}/run`, "POST", { key: "probe2" });
 						const probe2 = await until(async () => requests.find((each) => each.text.includes("PROBE2 ASK")), 30_000);
 						expect(probe2.system).toContain("CURRO INSTRUCTIONS");
 						expect(probe2.system).toContain("Your stable agent id is curro");
@@ -242,10 +237,10 @@ for (const width of [390, 1440])
 
 						// its agent archived between the card and Allow: refused, and nothing is accepted
 						await say("sancho writes into curro again", "sancho");
-						const third = await until(
-							async () => (await routines()).find((each) => each.id === "curro/probe3" && each.change),
-							30_000,
-						);
+						const third = await until(async () => {
+							const found = await at("probe3", "curro");
+							return found?.change === undefined ? undefined : found;
+						}, 30_000);
 						const agents = await api<{ accepted?: { agent?: { id: string }; text: string; sha: string } }[]>("/agents");
 						const curro = agents.find((each) => each.accepted?.agent?.id === "curro")?.accepted;
 						if (curro === undefined) throw new Error("Curro is not in effect");
@@ -253,9 +248,9 @@ for (const width of [390, 1440])
 						expect(archived).not.toBe(curro.text);
 						await api("/agents/curro", "PUT", { text: archived, base: curro.sha });
 						await expect(
-							api("/routines/curro/probe3/accept", "POST", { sha: (third.change as { sha: string }).sha }),
+							api(`/routines/${third.id}/accept`, "POST", { sha: (third.change as { sha: string }).sha }),
 						).rejects.toThrow(/409/);
-						expect((await routines()).find((each) => each.id === "curro/probe3")?.accepted).toBeUndefined();
+						expect((await at("probe3", "curro"))?.accepted).toBeUndefined();
 					});
 				} finally {
 					await server.close();

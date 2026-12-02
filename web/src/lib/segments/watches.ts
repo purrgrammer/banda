@@ -16,7 +16,7 @@ export type WatchCallSegment = {
 	readonly kind: "watchCall";
 	readonly key: string;
 	readonly state: FeedState;
-	/** The watch's id (`<agent>/<name>`, or a shared one's `<name>`), as the call's receipt names the file it wrote. */
+	/** The watch's id, as the call's receipt names the watch it wrote. */
 	readonly id?: string;
 	/** Its file's name. */
 	readonly name?: string;
@@ -36,25 +36,21 @@ declare module "./types.ts" {
 	interface ViewContext {
 		/** The watches, as the control room last said. */
 		readonly watches?: readonly WatchView[];
+		/** The watches the owner took out of effect after accepting them, by id: when. */
+		readonly watchesRemoved?: { readonly [id: string]: number };
 	}
 }
-
-/** The workspace file of watch `id`: an agent's own, `agents/<agent>/watches/<name>.md`, or a shared one's. */
-export const watchPathOf = (id: string): string => {
-	const [first, second] = id.split("/");
-	return second === undefined ? `watches/${first}.md` : `agents/${first}/watches/${second}.md`;
-};
 
 /**
  * How watch `id` stands now, for a line whose call wrote `sha` at `since`: waiting for the owner while the change that
  * waits is what this call wrote (never another, written after it by anyone: that one is not this line's to answer);
- * done while what the call wrote is in effect, or was allowed; removed when it was taken out of effect after the call;
- * declined otherwise (never allowed).
+ * done while what the call wrote is in effect, or was allowed; removed when it was taken out of effect after the call
+ * (`removed`: the watches removed, by id); declined otherwise (never allowed).
  */
 export function watchState(
 	watches: readonly WatchView[],
 	id: string,
-	removed: { readonly [path: string]: number } | undefined,
+	removed: { readonly [id: string]: number } | undefined,
 	since = 0,
 	sha?: string,
 ): { state: FeedState; watch?: WatchView } {
@@ -71,7 +67,7 @@ export function watchState(
 		watch?.accepted?.watch !== undefined &&
 		(sha === undefined || watch.accepted.sha === sha || watch.allowed?.includes(sha) === true);
 	if (allowed) return { state: "done", watch };
-	const gone = removed?.[watchPathOf(id)];
+	const gone = removed?.[id];
 	if (gone !== undefined && gone >= since) return { state: "removed" };
 	return watch === undefined ? { state: "declined" } : { state: "declined", watch };
 }
@@ -158,9 +154,9 @@ export const watches: Segmenter = {
 			if (segment.kind !== "watchCall") return [segment];
 			if (segment.id === undefined) return [{ ...segment, state: settled(segment.key, segment.state, input) }];
 			if (last.get(segment.id) !== i) return [];
-			const { watches, removed } = input.context;
+			const { watches, watchesRemoved } = input.context;
 			if (watches === undefined) return [segment];
-			return [{ ...segment, ...watchState(watches, segment.id, removed, segment.at, segment.sha) }];
+			return [{ ...segment, ...watchState(watches, segment.id, watchesRemoved, segment.at, segment.sha) }];
 		});
 	},
 	shown: (segment) => (segment.kind === "watchCall" ? [watchCallWords(segment)] : undefined),
