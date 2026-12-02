@@ -48,7 +48,7 @@ code holds the details. If a sentence here only restates code, delete it.
 
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
-account, object, harness, session, artifact, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
+account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
 the UI; a harness alone has two, "harness" in code and docs and "coding agent" in what the owner reads.
 The words the rules lean on:
 - **band**: the owner's agents, as the sidebar lists them.
@@ -73,6 +73,8 @@ The words the rules lean on:
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
 - **artifact**: a work product the agent made (a document, a table, a page), shown beside the chat and versioned in
   the store.
+- **work**: an agent's panel's first tab, what it made and what it does on its own: its **Library** (the artifacts its
+  chats published) and its **activity** (its routines and watches, whose runs open the activity view of a run).
 - **notice**: an entry telling the owner something went wrong, such as a message that was not delivered.
 - **attachment**: a file a message carries, in either direction; **blob**: its bytes, stored once by their sha256.
 - **inference**: one bounded model request outside any chat, on a tier's model, whose answer the app reads on the spot
@@ -217,12 +219,13 @@ one that gives them one more thing to manage stays out.
 - **The panel** is a 20rem column at the right on the desktop, open by default on wide screens, and a sheet from the
   header on the phone. The chat beside it never narrows past the phone's width (24rem): a window without room for
   the band, the chat at that width and the panel opens the panel in the chat's place, as the phone does. An agent's panel is the agent's whole home; it has no settings page of its own. At the top, the
-  face large and the name; below, five tabs. It opens on Library when the agent published something; else on Activity
-  when it has routines or watches; else on Access while it can reach nothing; else on About. **Library**: the
-  artifacts the agent's chats published, the newest first, one row each at its current version (an artifact is one
-  thing however many versions it has: its title, its kind, the version when past the first); five show, and the rest
-  in place; a row opens the artifact. **Activity**: what the agent does on its own, what wakes it unasked: its
-  routines and its watches, whose runs open their activity as every run does. Routines on (a switch) and Add, then rows (name, when in
+  face large and the name; below, four tabs. It opens on Work when either of its sections holds something; else on
+  Access while it can reach nothing; else on About. **Work**: what the agent made, then what it does on its own, each
+  section only when it holds something, and one quiet line saying what will appear there when neither does, with the two ways to start one: Add a routine, and the Watching section's Follow, which takes a
+  link. Its **Library**: the artifacts the agent's chats published, the newest first, one row each at its
+  current version (an artifact is one thing however many versions it has: its title, its kind, the version when past
+  the first); five show, and "Show all" the rest in place; a row opens the artifact. Its **Activity**: what wakes the
+  agent unasked, its routines and its watches, whose runs open their activity as every run does. Routines on (a switch) and Add, then rows (name, when in
   words, next run, last run and what it said, paused; run now and pause in now on the row; tapping opens its editor) or,
   with none, one example in muted text ("Every weekday at 8:00, …"); Add opens a short form the daemon writes as the
   owner's own file. Beneath them, **Watching**: rows (the object as the owner's references draw it: the service's mark,
