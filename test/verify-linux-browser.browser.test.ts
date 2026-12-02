@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { fixture, run } from "./fixtures/linux-browser.ts";
+import { CHROME } from "./smoke/chrome.ts";
 
-const chrome = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome = CHROME;
 
 it.skipIf(!existsSync(chrome) || process.platform === "win32")(
 	"preserves the shared helper's CDP descriptors through a regular Chrome renderer and removes its profile",
