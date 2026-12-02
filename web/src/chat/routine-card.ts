@@ -102,3 +102,25 @@ export function routineEdit(
 		edit: Object.keys(edit).length === 0 ? undefined : edit,
 	};
 }
+
+/** A routine as the daemon lists it, for its card's scope: the agent its folder (or, shared, its record) names. */
+export type RoutineRecord = {
+	readonly agent?: string | undefined;
+	readonly shared?: boolean | undefined;
+	readonly twins?: readonly unknown[] | undefined;
+};
+
+/**
+ * Whom a routine's card says it runs as, and whether it is shared or has a twin: from the routine's record, never from
+ * the chat the card is drawn in, whose agent need not be the one the routine runs as. `nameOf` names an agent by id.
+ */
+export function routineScope(
+	routine: RoutineRecord | undefined,
+	nameOf: (id: string) => string,
+): Pick<RoutineCardInput, "runsAs" | "shared" | "twin"> {
+	return {
+		...(routine?.agent === undefined ? {} : { runsAs: nameOf(routine.agent) }),
+		shared: routine?.shared === true,
+		...(routine?.twins?.length ? { twin: routine.shared === true ? ("own" as const) : ("shared" as const) } : {}),
+	};
+}

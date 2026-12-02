@@ -6,7 +6,12 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseSchedule } from "../../../src/core/schedule.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { routineCard, routineEdit, routineEditable } from "./routine-card.ts";
+import { routineCard, routineEdit, routineEditable, routineScope } from "./routine-card.ts";
+
+/** Agents by id, as the app names them: the lead's id names the companion. */
+const NAMES: Record<string, string> = { lead: "Sancho", curro: "Curro", ana: "Ana", bo: "Bo" };
+const nameOf = (id: string) => NAMES[id] ?? id;
+const id = fc.constantFrom("lead", "curro", "ana", "bo");
 
 const name = fc.constantFrom("Curro", "Sancho", "Ana", "Bo");
 const kind = fc.constantFrom("new", "changed", "removed", "moved" as const);
@@ -72,6 +77,31 @@ describe("a routine's card", () => {
 					expect(edit?.ask).toBe(ask === r.ask ? undefined : ask);
 					expect(badWhen !== undefined).toBe(whenEdited && parseSchedule(when) === undefined);
 					expect(badAsk !== undefined).toBe(ask !== r.ask && ask.trim() === "");
+				},
+			),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+});
+
+describe("a routine's card in another agent's chat", () => {
+	it("names the agent the routine's record names, never the chat's agent, as the one it runs as and wakes", () => {
+		fc.assert(
+			fc.property(
+				id,
+				id,
+				fc.boolean(),
+				fc.array(fc.constant({}), { maxLength: 2 }),
+				kind,
+				(chat, owner, shared, twins, k) => {
+					const scope = routineScope({ agent: owner, shared, twins }, nameOf);
+					const card = routineCard({ agent: nameOf(chat), kind: k, ask: "Check the inbox.", ...scope });
+					const runsAs = nameOf(owner);
+					expect(scope.runsAs).toBe(runsAs);
+					expect(card.scope).toContain(runsAs);
+					if (k !== "removed") expect(card.does).toContain(`It wakes ${runsAs} `);
+					if (owner !== chat) expect(card.does).not.toContain(`wakes ${nameOf(chat)}`);
+					expect(scope.twin).toBe(twins.length === 0 ? undefined : shared ? "own" : "shared");
 				},
 			),
 			{ numRuns: pbtRuns(200) },

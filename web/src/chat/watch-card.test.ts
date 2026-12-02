@@ -5,7 +5,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { watchCard } from "./watch-card.ts";
+import { watchCard, watchScope } from "./watch-card.ts";
+
+/** Agents by id, as the app names them: the lead's id names the companion. */
+const NAMES: Record<string, string> = { lead: "Sancho", curro: "Curro", ana: "Ana", bo: "Bo" };
+const nameOf = (id: string) => NAMES[id] ?? id;
+const id = fc.constantFrom("lead", "curro", "ana", "bo");
 
 const name = fc.constantFrom("Curro", "Sancho", "Ana", "Bo");
 const watch = fc.record(
@@ -45,6 +50,31 @@ describe("a watch's card", () => {
 				expect(card.scope.startsWith("Shared watch")).toBe(w.shared === true);
 			}),
 			{ numRuns: pbtRuns(100) },
+		);
+	});
+});
+
+describe("a watch's card in another agent's chat", () => {
+	it("names the agent the watch's record names, never the chat's agent, as the one it wakes", () => {
+		const kind = fc.constantFrom("new", "changed", "removed" as const);
+		fc.assert(
+			fc.property(
+				id,
+				id,
+				fc.boolean(),
+				fc.array(fc.constant({}), { maxLength: 2 }),
+				kind,
+				(chat, owner, shared, twins, k) => {
+					const scope = watchScope({ agent: owner, shared, twins }, nameOf);
+					const card = watchCard({ agent: nameOf(chat), kind: k, ...scope });
+					const runsAs = nameOf(owner);
+					expect(card.scope).toContain(runsAs);
+					if (k !== "removed") expect(card.does).toContain(`wakes ${runsAs} `);
+					if (owner !== chat) expect(`${card.scope} ${card.does}`).not.toContain(`wakes ${nameOf(chat)}`);
+					expect(scope.twin).toBe(twins.length > 0);
+				},
+			),
+			{ numRuns: pbtRuns(200) },
 		);
 	});
 });

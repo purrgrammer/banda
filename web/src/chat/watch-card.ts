@@ -43,3 +43,21 @@ export function watchCard(watch: WatchCardInput): WatchCard {
 		keep: kind === "removed" ? "Keep it" : "Don't",
 	};
 }
+
+/** A watch as the daemon lists it, for its card's scope: the agent its folder (or, shared, its record) names. */
+export type WatchRecord = {
+	readonly agent: string;
+	readonly shared?: boolean | undefined;
+	readonly twins?: readonly unknown[] | undefined;
+};
+
+/**
+ * Whom a watch's card says it wakes, and whether it is shared or has a twin: from the watch's record, never from the
+ * chat the card is drawn in, whose agent need not be the one it wakes. `nameOf` names an agent by id.
+ */
+export function watchScope(
+	watch: WatchRecord,
+	nameOf: (id: string) => string,
+): Pick<WatchCardInput, "runsAs" | "shared" | "twin"> {
+	return { runsAs: nameOf(watch.agent), shared: watch.shared === true, twin: (watch.twins?.length ?? 0) > 0 };
+}

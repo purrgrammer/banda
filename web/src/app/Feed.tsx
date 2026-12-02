@@ -35,9 +35,11 @@ import { Line } from "../chat/Line.tsx";
 import { ProposalCard } from "../chat/Proposal.tsx";
 import { RoutineProposal } from "../chat/Routine.tsx";
 import type { Who } from "../chat/Row.tsx";
+import { routineScope } from "../chat/routine-card.ts";
 import { SkillFeedItem } from "../chat/Skill.tsx";
 import { WatchLine, WatchProposal } from "../chat/Watch.tsx";
 import { WorkingLine } from "../chat/WorkingLine.tsx";
+import { watchScope } from "../chat/watch-card.ts";
 import { Markdown } from "../components/Markdown.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
 import { actOnProposal, answerAgent, answerWait, dismissQuestion } from "../lib/api.ts";
@@ -234,13 +236,7 @@ function RoutineLine({
 }) {
 	const { routine, state, name, id } = segment;
 	const shell = useShell();
-	// whom it runs as: the agent its folder (or, shared, its record) names, whose chat this need not be
-	const runsAs = routine?.agent === undefined ? undefined : agentNameOf(shell, routine.agent);
-	const scope = {
-		...(runsAs === undefined ? {} : { runsAs }),
-		shared: routine?.shared === true,
-		...(routine?.twins?.length ? { twin: routine.shared === true ? ("own" as const) : ("shared" as const) } : {}),
-	};
+	const scope = routineScope(routine, (id) => agentNameOf(shell, id));
 	const title =
 		name === undefined
 			? "a routine"
@@ -395,10 +391,7 @@ function WatchCallLine({
 			<WatchProposal
 				watch={{
 					agent: who.name,
-					// whom it wakes: the agent its folder (or, shared, its record) names, whose chat this need not be
-					runsAs: agentNameOf(shell, watch.agent),
-					shared: watch.shared === true,
-					twin: (watch.twins?.length ?? 0) > 0,
+					...watchScope(watch, (id) => agentNameOf(shell, id)),
 					title: what,
 					object: inline,
 					kind: change.kind === "added" ? "new" : change.kind,
