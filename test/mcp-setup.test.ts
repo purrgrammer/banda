@@ -4,6 +4,7 @@
  * exactly the agents and the tools chosen; a restart keeps only what was granted; and signing out of one of two
  * accounts keeps the other. No browser: the setup's screens are a render of these answers.
  */
+import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -108,7 +109,10 @@ it("the owner connects an OAuth MCP server and controls access, kept across a re
 		]);
 		expect(connected?.tools.find((tool) => tool.title === "fs_read")?.kind).toBe("read");
 		expect(connected?.tools.find((tool) => tool.title === "execute")?.kind).toBe("write");
-		await call(`/capabilities/connections/${name}/accounts/${account("account-1")}/switch`, {
+		// each action names the row's own account, as the app's row does: never an id the test assumes
+		const work = connected?.accounts?.find((each) => each.label === "Work");
+		assert.ok(work);
+		await call(`/capabilities/connections/${name}/accounts/${account(work.account)}/switch`, {
 			agent: "sancho",
 			on: false,
 			version: connected?.accepted?.version,
@@ -117,22 +121,24 @@ it("the owner connects an OAuth MCP server and controls access, kept across a re
 
 		// another sign-in is a new account, named apart, granted to nobody
 		await signIn(name);
-		await call(`/capabilities/connections/${name}/accounts/${account("account-2")}/label`, { label: "Home" });
+		const second = (await named(name))?.accounts?.find((each) => each.account !== work.account);
+		assert.ok(second);
+		await call(`/capabilities/connections/${name}/accounts/${account(second.account)}/label`, { label: "Home" });
 		connected = await named(name);
 		expect(connected?.accounts?.map((each) => [each.account, each.label, each.agents])).toEqual([
 			["account-1", "Work", []],
 			["account-2", "Home", []],
 		]);
-		await call(`/capabilities/connections/${name}/accounts/${account("account-2")}/switch`, {
+		await call(`/capabilities/connections/${name}/accounts/${account(second.account)}/switch`, {
 			agent: "sancho",
 			on: true,
 			version: connected?.accepted?.version,
 		});
 
 		// signing out of one of two keeps the other, and what it was granted
-		await call(`/capabilities/connections/${name}/accounts/${account("account-1")}/signout`, {});
+		await call(`/capabilities/connections/${name}/accounts/${account(work.account)}/signout`, {});
 		expect((await named(name))?.accounts?.map((each) => [each.label, each.agents])).toEqual([["Home", ["sancho"]]]);
-		await call(`/capabilities/connections/${name}/accounts/${account("account-2")}/signout`, {});
+		await call(`/capabilities/connections/${name}/accounts/${account(second.account)}/signout`, {});
 		expect((await named(name))?.accounts).toEqual([]);
 		expect(fake.calls).toEqual([]);
 	} finally {

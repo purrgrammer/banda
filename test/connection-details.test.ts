@@ -4,6 +4,7 @@
  * keeping the other, and changing an account's access signing in to that account; and an expired sign-in with nothing
  * to renew it said as such, never refreshed on its own, its tokens never in what the app reads. No browser.
  */
+import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -137,16 +138,21 @@ it("signing out of one of two accounts keeps the other, and changing access sign
 			);
 		}
 		expect(await accounts()).toEqual(["ana", "bob"]);
-		await call("/capabilities/connections/cal/accounts/bob/signout", {});
+		// each action names the row's own account, as the app's row does: never an id the test assumes
+		const rows = (await view("cal"))?.accounts ?? [];
+		const [kept, left] = rows;
+		assert.ok(kept !== undefined && left !== undefined);
+		await call(`/capabilities/connections/cal/accounts/${encodeURIComponent(left.account)}/signout`, {});
 		expect(await accounts()).toEqual(["ana"]);
-		// Change access on ana: the body the dialog sends (lib/connect.ts `signInBody`), a sign-in for ana alone
+		// Change access on the row kept: the body its dialog sends (`signInBody` in web/src/lib/connect.ts, whose property
+		// holds that it names the row's own account), a sign-in for that account alone
 		const asked = fake.scopesAsked.length;
-		fake.user = "ana";
+		fake.user = kept.account;
 		await consent(
 			(
 				await call<{ url: string }>("/capabilities/connections/cal/signin", {
-					account: "ana",
 					scopes: ["calendar", "repo"],
+					account: kept.account,
 				})
 			).url,
 		);
