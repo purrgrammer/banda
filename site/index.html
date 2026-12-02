@@ -113,7 +113,10 @@ h2 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.02em; line-height: 1.
 /* install */
 .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .step { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--paper-2); }
-.step b { display: block; font-size: 13px; color: var(--ink-2); font-weight: 500; margin-bottom: 6px; }
+.step .art { display: flex; align-items: flex-end; justify-content: center; height: 96px; margin: -4px 0 16px; }
+.step .band { min-height: 0; margin: 0; zoom: 1; }
+.step .logos { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 14px; height: 96px; max-width: 220px; margin: 0 auto; }
+.step .logos i { width: 28px; height: 28px; background: var(--ink); mask-position: center; mask-size: contain; mask-repeat: no-repeat; }
 .step h3 { font-size: 17px; margin: 0 0 6px; font-weight: 600; }
 .step p { margin: 0; font-size: 15px; color: var(--ink-2); }
 
@@ -125,7 +128,7 @@ h2 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.02em; line-height: 1.
 .downloads ul { list-style: none; margin: 0; padding: 0; }
 .downloads li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 15px; }
 .downloads li[hidden] { display: none; }
-.downloads li a { text-underline-offset: 3px; }
+.downloads li a { display: inline-flex; align-items: center; gap: 8px; text-underline-offset: 3px; }
 .downloads li span:not([data-file]) { color: var(--ink-2); font-family: var(--font-code); font-size: 13px; white-space: nowrap; }
 code {
 	font: 13.5px/1.5 var(--font-code); background: var(--paper-3); border-radius: 6px; padding: 2px 6px;
@@ -183,6 +186,16 @@ code {
 .pf-linux { mask-image: url(./platforms/linux.svg); }
 .pf-android { mask-image: url(./platforms/android.svg); }
 .pf-web { mask-image: url(./platforms/web.svg); }
+.pf-zapstore { mask-image: url(./platforms/zapstore.svg); }
+.store {
+	display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; margin-top: 12px;
+	border-radius: 10px; background: var(--ink); color: var(--paper); font-weight: 600; font-size: 15px;
+	text-decoration: none; transition: transform 120ms ease-out;
+}
+.store:active { transform: scale(0.97); }
+.store .pf { width: 16px; height: 16px; }
+.hero .store { margin-top: 0; background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.store[hidden] { display: none; }
 
 .section-lede a { color: inherit; text-underline-offset: 3px; }
 
@@ -247,6 +260,7 @@ footer .wrap { padding-block: 48px 32px; }
 				<span id="download-label">Download banda</span>
 			</a>
 			<div class="sub platforms" id="download-sub"><a data-file="desktop/mac/arm64/dmg" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-mac-arm64.dmg"><i class="pf pf-macos" aria-hidden="true"></i>macOS</a><a data-file="desktop/linux/x64/deb" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-linux-amd64.deb"><i class="pf pf-linux" aria-hidden="true"></i>Linux</a><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-android-arm64.apk"><i class="pf pf-android" aria-hidden="true"></i>Android</a><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>Web</a><a href="#downloads">All downloads</a></div>
+			<a class="store" id="zapstore" href="https://zapstore.dev/apps/app.banda" hidden><i class="pf pf-zapstore" aria-hidden="true"></i>Or get it on Zapstore</a>
 		</div>
 		<div class="shot" data-showcase="app" role="img" aria-label="A group chat with Sancho and Mara: you ask for a Lisbon weekend, Sancho checks your calendar, Mara finds flights, and both get to work.">
 			<img src="../docs/screenshots/group.png" width="2560" height="1600" alt="">
@@ -362,17 +376,17 @@ footer .wrap { padding-block: 48px 32px; }
 			<p class="section-lede">It runs on your computer, and your data stays there.</p>
 			<div class="steps">
 				<div class="step">
-					<b>1</b>
+					<div class="art"><div class="band" data-scale="0.42" aria-hidden="true"></div></div>
 					<h3>Install banda</h3>
 					<p>Download the app for your computer and open it.</p>
 				</div>
 				<div class="step">
-					<b>2</b>
+					<div class="art"><div class="logos" role="img" aria-label="Anthropic, OpenAI, Google, GitHub Copilot, OpenRouter, xAI, Mistral, DeepSeek, Ollama and LM Studio"><i class="p-anthropic" title="Anthropic"></i><i class="p-openai" title="OpenAI"></i><i class="p-google" title="Google"></i><i class="p-github-copilot" title="GitHub Copilot"></i><i class="p-openrouter" title="OpenRouter"></i><i class="p-xai" title="xAI"></i><i class="p-mistral" title="Mistral"></i><i class="p-deepseek" title="DeepSeek"></i><i class="p-ollama" title="Ollama"></i><i class="p-lmstudio" title="LM Studio"></i></div></div>
 					<h3>Choose a model</h3>
 					<p>Sign in with your account, paste an API key, or pick a model running on your own computer.</p>
 				</div>
 				<div class="step">
-					<b>3</b>
+					<div class="art"><div class="band" data-only="Sancho" data-scale="0.7" aria-hidden="true"></div></div>
 					<h3>Meet Sancho</h3>
 					<p>Your first agent. Ask it anything, then grow the band.</p>
 				</div>
@@ -388,26 +402,26 @@ footer .wrap { padding-block: 48px 32px; }
 					<h3>Desktop app</h3>
 					<p>The app, with banda inside.</p>
 					<ul>
-						<li><a data-file="desktop/mac/arm64/dmg" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-mac-arm64.dmg">macOS, Apple silicon</a><span>.dmg</span></li>
-						<li><a data-file="desktop/linux/x64/deb" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-linux-amd64.deb">Linux (Debian, Ubuntu, x64)</a><span>.deb</span></li>
+						<li><a data-file="desktop/mac/arm64/dmg" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-mac-arm64.dmg"><i class="pf pf-macos" aria-hidden="true"></i>macOS, Apple silicon</a><span>.dmg</span></li>
+						<li><a data-file="desktop/linux/x64/deb" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-linux-amd64.deb"><i class="pf pf-linux" aria-hidden="true"></i>Linux (Debian, Ubuntu, x64)</a><span>.deb</span></li>
 					</ul>
 				</div>
 				<div>
 					<h3>Command line</h3>
 					<p>Unpack, put <code>banda/bin</code> on your PATH, run <code>banda serve</code>.</p>
 					<ul>
-						<li><a data-file="cli/mac/arm64/tar.gz" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-cli-0.1.0-mac-arm64.tar.gz">macOS, Apple silicon</a><span>.tar.gz</span></li>
-						<li><a data-file="cli/linux/x64/tar.gz" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-cli-0.1.0-linux-x64.tar.gz">Linux, x64</a><span>.tar.gz</span></li>
+						<li><a data-file="cli/mac/arm64/tar.gz" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-cli-0.1.0-mac-arm64.tar.gz"><i class="pf pf-macos" aria-hidden="true"></i>macOS, Apple silicon</a><span>.tar.gz</span></li>
+						<li><a data-file="cli/linux/x64/tar.gz" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-cli-0.1.0-linux-x64.tar.gz"><i class="pf pf-linux" aria-hidden="true"></i>Linux, x64</a><span>.tar.gz</span></li>
 					</ul>
 				</div>
 				<div>
 					<h3>Phone</h3>
 					<p>Pair it in Settings → Devices on your computer, then reach your band from anywhere.</p>
 					<ul>
-						<li><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-android-arm64.apk">Android</a><span>.apk</span></li>
-						<li><a href="https://zapstore.dev/apps/app.banda">Android, on Zapstore</a><span>updates</span></li>
-						<li><a href="https://app.banda.rocks/">iPhone, or any browser</a><span>web app</span></li>
+						<li><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-android-arm64.apk"><i class="pf pf-android" aria-hidden="true"></i>Android</a><span>.apk</span></li>
+												<li><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>iPhone, or any browser</a><span>web app</span></li>
 					</ul>
+					<a class="store" href="https://zapstore.dev/apps/app.banda"><i class="pf pf-zapstore" aria-hidden="true"></i>Get it on Zapstore</a>
 				</div>
 			</div>
 		</div>
@@ -474,7 +488,10 @@ window.va = window.va || function () { (window.vaq = window.vaq || []).push(argu
 	const data = navigator.userAgentData;
 	const platform = (data?.platform || navigator.platform || "").toLowerCase();
 	let os = /mac/.test(platform) || /Mac OS X/.test(ua) ? "mac" : /linux/.test(platform) || /Linux/.test(ua) ? "linux" : null;
-	if (/Android/.test(ua)) os = "android";
+	if (/Android/.test(ua)) {
+		os = "android";
+		document.getElementById("zapstore").hidden = false;
+	}
 	else if (/iPhone|iPad/.test(ua) || (/mac/.test(platform) && navigator.maxTouchPoints > 1)) {
 		// no app to install there: the web app is the way in
 		button.href = "https://app.banda.rocks/";
