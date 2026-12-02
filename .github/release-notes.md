@@ -1,19 +1,38 @@
-banda's first release, unsigned, for Apple silicon Macs on macOS 14 or newer, and for Linux x64 on Debian 12 or newer and Ubuntu 22.04 or newer.
+banda 0.2.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x64 on Debian 12 or newer and Ubuntu 22.04 or newer, and for Android phones (arm64).
 
-- Each agent's computer is a small virtual machine banda ships. It starts with the app, and with `banda serve`; Docker is not required. `banda serve --box container` still uses Docker when asked.
-- The browser downloads on first use. General settings shows its preparation and running pages.
-- Files and installed tools persist under `~/.banda/computer`.
-- Settings, General, Backups takes a backup of everything banda keeps, lists the backups in `~/.banda-backups` and restores one: banda starts again with it, and the home it replaced is kept there until you delete it. A backup is not encrypted and holds your keys and sign-ins.
+**New.**
 
-**What it does not do yet.** The app has no Stop for a chat's run: it stops when its work ends, or when the agent is archived. A run cut short by a crash goes on when banda opens again, and its chat may say "Stopped" where it was interrupted. All your agents share one computer.
+- Agents shape the band themselves. An agent can make an agent or a group, change an agent's name, face, description, instructions, model or tier, and write skills. These take effect at once, without asking you first; the chat shows a line that says what was done, and opens to what changed. A new agent gets no connection or permission, and a change keeps the ones the agent had: those stay yours to give.
+- Add an MCP server by its command, or paste its configuration as Claude Desktop or Cursor write it. It runs on your computer, outside the agents' computer, with your access. Nothing runs until you have read all of it and said run it, and only from the computer banda runs on, never from a paired phone. Its variables' values are kept apart and never shown again.
+- An agent's panel opens on its Library: what the agent published, one row per artifact at its current version. Routines is now Activity, the agent's routines and watches.
+- A routine's line in the chat opens that run's own conversation beneath it, live while the run goes on.
+- When one agent messages another, both chats show a line that opens what the two sent each other, read only.
+- Settings, Usage counts every call banda makes to a connection's server, by connection, account and tool, and what asked for it: an agent, a write you approved, a card, a watch or a sign-in. It now counts routines' runs too.
+- Settings, General, About says which build the app is and which build banda on your computer runs.
+- Newer models: Claude Fable 5.2, GPT-6.1 and 6.2, Gemini 4, Kimi K3.1, GLM-5.4 and others, for the providers banda already had.
+- A coding agent's session that ends its turn with work still running in the background now says "Finishing" and waits for what the coding agent says next, then wakes your agent once. Stop ends a session in the middle of its turn, and the commands it started.
+
+**Changed.**
+
+- banda ships no skills of its own. A new home starts with none; first run in the desktop app offers to bring the skills and agents you have in other coding agents. A home that took banda's skills before keeps them.
+- A skill file in the workspace is in effect as soon as banda sees it, whoever wrote it. The Skills page shows each one, and says what is wrong with any that cannot be. Removing a skill still waits for you.
+- An agent's routines and watches live in its own folder in the workspace. A routine renamed or moved by hand can be allowed as a move, and keeps its runs and history.
+- Long previews of others' words (an email, a Slack message, a coding agent's words) fold behind Read more. The agents' browser tells sites it is banda, not a headless Chrome.
+- An artifact an agent names in a message is shown by its title and opens it.
+- The app and banda say which version of their API they speak. An app newer than banda on your computer says banda needs updating; the 0.1.0 phone app still works with 0.2.0.
+- Signing in to an MCP server asks for a refresh token where the server allows one, and says when a sign-in has run out.
+
+**What it does not do yet.** The app has no Stop for a chat's run, other than the live browser's: a run stops when its work ends, or when the agent is archived. A coding agent's session has its own Stop. A run cut short by a crash goes on when banda opens again, and its chat may say "Stopped" where it was interrupted. All your agents share one computer, and nothing inside it keeps one agent's files or sign-ins from another's.
 
 **Mac.** Open the DMG and drag banda to Applications. This build is not signed with an Apple Developer ID and not notarized, so macOS refuses to open it the first time. Follow [Apple's instructions for opening an unidentified app](https://support.apple.com/en-us/102445) (System Settings, Privacy & Security, Open Anyway) if you choose to install it.
 
-**Updating.** banda does not update itself. To update, download the new release and install it over the old one.
-
 **Linux.** Install the package with `sudo apt install ./banda-*-linux-amd64.deb`. The computer needs hardware virtualization: your account must be able to read and write `/dev/kvm` (on most distributions, `sudo usermod -aG kvm $USER`, then sign in again). It runs under X11 and Wayland.
 
-**Coming from a pre-release.** A home whose computer ran in Docker brings its workspace, work folder and installed tools into `~/.banda/computer` the first time this version opens it, if Docker is running then; the Docker volumes are only read and stay where they are. The browser's signed-in sites are not brought. Keep a backup of an existing `~/.banda` before upgrading; a home from a much older pre-release may still need a fresh start.
+**Phone and web.** The Android app is `banda-*-android-arm64.apk` here, and on [Zapstore](https://zapstore.dev/apps/app.banda). On an iPhone or in any browser, use the web app at [app.banda.rocks](https://app.banda.rocks/): it is built from the newest commit on `main`, not from this release, and may change each time it is opened. Both pair with banda on your computer from Settings, Devices.
+
+**Updating.** banda does not update itself. To update, download the new release and install it over the old one. The Android app installs over the one before.
+
+**Coming from 0.1.0.** The first time 0.2.0 opens a home from 0.1.0, it backs the home up to `~/.banda-backups/before-format-5` (without the computer's files, which the upgrade does not touch), then upgrades it in place: your agents, chats, routines, connections and computer stay. After that, 0.1.0 refuses to open the home: going back to 0.1.0 means that backup, restored with 0.1.0's `banda restore ~/.banda-backups/before-format-5`, and loses what happened since. A home from a pre-release before 0.1.0-alpha.14 is refused and needs a fresh start.
 
 The command-line archive includes Node.js. Unpack it and put `banda/bin` on your PATH. The desktop app and `banda serve` use the same home.
 

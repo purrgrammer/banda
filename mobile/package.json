@@ -1,6 +1,6 @@
 {
 	"name": "banda-mobile",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"private": true,
 	"description": "banda's phone app: the web app in a native shell that reaches the daemon over Iroh, as a paired device.",
 	"license": "AGPL-3.0-only",

@@ -3,9 +3,9 @@
 banda runs agents that act on your behalf, so its boundaries matter: the box (the agent's computer), the egress proxy
 (the only way out, which adds credentials and holds writes for you), drafts and permissions (what may run without
 asking), and the browser. [DESIGN.md](DESIGN.md) states the rules; [docs/README.md](docs/README.md) indexes the known
-isolation, egress and browser findings. It is a first release: do not rely on it to contain untrusted code or content yet.
+isolation, egress and browser findings. It is early software: do not rely on it to contain untrusted code or content yet.
 
-## What 0.1.0 does not protect
+## What 0.2.0 does not protect
 
 All your agents share one computer. It is a virtual machine apart from your own files, and its only way out is the
 proxy, but inside it nothing separates one agent or chat from another:
@@ -19,6 +19,11 @@ What is kept outside the computer is not exposed by this: your model sign-ins, y
 chats themselves and the rest of your machine. A computer for each agent would close it and is future work
 ([docs/isolation.md](docs/isolation.md)). Until then, allow a site for one agent only if you would allow it for all
 of them. `serve --box host` has no computer at all: commands run on your own machine.
+
+An MCP server you add by its command runs on your own machine, outside the agents' computer, with your access, and
+reaches the network without the proxy: banda shows you all of what will run before it does, but what the server does
+once it runs is its own. Agents make and change agents, groups and skills without asking you first, a peer's
+instructions included; they cannot give one another a connection or a permission.
 
 The Mac app is not signed with an Apple Developer ID and not notarized, and banda does not update itself: check a
 download against the release's `SHA256SUMS`, and install updates by hand.
