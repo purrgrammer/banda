@@ -22,6 +22,7 @@ import {
 	type Context as ModelContext,
 } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { shaOf } from "../src/core/agents.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import { API } from "../src/server/api.ts";
@@ -298,9 +299,14 @@ describe("the v0.1.0 app", () => {
 		watch_sha: async () => (await watchView())?.accepted?.sha,
 		watch_change: async () => (await until(async () => (await watchView())?.change))?.sha,
 		skill: async () => "tea",
-		skill_change: async () =>
-			(await s.get<{ name: string; change?: { sha?: string } }[]>("/api/skills")).find((each) => each.name === "tea")
-				?.change?.sha,
+		// the box's SKILL.md is in effect as soon as the daemon reads it (reconcileSkills), so the app that asks sees it
+		// accepted rather than as a change; what it accepts is then the box's bytes, the sha of the file it shows
+		skill_change: async () => {
+			const tea = (
+				await s.get<{ name: string; accepted?: { text: string }; change?: { sha?: string } }[]>("/api/skills")
+			).find((each) => each.name === "tea");
+			return tea?.change?.sha ?? (tea?.accepted === undefined ? undefined : shaOf(tea.accepted.text));
+		},
 		shipped_skill: async () => (last("GET /api/skills/shipped") as { skills: { name: string }[] }).skills[0]?.name,
 		provider: async () => last<{ id: string }>("POST /api/custom-providers").id,
 		connection: async () => "github",

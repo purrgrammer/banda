@@ -7,7 +7,7 @@ import type { AgentDefinitionPreview, ProposalView } from "../../../src/server/p
 import { EDITED_WORDS, EditableText } from "./EditableText.tsx";
 import { declineWords, proposalText, proposedText } from "./proposal-text.ts";
 
-function AvatarPreview({ face, label }: { face: Agent["face"]; label: string }) {
+export function AvatarPreview({ face, label }: { face: Agent["face"]; label: string }) {
 	return (
 		<img
 			className="size-7 shrink-0"
@@ -19,7 +19,7 @@ function AvatarPreview({ face, label }: { face: Agent["face"]; label: string }) 
 	);
 }
 
-function FieldChange({ label, before, after }: { label: string; before: string; after: string }) {
+export function FieldChange({ label, before, after }: { label: string; before: string; after: string }) {
 	return (
 		<div>
 			<p className="text-meta font-medium text-ink-2">{label}</p>
