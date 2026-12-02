@@ -11,12 +11,12 @@ import {
 	type Item,
 	type ItemPage,
 	type Queued,
-	Refused,
 	type RunningTool,
 	type ShownWait,
 	Unauthorized,
 } from "./api.ts";
 import { orderedWork } from "./ordered-work.ts";
+import { mergeItems, readOutcome } from "./transcript-items.ts";
 
 export type Transcript = {
 	readonly items: readonly Item[];
@@ -57,11 +57,7 @@ export function useChatItems(chat: number): readonly Item[] {
 	return useSyncExternalStore(subscribe, () => itemsByChat.get(chat) ?? NO_ITEMS);
 }
 
-function merge(items: readonly Item[], more: readonly Item[]): Item[] {
-	const byId = new Map(items.map((item) => [item.id, item]));
-	for (const item of more) byId.set(item.id, item);
-	return [...byId.values()].sort((a, b) => a.id - b.id);
-}
+const merge = mergeItems;
 
 export function useTranscript(chat: number): Transcript {
 	const [items, setItems] = useState<readonly Item[]>([]);
@@ -236,11 +232,11 @@ export function useReadTranscript(chat: number): ReadTranscript {
 			},
 			(error: unknown) => {
 				if (gone) return;
-				// a lost sign-in is the page's to say (App), as the live transcript leaves it
-				if (error instanceof Unauthorized) return;
-				// only the daemon's own word makes it gone; anything else may pass when read again
-				if (error instanceof Refused && error.status === 404) setMissing(true);
-				else setFailed(error instanceof Error ? error : new Error(String(error)));
+				// a lost sign-in is the page's to say (App), as the live transcript leaves it; only the daemon's own word
+				// makes it gone; anything else may pass when read again
+				const outcome = readOutcome(error);
+				if (outcome === "missing") setMissing(true);
+				else if (outcome !== "signed-out") setFailed(outcome);
 			},
 		);
 		return () => {
