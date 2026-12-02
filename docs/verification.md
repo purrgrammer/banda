@@ -1,8 +1,7 @@
 # Verification and release acceptance
 
-Use these gates for each production slice and the final candidate. status.md records whether they passed; test code
-and commit messages hold reproducible evidence. An empty evidence slot, skipped required environment, unfinished
-check or owner review still pending means the gate is open.
+Use these gates for each production slice and the final candidate. Test code and commit messages hold reproducible
+evidence. An empty evidence slot, skipped required environment or unfinished check means the gate is not passed.
 
 ## Required checks
 

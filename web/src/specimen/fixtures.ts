@@ -637,4 +637,5 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 	notify: "off",
 	computer: { state: "up", box: "container", network: "guarded", browser: { state: "ready" } },
 	signedIn: [{ agent: { ...MARA, id: "mara" }, site: "renfe.com", when: "2 Nov" }],
+	builds: { app: "0.2.0 (4f2a9c1)", daemon: "0.2.0" },
 };

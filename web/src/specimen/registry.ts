@@ -240,7 +240,7 @@ export const SECTIONS: readonly Entry[] = [
 		title: "Agent-to-agent tools in a chat",
 		group: "screens",
 		status: "app",
-		sources: ["web/src/chat/Proposal.tsx", LINE],
+		sources: ["web/src/chat/BandChange.tsx", "web/src/chat/Proposal.tsx", LINE],
 	},
 	{
 		id: "agent-exchange",
@@ -382,6 +382,7 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/Usage.tsx", "web/src/app/SettingsUsage.tsx"],
 	},
+	{ id: "settings-about", title: "Settings, about", group: "agent", status: "app", sources: [SETTINGS] },
 	{ id: "settings-providers", title: "Settings, providers", group: "agent", status: "app", sources: [SETTINGS] },
 	{
 		id: "settings-custom-providers",

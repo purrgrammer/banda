@@ -50,6 +50,8 @@ export interface Shell {
 	readonly offline: boolean;
 	/** banda on the computer speaks an older API than this app (`API`): it needs updating. */
 	readonly older: boolean;
+	/** The build banda on the computer runs, as it last said; undefined until it did, or for one older than 0.2.0. */
+	readonly daemonVersion: string | undefined;
 }
 
 /** What each shell event changes in the shell's state, by its type. */
@@ -86,6 +88,7 @@ let state: Shell = {
 	loaded: false,
 	offline: false,
 	older: false,
+	daemonVersion: undefined,
 };
 const listeners = new Set<() => void>();
 let started = false;
@@ -124,8 +127,9 @@ function takeRows(rows: readonly ChatRow[]): Partial<Shell> {
 /** Ask the daemon which API it speaks: when the app first reaches it, and when it is back, perhaps another build. */
 function readApi() {
 	daemonApi().then(
-		(api) => {
+		({ api, version }) => {
 			if (api < API !== state.older) set({ older: api < API });
+			if (version !== state.daemonVersion) set({ daemonVersion: version });
 		},
 		() => {},
 	);

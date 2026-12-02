@@ -58,6 +58,7 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
+import { withNewerModels } from "./core/model-catalog.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -77,7 +78,12 @@ import { answer, dismissQuestion, revive } from "./core/wait.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
-import { publicationHistory } from "./server/agent-publication.ts";
+import {
+	agentWorkingBase,
+	finishAgentPublication,
+	publicationHistory,
+	queueAgentPublication,
+} from "./server/agent-publication.ts";
 import { accept, agents, create, decline, retryPublication, save, seed, type Workspace } from "./server/agents.ts";
 import type { ComputerView, OwnerInput, Posted, RoutedMessage, ViewEvent } from "./server/api.ts";
 import { acceptedIconFace } from "./server/avatar-icon-face.ts";
@@ -100,7 +106,7 @@ import {
 	requested as requestedRoutine,
 } from "./server/routines.ts";
 import { seenBy } from "./server/seen.ts";
-import { acceptSkill, acceptSkills, saveSkill, skills } from "./server/skills.ts";
+import { acceptSkill, acceptSkills, reconcileSkills, saveSkill, skills } from "./server/skills.ts";
 import {
 	chatContext,
 	chatPrompt,
@@ -306,6 +312,19 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			box: attachmentsIn(agentBox),
 
 			workspace: () => agentBox.workspace,
+			// a model an agent names for an agent must be one this daemon can ask
+			knownModel: (model) => models.getModel(model.provider, model.modelId) !== undefined,
+			// what an agent's create_agent or update_agent put in effect is written to the box as the owner's save is
+			band: {
+				workingBase: (name, ctx) => agentWorkingBase(workspace, name, ctx),
+				queue: queueAgentPublication,
+				finish: async (name, ctx) => {
+					if (harness !== undefined) await finishAgentPublication(harness, workspace, name, ctx);
+				},
+				groupMade: async (ctx) => {
+					if (harness !== undefined) await core.groups.asks(harness, ctx);
+				},
+			},
 			gateway: (name) => gateways.get(name),
 			model: () => config.model,
 			// every tool installed, which the lead's new chats get
@@ -441,7 +460,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
 		const credentials = new FileCredentialStore(home);
-		const models = cacheLong(timeThinking(dropEmptyReplies(options.models ?? builtinModels({ credentials }))));
+		const models = cacheLong(
+			timeThinking(dropEmptyReplies(options.models ?? withNewerModels(builtinModels({ credentials })))),
+		);
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
 		const stored = await credentials.list().catch((error: unknown) => {
 			log(`provider accounts: ${error instanceof Error ? error.message : String(error)}`);
@@ -657,6 +678,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		let seeding: Promise<void> | undefined;
 		const seedWorkspace = () =>
 			(seeding ??= seed(open, workspace)
+				.then(() => reconcileSkills(open, workspace))
+				.then((put) => {
+					if (put.length > 0) log(`skills: in effect from the workspace: ${put.join(", ")}`);
+				})
 				.catch((error: unknown) => log(`agents: ${(error as Error).message}`))
 				.finally(() => {
 					seeding = undefined;
@@ -912,7 +937,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						),
 					stop: (chat) => stopChat(open, chat),
 					agents: listAgents,
-					skills: () => skills(open, workspace),
+					// an explicit read reconciles: a SKILL.md that reached the box since is in effect before the page shows it
+					skills: async () => {
+						await reconcileSkills(open, workspace).catch((error: unknown) =>
+							log(`skills: ${(error as Error).message}`),
+						);
+						return skills(open, workspace);
+					},
 					acceptSkill: (name, sha) => changingWorkspace(() => acceptSkill(open, workspace, name, sha)),
 					acceptSkills: (wanted) => changingWorkspace(() => acceptSkills(open, workspace, wanted)),
 					saveSkill: (name, text, base) => changingWorkspace(() => saveSkill(open, workspace, name, text, base)),
