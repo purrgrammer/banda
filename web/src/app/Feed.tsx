@@ -47,13 +47,15 @@ import { AgentPreview } from "./AgentPreview.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
 import { ConnectFlowCard } from "./ConnectFlow.tsx";
 import { DraftApproval } from "./DraftApproval.tsx";
+import { approvalRow, questionRow } from "./done-rows.ts";
 import { FilePart } from "./FilePart.tsx";
+import { itemKeyOf } from "./feed-runs.ts";
 import { HarnessSessionPart } from "./HarnessSession.tsx";
 import { LiveView } from "./LiveBrowser.tsx";
 import { FollowedObject, MessageObjects, MessageText } from "./Objects.tsx";
 import { RunLine } from "./RunLine.tsx";
-import { AskRef, approvalKind, didNotWords, didWords, sawFold, sawOpen, wasOpen } from "./Settled.tsx";
-import { approvalState, notDoneKind, questionState } from "./settled-states.ts";
+import { AskRef, sawFold, sawOpen, wasOpen } from "./Settled.tsx";
+import { approvalState, questionState } from "./settled-states.ts";
 import { routineTitle } from "./titles.ts";
 
 const day = (at: number) => new Date(at).toDateString();
@@ -618,9 +620,9 @@ export function FeedView({
 			);
 			return;
 		}
-		const wait = segment.kind === "approval" || segment.kind === "question" ? segment.open?.wait : undefined;
-		const key = wait === undefined ? segment.key : `wait:${wait}`;
-		if (wait !== undefined) flush();
+		// an open ask is keyed by its wait and stands in a run of its own: history arriving never remounts its card
+		const { key, alone } = itemKeyOf(segment);
+		if (alone) flush();
 		if (run === undefined || run.side !== side) {
 			flush();
 			run = { side, items: [], key };
@@ -641,7 +643,7 @@ export function FeedView({
 			</div>,
 		);
 		run.at = at ?? run.at;
-		if (wait !== undefined) flush();
+		if (alone) flush();
 	});
 	flush();
 	// a change to its own file waits for the owner however the box came to hold it (another chat, a group, a stale
@@ -808,19 +810,15 @@ function partOf(
 				sawOpen(segment.key);
 				return card;
 			}
-			const ended = segment.ended;
-			const answered = ended?.outcome === "answered";
-			const row =
-				answered && ended?.inChat !== true ? (
-					<Done kind="answer" action="answered" reference={{ where: ended.said, title: ask.question }} card={card} />
-				) : (
-					<Done
-						kind={answered ? "answer" : notDoneKind(ended)}
-						action={answered ? "answered in the chat" : (ended?.said ?? "dismissed").toLowerCase()}
-						reference={{ where: ask.question }}
-						card={card}
-					/>
-				);
+			const done = questionRow(ask.question, segment.ended);
+			const row = (
+				<Done
+					kind={done.kind}
+					action={done.action}
+					reference={done.title === undefined ? { where: done.where } : { where: done.where, title: done.title }}
+					card={card}
+				/>
+			);
 			return (
 				<Settling settled fresh={wasOpen(segment.key)} onFold={() => sawFold(segment.key)} card={card} row={row} />
 			);
@@ -843,11 +841,7 @@ function partOf(
 				return card;
 			}
 			const { ask, label, ended } = segment;
-			const verb = ask.verb ?? "Allow";
-			const yes = ended?.outcome === "answered" && ended.answer === "approve";
-			const outcome = ended?.outcome === "expired" || ended?.outcome === "cancelled" ? ended.outcome : "declined";
-			// how it was approved, past the yes itself: "as you edited it", "allowed for this task"
-			const how = yes ? ended.said.replace(/^Approved,?\s*(?:and\s+)?/, "") : "";
+			const done = approvalRow(ask.verb, label, ended);
 			const on = ask.on;
 			return (
 				<Settling
@@ -857,9 +851,9 @@ function partOf(
 					card={card}
 					row={
 						<Done
-							kind={yes ? approvalKind(verb, label) : notDoneKind(ended)}
-							action={yes ? didWords(label, verb) : didNotWords(label, outcome)}
-							note={how === "" ? undefined : how}
+							kind={done.kind}
+							action={done.action}
+							note={done.note}
 							reference={on === undefined ? undefined : { node: <AskRef chat={chat} on={on} agent={agent} /> }}
 							card={card}
 						/>

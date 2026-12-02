@@ -28,6 +28,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { foldedAtFirst } from "../app/done-rows.ts";
 import { Face } from "./Face.tsx";
 import { Mention } from "./Feed.tsx";
 import { ObjectLink } from "./Object.tsx";
@@ -271,7 +272,7 @@ export function Settling({
 	onFold?: (() => void) | undefined;
 }) {
 	const reduced = useReducedMotion() === true;
-	const [folded, setFolded] = useState(settled && !fresh);
+	const [folded, setFolded] = useState(foldedAtFirst(settled, fresh));
 	const folding = useRef(onFold);
 	folding.current = onFold;
 	useEffect(() => {
