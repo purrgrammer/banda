@@ -77,7 +77,8 @@ export type HarnessStep =
 			readonly from?: "agent";
 	  }
 	| { readonly kind: "read"; readonly path: string; readonly call?: string }
-	| { readonly kind: "thought"; readonly text: string }
+	/** `message`: the harness's id for the message it is part of (ACP v2), so the next message is a step of its own. */
+	| { readonly kind: "thought"; readonly text: string; readonly message?: string }
 	| {
 			readonly kind: "edit";
 			readonly path: string;
@@ -97,7 +98,7 @@ export type HarnessStep =
 	| { readonly kind: "waiting"; readonly command: string; readonly ask?: string }
 	/** The owner's answer to one of its asks; `ask` is the ask's kind, so the folded row says it in words. */
 	| { readonly kind: "decided"; readonly command: string; readonly allowed: boolean; readonly ask?: string }
-	| { readonly kind: "said"; readonly text: string };
+	| { readonly kind: "said"; readonly text: string; readonly message?: string };
 
 /**
  * `done` ends on evidence that nothing it started runs (ACP v2: its turn idle and its background list empty); `closed`
@@ -483,9 +484,13 @@ export function applyUpdate(steps: HarnessStep[], update: AcpUpdate): void {
 		const text = (update.content as { text?: unknown } | undefined)?.text;
 		if (typeof text !== "string" || text === "") return;
 		const step = kind === "agent_message_chunk" ? "said" : "thought";
+		// a chunk carries on the step of its own message; another message (a follow-up after a background task, a turn's
+		// next words) is a step of its own, never glued to the last. With no id (ACP v1) chunks run on as they come
+		const message = typeof update.messageId === "string" && update.messageId !== "" ? update.messageId : undefined;
 		const last = steps.at(-1);
-		if (last?.kind === step) steps[steps.length - 1] = { kind: step, text: cut(last.text + text) };
-		else steps.push({ kind: step, text: cut(text) });
+		if (last?.kind === step && last.message === message)
+			steps[steps.length - 1] = { ...last, text: cut(last.text + text) };
+		else steps.push({ kind: step, text: cut(text), ...(message === undefined ? {} : { message }) });
 		return;
 	}
 	if (kind !== "tool_call" && kind !== "tool_call_update") return;

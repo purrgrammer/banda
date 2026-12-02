@@ -109,6 +109,49 @@ describe("applyUpdate", () => {
 			{ kind: "said", text: "done" },
 		]);
 	});
+
+	it("keeps each message its own step: a follow-up's words are never glued to the turn's last (ACP v2)", () => {
+		// as claude-agent-acp sends a turn's last words, then Claude Code's follow-up on its background task
+		const steps: HarnessStep[] = [{ kind: "asked", text: "run it in the background" }];
+		const chunk = (messageId: string, text: string) =>
+			applyUpdate(steps, { sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } });
+		chunk("m1", "start");
+		chunk("m1", "ed");
+		chunk("m2", "saw it");
+		expect(steps.slice(1)).toEqual([
+			{ kind: "said", text: "started", message: "m1" },
+			{ kind: "said", text: "saw it", message: "m2" },
+		]);
+		const session: HarnessSession = {
+			chat: 1,
+			agent: "sancho",
+			harness: "claude-code",
+			folder: "~/p",
+			prompt: "run it",
+			state: "done",
+			at: 0,
+			ended: 1,
+			steps,
+			dropped: 0,
+			notes: [],
+			continued: 1,
+		};
+		// its agent reads the last message whole, the earlier one as a line of its own
+		const result = resultOf(1, session) as { said: string; earlier: string[] };
+		expect(result.said).toBe("saw it");
+		expect(result.earlier).toEqual(["started"]);
+		// thoughts the same way
+		applyUpdate(steps, { sessionUpdate: "agent_thought_chunk", messageId: "t1", content: { type: "text", text: "a" } });
+		applyUpdate(steps, { sessionUpdate: "agent_thought_chunk", messageId: "t2", content: { type: "text", text: "b" } });
+		expect(steps.slice(-2).map((step) => "text" in step && step.text)).toEqual(["a", "b"]);
+	});
+
+	it("runs chunks with no message id on as one step, as ACP v1 sends them", () => {
+		const steps: HarnessStep[] = [];
+		applyUpdate(steps, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "do" } });
+		applyUpdate(steps, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ne" } });
+		expect(steps).toEqual([{ kind: "said", text: "done" }]);
+	});
 });
 
 describe("keepUpdate", () => {

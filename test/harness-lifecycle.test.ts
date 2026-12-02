@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { applyUpdate, type HarnessStep } from "../src/core/harness.ts";
 import { backgroundOf, Lifecycle, SETTLE_MS } from "../src/core/harness-lifecycle.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -492,7 +493,7 @@ describe("recorded sessions, replayed", () => {
 
 	for (const name of ["claude-code-background", "claude-code-background-default-model"])
 		it(`R1 (${name}): open past end_turn while the background command is listed; Claude's follow-up comes within SETTLE_MS of quiet`, () => {
-			const { seen, life, protocol } = replay(name);
+			const { frames, seen, life, protocol } = replay(name);
 			expect(protocol).toBe(2);
 			// the turn ended with the command still listed: open on background, never quiet
 			const turnEnd = seen.find((one) => one.foreground === "idle" && one.background > 0);
@@ -508,6 +509,31 @@ describe("recorded sessions, replayed", () => {
 			expect(rest.at(-1)?.from).toMatchObject({ kind: "quiet", awaitsFollowUp: false });
 			expect(seen.some((one) => one.kind === "unreported")).toBe(false);
 			expect(life.ended).toEqual([expect.objectContaining({ type: "terminal", status: "exited" })]);
+			// the steps the session keeps, in the recorded order (each message's words stand in as its id): the follow-up
+			// is a step of its own after the turn's last words, never glued to them, and it is the last thing said
+			const steps: HarnessStep[] = [];
+			for (const frame of frames) {
+				const update = frame.msg?.params?.update;
+				if (update === undefined || frame.msg?.params?.sessionId !== life.root) continue;
+				if (update.sessionUpdate === "agent_message_chunk")
+					applyUpdate(steps, { ...update, content: { type: "text", text: String(update.messageId) } });
+				else if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update")
+					applyUpdate(steps, update);
+			}
+			const said = steps.flatMap((step) => (step.kind === "said" ? [step.text] : []));
+			const messages = [
+				...new Set(
+					frames.flatMap((frame) =>
+						frame.msg?.params?.sessionId === life.root &&
+						frame.msg.params.update?.sessionUpdate === "agent_message_chunk"
+							? [String(frame.msg.params.update.messageId)]
+							: [],
+					),
+				),
+			];
+			expect(messages.length).toBeGreaterThanOrEqual(2);
+			expect(said).toEqual(messages);
+			expect(said.at(-1)).toBe(messages.at(-1));
 		});
 
 	it("R3, R5 (claude-code-subagent): a subagent is listed with its own session; its ask holds the idle root; a note waits behind the turn", () => {
