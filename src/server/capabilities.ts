@@ -45,6 +45,7 @@ import {
 import { EffectRun, type EffectTool, toolWords } from "../core/ask.ts";
 import { type BlobStore, Blobs, hasBlobHash, releaseConnection } from "../core/blobs.ts";
 import { ACCOUNT_LABEL_MAX } from "../core/choices.ts";
+import { type CallSource, callRecorder } from "../core/connection-calls.ts";
 import {
 	type Account,
 	acceptedConnection,
@@ -352,6 +353,7 @@ export function openCapabilities(options: CapabilityOptions) {
 	const now = options.now ?? Date.now;
 	const fault = options.fault ?? (() => {});
 	const say = options.log ?? (() => {});
+	const recordCall = callRecorder(harness, say);
 	/** The connections banda ships, read once now: the definitions in effect until the daemon starts again. */
 	const definitions = readDefinitions(options.shipped ?? SHIPPED, say);
 	setDefinitions(definitions);
@@ -552,6 +554,24 @@ export function openCapabilities(options: CapabilityOptions) {
 		};
 		return authorization;
 	}
+
+	/**
+	 * `exchange`, counted each time it runs (a retry after a refresh is a request of its own), before it sends: a kill
+	 * between the two counts a call that did not go, never misses one that did.
+	 */
+	const counted =
+		<T>(
+			connection: Connection,
+			account: string | PreparedAccount | undefined,
+			tool: string,
+			source: CallSource,
+			exchange: (client: McpClient | undefined, bearer?: string) => Promise<T>,
+		) =>
+		async (client: McpClient | undefined, bearer?: string): Promise<T> => {
+			await recordCall(connection.name, (typeof account === "string" ? account : account?.key) ?? "", tool, source);
+			fault("connection:counted");
+			return exchange(client, bearer);
+		};
 
 	/**
 	 * Run `exchange` against connection `connection` as `account`: a remote one in a session of its own, a refused OAuth
@@ -862,7 +882,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						tool.connection,
 						account,
 						ctx,
-						(client, bearer) =>
+						counted(tool.connection, account, tool.tool, "chat", (client, bearer) =>
 							tool.connection.api !== undefined
 								? REST_APIS[tool.connection.api].read(
 										bearer ?? "",
@@ -872,6 +892,7 @@ export function openCapabilities(options: CapabilityOptions) {
 										fetcher,
 									)
 								: remoteCall(client as McpClient, tool.tool, sent, ctx.abortSignal),
+						),
 						async () => {
 							const refused = await api.commit(
 								async (tx) =>
@@ -1057,8 +1078,13 @@ export function openCapabilities(options: CapabilityOptions) {
 				if (shown === undefined) {
 					const approved = without(expanded, arg);
 					try {
-						const read = await withServer(tool.connection, account, ctx, (_client, bearer) =>
-							resolve(bearer ?? "", tool.tool, approved as Record<string, unknown>, ctx.abortSignal, fetcher),
+						const read = await withServer(
+							tool.connection,
+							account,
+							ctx,
+							counted(tool.connection, account, tool.tool, "chat", (_client, bearer) =>
+								resolve(bearer ?? "", tool.tool, approved as Record<string, unknown>, ctx.abortSignal, fetcher),
+							),
 						);
 						shown = await api.memo("drafted", JSON.parse(JSON.stringify(read)) as JsonObject, ctx);
 					} catch (error) {
@@ -1086,7 +1112,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						tool.connection,
 						account,
 						ctx,
-						(client, bearer) =>
+						counted(tool.connection, account, tool.tool, "approved", (client, bearer) =>
 							tool.connection.api !== undefined
 								? REST_APIS[tool.connection.api].write(
 										bearer ?? "",
@@ -1103,6 +1129,7 @@ export function openCapabilities(options: CapabilityOptions) {
 										signed ? without(args, arg) : (args as JsonObject),
 										ctx.abortSignal,
 									),
+						),
 						async () => {
 							const refused = await api.commit((tx) => allowedAs(tool, arg)(tx, args as JsonObject, chat), ctx);
 							if (refused !== undefined) throw new Error(refused);
@@ -2090,7 +2117,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (connection.api !== undefined) {
 			const builtIn = REST_APIS[connection.api];
 			const { tool, field } = read ?? builtIn.account;
-			const answer = await builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher);
+			const answer = await counted(connection, undefined, tool, "sign-in", () =>
+				builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher),
+			)(undefined);
 			let id = "";
 			try {
 				const parsed = JSON.parse(answer.text) as { [field: string]: unknown };
@@ -2128,7 +2157,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			async () => `Bearer ${bearer}`,
 			fetcher,
 			ctx.abortSignal,
-			(client) => remoteCall(client, read.tool, {}, ctx.abortSignal),
+			counted(connection, undefined, read.tool, "sign-in", (client) =>
+				remoteCall(client as McpClient, read.tool, {}, ctx.abortSignal),
+			),
 		);
 		let id = "";
 		try {
@@ -2959,6 +2990,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		tool: string,
 		args: JsonObject,
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
+		source: "card" | "watch",
 		ctx: Context = context,
 	): Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }> {
 		const found = await harness.commit(async (tx) => {
@@ -3004,10 +3036,12 @@ export function openCapabilities(options: CapabilityOptions) {
 				ctx,
 				async (client, bearer) => {
 					await check();
-					const result =
+					const as = signsIn(found.connection) ? account : undefined;
+					const result = await counted(found.connection, as, tool, source, (client, bearer) =>
 						found.connection.api !== undefined
-							? await REST_APIS[found.connection.api].read(bearer ?? "", tool, args, ctx.abortSignal, fetcher)
-							: await remoteCall(client as McpClient, tool, args, ctx.abortSignal);
+							? REST_APIS[found.connection.api].read(bearer ?? "", tool, args, ctx.abortSignal, fetcher)
+							: remoteCall(client as McpClient, tool, args, ctx.abortSignal),
+					)(client, bearer);
 					await check();
 					return result;
 				},
@@ -3072,7 +3106,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				ctx,
 				async (_client, bearer) => {
 					await check();
-					const data = await gmailAttachment(bearer ?? "", messageId, attachmentId, ctx.abortSignal, fetcher);
+					const data = await counted(found.connection, account, "attachment", "card", (_c, bearer) =>
+						gmailAttachment(bearer ?? "", messageId, attachmentId, ctx.abortSignal, fetcher),
+					)(undefined, bearer);
 					await check();
 					return data;
 				},
@@ -3119,7 +3155,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				ctx,
 				async (_client, bearer) => {
 					await check();
-					const got = await slackFile(bearer ?? "", fileId, ctx.abortSignal, fetcher);
+					const got = await counted(found.connection, account, "file", "card", (_c, bearer) =>
+						slackFile(bearer ?? "", fileId, ctx.abortSignal, fetcher),
+					)(undefined, bearer);
 					await check();
 					return got;
 				},
@@ -3205,3 +3243,22 @@ export function openCapabilities(options: CapabilityOptions) {
 }
 
 export type Capabilities = ReturnType<typeof openCapabilities>;
+
+type ReadFor = Capabilities["readFor"];
+
+/** What a watch looks with: the connections' reads once `capabilities` gives them, each counted as a watch's. */
+export const watchRead =
+	(capabilities: () => Pick<Capabilities, "readFor"> | undefined) =>
+	(
+		name: Parameters<ReadFor>[0],
+		account: Parameters<ReadFor>[1],
+		tool: Parameters<ReadFor>[2],
+		args: Parameters<ReadFor>[3],
+		authority: Parameters<ReadFor>[4],
+		ctx?: Context,
+	): ReturnType<ReadFor> => {
+		const reader = capabilities();
+		return reader === undefined
+			? Promise.resolve({ failed: "banda is still starting" })
+			: reader.readFor(name, account, tool, args, authority, "watch", ctx);
+	};

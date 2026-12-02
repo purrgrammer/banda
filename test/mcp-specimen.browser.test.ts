@@ -72,17 +72,54 @@ async function scenario(page: Page, text: string) {
 		`(() => {const el=${option}; el.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,button:0,pointerType:'mouse'})); el.click();})()`,
 	);
 }
-/** Sign out from the account's menu, which opens on the pointer going down, as a tap or a click does. */
+/**
+ * Whatever is still open over the page, named: a dialog, an alert dialog or a menu (open, or still closing), anything
+ * Radix marks open over the page (a disclosure open in place, a collapsible or an accordion, is part of the page and
+ * not counted), and the pointer lock a modal leaves on the body until it has gone. A press on a menu's trigger
+ * while one of these is still there can be taken by what is closing, and opens nothing.
+ */
+const STILL_OPEN = `[
+	...[...document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [data-state="open"]:not([data-slot^="collapsible"]):not([data-slot^="accordion"])')].map(
+		(el) => (el.getAttribute('role') ?? el.getAttribute('data-slot') ?? el.tagName.toLowerCase()) + '[' + (el.getAttribute('data-state') ?? '') + ']' + (el.getAttribute('aria-label') ? ' ' + el.getAttribute('aria-label') : ''),
+	),
+	...(document.body.style.pointerEvents === 'none' ? ['body pointer-events: none'] : []),
+]`;
+
+/** Wait until nothing is open over the page, or fail naming what still is. */
+async function settled(page: Page, before: string) {
+	try {
+		await page.until(`${STILL_OPEN}.length === 0`, 5_000);
+	} catch {
+		throw new Error(`still open before ${before}: ${await page.run<string>(`${STILL_OPEN}.join(', ')`)}`);
+	}
+}
+
+/**
+ * Sign out from the account's menu, which opens on the pointer going down, as a tap or a click does. It presses only
+ * once nothing else is open, and presses again while "Sign out" has not appeared: a press the closing dialog or menu
+ * took opens nothing. After the last press it fails naming what is missing.
+ */
 async function signOutFromMenu(page: Page) {
 	const more = `document.querySelector('button[aria-label="More for ernesto.example"]')`;
+	const item = `[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim() === 'Sign out')`;
 	await page.until(more);
-	await page.run(
-		`${more}.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, pointerType: 'mouse'}))`,
-	);
-	await click(
-		page,
-		`[...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent.trim() === 'Sign out')`,
-	);
+	const presses = 5;
+	for (let press = 1; ; press++) {
+		await settled(page, "the account's menu");
+		await page.run(
+			`${more}.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0, pointerType: 'mouse'}))`,
+		);
+		try {
+			await page.until(item, 2_000);
+			break;
+		} catch {
+			if (press === presses)
+				throw new Error(
+					`"Sign out" never appeared in the account's menu after ${presses} presses: the trigger says aria-expanded=${await page.run(`${more}?.getAttribute('aria-expanded')`)}, menus open: ${await page.run(`document.querySelectorAll('[role="menu"]').length`)}, still open: ${await page.run<string>(`${STILL_OPEN}.join(', ') || 'nothing'`)}`,
+				);
+		}
+	}
+	await click(page, item);
 }
 async function shot(page: Page, name: string) {
 	const directory = process.env.BANDA_MCP_SPECIMEN_SHOTS;

@@ -84,6 +84,13 @@ object, a file found in the box) gets an id that says nothing of its file. The o
 step's fault sweep ran once locally; the walk through the app against a daemon, a home upgraded from format 5 among
 them, is open, as is an older released app against this daemon.
 
+A routine or watch the owner removed is marked so on its record, and a file written again at its path is another one,
+with an id of its own. A home of format 7 comes to format 8 with each record that was once in effect (it has a `sha`)
+and has nothing in effect at its path marked removed: when its removal was, where the store kept that, and when the
+home was upgraded otherwise. A file the box proposed and the owner never allowed is left as it is. The ordinary suites
+cover it and the step's fault sweep ran once locally; the walk through the app against a daemon, a home upgraded from
+format 7 among them, is open.
+
 ## Updating status
 
 Keep only current state here: the active slice, remaining gates, owner review and next action. Work descriptions

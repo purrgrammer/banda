@@ -12,11 +12,11 @@ export async function saveEdit(
 	agent: string,
 	edit: Edit,
 	agents: readonly AgentView[],
-	_companion: CompanionView | undefined,
+	companion: CompanionView | undefined,
 	onSaved?: (agents: readonly AgentView[]) => void,
 ): Promise<void> {
 	const file = agents.find((each) => each.name === agent || each.accepted?.agent?.id === agent)?.accepted;
-	if (agent === "sancho") {
+	if (agent === companion?.id) {
 		const editsFile = edit.face !== undefined || edit.personality !== undefined;
 		const base = editsFile ? file?.sha : undefined;
 		if (editsFile && base === undefined) throw new Error("This agent's file is not in effect yet.");

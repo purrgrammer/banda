@@ -9,6 +9,7 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { AgentChats, LEAD } from "./agents.ts";
+import type { ConnectionCallRow } from "./connection-calls.ts";
 import { backendOf } from "./provider-accounts.ts";
 import { RoutineRuns } from "./routines.ts";
 import { SystemUsage } from "./system-usage.ts";
@@ -32,6 +33,9 @@ export type UsageReport = {
 	byModel: UsageRow[];
 	system: UsageTotals;
 };
+
+/** What Settings > Usage shows: the report, and every connection's calls (the read_usage tool answers the report alone). */
+export type UsagePage = UsageReport & { connections: ConnectionCallRow[] };
 
 const zero = (): UsageNumbers => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, estimatedUsd: 0 });
 

@@ -2,9 +2,9 @@
  * A backup of a home, and its restore (docs/recovery.md).
  *
  * A backup is a folder that describes itself: the store as SQLite's online backup wrote it (whole and consistent
- * although a daemon writes on), the blobs, `format`, `config.json`, `auth/` and the native computer's folders, and a
- * manifest of what is there. What a home rebuilds (`search.db`, `cache/`) and what belongs to a running daemon
- * (`daemon.json`, `daemon.lock`, `daemon.log`) are not in it.
+ * although a daemon writes on), the blobs, `format`, `config.json`, `auth/` and the native computer's folders, a
+ * manifest of what is there, and what the backup is (`KEPT`). What a home rebuilds (`search.db`, `cache/`) and what
+ * belongs to a running daemon (`daemon.json`, `daemon.lock`, `daemon.log`) are not in it.
  *
  * Both directions stage beside their destination and rename into place, so a backup or a home is whole or absent,
  * whatever kills the process: a backup folder with a manifest is a finished one, and a restore never leaves half a
@@ -79,6 +79,41 @@ export const Manifest = Type.Object(
 );
 export type Manifest = Static<typeof Manifest>;
 
+/** `kept.json` in a folder beside the home, written as the folder is made. */
+export const KEPT = "kept.json";
+
+/**
+ * What a folder beside the home is, and when it was made: `backup` the owner's, `upgrade` the home as it was before an
+ * upgrade's first step, `replaced` the home as it was before a restore took its place. The folder's name says neither:
+ * it is only the folder's id. Not in the manifest, which a build from before this file refuses whole for a field it
+ * does not know, and an upgrade's backup is what an earlier build restores.
+ */
+export const Kept = Type.Object(
+	{
+		kind: Type.Union([Type.Literal("backup"), Type.Literal("upgrade"), Type.Literal("replaced")]),
+		created: Type.String({ description: "When it was made, ISO 8601" }),
+	},
+	{ additionalProperties: false },
+);
+export type Kept = Static<typeof Kept>;
+
+/** Write `kept` into `folder` and flush it to the disk. */
+export async function writeKept(folder: string, kept: Kept): Promise<void> {
+	await writeFile(join(folder, KEPT), `${JSON.stringify(kept, null, "\t")}\n`, { mode: 0o600 });
+	await sync(join(folder, KEPT));
+}
+
+/** What `folder` says it is: absent when it says nothing (an earlier build made it), `unreadable` when not of `Kept`. */
+export async function readKept(folder: string): Promise<Kept | "unreadable" | undefined> {
+	let value: unknown;
+	try {
+		value = JSON.parse(await readFile(join(folder, KEPT), "utf8"));
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "unreadable";
+	}
+	return Value.Check(Kept, value) ? value : "unreadable";
+}
+
 /** The effect boundaries a kill or a failure may fall on (test/backup.test.ts). */
 export type BackupPoint =
 	| "backup:staged"
@@ -94,7 +129,11 @@ export type BackupPoint =
 	| "restore:renamed"
 	/** A restore made ready from the app (backups.ts): its copy checked, then its note written. */
 	| "restore:ready"
-	/** The ready restore taking the home's place at a start: the home moved aside, the copy in its place, the note gone. */
+	/**
+	 * The ready restore taking the home's place at a start: the home said to be one kept from before a restore, moved
+	 * aside, the copy in its place, the note gone.
+	 */
+	| "restore:described"
 	| "restore:aside"
 	| "restore:placed"
 	| "restore:settled"
@@ -102,6 +141,8 @@ export type BackupPoint =
 	| "backup:deleting";
 
 export type BackupOptions = {
+	/** What took it: the owner (the default), or an upgrade before its first step. */
+	readonly kind?: "backup" | "upgrade";
 	/** Leave out the native computer's folders altogether: the workspace, with its definitions and memory, among them. */
 	readonly computer?: false;
 	/** Leave out the browser's profile: the sites the owner signed in to. */
@@ -200,6 +241,7 @@ export async function backupHome(
 		if (Number((await readFile(join(stage, "format"), "utf8")).trim()) !== format)
 			throw new Error(`${home} changed its format while it was backed up`);
 		await writeFile(join(stage, MANIFEST), `${JSON.stringify(manifest, null, "\t")}\n`, { mode: 0o600 });
+		await writeKept(stage, { kind: options.kind ?? "backup", created: manifest.created });
 		for (const path of [join(stage, STORE), join(stage, MANIFEST), stage]) await sync(path);
 		hit("backup:manifest");
 		await rename(stage, to);

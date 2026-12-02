@@ -506,7 +506,8 @@ export const Followed = defineDoc<{ objects: { [key: string]: FollowedReading } 
 /** The watch `id` as accepted, or undefined when there is none, or what was accepted does not parse. */
 export async function acceptedWatch(tx: Tx, id: string): Promise<(Watch & { readonly sha: string }) | undefined> {
 	const record = (await tx.doc(Watches)).watches[id];
-	if (record === undefined) return undefined;
+	// a removed one's path may hold another watch's file since: never this id's to look with
+	if (record === undefined || record.gone !== undefined) return undefined;
 	const file = (await tx.doc(Accepted)).files[record.path];
 	if (file === undefined) return undefined;
 	const parsed = parseWatch(watchRef(record).name, file.text);

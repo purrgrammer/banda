@@ -181,6 +181,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "composer", title: "Composer", group: "chat", status: "app", sources: [COMPOSER] },
 	{ id: "object-in-chat", title: "An object in the chat", group: "chat", status: "app", sources: [OBJECT, FEED] },
 	{ id: "done", title: "Done, folded", group: "chat", status: "app", sources: ["web/src/chat/Done.tsx", APPROVAL] },
+	{
+		id: "long-text",
+		title: "Long text, folded",
+		group: "chat",
+		status: "app",
+		sources: ["web/src/chat/ReadMore.tsx", OBJECT, HARNESS],
+	},
 	// Screens
 	{ id: "app", title: "The app", group: "screens", status: "app", sources: [BAND, HEADER, FEED, COMPOSER] },
 	{ id: "pinned", title: "Pinned", group: "screens", status: "app", sources: [BAND, ROW] },
@@ -234,6 +241,13 @@ export const SECTIONS: readonly Entry[] = [
 		group: "screens",
 		status: "app",
 		sources: ["web/src/chat/Proposal.tsx", LINE],
+	},
+	{
+		id: "agent-exchange",
+		title: "What two agents said to each other",
+		group: "screens",
+		status: "app",
+		sources: ["web/src/app/Exchange.tsx", "web/src/chat/AgentMessage.tsx", HEADER],
 	},
 	{ id: "rows", title: "Rows", group: "screens", status: "app", sources: [ROW] },
 	{ id: "sidebar", title: "The sidebar", group: "screens", status: "app", sources: [BAND] },
@@ -360,6 +374,13 @@ export const SECTIONS: readonly Entry[] = [
 		group: "agent",
 		status: "app",
 		sources: [SETTINGS, "web/src/chat/Usage.tsx", "web/src/chat/ModelPicker.tsx"],
+	},
+	{
+		id: "settings-usage",
+		title: "Settings, usage",
+		group: "agent",
+		status: "app",
+		sources: ["web/src/chat/Usage.tsx", "web/src/app/SettingsUsage.tsx"],
 	},
 	{ id: "settings-providers", title: "Settings, providers", group: "agent", status: "app", sources: [SETTINGS] },
 	{

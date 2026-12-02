@@ -383,7 +383,8 @@ export function routineRef(record: Pick<RoutineRecord, "path">): RoutineRef {
 /** The routine `id` as accepted, or undefined when there is none, or what was accepted does not parse. */
 export async function acceptedRoutine(tx: Tx, id: string): Promise<(Routine & { readonly sha: string }) | undefined> {
 	const record = (await tx.doc(Routines)).routines[id];
-	if (record === undefined) return undefined;
+	// a removed one's path may hold another routine's file since: never this id's to run
+	if (record === undefined || record.gone !== undefined) return undefined;
 	const file = (await tx.doc(Accepted)).files[record.path];
 	if (file === undefined) return undefined;
 	const parsed = parseRoutine(routineRef(record).name, file.text);

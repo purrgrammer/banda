@@ -4,7 +4,7 @@ Priority: **High**. Implementation status lives in [Status](status.md).
 
 ## Findings
 
-Sensitive fields and owner-typed values receive protection, but displayed-key detection depends on token shapes and DOM attributes. Unknown formats or alternative rendering defeat a universal secrecy claim. Chromium runs without its sandbox and with site isolation disabled. Browser reads, shared sessions and owner-control transitions require an explicit verified contract.
+Sensitive fields and owner-typed values receive protection, but displayed-key detection depends on token shapes and DOM attributes. Unknown formats or alternative rendering defeat a universal secrecy claim. Chromium runs without its sandbox and with site isolation disabled. It identifies itself as banda in its user agent and does not evade bot checks. Browser reads, shared sessions and owner-control transitions require an explicit verified contract.
 
 Entry points: ../src/box/browser.ts, ../src/box/browser-tools.ts, ../src/box/snapshot.ts, ../src/box/container.ts and ../proxy/addon.py.
 
@@ -46,3 +46,4 @@ defect. Remove it only when its fix and acceptance evidence are recorded in a co
 - [ ] A request's page is its frame's address as last navigated: from a frame the page wrote into without navigating (about:blank, srcdoc), a request to an allowed signed-in site is stopped
 - [ ] Session cookies (not persisted by the site) go when the browser closes after five idle minutes
 - [ ] The live view is JPEG frames over SSE, dropped for a slow screen; no clipboard out of the page, no audio
+- [ ] The user agent names banda (`banda/<version>`, src/box/browser-start.ts) and drops "Headless"; the rest stays as headless Chromium has it: `navigator.webdriver` true, SwiftShader WebGL, an 800×600 screen behind a 1280×800 window, UTC and `en-US`. A true screen size and the owner's language and time zone are optional follow-ups, never a disguise

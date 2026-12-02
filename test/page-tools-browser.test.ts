@@ -54,7 +54,29 @@ class ScriptedCdp {
 		}
 		return {};
 	}
+	/** The top document's loader, as the last navigation of the top frame named it. */
+	#loader: string | undefined;
+	#url = PAGE;
 	emit(method: string, params: Record<string, unknown>) {
+		const frame = params.frame as { parentId?: string; loaderId?: string; url?: string } | undefined;
+		if (method === "Page.frameNavigated" && frame !== undefined && frame.parentId === undefined) {
+			this.#loader = frame.loaderId;
+			this.#url = frame.url ?? this.#url;
+		}
+		// as a renderer does: a page's request is heard of, with the document that made it, before it is paused
+		if (method === "Fetch.requestPaused" && params.networkId === undefined && params.resourceType !== "Document") {
+			const network = `n${String(params.requestId)}`;
+			const request = params.request as { url: string; method: string };
+			this.emit("Network.requestWillBeSent", {
+				requestId: network,
+				loaderId: this.#loader,
+				documentURL: this.#url,
+				frameId: params.frameId,
+				type: params.resourceType,
+				request: { url: request.url, method: request.method, headers: {} },
+			});
+			params = { ...params, networkId: network };
+		}
 		for (const listener of this.#listeners) listener({ method, params, sessionId: "S" });
 	}
 	close() {}
@@ -102,7 +124,7 @@ async function setup(
 		...(over.pageToolMs === undefined ? {} : { pageToolMs: over.pageToolMs }),
 	});
 	await browser.forget("nothing.example");
-	cdp.emit("Page.frameNavigated", { frame: { id: "top", url: PAGE } });
+	cdp.emit("Page.frameNavigated", { frame: { id: "top", loaderId: "L1", url: PAGE } });
 	const order: string[] = [];
 	const freed: string[][] = [];
 	const hooks = (

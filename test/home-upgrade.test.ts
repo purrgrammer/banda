@@ -101,6 +101,15 @@ describe("a home an earlier build left", () => {
 			expect(Object.fromEntries(Object.entries(watches).map(([id, { path }]) => [id, path]))).toEqual(
 				expected.watches ?? {},
 			);
+			// the routines and watches the owner removed are marked so, when they were, and no other is: a record in
+			// effect stays live through the step that marks the ones a build before `gone` removed
+			const marked = (records: { [id: string]: { gone?: number } }) =>
+				Object.fromEntries(
+					Object.entries(records).flatMap(([id, { gone }]) => (gone === undefined ? [] : [[id, gone]])),
+				);
+			expect({ routines: marked(routines), watches: marked(watches) }).toEqual(
+				expected.gone ?? { routines: {}, watches: {} },
+			);
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it
 				const kept = expected.connected as { servers: unknown; public: unknown; versions: number };

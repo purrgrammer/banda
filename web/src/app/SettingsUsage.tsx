@@ -1,18 +1,18 @@
 import { type ComponentProps, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import type { UsageReport } from "../../../src/core/usage.ts";
+import type { UsagePage } from "../../../src/core/usage.ts";
 import { UsagePanel } from "../chat/Usage.tsx";
 import { api } from "../lib/api.ts";
 
-type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; report: UsageReport };
+type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; report: UsagePage };
 
 export function SettingsUsage(props: Omit<ComponentProps<typeof UsagePanel>, "report">) {
 	const [state, setState] = useState<State>({ kind: "loading" });
 	useEffect(() => {
 		if (state.kind !== "loading") return;
 		let active = true;
-		void api<UsageReport>("/usage").then(
+		void api<UsagePage>("/usage").then(
 			(report) => {
 				if (active) setState({ kind: "ready", report });
 			},
@@ -34,7 +34,7 @@ export function SettingsUsage(props: Omit<ComponentProps<typeof UsagePanel>, "re
 		case "error":
 			return (
 				<div role="alert" className="flex items-center gap-3 text-ui text-ink-2">
-					Couldn’t load model usage.
+					Couldn’t load usage.
 					<Button
 						size="sm"
 						variant="outline"

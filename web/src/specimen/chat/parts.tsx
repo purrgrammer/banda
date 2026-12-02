@@ -53,7 +53,7 @@ import { VoiceMessage } from "../../chat/Voice.tsx";
 import { Named, WatchLine, WatchProposal } from "../../chat/Watch.tsx";
 import { WorkingLine } from "../../chat/WorkingLine.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
-import { SourceLabels } from "../../components/SourceLink.tsx";
+import { SourceAgents, SourceLabels } from "../../components/SourceLink.tsx";
 import { watchWords } from "../../lib/chat.ts";
 import { PLANNING } from "../connections/calendar.tsx";
 import { ANA } from "../connections/contacts.tsx";
@@ -256,21 +256,26 @@ export function Parts() {
 					</div>
 				</div>
 			</Section>
-			<Section id="source-links" note="An icon identifies the source. An empty label uses its message or name.">
+			<Section
+				id="source-links"
+				note="An icon identifies the source. An empty label uses its message or name. A link written before ids, by the app's own route, still opens."
+			>
 				<SourceLabels.Provider
 					value={async (href) => ({
-						label: href.includes("/artifact/")
+						label: href.includes("artifact")
 							? "Lisbon itinerary"
-							: href.includes("/g/")
+							: href.startsWith("group:") || href.includes("/g/")
 								? "Morning train confirmed"
 								: "Take the 09:15 train",
 					})}
 				>
-					<Markdown>
-						{
-							"[Our decision](#/a/mara?at=42) · [Group discussion](#/g/7?at=12) · [Itinerary](#/artifact/abcdef0123456789)\n\n[](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
-						}
-					</Markdown>
+					<SourceAgents.Provider value={() => "mara"}>
+						<Markdown>
+							{
+								"[Our decision](chat:3/42) · [Group discussion](group:7/12)\n\n[](chat:3/42) · [](group:7/12)\n\n[Our decision](#/a/mara?at=42) · [](#/g/7?at=12) · [](#/artifact/abcdef0123456789)"
+							}
+						</Markdown>
+					</SourceAgents.Provider>
 				</SourceLabels.Provider>
 			</Section>
 			<Section id="message-layout" note="Copy keeps its own space beside the words; headings keep theirs.">
