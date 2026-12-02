@@ -47,7 +47,7 @@ sends, posts or can't be undone waits for your OK.
 > yours, but all your agents share it, and nothing inside it keeps one from another: code one agent runs can read the
 > others' files, and can go out to the network as another chat, so it can send to a site you allowed only for a
 > different agent. A computer for each agent is future work. Do not rely on banda to contain hostile code or content
-> yet ([SECURITY.md](SECURITY.md), [open work](docs/README.md)).
+> yet ([SECURITY.md](SECURITY.md), [known findings](docs/isolation.md)).
 
 ## Get started
 
@@ -108,7 +108,7 @@ npm run check && npm run typecheck && npm test
 ```
 
 Start with [DESIGN.md](DESIGN.md) (how banda works and why) and [AGENTS.md](AGENTS.md) (how to work on it, by hand or
-with an agent). [docs/](docs/README.md) holds the plan. [CONTRIBUTING.md](CONTRIBUTING.md) is the path from a fork to
+with an agent). [docs/](docs/README.md) holds each area's rules in detail; work is tracked in issues and pull requests. [CONTRIBUTING.md](CONTRIBUTING.md) is the path from a fork to
 a pull request. Open an issue before a large change, and report security issues privately as
 [SECURITY.md](SECURITY.md) says.
 

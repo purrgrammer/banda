@@ -1,9 +1,6 @@
 # Slack
 
-Priority: **High**. Implementation status lives in [Status](status.md). The connection is built
-(the stages and what remains are below); what the spikes observed is in "What the spikes found", and what is still
-marked *spike* is not yet a DESIGN.md rule ([Delivery](delivery.md)). An adversarial review of the first draft is
-folded in; what it changed is in the commit that added this file.
+What the spikes observed is in "What the spikes found"; what is still marked *spike* is not yet a DESIGN.md rule.
 
 Slack is a built-in connection, as Gmail is ([Connections](connections.md)): a shipped file declares the reads, the
 scopes, the objects and how each is followed; a daemon adapter calls Slack's Web API. An account is the owner in one
@@ -27,8 +24,8 @@ already is), and what it does in Slack it does as the owner. The consequences:
   30 days run from the last refresh or from the sign-in is unknown (spike); either way an account the daemon could not
   refresh says "sign in again" in its row, the state a revoked grant already has.
 - No Socket Mode and no Events API: Socket Mode wants an app-level token that belongs to the app, not the team, and
-  allows ten connections for the whole app; the Events API wants a public URL. Push stays in DESIGN.md "Open" (a
-  relay). Watches poll, as every connection's do.
+  allows ten connections for the whole app; the Events API wants a public URL. Watches
+  poll, as every connection's do.
 
 ## The connection file
 
@@ -444,24 +441,6 @@ What the Slack app needs, for whoever configures it:
 - Distribution on, so other teams can install it. A Marketplace listing would lift the history limit; the owner
   decided not now, and the design holds without it.
 
-## Stages
-
-Built in three stages, each with its own tests. The spikes below are stage 0.
-
-1. **Connect and read.** The file, the adapter's reads behind the per-account budget (every caller), sign-in by PKCE
-   on loopback, the account's handle, the four kinds' cards drawn from held readings, unfurls in agent prose and the
-   owner's inline references, and `post_message` as a floor draft on its object with mentions resolved. Fake Slack
-   for tests; a real team the owner owns for the walkthrough, desktop and phone width.
-2. **Follow a thread and a channel.** The paged list in the daemon (declared as data; Slack is its only user at
-   first), the thread and channel kinds followed, the scenario tests through the watch harness (a burst past the
-   page, a gap the budget closes late, three watches sharing one budget, a `Retry-After` refusal, pages held across a
-   kill), the fault sweep at the new effect boundaries, a real busy channel followed in a forked home.
-3. **Search and people.** `search_messages` followed, the person kind, `add_reaction` with its choice and
-   permission (and `authors` scoped so a reaction on the owner's message counts), and files in messages read through
-   the daemon. Built: the scenarios in test/watch-slack.test.ts, the draft in test/slack-writes.test.ts, the adapter
-   in test/slack-rest.test.ts, the file route in test/attachments.test.ts, a reaction's kill sweep in
-   test/slack.faults.test.ts (CI).
-
 ## What the spikes found
 
 Stage 0 ran on 2026-11-08 against the owner's own team with `scripts/spike-slack.ts` (its log is the recorded run;
@@ -492,17 +471,3 @@ AGENTS.md principle 6). Observed, not inferred:
 - **A channel list is not an index.** `conversations.list` over all 758 channels did not include a public channel the
   owner is a member of and created in May; `conversations.info` by id answered it at once. Cards and links resolve by
   id, never through a list.
-- **Still open**, in the plan's Appendix A: the limit a second team meets, a Slack Connect channel seen from two
-  teams, and whether the 30 days slide.
-
-## Open work
-
-- [ ] The names an account looked up (a person's handle, a channel's name) are kept for the daemon's life: a rename
-  shows its old name in cards and a post's mentions until a restart; they want an age
-- [ ] A file whose own type is `text/html` is taken as Slack answered it, so without `files:read` Slack's sign-in page
-  could be kept as that file (served only as a download); a check of the bytes' start would close it
-- [ ] A look that went on from a walk while another look merged it keeps its page only over the walk it began from;
-  no deterministic test interleaves two looks there, the fault sweep's kills come nearest
-- [ ] Logo: Slack's mark as a shipped asset, with the others ([Connections](connections.md))
-- [ ] Slack as a gateway (the owner messaging the band from Slack) is not designed; it needs bot scopes and a
-  server-side flow, so a second app configuration

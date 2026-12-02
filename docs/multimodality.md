@@ -155,16 +155,7 @@ idempotency or resumable jobs when supported and proven. If a crash leaves compl
 reconcile it, surface the existing retry-or-skip Wait instead of silently issuing another paid request. Once a result
 is stored, recovery reuses its bytes. Live transports are disposable; accepted turns and completed work are durable.
 
-## Delivery and evidence
-
-Deliver in owner-reviewed, end-to-end slices:
-
-1. Capability discovery and routing with the existing tiers and image input: settings show actual adapter support,
-   missing configuration and explicit fallback behavior.
-2. Recorded speech and spoken replies in the existing chat, including correction, cancellation and text fallback.
-3. Image generation and editing through attachments and versioned artifacts.
-4. Hybrid retrieval over text and media derivatives, with rebuild and deletion guarantees.
-5. Live voice, followed by native audio/video and live perception as their provider and boundary spikes succeed.
+## Evidence
 
 Extend pi-ai first where its existing interfaces fit; its installed model types are chat, image and classifier, with
 no audio or embedding operation types. Keep pi-ai, pi-durable, pi-env and chord pinned in lockstep. Prefer no new
@@ -176,17 +167,4 @@ providers and temp homes, without network or keys; provider probes are separate 
 
 Every durable flow adds its effect boundaries to `test/fault/`: generated thrown-fault scenarios and a SIGKILL sweep
 at every boundary, checked by shared invariants. Cover routing changes, duplicate delivery, uncertain completion,
-interruption, reconnect, deletion and index rebuilds. Trust and durability changes get adversarial review. Each slice
-must also be used through the app against a throwaway daemon at desktop and phone width before owner review.
-
-Open questions for those spikes: can subscription media features be exposed through a supported adapter; which
-local providers meet latency and quality needs; how live-session credentials and traffic preserve the daemon/box
-boundary; which native media operations improve on derived inputs; and what retention and budget controls the owner
-needs for recordings and long media jobs. Implementation should resolve these one slice at a time.
-
-## Open work
-
-Recheck these items against current code before implementation; an unchecked item is not a freshly verified
-defect. Remove it only when its fix and acceptance evidence are recorded in a commit.
-
-- [ ] A voice for spoken replies, picked in the agent's panel with a sample each (DESIGN.md "Open")
+interruption, reconnect, deletion and index rebuilds. Trust and durability changes get adversarial review.

@@ -1,16 +1,14 @@
 # Watches
 
-Priority: **High**. Implementation status lives in [Status](status.md).
-
 A watch follows one object through a connection and wakes its agent when it changes, until what ends it (DESIGN.md
 "Watches"). The object side (how a kind is followed, the shared reading, Follow on the card, the event line's words)
 is in [Connections](connections.md); this section owns the watch itself: its file, task, health, tool and the panel's
-Watching list. Monitors (a command's output in the box) wait for their own design (DESIGN.md "Open").
+Watching list.
 
 Entry points: ../src/core/watches.ts (the file, the task, the looks), ../src/server/watches.ts,
 ../web/src/app/watches.tsx and ../web/src/chat/Watch.tsx.
 
-## Work and acceptance
+## How it works
 
 **The watch.** `agents/<agent>/watches/<name>.md` (or a shared `watches/<name>.md`) is a "before" file: the object (a link), the account, `until`,
 `wakes_a_day` and a body the agent gets at every wake. The `watch` tool writes one as a card ("Follow banda#142 until merged?"); Follow on an object's
@@ -47,49 +45,3 @@ change the store recorded ends in a wake, a tell or nothing, recorded; a change 
 done, paused or ended by authority; the card's reading is the newest look's; a scenario replayed after any kill yields
 the same wakes. Manual: a real pull request in a forked home, followed by asking in the chat and from the card, left,
 returned to and merged, at desktop and phone width.
-
-## Open work
-
-- [ ] Watches by identity through the app against a daemon at desktop and phone width: three Slack channels of one
-  agent, each card allowed alone; one channel for two agents and two accounts; a change written into an agent's folder
-  by another (said to be nobody's ask); a shared watch and an agent's own on one object (each says it is followed
-  twice)
-- [ ] Watch files stay an input anything in the box may write, and a file renamed or moved by hand is a new watch:
-  a move that keeps the id is later work
-- [ ] Watches lost before identities (one file written over another) are not restored: nothing records what they
-  followed, and none is guessed from a label; the agent asks again, or the owner follows them again
-- [ ] A change written into another agent's folder is shown as nobody's ask and the owner's to allow, not refused:
-  who wrote it is known only for the `watch` tool's own bytes. Who ran the command that wrote it is the box's
-  ingestion to record, shared with routines' cards
-
-- [ ] Slice 3 through the app against a daemon: a burst, a limit and an issue against real GitHub (the pass followed
-  a pull request alone) (#35)
-- [ ] Those kinds through the app against a daemon and real GitHub, at desktop and phone width (#35)
-- [ ] GitHub's hosted server names no discussion comment's author (its answer is an id, a body and `isAnswer`), so
-  there the account's own comments still wake, as by an author not known, until github-mcp-server's
-  `get_discussion_comments` selects `author { login }` and GitHub deploys it. banda's side is done: the discussion
-  kind reads whose a comment and a reply are by `author.login` where the answer names it (the account's own wake
-  nothing, another's wake by name, a deleted account's say the author is not known, never inferred), checked over two
-  recorded answers in test/watch-github-discussion-author.test.ts; nothing more can be fixed here (#38)
-- [ ] GitHub's hosted server at the shipped URL (`/mcp/`) lists its default toolsets alone, 49 tools without
-  `get_discussion`, `get_discussion_comments`, `actions_get`, `actions_list` or `get_notification_details`: a
-  discussion, a workflow run, a check run's job and a notification cannot be followed through the shipped connection.
-  The watch now says which tool the connection has none of (test/watch-unlisted-reads.test.ts), not "not connected";
-  following them takes `/mcp/x/all`, which lists all 118 (a Connections change) (#38)
-- [ ] A read's answer is cut at 50,000 characters (`MAX_RESULT_CHARS`), so a discussion's page of a hundred comments
-  with their bodies (150 KB on a busy one) does not parse and the optional read is left unanswered without a word: the
-  watch never sees a comment there. Fields, a smaller page or a larger bound for reads, and a health line for a read
-  that keeps failing (#38)
-- [ ] The Google kinds' changes against real accounts: whether a rename or a share moves Drive's `modifiedTime`,
-  whether a deleted (not cancelled) event ends its watch, label names for user labels, a calendar's upcoming events
-  (needs a sync token, not a moving window); a contact followed (the pass's account had no saved contacts); a
-  calendar event's link carries its id encoded, so an event is followed from its card alone (#35)
-- [ ] A discussion's comments are still one page of a hundred, oldest first: `get_discussion_comments` pages by cursor
-  only, so its tail needs a walk of cursors; its `totalCount` keeps a comment off the page from being said gone (#34)
-- [ ] The tail of a pull request's reviews and comments against real GitHub, through the app (#35)
-- [ ] One read of a fixed query in place of four (GitHub's MCP server lists no GraphQL tool, so that is a Connections
-  change), should a home hold more watches than that leaves room for (the readings doc's growth with many watches,
-  #40)
-- [ ] `npm run home:fork` carries no connection sign-ins, so a fork wants a sign-in per connection before a pass (#36)
-- [ ] With the mail connection: Gmail's history id as a `pages` read, and a service subscription with renewal, as
-  data ([Connections](connections.md)); push through a relay stays in DESIGN.md "Open"

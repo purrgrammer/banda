@@ -5,8 +5,8 @@ The path from a fork to a pull request, for anyone, with or without write access
 
 ## Before you start
 - A small fix or a change of words: open a pull request. Anything larger, and any change to core
-  ([Checks by change](AGENTS.md#checks-by-change)): open an issue first and wait for an answer. [docs/](docs/README.md)
-  holds the plan.
+  ([Checks by change](AGENTS.md#checks-by-change)): open an issue first and wait for an answer. Work is
+  tracked in issues and pull requests.
 - A security issue goes privately, as [SECURITY.md](SECURITY.md) says: never in an issue or a pull request.
 
 ## Set up safely
