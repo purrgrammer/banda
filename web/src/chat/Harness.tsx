@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { capEnds, commandEnds, pathEnds } from "@/lib/ends";
 import { askSummary } from "../app/harness-activity.ts";
+import { markSource } from "../lib/harness-mark.ts";
 import { projectOf } from "../lib/project.ts";
 import { Tile } from "./Cards.tsx";
 import { Confirm } from "./Confirm.tsx";
@@ -106,10 +107,9 @@ export function HarnessMark({
 	className?: string;
 }) {
 	const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-	const own = logo === undefined ? undefined : `/harnesses/${logo}.svg`;
-	const providers = provider === undefined ? undefined : `/providers/${provider}.svg`;
-	const src = [own, providers].find((one) => one !== undefined && !failed.has(one));
-	if (src === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const mark = markSource(logo, provider, failed);
+	if (mark === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const { src } = mark;
 	return (
 		<img
 			key={src}
@@ -117,7 +117,7 @@ export function HarnessMark({
 			alt=""
 			onError={() => setFailed((before) => new Set(before).add(src))}
 			// the provider logos are monochrome and padded inside their box: a size up reads as large as GitHub's mark
-			className={cn("size-6", src === providers && "dark:invert", className)}
+			className={cn("size-6", mark.provider && "dark:invert", className)}
 		/>
 	);
 }

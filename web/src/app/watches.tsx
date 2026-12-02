@@ -18,7 +18,7 @@ import { Confirm } from "../chat/Confirm.tsx";
 import { PanelBar, type WatchRowView } from "../chat/Panel.tsx";
 import { Field } from "../chat/RoutineEditor.tsx";
 import { showWatching } from "../lib/shell.ts";
-import { near, watchRows as rows, sawWords, untilWords, watchTitle } from "../lib/watches.ts";
+import { near, watchRows as rows, sawWords, untilWords, wakesADay, watchTitle } from "../lib/watches.ts";
 import { ObjectPreviews } from "./Objects.tsx";
 import { hrefOf } from "./where.ts";
 
@@ -52,12 +52,7 @@ export const watchRows = (all: readonly WatchView[], agent: string, now: number)
 type WatchDraft = { readonly until: string | null; readonly wakesADay: string; readonly ask: string };
 
 /** The wakes a day a draft gives, when it is a whole number the file may hold. */
-const wakesOf = (draft: WatchDraft): number | undefined => {
-	const wakes = Number(draft.wakesADay);
-	return draft.wakesADay.trim() !== "" && Number.isInteger(wakes) && wakes >= 1 && wakes <= MAX_WAKES_A_DAY
-		? wakes
-		: undefined;
-};
+const wakesOf = (draft: WatchDraft): number | undefined => wakesADay(draft.wakesADay);
 
 /** The detail's editor: closed, being written, being saved, or refused in the daemon's words. */
 export type WatchEdit =
