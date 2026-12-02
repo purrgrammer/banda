@@ -96,6 +96,7 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 			declineLabel={card.declineLabel}
 			as={ask.as}
 			state={state ?? { kind: "open" }}
+			ask={wait}
 			scope={scope?.words}
 			object={
 				<>

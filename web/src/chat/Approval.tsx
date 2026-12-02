@@ -4,13 +4,14 @@
  * change card: an agent's change to itself, shown in full.
  */
 import { CheckIcon, ChevronRightIcon, CircleSlashIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useReducer, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Textarea } from "@/components/ui/textarea";
 import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
+import { scopeTick, tickedFor, unticked } from "./scope-tick.ts";
 
 export type ApprovalState =
 	| { readonly kind: "open"; readonly editing?: boolean }
@@ -42,6 +43,7 @@ export function ApprovalCard({
 	scope,
 	bubble = false,
 	state = { kind: "open" },
+	ask,
 	disabled = false,
 	onApprove,
 	onDecline,
@@ -64,13 +66,16 @@ export function ApprovalCard({
 	/** A native prompt without a rich preview uses the same surface as a message. */
 	bubble?: boolean;
 	state?: ApprovalState;
+	/** The ask it answers (its wait): the scope's tick is this ask's alone. */
+	ask?: string | undefined;
 	/** The buttons stand but take nothing yet: a card that just appeared or moved must hold still before a click lands. */
 	disabled?: boolean | undefined;
 	/** Run it as stored (or with the owner's edit); `scoped`: the one scope offered was ticked. */
 	onApprove?: (scoped: boolean, text?: string) => unknown | Promise<unknown>;
 	onDecline?: () => unknown | Promise<unknown>;
 }) {
-	const [scoped, setScoped] = useState(false);
+	const [tick, setTick] = useReducer(scopeTick, ask, unticked);
+	const scoped = tickedFor(tick, ask);
 	const [editing, setEditing] = useState(state.kind === "open" && state.editing === true);
 	const [draft, setDraft] = useState(text ?? "");
 	const [busy, setBusy] = useState(false);
@@ -115,7 +120,7 @@ export function ApprovalCard({
 								id={scopeId}
 								checked={scoped}
 								disabled={busy}
-								onCheckedChange={(on) => setScoped(on === true)}
+								onCheckedChange={(on) => setTick({ type: "tick", ask, on: on === true })}
 							/>
 							<label htmlFor={scopeId} className="min-w-0 [overflow-wrap:anywhere]">
 								{scope}
