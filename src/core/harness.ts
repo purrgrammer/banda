@@ -1132,7 +1132,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				let closeTried = false;
 				// Stop does not depend on the harness's answer: one that ignores it is ended at Stop's clock. Over v2 it closes
 				// the session first: a cancel stops the foreground only (Claude Code's background work and subagents outlive
-				// it; recorded in test/fixtures/acp/claude-cancel-close.jsonl), and session/close ends all of it. A close
+				// it; recorded in test/fixtures/acp/claude-code-cancel-close.jsonl), and session/close ends all of it. A close
 				// refused or unanswered within CLOSE_MS falls back to cancelling the turn and each listed item.
 				const stopTurn = () => {
 					if (closing || connection === undefined || sessionId === undefined) return;
@@ -1758,7 +1758,12 @@ export async function sessionsOf(
 	if (mine.length === 0) return "You have started no harness sessions (or none is kept any more).";
 	return mine
 		.map(([task, session]) => {
-			const how = session.ended === undefined ? session.state : howItEnded(session, session.outcome);
+			const how =
+				session.ended === undefined
+					? session.state === "settling"
+						? "finished, held a moment in case it goes on by itself"
+						: session.state
+					: howItEnded(session, session.outcome);
 			return (
 				`session ${task}: ${service(session.harness)} in ${session.folder}, ${how}, started ${ago(at - session.at)}` +
 				(session.continues === undefined

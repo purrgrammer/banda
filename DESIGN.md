@@ -631,7 +631,7 @@ naming one that is not there answers with those that are.
   not the work Stop ended: a background command or a subagent it stopped is not running again until the harness starts it again.
 - **Unless stopped, a session ends on what the harness says; one bounded wait is the only clock.** A turn's end is not the session's: Claude Code ends a
   turn while a background command, a monitor or a subagent it started runs on. Over ACP v2 (spoken to an agent that
-  answers 2; v1 otherwise) a prompt is answered once the harness took it in, its foreground is reported as states, and
+  answers 2 in v2's shape, with `info`; v1 otherwise) a prompt is answered once the harness took it in, its foreground is reported as states, and
   a harness that reports background work lists all of it on each: left out is "not reported", never "nothing runs".
   A session is live while any prompt is not yet taken in or its run not over, an ask is open, its foreground is not
   idle or its list names work; its card says "Working in background" once only the list holds it, and its agent hears

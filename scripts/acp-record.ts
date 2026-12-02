@@ -310,7 +310,7 @@ async function main() {
 	}, 200);
 }
 
-process.on("SIGINT", () => void finish());
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void finish());
 main().catch((error: unknown) => {
 	note({ dir: "act", do: "error", text: String((error as Error).message ?? error) });
 	void finish();
