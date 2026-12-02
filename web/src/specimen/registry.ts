@@ -242,6 +242,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/Proposal.tsx", LINE],
 	},
+	{
+		id: "agent-exchange",
+		title: "What two agents said to each other",
+		group: "screens",
+		status: "app",
+		sources: ["web/src/app/Exchange.tsx", "web/src/chat/AgentMessage.tsx", HEADER],
+	},
 	{ id: "rows", title: "Rows", group: "screens", status: "app", sources: [ROW] },
 	{ id: "sidebar", title: "The sidebar", group: "screens", status: "app", sources: [BAND] },
 	{ id: "search", title: "Search", group: "screens", status: "app", sources: ["web/src/chat/Search.tsx"] },
@@ -375,6 +382,7 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/Usage.tsx", "web/src/app/SettingsUsage.tsx"],
 	},
+	{ id: "settings-about", title: "Settings, about", group: "agent", status: "app", sources: [SETTINGS] },
 	{ id: "settings-providers", title: "Settings, providers", group: "agent", status: "app", sources: [SETTINGS] },
 	{
 		id: "settings-custom-providers",

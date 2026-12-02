@@ -4,9 +4,15 @@
 // page.ts), whatever happens to them; test/download-choice.test.ts runs it in Node.
 ((root) => {
 	const CHOOSER = { href: "#downloads", label: "Choose your platform" };
+	// an iPhone or an iPad has no app to install: the web app is the way in
+	const WEB_APP = { href: "https://app.banda.rocks/", label: "Open the web app" };
 	const RELEASES = { href: "https://github.com/purrgrammer/banda/releases", label: "View releases" };
 	const NAMES = { mac: "macOS (Apple silicon)", linux: "Linux (Debian, Ubuntu, x64)", android: "Android" };
 	const EXTENSIONS = { mac: "dmg", linux: "deb", android: "apk" };
+
+	/** Whether a device is an iPhone or an iPad, which reports itself as a Mac with touch. */
+	const isIos = (device) =>
+		/iPhone|iPad/.test(device.ua) || (/mac/.test(device.platform.toLowerCase()) && device.maxTouchPoints > 1);
 
 	/** The system a device runs, by its user agent and platform: "mac", "linux", "android", or null for any other. */
 	function systemOf(device) {
@@ -15,18 +21,18 @@
 		const os =
 			/mac/.test(platform) || /Mac OS X/.test(ua) ? "mac" : /linux/.test(platform) || /Linux/.test(ua) ? "linux" : null;
 		if (/Android/.test(ua)) return "android";
-		if (/iPhone|iPad/.test(ua) || (/mac/.test(platform) && device.maxTouchPoints > 1)) return null;
+		if (isIos(device)) return null;
 		return os;
 	}
 
 	/**
 	 * The shortcut for `device` ({ ua, platform, maxTouchPoints, architecture? }), `find` giving the href published for a
 	 * file key ("desktop/linux/x64/deb"), or undefined: that file, else the chooser; on Linux x64 with no Debian desktop
-	 * published, the releases. The high-entropy `architecture`, once known, decides a desktop's, never a phone's.
+	 * published, the releases; on an iPhone or an iPad, the web app. The high-entropy `architecture`, once known, decides a desktop's, never a phone's.
 	 */
 	function chooseDownload(device, find) {
 		const os = systemOf(device);
-		if (!os) return CHOOSER;
+		if (!os) return isIos(device) ? WEB_APP : CHOOSER;
 		const platform = device.platform.toLowerCase();
 		let arch =
 			os === "mac" || os === "android"

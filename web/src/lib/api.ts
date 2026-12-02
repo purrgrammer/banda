@@ -21,6 +21,7 @@ import {
 	type CompanionView,
 	type ControlView,
 	type CreateAgent,
+	type ExchangeView,
 	type FilePreview,
 	type Item,
 	type LiveEvent,
@@ -122,8 +123,14 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 
 export { API };
 
-/** The API the daemon speaks, as `GET /api/status` says: 0 for one from before it said any. */
-export const daemonApi = async (): Promise<number> => (await api<StatusView>("/status")).api ?? 0;
+/**
+ * The API the daemon speaks and the build it runs, as `GET /api/status` says: API 0 for one from before it said any,
+ * and no version for one from before 0.2.0.
+ */
+export const daemonApi = async (): Promise<{ api: number; version: string | undefined }> => {
+	const status = await api<StatusView>("/status");
+	return { api: status.api ?? 0, version: status.version };
+};
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const response = await call(path, init);
@@ -354,6 +361,12 @@ export const actOnFact = (act: FactAct) =>
 					body: JSON.stringify({ text: act.text, was: act.was }),
 				})
 			: api<MemoryView>(`/memory/${act.id}`, { method: "DELETE" });
+
+/** What agents `a` and `b` said to each other: the newest page, or the one before cursor `before`. */
+export const exchange = (a: string, b: string, before?: string) =>
+	api<ExchangeView>(
+		`/exchanges/${encodeURIComponent(a)}/${encodeURIComponent(b)}${before === undefined ? "" : `?before=${encodeURIComponent(before)}`}`,
+	);
 
 /** One item of a chat's transcript: the message a fact came from. */
 export const transcriptItem = (chat: number, item: number) => api<Item>(`/chats/${chat}/items/${item}`);

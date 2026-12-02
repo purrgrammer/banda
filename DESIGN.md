@@ -100,6 +100,8 @@ The words the rules lean on:
 | **Object** | the daemon's rendering of one thing in a connection, read with an account's credentials for the owner's eyes |
 | **Gateway** | where the owner reaches the band: the app and the CLI |
 
+pi-durable is experimental, so the primitives live in one module.
+
 ## The app
 The app is the owner's only way to work with the band, and one codebase serves every place: the daemon serves it on
 loopback, it installs as a PWA on the phone and desktop, and the desktop app is a shell around it: it starts the
@@ -354,7 +356,7 @@ asked (`POST /chats/<chat>/stop`), and in a group one member's work or everyone'
 app offers no Stop for a chat or a group; the browser's take-over and a harness session keep theirs (see The browser,
 Harnesses).
 
-Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. A proposal's id is one the daemon mints in the commit that records it; the tool call that made it is kept on the proposal, never in its id, so that call run again finds the one proposal it made. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
+Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. Each chat says a message went between them as a line ("X sent a message", "Messaged X"), and either line opens the exchange: what the two sent each other, from both direct chats, in order, at that message; the owner only reads there, and nothing else of either chat (their turns, their tools, the owner's words) is in it. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. A proposal's id is one the daemon mints in the commit that records it; the tool call that made it is kept on the proposal, never in its id, so that call run again finds the one proposal it made. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
 
 **How hard it thinks is three words.** Quick, Balanced and Deep, never a model string: each provider the app knows maps
 them to models of pi-ai's catalog, and Quick is the default, so it answers fast. Advanced names the provider in plain
@@ -629,7 +631,7 @@ it acts in the room. Every chat gets them whatever its file lists; `connect` and
 run's final text is its working notes: kept in the chat, in the raw transcript, never sent. **The owner is always
 answered**: a run answering the owner (the newest input in its chat is theirs, a message or a steer) ends in an act
 toward them since they last acted there: a speaking call that went through (words, a question, a reaction when
-nothing needs saying, a publish). A run that
+nothing needs saying, a publish), or a message to another agent that went through, which hands the ask on. A run that
 settles without one is nudged: the daemon queues its own words into the chat ("you ended without answering the
 owner…"), part of the same task and not shown as the owner's, once; a run that still has not acted leaves a notice in
 the chat, "<name> didn't answer.", so the owner never meets silence. A run that failed or was stopped is told as such,
@@ -1101,7 +1103,11 @@ valid stamp.
   it go, logged as sent first, and the proxy lets exactly its method, address and body through once, for a minute at
   most. One that acts as nobody (no session of a signed-in site goes with it, no credential of its own, and no page or
   frame of a signed-in site made it) goes at once. Any other is a draft on the floor: the owner approves those bytes,
-  every time. One carrying a sensitive value or a key is never drafted: only the owner sends it.
+  every time. One carrying a sensitive value or a key is never drafted: only the owner sends it. Which page made a
+  write is the request's own word of its document (its frame and loader), never the order the browser tells of things
+  in: one made in a frame inside the page, by a document left behind (a reload too) or by one not known in time fails
+  in the browser. A navigation that writes (a form) names no document, only the origin that started it, in the Origin
+  header the browser sets: it is the standing page's while that page is of that origin, and fails otherwise or unnamed.
 - **Take-over.** The owner watches the page live and takes it over from the app: while they hold it what the browser
   sends is theirs, and an agent's call that drives it waits for them, in a Wait that outlives a restart; taking it cuts
   a call at work short, and Stop ends a call at once. Given back, the call goes on with the page as they left it, what
@@ -1283,25 +1289,3 @@ without the computer's files, which no step touches. Until the last step ends th
 no earlier build opens it half converted. A home from a newer build is refused and left as it was: going back to an
 earlier build means the home as it was before the first step, not the converted one. A home from before
 0.1.0-alpha.14 is refused, and the owner starts a fresh one.
-
-## Open
-- A monitor: a command in the box whose output a watch-like file follows, waking when it changes; it needs its own
-  design, apart from watches.
-- Push to a watch: a service's notification or webhook reaching the daemon, through a relay while the daemon is
-  off; it only says when to look ("Watches"), and whether the relay keeps the bytes or only that one came is the
-  owner's choice.
-- A hand-off: one agent messaging another for a piece of work, visible to the owner in the receiving agent's chat.
-- A "before" gate for the facts an agent writes to memory.
-- Why a message said what it did: the facts and sources that shaped it, in one line the owner can tap.
-- A box per agent, so workspace files, processes and logins are a boundary between agents.
-- Approvals on the floor confirmed with the device's own authenticator (a passkey), so a tap on a forged screen cannot
-  confirm them.
-- Tools and connections the agent builds itself, offered once the owner accepts their definition.
-- Push to the phone without a vendor seeing the content: a notification that only says to open the app.
-- A guest in a group, through an invite scoped to that group.
-- Sending a copy of an agent's files to another banda.
-- The daemon on an always-on machine (a home server or a VPS), with the phone as its client.
-- Voice in the composer; the agent's voice.
-- Replying to or quoting a message, so "do this with that" can point at a card from last week; pinning rows; a
-  proactivity dial per agent.
-- pi-durable is experimental, so the primitives live in one module.

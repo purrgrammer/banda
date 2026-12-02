@@ -633,7 +633,27 @@ export type SettingsData = {
 	readonly signedIn?:
 		| readonly { readonly agent: Who & { readonly id: string }; readonly site: string; readonly when: string }[]
 		| undefined;
+	/**
+	 * The builds in use, for a report to quote: this app's, and the one banda on the computer runs (undefined until it
+	 * said, or for one older than 0.2.0, which says none).
+	 */
+	readonly builds?: { readonly app: string; readonly daemon: string | undefined } | undefined;
 };
+
+/** The builds in use, as text to select and copy into a report. */
+export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]> }) {
+	return (
+		<Block title="About" note="Quote these when you report a problem.">
+			<Rows>
+				<RowOf title="This app" end={<span className="font-mono text-meta text-ink-2 select-all">{builds.app}</span>} />
+				<RowOf
+					title="banda on your computer"
+					end={<span className="font-mono text-meta text-ink-2 select-all">{builds.daemon ?? "Unknown"}</span>}
+				/>
+			</Rows>
+		</Block>
+	);
+}
 
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
@@ -991,6 +1011,7 @@ export function AppSettings({
 					/>
 				)}
 				{backups}
+				{data.builds === undefined ? null : <Builds builds={data.builds} />}
 			</TabsContent>
 			{memory === undefined ? null : (
 				<TabsContent value="memory" className="flex flex-col gap-8">

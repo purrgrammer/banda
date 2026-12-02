@@ -51,6 +51,11 @@ export function Nav() {
 						Get started
 					</NavigationMenuLink>
 				</NavigationMenuItem>
+				<NavigationMenuItem className="max-sm:hidden">
+					<NavigationMenuLink href="https://app.banda.rocks/" className={row}>
+						Web app
+					</NavigationMenuLink>
+				</NavigationMenuItem>
 				<NavigationMenuItem>
 					<NavigationMenuLink
 						href="https://github.com/purrgrammer/banda"

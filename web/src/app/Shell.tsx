@@ -23,6 +23,7 @@ import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Setting
 import { SkillCatalogue } from "../chat/Skill.tsx";
 import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
+import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
 import { useMidnight } from "../lib/midnight.ts";
@@ -39,6 +40,7 @@ import { attentionOf, bandRows, titleOf, whoOf } from "./band.ts";
 import { ChatThinking } from "./ChatThinking.tsx";
 import { ConnectFlow, freshAccounts } from "./ConnectFlow.tsx";
 import { ConnectionPage } from "./ConnectionPage.tsx";
+import { ExchangePage } from "./Exchange.tsx";
 import { saveEdit, setAgentState } from "./edits.ts";
 import { GroupChat } from "./GroupChat.tsx";
 import { AddHarnessButton, HarnessConnectionTile } from "./HarnessConnections.tsx";
@@ -673,6 +675,19 @@ function Main() {
 					}}
 				/>
 			);
+		if (where.name === "exchange") {
+			const known = [...agents, ...archived];
+			return (
+				<ExchangePage
+					key={`${where.a}/${where.b}`}
+					pair={[whoOf(known, where.a), whoOf(known, where.b)]}
+					call={where.call}
+					phone={phone}
+					onBack={back}
+					gone={<Gone what="This conversation" onHome={() => go({ name: "home" })} />}
+				/>
+			);
+		}
 		if (where.name === "artifact") {
 			const agentOf = (chat: number) => shell.rows.find((each) => each.chat === chat)?.agent;
 			const sourceOf = (chat: number) => {
@@ -779,6 +794,7 @@ function Main() {
 								when: new Date(at).toLocaleDateString([], { day: "numeric", month: "short" }),
 							})),
 							notify,
+							builds: { app: appBuild(), daemon: shell.daemonVersion },
 						}}
 						onNotify={setNotify}
 						{...(tiers?.presets === true

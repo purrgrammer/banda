@@ -22,7 +22,7 @@ if (choose === undefined) throw new Error("download-choice.js defines no chooseD
 const PUBLISHED = ["desktop/mac/arm64/dmg", "desktop/linux/x64/deb", "phone/android/arm64/apk"];
 const href = (file: string) => `https://github.com/purrgrammer/banda/releases/download/v1/${file.replaceAll("/", "-")}`;
 
-const DEVICES: readonly (Device & { system: "mac" | "linux" | "android" | "other"; arm: boolean })[] = [
+const DEVICES: readonly (Device & { system: "mac" | "linux" | "android" | "ios" | "other"; arm: boolean })[] = [
 	{
 		system: "mac",
 		arm: true,
@@ -31,7 +31,7 @@ const DEVICES: readonly (Device & { system: "mac" | "linux" | "android" | "other
 		maxTouchPoints: 0,
 	},
 	{
-		system: "other",
+		system: "ios",
 		arm: true,
 		ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)",
 		platform: "MacIntel",
@@ -53,11 +53,11 @@ const DEVICES: readonly (Device & { system: "mac" | "linux" | "android" | "other
 		platform: "Win32",
 		maxTouchPoints: 0,
 	},
-	{ system: "other", arm: true, ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)", platform: "iPhone", maxTouchPoints: 5 },
+	{ system: "ios", arm: true, ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)", platform: "iPhone", maxTouchPoints: 5 },
 ];
 
 describe("the hero's download", () => {
-	it("is a published file made for the device's system and architecture, or the chooser, or Linux x64's releases", () => {
+	it("is a published file made for the device's system and architecture, the web app on iOS, the chooser, or Linux x64's releases", () => {
 		fc.assert(
 			fc.property(
 				fc.constantFrom(...DEVICES),
@@ -76,6 +76,8 @@ describe("the hero's download", () => {
 									? "phone/android/arm64/apk"
 									: undefined;
 					if (wanted !== undefined && published.includes(wanted)) expect(chosen.href).toBe(href(wanted));
+					else if (device.system === "ios")
+						expect(chosen).toEqual({ href: "https://app.banda.rocks/", label: "Open the web app" });
 					else if (device.system === "linux" && !arm)
 						expect(chosen).toEqual({ href: "https://github.com/purrgrammer/banda/releases", label: "View releases" });
 					else expect(chosen).toEqual({ href: "#downloads", label: "Choose your platform" });

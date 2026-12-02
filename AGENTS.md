@@ -1,7 +1,7 @@
 # Working on banda (humans and agents)
 
-Start with DESIGN.md (the ideas and the rules), docs/README.md (the section plans and delivery order),
-docs/status.md (current work and acceptance) and the relevant section's open work.
+Start with DESIGN.md (the ideas and the rules) and docs/README.md (each area's rules, mechanisms and findings in
+detail). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Principles
 1. **One store.** pi-durable holds all truth; bytes too big for it live beside it as blobs, by hash, and the store holds
@@ -20,9 +20,9 @@ docs/status.md (current work and acceptance) and the relevant section's open wor
    until the owner accepted it.
 6. **Spike every unknown before designing on it.** A DESIGN.md claim has evidence: a test, or a recorded manual run.
 7. **One word per thing.** A rename is a design smell: fix the concept, then the word.
-8. **Docs hold ideas and rules.** DESIGN.md never restates code and never records status or history; docs/status.md
-   records current work and acceptance, and each section in docs/ owns its open work. Decision logs and caveats go
-   in commit messages, not littered through docs and code.
+8. **Docs hold ideas and rules.** DESIGN.md and docs/ never restate code and never record status, history or a list
+   of work to do: work is tracked in GitHub issues and pull requests. Decision logs and caveats go in commit messages,
+   not littered through docs and code.
 9. **A slice is end to end.** A feature ships with its web UI and tests, so it can be tried and reviewed in the
    browser; the owner reviews each slice before the next starts. Nothing is done until it was used through the app
    against a running daemon (a throwaway home), as a person would, at desktop and phone width: the specimen and the
@@ -64,7 +64,9 @@ account, object, harness, session, artifact, memory, box, workspace, gateway, in
   output, with no test of its own. No test renders a component to read its markup, and no browser test checks a
   component, its layout or a regression in it. The `browser` project (`npm run test:browser`, never in `npm test`)
   holds only what the browser itself is the subject of: the hosted app's policy (CSP, worker) and its pairing
-  through the browser's own Iroh endpoint, the artifact sandbox, the box's browser, and the page helpers they use.
+  through the browser's own Iroh endpoint, the artifact sandbox, the box's browser, the Linux preflight against a
+  real Chrome, and the page helpers they use. The one exception: `web/src/specimen/registry.test.ts` renders the
+  specimen to hold it to its index, since its sections exist only as markup.
 - Many runs share one machine, so a test owns what it uses: its temp home (each run has a temp folder of its own,
   removed after it), ports the system assigns at bind, Vite through `webServer` (test/helpers.ts), Chrome through
   `withPage` or `openChrome` (test/smoke/chrome.ts). What the machine has only so much of, or one of, is held through
@@ -80,8 +82,8 @@ account, object, harness, session, artifact, memory, box, workspace, gateway, in
   reload against a daemon on `BANDA_PORT`, `npm run web:contrast` audits the palette, and `#/specimen` shows every
   component, indexed by `web/src/specimen/registry.ts` (how to add or retire a section: `web/src/specimen/README.md`).
   A new component or variant joins the specimen.
-- CI runs ordinary suites on every push to main and pull request, fault sweeps nightly at 02:17 UTC, and the box
-  suites on pushes to main. Manual CI runs select the fault and box suites. `node scripts/prebuild-images.ts`
+- CI runs the ordinary suites and, beside them, the browser project on every push to main and pull request, fault
+  sweeps nightly at 02:17 UTC, and the box suites on pushes to main. Manual CI runs select the fault and box suites. `node scripts/prebuild-images.ts`
   builds the box's images under the tags banda looks for (in CI through GitHub's layer cache).
 - Releases: `npm run desktop:dev` opens the desktop app on a throwaway home; `npm run cli:pack` and
   `npm run desktop:pack` build this computer's release files into `release/`; a `v*` tag makes the release workflow
