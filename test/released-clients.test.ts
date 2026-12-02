@@ -413,8 +413,12 @@ describe("the v0.1.0 app", () => {
 		});
 	}
 
-	it("today's app says the API it speaks, and the daemon answers its own", async () => {
-		const status = await s.get<{ api: number }>("/api/status");
+	it("today's app says the API it speaks, and the daemon answers its own and the build it runs", async () => {
+		const status = await s.get<{ api: number; version: string }>("/api/status");
 		expect(status.api).toBe(API);
+		const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+			version: string;
+		};
+		expect(status.version).toBe(version);
 	});
 });

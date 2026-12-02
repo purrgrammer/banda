@@ -20,6 +20,7 @@ import { agentMainThread, INLINE_IMAGES, mainAgentOf, mimeOf, type Origin, OWNER
 import type { PermissionScope } from "../core/permissions.ts";
 import { FULL, GLIMPSE, type Preview, preview } from "../core/preview.ts";
 import type { Status } from "../core/status.ts";
+import { BANDA_VERSION } from "../core/version.ts";
 import type { Approving } from "../core/wait.ts";
 import type { Heard } from "../gateways/cli.ts";
 import {
@@ -424,7 +425,8 @@ export function handler(
 		const route = `${req.method} ${path}`;
 		const gone = new AbortController();
 		res.on("close", () => gone.abort(new Error("client went away")));
-		if (route === "GET /status") return reply(res, 200, { ...(await routes.status()), api: API });
+		if (route === "GET /status")
+			return reply(res, 200, { ...(await routes.status()), api: API, version: BANDA_VERSION });
 		if (route === "GET /companion") return reply(res, 200, await routes.companion());
 		if (route === "PUT /companion") return reply(res, 200, await routes.change(await json(req)));
 		if (route === "POST /say") {

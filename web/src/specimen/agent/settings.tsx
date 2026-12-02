@@ -4,7 +4,7 @@ import { type AddProviderActions, AddProviderSteps } from "../../chat/AddProvide
 import { Band } from "../../chat/Band.tsx";
 import { CustomProviders } from "../../chat/CustomProviders.tsx";
 import { ServerSetup } from "../../chat/ServerSetup.tsx";
-import { AppSettings, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
+import { AppSettings, Builds, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
 import { UsagePanel } from "../../chat/Usage.tsx";
 import type { Tier, TiersView } from "../../lib/api.ts";
 import {
@@ -180,6 +180,15 @@ export function SettingsSections() {
 			</Section>
 			<Section id="settings-usage" note="Usage in full: model spend, and the calls made to each connection's server.">
 				<div className="max-w-2xl">{usage}</div>
+			</Section>
+			<Section
+				id="settings-about"
+				note="The builds in use, at the foot of General: one banda on the computer named, and one too old to say."
+			>
+				<div className="flex max-w-2xl flex-col gap-6">
+					<Builds builds={{ app: "0.2.0 (4f2a9c1)", daemon: "0.2.0" }} />
+					<Builds builds={{ app: "0.2.0 (4f2a9c1)", daemon: undefined }} />
+				</div>
 			</Section>
 			<Section
 				id="settings-providers"

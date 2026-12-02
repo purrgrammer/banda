@@ -21,7 +21,7 @@
  * No import of the daemon or the store: what calls this before it opens a store stays light.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { constants, createReadStream, readFileSync } from "node:fs";
+import { constants, createReadStream } from "node:fs";
 import {
 	chmod,
 	copyFile,
@@ -42,6 +42,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { BANDA_VERSION } from "./version.ts";
 
 export const MANIFEST = "manifest.json";
 const STORE = "durable.db";
@@ -174,9 +175,6 @@ export class BackupRefused extends Error {
 	override name = "BackupRefused";
 }
 
-const version = () =>
-	(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
-
 /**
  * Back home `home` up into the new folder `to` (absent, or empty), while its daemon runs or not. Resolves once `to` is
  * whole; until then it does not exist. The home is only read.
@@ -232,7 +230,7 @@ export async function backupHome(
 		}
 		hit("backup:computer");
 		const manifest: Manifest = {
-			banda: version(),
+			banda: BANDA_VERSION,
 			format,
 			created: new Date().toISOString(),
 			...(await describe(stage, (tree) => !UNHASHED.has(tree), signal)),
