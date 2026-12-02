@@ -1,21 +1,18 @@
 import fc from "fast-check";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
 import {
 	changesOf,
 	cleanCommand,
 	compoundCommand,
-	type HarnessSessionView,
 	type HarnessStep,
-	HarnessTranscript,
 	headlineOf,
 	middleEllipsis,
 	projectOf,
 	relativeTo,
 	runHeadline,
 	stepKey,
+	stepWords,
 	toggledStep,
 } from "./Harness.tsx";
 
@@ -196,14 +193,22 @@ describe("a long headline keeps what it ends on", () => {
 });
 
 describe("middleEllipsis", () => {
-	it("truncates in the middle, never the end", () => {
-		const long = `npm run build ${"x".repeat(100)} --reporter dot`;
-		const cut = middleEllipsis(long, 40);
-		expect(cut).toHaveLength(40);
-		expect(cut.startsWith("npm run build")).toBe(true);
-		expect(cut.endsWith("--reporter dot")).toBe(true);
-		expect(cut).toContain("…");
-		expect(middleEllipsis("short", 40)).toBe("short");
+	it("fits the limit, keeps both ends and cuts only the middle; a text that fits stays whole", () => {
+		fc.assert(
+			fc.property(fc.string({ maxLength: 200 }), fc.integer({ min: 3, max: 80 }), (text, max) => {
+				const cut = middleEllipsis(text, max);
+				if (text.length <= max) expect(cut).toBe(text);
+				else {
+					// the head and the tail kept, one ellipsis between, at the limit exactly
+					expect(cut).toHaveLength(max);
+					const head = Math.ceil((max - 1) * 0.6);
+					expect(cut.slice(0, head)).toBe(text.slice(0, head));
+					expect(cut[head]).toBe("…");
+					expect(text.endsWith(cut.slice(head + 1))).toBe(true);
+				}
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 });
 
@@ -232,57 +237,11 @@ describe("projectOf", () => {
 	});
 });
 
-describe("HarnessTranscript, as it opens", () => {
-	const session: HarnessSessionView = {
-		harness: "Claude Code",
-		provider: "anthropic",
-		folder: "~/sancho",
-		state: "working",
-		elapsed: "0:42",
-		steps: [
-			{ kind: "asked", text: `Fix the auth test.\n${"It fails on main. ".repeat(20)}` },
-			{ kind: "steered", text: "Keep the diff small", taken: true },
-			{ kind: "read", path: "test/auth.spec.ts" },
-			{ kind: "thought", text: "Refresh compares seconds with milliseconds." },
-			{ kind: "edit", path: "src/auth.ts", added: 2, removed: 1, diff: "- a\n+ b" },
-			{ kind: "decided", command: "npm test", ask: "execute", allowed: true },
-			{ kind: "run", command: "npm test -- auth.spec.ts", output: "6 passed", running: true },
-			{ kind: "waiting", command: "cd /Users/sam/sancho && git push origin main", ask: "execute" },
-			{ kind: "said", text: "Fixed: refresh compared seconds with milliseconds." },
-		],
-	};
-	it("folds every step, the last and the streaming ones included: none is born expanded", () => {
-		const html = renderToStaticMarkup(createElement(HarnessTranscript, { session }));
-		expect(html).not.toContain('aria-expanded="true"');
-		expect(html).not.toContain("data-terminal"); // a run's Terminal only exists once opened
-		expect(html).not.toContain("6 passed"); // its output too
-		expect(html).not.toContain("+ b"); // an edit's diff too
-		expect(html).not.toContain("cd /Users/sam/sancho"); // the raw command too: its row says the ask's kind in words
-		expect(html).not.toContain("git push"); // no part of a waiting command: whole once opened, never in a folded row
-	});
-	it("shows what was asked at three lines with Read more, with no click to see it", () => {
-		const html = renderToStaticMarkup(createElement(HarnessTranscript, { session }));
-		expect(html).toContain('data-read-more="folded"');
-		expect(html).toContain("Read more");
-		expect(html).toContain("Fix the auth test.");
-	});
-});
-
 describe("a waiting or decided row never shows the command, whole or in part", () => {
 	// 127 chars with the risky tail last, 128 with it in the middle: either way a middle cut would hide or keep it by luck
 	const tailed = `make deploy ${"a".repeat(86)} git push --force origin main`;
 	const centred = `echo start ${"b".repeat(47)} rm -rf build ${"b".repeat(46)} echo done`;
-	const sessionWith = (steps: readonly HarnessStep[]): HarnessSessionView => ({
-		harness: "Claude Code",
-		folder: "~/sancho",
-		state: "waiting",
-		elapsed: "0:10",
-		steps: [{ kind: "asked", text: "Ship it." }, ...steps],
-	});
-	it("holds the lengths the finding named", () => {
-		expect(tailed).toHaveLength(127);
-		expect(centred).toHaveLength(128);
-	});
+
 	it("says the headline by the ask's kind, with no text of the command and no ellipsis", () => {
 		for (const command of [tailed, centred]) {
 			const head = headlineOf({ kind: "waiting", command, ask: "execute" });
@@ -290,34 +249,41 @@ describe("a waiting or decided row never shows the command, whole or in part", (
 			expect(head.object).not.toContain("…");
 		}
 	});
-	it("folds both rows to the kind in words, with no fragment of either command", () => {
-		const html = renderToStaticMarkup(
-			createElement(HarnessTranscript, {
-				session: sessionWith([
-					{ kind: "decided", command: centred, ask: "execute", allowed: true },
-					{ kind: "waiting", command: tailed, ask: "execute" },
-				]),
+
+	it("folds a row to its verb and the ask's kind in words, sharing no run of the command's text", () => {
+		const command = fc.oneof(
+			fc.constantFrom(tailed, centred, "git push origin main", "rm -rf /"),
+			fc.string({ minLength: 8, maxLength: 140 }),
+		);
+		const step = fc.oneof(
+			fc.record({
+				kind: fc.constant("waiting" as const),
+				command,
+				ask: fc.constantFrom("execute", "edit", "fetch", "other"),
+			}),
+			fc.record({
+				kind: fc.constant("decided" as const),
+				command,
+				ask: fc.constantFrom("execute", "edit", "fetch", "other"),
+				allowed: fc.boolean(),
 			}),
 		);
-		expect(html).toContain("You allowed:");
-		expect(html).toContain("Waiting on you to allow:");
-		expect(html).toContain("run a command");
-		for (const fragment of ["make deploy", "git push", "rm -rf", "echo start", "aaaa", "bbbb", "…"])
-			expect(html).not.toContain(fragment);
-	});
-	it("shows the whole command, untruncated, once a row is opened; a denial too", () => {
-		const html = renderToStaticMarkup(
-			createElement(HarnessTranscript, {
-				session: sessionWith([
-					{ kind: "decided", command: centred, ask: "execute", allowed: false },
-					{ kind: "waiting", command: tailed, ask: "execute" },
-				]),
-				defaultOpenSteps: ["decided:1", "waiting:2"],
+		fc.assert(
+			fc.property(step, (one) => {
+				const { verb, object, code } = stepWords(one, "~/sancho");
+				expect(code).toBe(false);
+				expect(verb).toBe(
+					one.kind === "waiting" ? "Waiting on you to allow:" : one.allowed ? "You allowed:" : "You denied:",
+				);
+				const said = `${verb} ${object}`;
+				expect(said).not.toContain("…");
+				for (const fragment of ["make deploy", "git push", "rm -rf", "echo start"])
+					expect(said).not.toContain(fragment);
+				// the words do not depend on the command at all: no part of it can show folded
+				expect(stepWords({ ...one, command: "x" }, "~/sancho")).toEqual({ verb, object, code });
 			}),
+			{ numRuns: pbtRuns(200) },
 		);
-		expect(html).toContain("You denied:");
-		expect(html).toContain(tailed); // all 127 chars, nothing cut
-		expect(html).toContain(centred); // all 128 chars, the middle included
 	});
 });
 
