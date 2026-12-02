@@ -3,7 +3,7 @@
  * not a scrub. Each frame keeps its time, its direction, the JSON-RPC id and method, and of its content only the fields
  * the lifecycle and Stop act on (protocol version and shape, session ids, prompt answers, states, stop reasons,
  * background lists, tool call and terminal ids with their kind and status, permission option ids and kinds, cancel and
- * close targets). Words, commands, paths, titles, usage, account status, offered commands and options, and stderr are
+ * close targets), its ids as pseudonyms. Words, commands, paths, titles, usage, account status, offered commands and options, and stderr are
  * left out; a process sample keeps only how many processes the harness's tree has and whether each watched one
  * carries banda's marker.
  *
@@ -112,8 +112,36 @@ function result(raw: unknown): unknown {
 	return out;
 }
 
+/** The fields that carry an agent's own ids: sessions, tool calls, terminals, messages, tasks. */
+const IDS = new Set(["sessionId", "toolCallId", "terminalId", "messageId", "taskId"]);
+
+/**
+ * Each agent id as a stable pseudonym (`id1`, `id2`, …), one map for all of them: a terminal and its tool call share an
+ * id in claude-agent-acp, and the lifecycle only compares ids for equality. The ids were the API's own (message and
+ * tool use ids, session UUIDs): not secrets, but nothing a test needs.
+ */
+function pseudonymous(lines: readonly string[]): string[] {
+	const names = new Map<string, string>();
+	const walk = (value: unknown): unknown => {
+		if (Array.isArray(value)) return value.map(walk);
+		if (typeof value !== "object" || value === null) return value;
+		return Object.fromEntries(
+			Object.entries(value).map(([field, inner]) => {
+				if (!IDS.has(field) || typeof inner !== "string") return [field, walk(inner)];
+				if (!names.has(inner)) names.set(inner, `id${names.size + 1}`);
+				return [field, names.get(inner)];
+			}),
+		);
+	};
+	return lines.map((line) => JSON.stringify(walk(JSON.parse(line))));
+}
+
 /** Each frame of a recording as a line of the fixture, or none when it is left out. */
 export function scrubbed(frames: readonly object[]): string[] {
+	return pseudonymous(cut(frames));
+}
+
+function cut(frames: readonly object[]): string[] {
 	// the method each request id asked, so an answer is cut by what it answers
 	const asked = new Map<string, string>();
 	return frames.flatMap((frame) => {
