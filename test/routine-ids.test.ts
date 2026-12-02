@@ -9,7 +9,7 @@ import { createRegistry, type Harness } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
-import { MINTED, Routines } from "../src/core/routines.ts";
+import { acceptedRoutine, MINTED, Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { BadRequest } from "../src/server/http.ts";
@@ -26,9 +26,9 @@ afterEach(async () => {
 	harness = undefined;
 });
 
-/** A store and a box on a throwaway home, Curro in effect; the box's files written as given. */
-async function opened(files: { [path: string]: string } = {}) {
-	const home = await tempHome();
+/** A store and a box on a throwaway home (or `home`, as it is), Curro in effect; the box's files written as given. */
+async function opened(files: { [path: string]: string } = {}, home?: string) {
+	home ??= await tempHome();
 	const box = openBox(hostBox(home), () => {});
 	const store = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 	harness = store;
@@ -245,5 +245,57 @@ describe("a routine's id", () => {
 			expect(await refusal(() => accept(s.store, s.workspace, reconcile, old, shaOf(TEA), 4))).toMatch(/^404 /);
 			expect(await refusal(() => decline(s.store, s.workspace, old))).toMatch(/^404 /);
 			expect(await readFile(join(s.box.workspace, "routines/tea.md"), "utf8")).toBe(TEA);
+			// the new one allowed, its file in effect at the removed one's place: the removed id runs nothing of it, and
+			// only it is said to be removed, when it was
+			await accept(s.store, s.workspace, reconcile, again?.id ?? "", shaOf(TEA), 5);
+			const ran = await s.store.commit(
+				async (tx) => [await acceptedRoutine(tx, old), await acceptedRoutine(tx, again?.id ?? "")],
+				context,
+			);
+			expect(ran[0]).toBeUndefined();
+			expect(ran[1]).toMatchObject({ sha: shaOf(TEA) });
+			expect((await control(s.store, s.workspace, 6)).routinesRemoved).toEqual({ [old]: 2 });
 		});
+
+	for (const how of ["removed by the owner", "its removal allowed"] as const)
+		it(`is never a later file's once ${how} by a build before \`gone\`: the upgrade marks it removed`, async () => {
+			// a home of format 7 as such a build left it: the record of a routine once in effect (its `sha`), with no
+			// `gone` and nothing in effect at its path; allowing the box's removal also kept when
+			const home = await tempHome();
+			const old = "rbcdefghjkm";
+			const before = await openStore(home, { models: echoModels().models, registry: createRegistry() });
+			await before.commit(async (tx) => {
+				(await tx.doc(Routines)).routines[old] = {
+					path: "routines/tea.md",
+					agent: "curro",
+					since: 1,
+					sha: shaOf(TEA),
+					paused: "owner",
+					runs: [{ at: 1 }],
+				};
+				if (how === "its removal allowed") (await tx.doc(Accepted)).removed = { "routines/tea.md": 2 };
+			}, context);
+			await before.close(context);
+			await writeFile(join(home, "format"), "7\n");
+			const upgraded = Date.now();
+			const s = await opened({ "routines/tea.md": TEA }, home);
+			const [again] = await routines(s.store, s.workspace, 3);
+			expect(again?.id).toMatch(MINTED);
+			expect(again?.id).not.toBe(old);
+			expect(again).toMatchObject({ state: "allow", change: { kind: "added" } });
+			expect(again?.paused).toBeUndefined();
+			const { gone } = (await records(s.store))[old] ?? {};
+			if (how === "its removal allowed") expect(gone).toBe(2);
+			else expect(gone).toBeGreaterThanOrEqual(upgraded);
+			expect(await refusal(() => accept(s.store, s.workspace, reconcile, old, shaOf(TEA), 4))).toMatch(/^404 /);
+		});
+
+	it("says a routine a build before `gone` removed by its file's removal, while nothing is in effect there", async () => {
+		const s = await opened();
+		await s.store.commit(async (tx) => {
+			(await tx.doc(Routines)).routines["curro/tea"] = { path: "agents/curro/routines/tea.md", agent: "curro" };
+			(await tx.doc(Accepted)).removed = { "agents/curro/routines/tea.md": 7 };
+		}, context);
+		expect((await control(s.store, s.workspace, 8)).routinesRemoved).toEqual({ "curro/tea": 7 });
+	});
 });

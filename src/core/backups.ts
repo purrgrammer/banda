@@ -25,24 +25,35 @@ import {
 	backupName,
 	backupsOf,
 	daemonRuns,
+	type Kept,
 	MANIFEST,
 	type Manifest,
+	readKept,
 	readManifest,
 	remove,
 	removeWhole,
 	restoreHome,
 	sweepStages,
+	writeKept,
 } from "./backup.ts";
 import { FORMAT_FLOOR } from "./format.ts";
 
 /** A backup's name: its folder's, in `<home>-backups/`. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-/** The home as it was before a restore, kept beside the backups: named by when it was moved aside. */
-const REPLACED = /^replaced-(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)Z(?:-\d{1,3})?$/;
 /** A backup's copy, checked and waiting for the next start. */
 const COPY = /^\.restored-[0-9a-f]{8}$/;
-/** The backup an upgrade takes before its first step (format.ts). */
-const UPGRADE = /^before-format-\d+$/;
+
+/**
+ * What a folder an earlier build made is, which that build wrote nowhere but in its name: an upgrade's backup is
+ * `before-format-<n>`, the home kept from before a restore `replaced-<when it was moved aside>`, and a backup's time is
+ * in its manifest. A folder this build made says it in `KEPT`, and its name is never read.
+ */
+function namedBefore(name: string, manifest: Manifest | undefined): Kept | undefined {
+	if (manifest !== undefined)
+		return { kind: /^before-format-\d+$/.test(name) ? "upgrade" : "backup", created: manifest.created };
+	const moved = /^replaced-(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)Z(?:-\d{1,3})?$/.exec(name);
+	return moved === null ? undefined : { kind: "replaced", created: `${moved[1]}:${moved[2]}:${moved[3]}Z` };
+}
 
 /** The note that a restore is ready: `<home>-backups/restore.json`. */
 export const READY = "restore.json";
@@ -74,7 +85,7 @@ export type KeptBackup =
 			readonly without: readonly ("computer" | "browser")[];
 	  }
 	/** The home as it was before a restore: a home, not a copy of one. */
-	| { readonly name: string; readonly kind: "replaced"; readonly created?: string }
+	| { readonly name: string; readonly kind: "replaced"; readonly created: string }
 	/** A folder with a manifest the build cannot read. */
 	| { readonly name: string; readonly kind: "unreadable" };
 
@@ -121,21 +132,23 @@ function without(manifest: Manifest): ("computer" | "browser")[] {
 async function kept(home: string, name: string): Promise<KeptBackup | undefined> {
 	const path = await backupAt(home, name).catch(() => undefined);
 	if (path === undefined) return undefined;
+	const said = await readKept(path);
 	if (await exists(join(path, MANIFEST))) {
 		const manifest = await readManifest(path).catch(() => undefined);
-		if (manifest === undefined) return { name, kind: "unreadable" };
+		const is = said === "unreadable" || manifest === undefined ? undefined : (said ?? namedBefore(name, manifest));
+		if (manifest === undefined || is === undefined || is.kind === "replaced") return { name, kind: "unreadable" };
 		return {
 			name,
-			kind: UPGRADE.test(name) ? "upgrade" : "backup",
-			created: manifest.created,
+			kind: is.kind,
+			created: is.created,
 			bytes: sizeOf(manifest),
 			banda: manifest.banda,
 			without: without(manifest),
 		};
 	}
-	const moved = REPLACED.exec(name);
-	if (moved === null || !(await exists(join(path, "durable.db")))) return undefined;
-	return { name, kind: "replaced", created: `${moved[1]}:${moved[2]}:${moved[3]}Z` };
+	const is = said === "unreadable" ? undefined : (said ?? namedBefore(name, undefined));
+	if (is?.kind !== "replaced" || !(await exists(join(path, "durable.db")))) return undefined;
+	return { name, kind: "replaced", created: is.created };
 }
 
 /** The backups beside `home`, the newest first; what is there and is no backup is not listed. */
@@ -171,11 +184,13 @@ export async function readReady(home: string): Promise<ReadyRestore | undefined>
 		return undefined;
 	}
 	if (!Value.Check(ReadyRestore, value)) return undefined;
-	const copy = COPY.test(value.staged);
-	// what takes the home's name is a checked copy, or the kept home the note says it restores
-	if (!copy && !(REPLACED.test(value.staged) && value.staged === value.from)) return undefined;
-	if (!NAME.test(value.from) || !REPLACED.test(value.replaced) || value.replaced === value.staged) return undefined;
-	return value;
+	if (!NAME.test(value.from) || !NAME.test(value.replaced) || value.replaced === value.staged) return undefined;
+	// what takes the home's name is a checked copy, or the kept home the note says it restores: one that is a kept home
+	// still, or that already took the home's place
+	if (COPY.test(value.staged)) return value;
+	if (value.staged !== value.from) return undefined;
+	const staged = await kept(home, value.staged);
+	return staged?.kind === "replaced" || !(await exists(join(backupsOf(home), value.staged))) ? value : undefined;
 }
 
 /** Flush a folder's entries to the disk, where the platform lets a folder be opened. */
@@ -232,7 +247,7 @@ export async function prepareRestore(home: string, name: string, options: Prepar
 		ready = { from: name, staged, replaced, at: new Date().toISOString(), created: manifest.created };
 	} else {
 		// the home as it was before a restore: a home already, which takes its place back as it is
-		if (!REPLACED.test(name) || (await homeFormat(path, options.format)) === undefined)
+		if ((await kept(home, name))?.kind !== "replaced" || (await homeFormat(path, options.format)) === undefined)
 			throw new BackupRefused("That folder is not a backup, or a home this version of banda opens.");
 		ready = { from: name, staged: name, replaced, at: new Date().toISOString() };
 	}
@@ -311,8 +326,12 @@ export async function finishRestore(
 			return here && moved ? "restored" : "none";
 		}
 		try {
-			if (here) await rename(home, aside);
-			else {
+			if (here) {
+				// what it is goes with it: beside the backups, its name is only its id
+				await writeKept(home, { kind: "replaced", created: new Date().toISOString() });
+				hit("restore:described");
+				await rename(home, aside);
+			} else {
 				// an empty folder under the home's name is no home
 				await rmdir(home).catch(() => undefined);
 				await rename(staged, home);

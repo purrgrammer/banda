@@ -1,0 +1,98 @@
+{
+	"said": [
+		{
+			"thread": "",
+			"text": "is anyone there",
+			"reply": "re: is anyone there"
+		},
+		{
+			"thread": "work",
+			"text": "the tide tables for Thursday",
+			"reply": "re: the tide tables for Thursday"
+		},
+		{
+			"thread": "work",
+			"text": "and for Friday",
+			"reply": "re: and for Friday"
+		}
+	],
+	"permissions": {
+		"permissions": {
+			"1": {
+				"tool": "tides__read",
+				"match": {
+					"port": "Vigo"
+				},
+				"what": "read the tide tables for Vigo",
+				"scope": "always",
+				"agent": "sancho",
+				"at": 1700000000000,
+				"wait": 0
+			}
+		},
+		"next": 2
+	},
+	"devices": {
+		"devices": {
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+				"name": "Pixel",
+				"paired": 1700000000000
+			},
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+				"name": "Tablet",
+				"paired": 1700000000000,
+				"revoked": 1700000100000
+			}
+		},
+		"invites": {},
+		"requests": {}
+	},
+	"routines": {
+		"rwy5t7yvmmh": "agents/sancho/routines/tide-tables.md",
+		"rx9kwxg2zq4": "routines/tide-tables.md",
+		"rt23y8665k3": "agents/sancho/routines/tide-old.md",
+		"rwzafveb27m": "agents/sancho/routines/tide-gone.md"
+	},
+	"watches": {
+		"wbcdgc3abz7": "agents/sancho/watches/tide-fix.md",
+		"wcnptb7evkd": "watches/tide-fix.md",
+		"wcke6n833cr": "agents/sancho/watches/tide-old.md",
+		"w74jvwz5ymg": "agents/sancho/watches/tide-gone.md"
+	},
+	"connected": {
+		"epoch": 0,
+		"connections": {},
+		"off": {},
+		"accounts": {},
+		"on": {},
+		"public": {
+			"tides": []
+		},
+		"added": {},
+		"servers": {
+			"tides": {
+				"service": "Tides",
+				"auth": "none",
+				"local": {
+					"command": "banda-fixture-tides",
+					"args": ["--port", "Vigo"],
+					"env": ["TIDES_KEY"]
+				},
+				"version": 1,
+				"at": 1700000000000
+			}
+		},
+		"reads": {},
+		"versions": 1
+	},
+	"gone": {
+		"routines": {
+			"rt23y8665k3": 1700000200000,
+			"rwzafveb27m": 1700000200000
+		},
+		"watches": {
+			"wcke6n833cr": 1700000200000,
+			"w74jvwz5ymg": 1700000200000
+		}
+	}
+}

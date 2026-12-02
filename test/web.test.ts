@@ -16,7 +16,7 @@ import {
 	type MutableModels,
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { LEAD_TEXT, shaOf } from "../src/core/agents.ts";
+import { LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { writeAvatarFace } from "../src/core/avatar-face.ts";
 import { DEFAULT_FACE, personalityOf, withPersonality } from "../src/core/choices.ts";
 import { MAX_MEMORY_CHARS } from "../src/core/memory.ts";
@@ -399,6 +399,7 @@ describe("web", () => {
 		const { daemon, api, home } = await start();
 		try {
 			const idle = {
+				id: LEAD,
 				name: "Sancho",
 				face: DEFAULT_FACE,
 				personality: personalityOf(LEAD_TEXT),

@@ -153,6 +153,7 @@ export function openObjects({
 					each.tool,
 					readArgs(each, ref, schema),
 					{ chat, ref, stamp: access.stamp },
+					"card",
 					ctx,
 				);
 				if ("failed" in answer) {

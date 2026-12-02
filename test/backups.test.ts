@@ -7,13 +7,30 @@
  * (test/backups.faults.test.ts).
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { BackupRefused, backupHome, backupsOf, MANIFEST, restoreHome } from "../src/core/backup.ts";
+import {
+	BackupRefused,
+	backupHome,
+	backupsOf,
+	KEPT,
+	MANIFEST,
+	type Manifest,
+	restoreHome,
+} from "../src/core/backup.ts";
 import {
 	backupAt,
 	cancelRestore,
@@ -65,10 +82,12 @@ describe("the backups beside a home", () => {
 		expect(existsSync(join(area, "elsewhere", MANIFEST))).toBe(true);
 	});
 
-	it("lists what a backup holds, the one an upgrade took, a home kept from a restore, and a manifest it cannot read", async () => {
+	it("lists what a backup holds, the one an upgrade took, a home kept from a restore, and a manifest it cannot read, as an earlier build made them", async () => {
 		const { home, folder } = await place();
 		await backupHome(home, join(folder, "before-format-4"), { computer: false });
 		await backupHome(home, join(folder, "no-browser"), { browser: false });
+		// an earlier build said what a folder is only in its name, and a backup's time only in its manifest
+		for (const name of [BACKUP, "before-format-4", "no-browser"]) rmSync(join(folder, name, KEPT));
 		mkdirSync(join(folder, "broken"));
 		writeFileSync(join(folder, "broken", MANIFEST), "{ not json");
 		mkdirSync(join(folder, "notes"));
@@ -92,6 +111,34 @@ describe("the backups beside a home", () => {
 		// what is no backup is the owner's, and stays
 		await expect(deleteBackup(home, "notes")).rejects.toThrow(BackupRefused);
 		expect(readdirSync(join(folder, "notes"))).toEqual(["mine.txt"]);
+	});
+
+	it("reads what a folder is and when it was made from the folder, whatever its name", async () => {
+		const { home, folder } = await place();
+		await backupHome(home, join(folder, "taken"), { computer: false, kind: "upgrade" });
+		renameSync(join(folder, "taken"), join(folder, "renamed"));
+		await backupHome(home, join(folder, "mine"));
+		renameSync(join(folder, "mine"), join(folder, "before-format-5"));
+		const manifest = (name: string) => JSON.parse(readFileSync(join(folder, name, MANIFEST), "utf8")) as Manifest;
+		const by = async (name: string) => (await listBackups(home)).find((each) => each.name === name);
+		expect(await by("renamed")).toMatchObject({ kind: "upgrade", created: manifest("renamed").created });
+		expect(await by("before-format-5")).toMatchObject({ kind: "backup", created: manifest("before-format-5").created });
+
+		// the home a restore replaced says so as it moves aside, and is known by that under any name
+		const ready = await prepareRestore(home, BACKUP, { format });
+		const [before, , after] = [new Date().toISOString(), await finishRestore(home), new Date().toISOString()];
+		const moved = "replaced-2020-01-01T00-00-00Z";
+		renameSync(join(folder, ready.replaced), join(folder, moved));
+		const replaced = await by(moved);
+		expect(replaced?.kind).toBe("replaced");
+		const created = (replaced as { created: string }).created;
+		expect(created >= before && created <= after, created).toBe(true);
+		renameSync(join(folder, moved), join(folder, "earlier-home"));
+		expect(await by("earlier-home")).toEqual({ name: "earlier-home", kind: "replaced", created });
+		// and goes back in place under it
+		expect((await prepareRestore(home, "earlier-home", { format })).staged).toBe("earlier-home");
+		expect(await finishRestore(home)).toBe("restored");
+		expect(stampOf(home)).toBe("later");
 	});
 
 	it("deletes a backup whole, and sweeps the stages and copies dead processes left", async () => {

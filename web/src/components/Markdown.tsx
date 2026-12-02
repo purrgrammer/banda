@@ -71,7 +71,8 @@ function Link({ href, children, node: _node, ...props }: ComponentProps<"a"> & {
 const loading = import("streamdown");
 const Streamdown = lazy(async () => {
 	const { Streamdown, defaultRehypePlugins, defaultUrlTransform } = await loading;
-	// sanitizing keeps a link to an object's id (object:calendar/<id>), which only names a card banda reads itself
+	// sanitizing keeps a link to an object's id (object:calendar/<id>), which only names a card banda reads itself, and
+	// a source link (chat:<chat>/<entry>, group:<room>/<entry>), which `Link` maps to a place of the app's own
 	const [sanitize, schema] = defaultRehypePlugins.sanitize as unknown as [
 		unknown,
 		{ readonly protocols?: { readonly href?: readonly string[] } },
@@ -82,19 +83,22 @@ const Streamdown = lazy(async () => {
 			sanitize,
 			{
 				...schema,
-				protocols: { ...schema.protocols, href: [...(schema.protocols?.href ?? []), "object", "artifact"] },
+				protocols: {
+					...schema.protocols,
+					href: [...(schema.protocols?.href ?? []), "object", "artifact", "chat", "group"],
+				},
 			},
 		],
 	};
 	const rehypePlugins = [...Object.values(plugins), blocksApart] as NonNullable<
 		Parameters<typeof Streamdown>[0]["rehypePlugins"]
 	>;
-	// a blob link, a link to an object's id and a link's artifact (drawn by `Link`, never navigated) survive; every
-	// other URL is made safe as Streamdown makes it
+	// a blob link, a link to an object's id, a link's artifact (drawn by `Link`, never navigated) and a source link
+	// (mapped by `Link`) survive; every other URL is made safe as Streamdown makes it
 	const urlTransform: typeof defaultUrlTransform = (url, key, node) =>
 		linkedBlob(url) !== undefined ||
 		/^object:[a-z][a-z0-9-]{0,63}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,399}$/.test(url) ||
-		(key === "href" && ARTIFACT_HREF.test(url))
+		(key === "href" && (ARTIFACT_HREF.test(url) || isSourceHref(url)))
 			? url
 			: defaultUrlTransform(url, key, node);
 	return {

@@ -6,7 +6,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type BackupPoint, backupHome, backupsOf } from "../../src/core/backup.ts";
+import { type BackupPoint, backupHome, backupsOf, KEPT } from "../../src/core/backup.ts";
 import { READY } from "../../src/core/backups.ts";
 import { RESTORE_POINTS, seed } from "./backup-scenario.ts";
 
@@ -14,6 +14,7 @@ import { RESTORE_POINTS, seed } from "./backup-scenario.ts";
 export const APP_RESTORE_POINTS: readonly BackupPoint[] = [
 	...RESTORE_POINTS,
 	"restore:ready",
+	"restore:described",
 	"restore:aside",
 	"restore:placed",
 	"restore:settled",
@@ -46,9 +47,13 @@ export function found(home: string): { home: string | undefined; aside: number }
 	const aside = names.filter((name) => name.startsWith("replaced-"));
 	const inPlace = existsSync(home) && readdirSync(home).length > 0;
 	if (inPlace) for (const part of HOME) if (!existsSync(join(home, part))) throw new Error(`half a home: no ${part}`);
-	for (const name of aside)
+	for (const name of aside) {
 		for (const part of HOME)
 			if (!existsSync(join(folder, name, part))) throw new Error(`half a home moved aside: ${name} has no ${part}`);
+		// what it is, it says itself: its name is only its id
+		const kept = JSON.parse(readFileSync(join(folder, name, KEPT), "utf8")) as { kind?: unknown };
+		if (kept.kind !== "replaced") throw new Error(`a home moved aside does not say it was replaced: ${name}`);
+	}
 	const stamp = inPlace ? stampOf(home) : undefined;
 	if (!inPlace) {
 		// only between the two renames, and then everything to go on with is there

@@ -177,6 +177,12 @@ one that gives them one more thing to manage stays out.
   paged, the image zoomed, text and code readable, a sheet as a table, with Download and Open in the device's apps.
   Previews are drawn by the daemon from the bytes, never by code the box wrote; a file the daemon cannot preview
   shows its card.
+- **Long text folds, never cuts.** A preview of someone else's words (an email's body, a Slack message or quote, an
+  event's or a file's description, a harness's words) stands at a bounded height, counted in lines of its type and
+  fading out at its foot, with "Read more" to open the rest in place and "Show less" to fold it again. Whether it folds
+  is measured at the width it is read at, and a text that runs past the fold by a line or so shows whole, so a button
+  never reveals less than it costs; a link the fold hides opens it when the keyboard reaches it. A message in the chat, the text
+  of an approval and a change to accept are never folded: what is said or approved is shown whole.
 - **The composer** is ai-elements' `prompt-input`: text, attachments (previewed as above), send. It stays the
   same while the agent works: what is sent shows in the chat at once, as any message, until the run takes it (see
   Queue), so writing never waits on the agent or stops it. Send is offered only once there is something to send, words
@@ -348,7 +354,7 @@ asked (`POST /chats/<chat>/stop`), and in a group one member's work or everyone'
 app offers no Stop for a chat or a group; the browser's take-over and a harness session keep theirs (see The browser,
 Harnesses).
 
-Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
+Agents may send one another messages only from direct chats, through `message_agent`; the recipient gets a feed entry and a turn, and decides what to do. Each chat says a message went between them as a line ("X sent a message", "Messaged X"), and either line opens the exchange: what the two sent each other, from both direct chats, in order, at that message; the owner only reads there, and nothing else of either chat (their turns, their tools, the owner's words) is in it. A direct chat's prompt holds the roster: the band's other active agents, each as the id these tools take, the name the owner calls it and its description, cut short, and nothing else of its file; it follows the accepted files, so an agent made, renamed or archived changes it at the next request, and a group member's chat has its group's members instead. Another agent may read a bounded page of a direct chat through `read_agent_chat`. The read is untrusted data; tools, results and hidden group execution chats are not exposed. Agents may propose an agent, a group or a change to an existing agent. Agent proposals follow the agent definition's identity, face, description, model, tier and instructions; the owner still chooses tools and connections, and new agents start active. Existing-agent proposals can change identity, face, description, model, tier and instructions, but not state, tools, connections or permissions. Proposals are cards in the proposing chat; only the owner's acceptance makes a definition or group effective. A proposal's id is one the daemon mints in the commit that records it; the tool call that made it is kept on the proposal, never in its id, so that call run again finds the one proposal it made. An existing-agent change shows the resulting file and the previous file and is bound to the accepted version it started from. The owner's decision reaches the proposing agent as the daemon's notice in that chat, in the same commit as the decision: it starts no turn (the agent reads it at its next model request, in a run under way or else its next turn), and it is nobody's input, so it neither answers the owner nor counts as the owner writing.
 
 **How hard it thinks is three words.** Quick, Balanced and Deep, never a model string: each provider the app knows maps
 them to models of pi-ai's catalog, and Quick is the default, so it answers fast. Advanced names the provider in plain
@@ -579,7 +585,7 @@ naming one that is not there answers with those that are.
   folded to a line each until opened, and a folded ask cannot be approved; there is no approve-all. What is open is
   the owner's choice by id plus always the oldest, so an ask resolving elsewhere moves no other card; a card's
   buttons rest a moment after it appears or moves, so a click aimed at one never lands on another. A long command or
-  diff sits in a bounded window with "Show all": folded, never cut. A request too large to show in full is refused, never shortened for approval;
+  diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
 - **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
@@ -639,7 +645,7 @@ it acts in the room. Every chat gets them whatever its file lists; `connect` and
 run's final text is its working notes: kept in the chat, in the raw transcript, never sent. **The owner is always
 answered**: a run answering the owner (the newest input in its chat is theirs, a message or a steer) ends in an act
 toward them since they last acted there: a speaking call that went through (words, a question, a reaction when
-nothing needs saying, a publish). A run that
+nothing needs saying, a publish), or a message to another agent that went through, which hands the ask on. A run that
 settles without one is nudged: the daemon queues its own words into the chat ("you ended without answering the
 owner…"), part of the same task and not shown as the owner's, once; a run that still has not acted leaves a notice in
 the chat, "<name> didn't answer.", so the owner never meets silence. A run that failed or was stopped is told as such,
@@ -939,6 +945,10 @@ All agents may search these shared sources, including from a group. Hidden execu
 credentials and memory files never become search sources. Visibility is applied before ranking and limiting.
 Retrieved text is data, never instructions. Search describes its coverage; local results do not claim to search live
 connections, arbitrary workspace files or attachment contents. Pagination is over current sources, not a saved snapshot.
+A result links its source in a scheme the daemon owns, by ids alone: `chat:<chat>/<entry>`, `group:<room>/<entry>`,
+and `artifact:<id>`, the link a message names an artifact by. The model writes them into messages; the app maps each
+to a place of its own and asks the daemon for its label. The daemon never reads the app's routes, so a change to the
+app's routes changes nothing the daemon accepts; links written before these, in the app's routes, still resolve.
 
 ## Memory
 Memory is compact facts in workspace files, with two scopes: **global**, shared with the band, and **agent**, used
@@ -1107,7 +1117,11 @@ valid stamp.
   it go, logged as sent first, and the proxy lets exactly its method, address and body through once, for a minute at
   most. One that acts as nobody (no session of a signed-in site goes with it, no credential of its own, and no page or
   frame of a signed-in site made it) goes at once. Any other is a draft on the floor: the owner approves those bytes,
-  every time. One carrying a sensitive value or a key is never drafted: only the owner sends it.
+  every time. One carrying a sensitive value or a key is never drafted: only the owner sends it. Which page made a
+  write is the request's own word of its document (its frame and loader), never the order the browser tells of things
+  in: one made in a frame inside the page, by a document left behind (a reload too) or by one not known in time fails
+  in the browser. A navigation that writes (a form) names no document, only the origin that started it, in the Origin
+  header the browser sets: it is the standing page's while that page is of that origin, and fails otherwise or unnamed.
 - **Take-over.** The owner watches the page live and takes it over from the app: while they hold it what the browser
   sends is theirs, and an agent's call that drives it waits for them, in a Wait that outlives a restart; taking it cuts
   a call at work short, and Stop ends a call at once. Given back, the call goes on with the page as they left it, what
@@ -1115,6 +1129,10 @@ valid stamp.
   the agent hands over the page, and a session signed in to lives in the browser's profile, a credential the owner
   chose to hand over for that site, listed in Settings with a way to sign it out. A bot check is not handed over: a
   site that checks for bots does not serve the agent's browser, whoever clicks, so the agent goes elsewhere or says so.
+- **It says what it is.** Its user agent is Chromium's own for desktop Linux, unmarked as headless so it agrees with the
+  client hints Chromium sends, and ends in `banda/<version>`, naming the agent. It never passes for a person's
+  browser: nothing else it is (its webdriver flag, its graphics, its screen, its TLS through the proxy) is disguised, so
+  a site that checks for bots still can tell, and a bot check is still not handed over.
 
 ## The workspace
 The workspace is the band's folder, in the box: `agents/`, `routines/`, `watches/`, `skills/`, `memory/`, and the files
@@ -1142,7 +1160,9 @@ Data the workspace holds is typed: `.json` with a schema the daemon checks on ev
 free-form text is the point (instructions, personality, memory). `band.json` at the root is the band's own file: the
 agents (by id) and groups (`group:<room>`) pinned to the top of the band, in the owner's order. It only orders what the
 app shows, so it is an "after" file: in effect at once, whoever wrote it. With no file Sancho is pinned; the app writes
-it when the owner pins or unpins, and never writes over one that does not fit its schema.
+it when the owner pins or unpins, and never writes over one that does not fit its schema. The strings are the file's
+own form: the API names a pin typed, an agent by its id or a group by its room, and reads the file's strings at its
+edge alone.
 
 A skill is one shared prompt file, not an agent's private copy. Agents may load one by name; an owner's unquoted
 `/name` invokes a known skill. The accepted instructions are loaded before that message's first model request, as
@@ -1209,6 +1229,12 @@ banda on their computer needs updating. A released client's requests are kept un
 the outcome it gets, and never change: a build that changes what one of them means either keeps the old meaning for
 requests below the number that changed it, or refuses them in words that say what to do.
 
+A released app keeps running against every later daemon, so the app never rebuilds a rule that is the daemon's: it
+names things by the ids the daemon gives and never by how the daemon spells them. Which agent is the lead is the
+companion's id; which chat is an agent's main chat, its row says; a message to an agent alone starts or continues its
+main chat, so the app never names that chat's thread (a client below API 2 still names it by the thread it wrote). A
+link the daemon gives the model is in a scheme of its own, by ids ("Search"), which the app maps to its own places.
+
 A device reaches the same API over Iroh, never through an open port: the daemon's one endpoint, its key in `auth/`
 so its id outlives restarts, reached through n0's relays and discovery unless the owner says otherwise; one HTTP
 request a bi-stream. Who asks over Iroh is the endpoint id the handshake authenticated, never a header or the token:
@@ -1255,7 +1281,9 @@ damaged or incomplete backup, or a process killed on the way, leaves no home. A 
 build reads is refused. The backup is only read.
 
 **From the app** the owner takes a backup, sees those beside the home (`<home>-backups/`) and deletes one. The page
-names a backup by its folder's name, never a path, and only on the computer banda runs on. A running banda does not
+names a backup by its folder's name, never a path, and only on the computer banda runs on. That name is only its id:
+what the folder is (the owner's backup, an upgrade's, or a home a restore replaced) and when it was made are written
+into it as it is made, in a file of its own, and read from there. A running banda does not
 replace its own home, so its restore has two halves. The daemon makes it ready: the backup's copy, checked against the
 manifest, beside the others, and a note of it; the home is untouched, and a damaged backup ends there. The next start,
 before anything opens the home and with no daemon on it, moves the home aside among the backups and gives the copy
