@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { backgroundOf, Lifecycle } from "../src/core/harness-lifecycle.ts";
+import { backgroundOf, Lifecycle, SETTLE_MS } from "../src/core/harness-lifecycle.ts";
 import { pbtRuns } from "./pbt.ts";
 
 const ROOT = "root";
@@ -368,5 +370,232 @@ describe("the lifecycle against a simulated v2 agent", () => {
 			}),
 			{ numRuns: pbtRuns(300) },
 		);
+	});
+});
+
+/**
+ * Real sessions, recorded (scripts/acp-record.ts) from the harnesses installed on the owner's computer and cut to what
+ * a client's lifecycle reads (scripts/acp-scrub.ts): claude-agent-acp 0.100.0, codex-acp 2.5.0 and pi 1.5.0 through
+ * banda's adapter, on 2026-12-02. Each is replayed frame by frame into a Lifecycle, as harness.ts feeds it, and the
+ * verdict is read after every frame: the orders R1–R8 of the ACP v2 spike, observed rather than read in the source.
+ */
+describe("recorded sessions, replayed", () => {
+	type Frame = {
+		t: number;
+		dir: "in" | "out" | "act" | "ps";
+		do?: string;
+		count?: number;
+		watched?: { marked: boolean }[];
+		msg?: {
+			id?: number;
+			method?: string;
+			params?: {
+				sessionId?: string;
+				update?: { sessionUpdate: string; [field: string]: unknown };
+				toolCall?: { toolCallId?: string };
+				[field: string]: unknown;
+			};
+			result?: { [field: string]: unknown } | null;
+			error?: { code?: number };
+		};
+	};
+	type Seen = {
+		t: number;
+		kind: string;
+		why?: string;
+		awaitsFollowUp: boolean;
+		background: number;
+		foreground: string;
+		method?: string;
+		update?: string;
+	};
+
+	const read = (name: string): Frame[] =>
+		readFileSync(join(import.meta.dirname, "fixtures/acp", `${name}.jsonl`), "utf8")
+			.split("\n")
+			.filter((line) => line !== "")
+			.map((line) => JSON.parse(line) as Frame);
+
+	/** The verdict after every frame, and what the recording says besides. */
+	function replay(name: string) {
+		const frames = read(name);
+		let life: Lifecycle | undefined;
+		let protocol: 1 | 2 = 1;
+		const ours = new Map<number, string>();
+		const prompts = new Map<number, number>();
+		let promptsSent = 0;
+		const asks = new Set<number>();
+		const seen: Seen[] = [];
+		for (const frame of frames) {
+			const msg = frame.msg;
+			if (frame.dir === "out" && msg?.method !== undefined && msg.id !== undefined) ours.set(msg.id, msg.method);
+			if (frame.dir === "in" && msg !== undefined && msg.method === undefined && msg.id !== undefined) {
+				const method = ours.get(msg.id);
+				const result = msg.result ?? {};
+				if (method === "initialize")
+					// by its shape, as banda reads it (acp.ts): 2 with `info`, else 1
+					protocol = result.protocolVersion === 2 && typeof result.info === "object" ? 2 : 1;
+				if (method === "session/new" && typeof result.sessionId === "string")
+					life = new Lifecycle(protocol, result.sessionId);
+				const prompt = prompts.get(msg.id);
+				if (method === "session/prompt" && prompt !== undefined && life !== undefined) {
+					if (msg.error !== undefined) life.refused(prompt);
+					else if (protocol === 1) life.answered(prompt, String(result.stopReason));
+					else life.accepted(prompt);
+				}
+			}
+			if (frame.dir === "out" && msg?.method === "session/prompt" && msg.id !== undefined && life !== undefined) {
+				const id = ++promptsSent;
+				prompts.set(msg.id, id);
+				life.sent(id);
+			}
+			if (frame.dir === "in" && msg?.method === "session/request_permission" && msg.id !== undefined) asks.add(msg.id);
+			if (frame.dir === "out" && msg?.method === undefined && msg?.id !== undefined) asks.delete(msg.id);
+			const update = msg?.method === "session/update" ? msg.params?.update : undefined;
+			const from = msg?.params?.sessionId;
+			if (update !== undefined && from !== undefined && life !== undefined) {
+				if (update.sessionUpdate === "state_update")
+					life.state(from, String(update.state), update.stopReason, update.background);
+				if (update.sessionUpdate === "tool_call_update" && typeof update.status === "string")
+					life.final(from, "tool_call", String(update.toolCallId), update.status);
+				if (update.sessionUpdate === "terminal_update" && update.exitStatus !== undefined)
+					life.final(from, "terminal", String(update.terminalId), "exited");
+			}
+			if (life === undefined) continue;
+			const verdict = life.verdict(asks.size);
+			seen.push({
+				t: frame.t,
+				kind: verdict.kind,
+				...(verdict.kind === "open" ? { why: verdict.why } : {}),
+				awaitsFollowUp: life.awaitsFollowUp,
+				background: life.background.length,
+				foreground: life.foreground,
+				...(msg?.method === undefined ? {} : { method: msg.method }),
+				...(update === undefined ? {} : { update: update.sessionUpdate }),
+			});
+		}
+		return { frames, seen, life: life as Lifecycle, protocol };
+	}
+
+	/** When the session was last not open before `t`, and when it next opened after that. */
+	const quietRuns = (seen: readonly Seen[]) => {
+		const runs: { from: Seen; reopened?: Seen }[] = [];
+		for (const one of seen) {
+			const last = runs.at(-1);
+			if (one.kind !== "open" && (last === undefined || last.reopened !== undefined)) runs.push({ from: one });
+			else if (one.kind === "open" && last !== undefined && last.reopened === undefined) last.reopened = one;
+		}
+		return runs;
+	};
+	const acted = (frames: readonly Frame[], what: string) =>
+		frames.find((frame) => frame.dir === "act" && frame.do === what);
+
+	for (const name of ["claude-code-background", "claude-code-background-default-model"])
+		it(`R1 (${name}): open past end_turn while the background command is listed; Claude's follow-up comes within SETTLE_MS of quiet`, () => {
+			const { seen, life, protocol } = replay(name);
+			expect(protocol).toBe(2);
+			// the turn ended with the command still listed: open on background, never quiet
+			const turnEnd = seen.find((one) => one.foreground === "idle" && one.background > 0);
+			expect(turnEnd).toMatchObject({ kind: "open", why: "background" });
+			const [first, ...rest] = quietRuns(seen);
+			// the first quiet is the list emptying under idle, after work ended while the turn was over: it awaits a follow-up
+			expect(first?.from).toMatchObject({ kind: "quiet", awaitsFollowUp: true, background: 0 });
+			expect(first?.reopened).toMatchObject({ foreground: "running" });
+			const gap = (first?.reopened?.t ?? Infinity) - (first?.from.t ?? 0);
+			expect(gap).toBeGreaterThan(0);
+			expect(gap).toBeLessThan(SETTLE_MS);
+			// the follow-up ran and ended: quiet, nothing more awaited
+			expect(rest.at(-1)?.from).toMatchObject({ kind: "quiet", awaitsFollowUp: false });
+			expect(seen.some((one) => one.kind === "unreported")).toBe(false);
+			expect(life.ended).toEqual([expect.objectContaining({ type: "terminal", status: "exited" })]);
+		});
+
+	it("R3, R5 (claude-code-subagent): a subagent is listed with its own session; its ask holds the idle root; a note waits behind the turn", () => {
+		const { frames, seen } = replay("claude-code-subagent");
+		// the note went mid-turn, and the turn's own end left it owed: open on the prompt, not quiet
+		const note = acted(frames, "note");
+		expect(note).toBeDefined();
+		const owed = seen.find(
+			(one) => one.t > (note?.t ?? 0) && one.foreground === "idle" && one.update === "state_update",
+		);
+		expect(owed).toMatchObject({ kind: "open", why: "prompt" });
+		// the child's ask came while the root was idle and the subagent listed: open on the ask
+		const ask = seen.find((one) => one.method === "session/request_permission");
+		expect(ask).toMatchObject({ kind: "open", why: "ask", foreground: "idle" });
+		expect(ask?.background).toBeGreaterThan(0);
+		// the subagent's end, then Claude's follow-up, inside the window
+		const [first] = quietRuns(seen);
+		expect(first?.from).toMatchObject({ kind: "quiet", awaitsFollowUp: true });
+		expect((first?.reopened?.t ?? Infinity) - (first?.from.t ?? 0)).toBeLessThan(SETTLE_MS);
+		expect(seen.at(-1)).toMatchObject({ kind: "quiet", awaitsFollowUp: false });
+	});
+
+	it("R4 (claude-code-cancel-close): session/cancel leaves the background command listed; session/close ends it before it answers", () => {
+		const { frames, seen } = replay("claude-code-cancel-close");
+		const cancelled = acted(frames, "cancel");
+		const closed = acted(frames, "close");
+		expect(cancelled !== undefined && closed !== undefined).toBe(true);
+		// between the cancel and the close the list still names the command: Stop by cancel alone would leave it
+		const between = seen.filter((one) => one.t > (cancelled?.t ?? 0) && one.t < (closed?.t ?? 0));
+		expect(seen.filter((one) => one.t <= (closed?.t ?? 0)).at(-1)).toMatchObject({ why: "background" });
+		expect(between.every((one) => one.background > 0)).toBe(true);
+		// the close's answer comes after the list emptied
+		const closeAnswer = frames.find(
+			(frame) => frame.dir === "in" && frame.t >= (closed?.t ?? 0) && frame.msg?.method === undefined,
+		);
+		const emptied = seen.find((one) => one.t >= (closed?.t ?? 0) && one.background === 0);
+		expect(emptied?.t).toBeLessThanOrEqual(closeAnswer?.t ?? 0);
+		expect(emptied?.kind).toBe("quiet");
+	});
+
+	it("R2 (claude-code-terminal-cancel): terminal/cancel ends the listed command, its exit first, within milliseconds", () => {
+		const { frames, seen, life } = replay("claude-code-terminal-cancel");
+		const cancelled = frames.find((frame) => frame.msg?.method === "terminal/cancel");
+		const emptied = seen.find((one) => one.t >= (cancelled?.t ?? 0) && one.background === 0);
+		expect((emptied?.t ?? Infinity) - (cancelled?.t ?? 0)).toBeLessThan(1000);
+		expect(life.ended).toEqual([expect.objectContaining({ type: "terminal", status: "exited" })]);
+	});
+
+	it("Merlín (claude-code-v1-subagent): over v1 the turn's answer waits for the async subagent's work, so banda's close comes after it", () => {
+		const { frames, seen, protocol } = replay("claude-code-v1-subagent");
+		expect(protocol).toBe(1);
+		const answer = seen.find((one) => one.kind === "unreported");
+		// the subagent's command ran its 25 s and ended before the turn's answer, and its process carried banda's marker
+		const watched = frames.filter((frame) => frame.dir === "ps" && (frame.watched?.length ?? 0) > 0);
+		expect(watched.length).toBeGreaterThan(0);
+		expect(watched.at(-1)?.t).toBeLessThan(answer?.t ?? 0);
+		expect(watched.some((frame) => frame.watched?.some((one) => one.marked))).toBe(true);
+		const lastChildCall = frames.filter((frame) => frame.msg?.params?.update?.status === "completed").at(-1);
+		expect(lastChildCall?.t).toBeLessThan(answer?.t ?? 0);
+		// banda closes only at its end: after the answer, with nothing of the subagent's still running
+		expect(acted(frames, "close")?.t).toBeGreaterThan(answer?.t ?? 0);
+		expect(
+			frames.filter((frame) => frame.dir === "ps" && frame.t > (answer?.t ?? 0)).every((frame) => !frame.watched),
+		).toBe(true);
+	});
+
+	it("R8 (codex-command): codex-acp never reports the list; its run starts before the prompt's answer; it ends unreported, never quiet", () => {
+		const { frames, seen, protocol, life } = replay("codex-command");
+		expect(protocol).toBe(2);
+		const states = frames.filter((frame) => frame.msg?.params?.update?.sessionUpdate === "state_update");
+		expect(states.length).toBeGreaterThan(0);
+		expect(
+			states.every(
+				(frame) =>
+					frame.msg?.params?.update?.background === null || !("background" in (frame.msg?.params?.update ?? {})),
+			),
+		).toBe(true);
+		const answered = frames.findIndex((frame) => frame.dir === "in" && frame.msg?.result?.messageId !== undefined);
+		const running = frames.findIndex((frame) => frame.msg?.params?.update?.state === "running");
+		expect(running).toBeLessThan(answered);
+		expect(seen.some((one) => one.kind === "quiet")).toBe(false);
+		expect(seen.at(-1)?.kind).toBe("unreported");
+		expect(life.reported).toBe(false);
+	});
+
+	it("pi (pi-v1): banda's adapter speaks v1 and ends unreported with its turn", () => {
+		const { seen, protocol } = replay("pi-v1");
+		expect(protocol).toBe(1);
+		expect(seen.at(-1)?.kind).toBe("unreported");
 	});
 });

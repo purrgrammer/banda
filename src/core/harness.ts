@@ -31,7 +31,14 @@ import {
 } from "./acp.ts";
 import { type DiffPart, V2Updates } from "./acp-v2.ts";
 import { freeId } from "./free-id.ts";
-import { type BackgroundItem, type EndedItem, type Foreground, Lifecycle } from "./harness-lifecycle.ts";
+import {
+	type BackgroundItem,
+	CONTINUATIONS_MAX,
+	type EndedItem,
+	type Foreground,
+	Lifecycle,
+	SETTLE_MS,
+} from "./harness-lifecycle.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
@@ -261,15 +268,6 @@ export const MAX_NOTES = 50;
 const OPEN_MS = 60_000;
 /** How long a harness told to stop has to end its turn before it is ended, its process and all it started with it. */
 const STOP_MS = 15_000;
-/**
- * How long a session that is done on evidence stays open, its process alive, when background work ended after its turn:
- * Claude Code answers a finished background task with a run of its own, reported (claude-agent-acp 0.100.0) only once
- * the list is empty and its first message is written, 1.1 to 2.2 s later in the recorded sessions
- * (test/fixtures/acp/claude-*.jsonl). No frame says one is coming, so a bounded wait is the only evidence of none.
- */
-const SETTLE_MS = 15_000;
-/** How many such runs one session may continue with; past it, a session done on evidence ends done. */
-const CONTINUATIONS_MAX = 3;
 /** Background items a session's record keeps, listed and ended each. */
 const BACKGROUND_KEPT = 32;
 /** The last lines of a harness's stderr kept, for the reason a failed session gives. */

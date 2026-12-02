@@ -12,6 +12,16 @@
  * `unreported` once the rest holds: what it may have left running is unknown, never taken for finished.
  */
 
+/**
+ * How long a session that is done on evidence stays open, its process alive, when background work ended after its turn:
+ * Claude Code answers a finished background task with a run of its own, reported (claude-agent-acp 0.100.0) only once
+ * the list is empty and its first message is written, 1.1 to 2.2 s later in the recorded sessions
+ * (test/fixtures/acp/claude-*.jsonl). No frame says one is coming, so a bounded wait is the only evidence of none.
+ */
+export const SETTLE_MS = 15_000;
+/** How many such runs one session may continue with; past it, a session done on evidence ends done. */
+export const CONTINUATIONS_MAX = 3;
+
 export type Foreground = "idle" | "running" | "requires_action" | "unknown";
 
 /** A piece of background work as a list names it: a terminal, a tool call, a subagent's session, or another kind. */
