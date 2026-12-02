@@ -30,3 +30,13 @@ export function followSays(card: Extract<ObjectShown, { shown: "card" }>["card"]
 		`To follow words, or mentions in threads, follow a Slack search: slack/search/in:${card.title} your words.`
 	);
 }
+
+/**
+ * The asks a message's objects are read with: each as the agent that spoke it, in a group the member, so its reading
+ * uses that agent's own sign-ins and never another member's; none named, as the chat's agent.
+ */
+export const readAsks = <Ask extends object>(
+	asks: readonly Ask[],
+	agent: { readonly id: string } | undefined,
+): (Ask & { readonly agent?: string })[] =>
+	asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) }));

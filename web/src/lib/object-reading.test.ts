@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ObjectShown } from "../../../src/server/objects.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { FRESH_MS, followSays, msUntilOld, readingOld } from "./object-reading.ts";
+import { FRESH_MS, followSays, msUntilOld, readAsks, readingOld } from "./object-reading.ts";
 import { searchFacts } from "./slack-text.ts";
 
 const reading = fc.record({ at: fc.integer({ min: 0, max: 10 * FRESH_MS }), old: fc.boolean() });
@@ -65,6 +65,23 @@ describe("a Slack search's head", () => {
 				else expect(facts).toBe(`About ${total} ${total === 1 ? "match" : "matches"}`);
 				expect(facts).not.toContain("About 0");
 			}),
+		);
+	});
+});
+
+describe("a message's objects, read", () => {
+	it("are read as the agent that spoke, each ask unchanged otherwise, and as no other agent", () => {
+		fc.assert(
+			fc.property(
+				fc.array(fc.record({ ref: fc.string({ maxLength: 8 }) }), { maxLength: 5 }),
+				fc.option(fc.record({ id: fc.constantFrom("sancho", "curro"), name: fc.string() }), { nil: undefined }),
+				(asks, agent) => {
+					const read = readAsks(asks, agent);
+					expect(read.map(({ agent: _agent, ...ask }) => ask)).toEqual(asks);
+					for (const ask of read) expect(ask.agent).toBe(agent?.id);
+				},
+			),
+			{ numRuns: pbtRuns(100) },
 		);
 	});
 });

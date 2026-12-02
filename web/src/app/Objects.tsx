@@ -31,7 +31,7 @@ import {
 import { Named } from "../chat/Watch.tsx";
 import { Markdown, MarkdownArtifacts, MarkdownLinks } from "../components/Markdown.tsx";
 import { api, gmailAttachment, objectAttachment } from "../lib/api.ts";
-import { followSays, msUntilOld, readingOld } from "../lib/object-reading.ts";
+import { followSays, msUntilOld, readAsks, readingOld } from "../lib/object-reading.ts";
 import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
 import { type Shell, useShellPick } from "../lib/shell.ts";
@@ -139,7 +139,7 @@ export function MessageText({
 	shown?: readonly string[] | undefined;
 }) {
 	const asks = objectAsks(text).filter((ask) => !("ref" in ask) || !shown.includes(ask.ref));
-	const request = JSON.stringify(asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) })));
+	const request = JSON.stringify(readAsks(asks, agent));
 	return (
 		<MarkdownArtifacts.Provider value={artifactReference}>
 			{asks.length === 0 ? (
@@ -203,7 +203,7 @@ export function ObjectPreviews({
 	agent?: { readonly id: string; readonly name: string } | undefined;
 	explicit?: readonly string[] | undefined;
 }) {
-	const request = JSON.stringify(asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) })));
+	const request = JSON.stringify(readAsks(asks, agent));
 	return asks.length === 0 ? null : (
 		<ReadObjects key={`${chat}:${request}`} chat={chat} request={request} agent={agent} explicit={explicit} />
 	);
