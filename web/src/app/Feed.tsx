@@ -54,6 +54,7 @@ import { ArtifactPart } from "./ArtifactPart.tsx";
 import { ConnectFlowCard } from "./ConnectFlow.tsx";
 import { DraftApproval } from "./DraftApproval.tsx";
 import { approvalRow, questionRow } from "./done-rows.ts";
+import { exchangeLine } from "./exchange-state.ts";
 import { FilePart } from "./FilePart.tsx";
 import { itemKeyOf } from "./feed-runs.ts";
 import { HarnessSessionPart } from "./HarnessSession.tsx";
@@ -63,7 +64,6 @@ import { RunLine } from "./RunLine.tsx";
 import { AskRef, sawFold, sawOpen, wasOpen } from "./Settled.tsx";
 import { approvalState, questionState } from "./settled-states.ts";
 import { routineTitle } from "./titles.ts";
-import { hrefOf } from "./where.ts";
 
 export const day = (at: number) => new Date(at).toDateString();
 export const time = (at: number | undefined) =>
@@ -892,12 +892,7 @@ function partOf(
 				<AgentMessage
 					other={messageAuthor(segment.from)}
 					direction="in"
-					href={hrefOf({
-						name: "exchange",
-						a: agent,
-						b: segment.from,
-						...(segment.call === undefined ? {} : { call: segment.call }),
-					})}
+					href={exchangeLine(agent, segment).href}
 					time={time(segment.at)}
 				/>
 			);
@@ -906,7 +901,7 @@ function partOf(
 				<AgentMessage
 					other={messageAuthor(segment.to)}
 					direction="out"
-					href={hrefOf({ name: "exchange", a: agent, b: segment.to, call: segment.call })}
+					href={exchangeLine(agent, segment).href}
 					time={time(segment.at)}
 				/>
 			);
