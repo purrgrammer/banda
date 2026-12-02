@@ -975,7 +975,8 @@ export function defineHarnesses(options: HarnessOptions) {
 						session.dropped += lost;
 						if (Object.keys(infos).length > 0) session.updates = infos;
 						if (work !== undefined) session.background = work;
-						if (settleClock !== undefined) session.state = "settling";
+						// an ask's "waiting" is never written over: the owner is what it waits on
+						if (settleClock !== undefined && session.state !== "waiting") session.state = "settling";
 						else if (session.state === "settling") session.state = "working";
 						if (continued > 0) session.continued = continued;
 						bounded(session);
@@ -1058,6 +1059,8 @@ export function defineHarnesses(options: HarnessOptions) {
 						session.state = "waiting";
 						return undefined;
 					}, ctx);
+					// an ask of its own while it settled continues it, as a run would
+					check();
 					return outcome;
 				};
 				const cancelAsks = () => {
@@ -1183,19 +1186,23 @@ export function defineHarnesses(options: HarnessOptions) {
 						}
 					}
 				};
-				// whether it may end now: only on what the agent said (harness-lifecycle.ts), never on a clock
+				// the settling ends: by work of the harness's own (`continued`, counted), or by a prompt banda sent (a note of
+				// the owner's or its agent's: ordinary work, never counted as the harness going on by itself)
+				const unsettle = (own: boolean) => {
+					clearTimeout(settleClock);
+					settleClock = undefined;
+					settled = false;
+					if (own) continued++;
+					schedule();
+				};
+				// whether it may end now: only on what the agent said (harness-lifecycle.ts), and one bounded settle
 				const check = () => {
 					if (closing || busy > 0 || life === undefined) return;
 					const verdict = life.verdict(open.size);
 					if (verdict.kind === "open") {
-						// work of its own while it settled: a continuation of the same session, on the same card
-						if (settleClock !== undefined) {
-							clearTimeout(settleClock);
-							settleClock = undefined;
-							settled = false;
-							continued++;
-							schedule();
-						}
+						// work of its own while it settled (a run, a list naming work, an ask): a continuation of the same
+						// session, on the same card. A prompt banda sent has already ended the settling, uncounted (send)
+						if (settleClock !== undefined) unsettle(true);
 						return;
 					}
 					if (cancelled) return finished("stopped");
@@ -1241,6 +1248,10 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (connection === undefined || sessionId === undefined || life === undefined) return;
 					const id = ++prompts;
 					const lifecycle = life;
+					// a note reopens the session's ordinary work: a settling it ends is not a continuation, and one that
+					// already ran out may settle again after it
+					if (settleClock !== undefined) unsettle(false);
+					settled = false;
 					lifecycle.sent(id);
 					// taken as it is read, in the agent's order: a v2 turn's states come right after the answer
 					prompt(connection, sessionId, text, (answer) => {

@@ -265,6 +265,20 @@ describe("a harness session over ACP v2", () => {
 		expect((await s.sessions())[task]?.state).toBe("done");
 	});
 
+	it("a note sent while it settles reopens its ordinary work: never counted as going on by itself", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "60000" }, { settleMs: 60_000 });
+		const task = await s.begin("bgfollow 300 never heard\nsay started the tests");
+		await until(async () => (await s.sessions())[task]?.state === "settling");
+		await s.harness.commit((tx) => steer(tx, task, "say noted", Date.now()), context);
+		// the note's run, then done at once: it ran after the work ended, so no follow-up is awaited, and no 60 s wait
+		await until(() => s.woke.length === 1);
+		const ended = (await s.sessions())[task];
+		expect(ended?.state).toBe("done");
+		expect(ended?.continued).toBeUndefined();
+		expect(s.result(s.woke[0]?.text).said).toMatch(/noted$/);
+		expect(s.woke[0]?.text).not.toContain("going on by itself");
+	});
+
 	it("Stop while it settles ends it stopped, at once", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "60000" }, { settleMs: 60_000, stopMs: 20_000 });
 		const task = await s.begin("bgfollow 300 never heard\nsay started the tests");

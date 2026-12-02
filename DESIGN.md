@@ -647,8 +647,9 @@ naming one that is not there answers with those that are.
   run's first message is written; no frame says one is coming. So a session done on evidence whose background work
   ended while its turn was over is held, its process alive, for `SETTLE_MS` (15 s: the recorded follow-ups came 1.1 to
   2.2 s after the list emptied, and a bound well past them keeps a slower model's first message without holding every
-  session); its card says "Finishing". Work of its own in that time (a run, a list naming work, an ask, a prompt taken
-  in) continues the same session on the same card, which then says "continued"; the wait passing quiet ends it done.
+  session); its card says "Finishing". Work of its own in that time (a run, a list naming work, an ask) continues the
+  same session on the same card, which then says "continued"; the wait passing quiet ends it done. A note the owner or
+  its agent sends meanwhile ends the wait as ordinary work, never counted as the harness going on by itself.
   `CONTINUATIONS_MAX` (3) bounds a harness that keeps answering itself: past it, it ends done at its next quiet. A
   session whose work never ended past its turn, or that ends closed, does not wait. Its agent wakes once, at the real
   end; Stop ends a settling session as any other; a restart that finds one settling ends it done (only a follow-up
