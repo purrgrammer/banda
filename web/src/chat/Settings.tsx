@@ -43,7 +43,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { accountTitle } from "../../../src/core/provider-accounts.ts";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView } from "../lib/api.ts";
@@ -56,6 +55,7 @@ import { ProviderAccountForm, ProviderAccountRename } from "./ProviderAccountFor
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
 import { ProviderSignIn, type SignInWay } from "./ProviderSignIn.tsx";
+import { offersConnect, providerTitle, shownProviders } from "./provider-rows.ts";
 import type { Who } from "./Row.tsx";
 import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
 
@@ -1182,10 +1182,8 @@ export function ModelProviders({
 	const [leaving, setLeaving] = useState<string | undefined>(undefined);
 	const connected = providers.filter((each) => each.connected);
 	const backend = (row: ProviderRow) => row.provider ?? row.id;
-	const many = (row: ProviderRow) =>
-		(here ? providers : connected).filter((each) => backend(each) === backend(row)).length > 1;
-	const title = (row: ProviderRow) => accountTitle(row.name, row.label, many(row));
-	const shown = here ? providers : connected;
+	const title = (row: ProviderRow) => providerTitle(row, providers, here);
+	const shown = shownProviders(providers, here);
 	return (
 		<Block
 			title="Providers"
@@ -1313,7 +1311,7 @@ export function ModelProviders({
 													onOpenChange={(open) => setLeaving(open ? provider.id : undefined)}
 												/>
 											</>
-										) : !here ? null : (
+										) : !offersConnect(provider, here) ? null : (
 											<>
 												<Button
 													variant="outline"

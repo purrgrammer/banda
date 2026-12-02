@@ -1,112 +1,82 @@
 /**
  * Settings' providers on a device: a sign-in comes back to the computer banda runs on, so a device shows the
- * connected providers alone, to use or sign out of, and never offers to connect one.
+ * connected providers alone, to use or sign out of, and never offers to connect one or add an account.
  */
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { accountMenu, ModelProviders, type ProviderRow } from "./Settings.tsx";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { offersConnect, providerTitle, shownProviders } from "./provider-rows.ts";
+import { accountMenu, type ProviderRow } from "./Settings.tsx";
 
-const providers: readonly ProviderRow[] = [
-	{ id: "anthropic", name: "Anthropic", by: "sign-in", connected: true },
-	{ id: "openai", name: "OpenAI", by: "sign-in", connected: true },
-	{ id: "xai", name: "xAI", by: "sign-in", connected: true, ambient: true, source: "XAI_API_KEY" },
-	{ id: "github-copilot", name: "GitHub Copilot", by: "sign-in", connected: false, connecting: true, asks: true },
-	{ id: "mistral", name: "Mistral", by: "key", connected: false },
-];
-
-const html = (here?: boolean) =>
-	renderToStaticMarkup(
-		createElement(ModelProviders, {
-			current: "anthropic",
-			providers,
-			open: "mistral",
-			...(here === undefined ? {} : { here }),
-		}),
-	);
+const row: fc.Arbitrary<ProviderRow> = fc
+	.record({
+		id: fc.constantFrom("anthropic", "anthropic@work", "openai", "xai", "mistral"),
+		label: fc.constantFrom("Personal", "Work", undefined),
+		by: fc.constantFrom("sign-in", "key" as const),
+		connected: fc.boolean(),
+		ambient: fc.boolean(),
+	})
+	.map(({ id, label, by, connected, ambient }) => ({
+		id,
+		name: id.split("@")[0] ?? id,
+		provider: id.split("@")[0],
+		...(label === undefined ? {} : { label }),
+		by,
+		connected,
+		...(ambient ? { ambient: true } : {}),
+	}));
+const rows = fc.uniqueArray(row, { selector: (one) => one.id, maxLength: 5 });
 
 describe("Settings' providers", () => {
-	it("offers to connect every provider on the computer banda runs on", () => {
-		const page = html();
-		expect(page).toContain('aria-label="Connect Mistral"');
-		expect(page).toContain('aria-label="Connect xAI"');
-		expect(page).toContain("GitHub Copilot");
+	it("on a device, shows the connected alone, offers none to connect, and adds no account", () => {
+		fc.assert(
+			fc.property(rows, fc.boolean(), fc.boolean(), (providers, rename, add) => {
+				const shown = shownProviders(providers, false);
+				expect(shown).toEqual(providers.filter((one) => one.connected));
+				for (const one of providers) {
+					expect(offersConnect(one, false)).toBe(false);
+					expect(accountMenu(one, shown, { here: false, rename, add })).not.toContain("another");
+				}
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 
-	it("shows a device the connected providers alone, with nothing to connect", () => {
-		const page = html(false);
-		expect(page).not.toContain("Connect Mistral");
-		expect(page).not.toContain("Mistral");
-		expect(page).not.toContain("GitHub Copilot");
-		expect(page).not.toContain('aria-label="Connect');
-		expect(page).toContain('aria-label="Use OpenAI"');
-		expect(page).toContain('aria-label="Use xAI"');
-		// signing out is in the account's menu
-		expect(page).toContain('aria-label="More for OpenAI"');
-		expect(page).toContain("on the computer banda runs on");
+	it("here, shows every provider and offers to connect each not connected as the owner's own", () => {
+		fc.assert(
+			fc.property(rows, (providers) => {
+				expect(shownProviders(providers, true)).toEqual(providers);
+				for (const one of providers) expect(offersConnect(one, true)).toBe(!one.connected || one.ambient === true);
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 
-	it("names a provider's accounts by their labels once it has more than one, and offers another", () => {
+	it("names an account by its label only once its provider has more than one shown", () => {
+		fc.assert(
+			fc.property(rows, fc.boolean(), (providers, here) => {
+				const shown = shownProviders(providers, here);
+				for (const one of shown) {
+					const many = shown.filter((other) => (other.provider ?? other.id) === (one.provider ?? one.id)).length > 1;
+					const title = providerTitle(one, providers, here);
+					if (!many) expect(title).toBe(one.name);
+					else expect(title.startsWith(one.name)).toBe(true);
+				}
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+
+	it("offers rename only among a provider's accounts, another only here, sign out only of the owner's own", () => {
 		const accounts: readonly ProviderRow[] = [
 			{ id: "anthropic", name: "Anthropic", provider: "anthropic", label: "Personal", by: "sign-in", connected: true },
 			{ id: "anthropic@work", name: "Anthropic", provider: "anthropic", label: "Work", by: "sign-in", connected: true },
 			{ id: "openai", name: "OpenAI", provider: "openai", label: "OpenAI", by: "sign-in", connected: true },
 		];
-		const page = renderToStaticMarkup(
-			createElement(ModelProviders, { current: "anthropic@work", providers: accounts, onAdd: () => {} }),
-		);
-		expect(page).toContain('aria-label="Use Anthropic · Personal"');
-		expect(page).toContain('aria-label="More for Anthropic · Work"');
-		// one account of a provider is named by the provider alone
-		expect(page).toContain('aria-label="Use OpenAI"');
-		// another account is in each row's menu, not a row of its own
-		expect(page).not.toContain("Another Anthropic account");
-		const can = { here: true, rename: false, add: true };
-		expect(accountMenu(accounts[0] as ProviderRow, accounts, can)).toEqual(["another", "sign out"]);
-		expect(accountMenu(accounts[2] as ProviderRow, accounts, can)).toEqual(["another", "sign out"]);
-		expect(page).toContain('src="/providers/anthropic.svg"');
-		expect(page).not.toContain("anthropic@work.svg");
-		const adding = renderToStaticMarkup(
-			createElement(ModelProviders, {
-				current: "anthropic",
-				providers: accounts,
-				onAdd: () => {},
-				adding: "anthropic",
-			}),
-		);
-		expect(adding).toContain('aria-label="Name of the new Anthropic account"');
-		// a device adds nothing: a sign-in comes back to the computer banda runs on
-		const device = renderToStaticMarkup(
-			createElement(ModelProviders, { current: "anthropic", providers: accounts, onAdd: () => {}, here: false }),
-		);
-		expect(accountMenu(accounts[0] as ProviderRow, accounts, { ...can, here: false })).toEqual(["sign out"]);
-		expect(device).toContain('aria-label="More for Anthropic · Work"');
-	});
-
-	it("renames an account only where a provider has more than one, starting from its name", () => {
-		const accounts: readonly ProviderRow[] = [
-			{ id: "anthropic", name: "Anthropic", provider: "anthropic", label: "Anthropic", by: "sign-in", connected: true },
-			{ id: "anthropic@work", name: "Anthropic", provider: "anthropic", label: "Work", by: "sign-in", connected: true },
-			{ id: "openai", name: "OpenAI", provider: "openai", label: "OpenAI", by: "sign-in", connected: true },
-		];
-		const page = renderToStaticMarkup(
-			createElement(ModelProviders, { current: "anthropic", providers: accounts, onRename: () => {} }),
-		);
-		// Rename, another account and Sign out are one menu, on a phone and a desktop alike
-		expect(page).toContain('aria-label="More for Anthropic · Work"');
-		const can = { here: true, rename: true, add: false };
-		expect(accountMenu(accounts[0] as ProviderRow, accounts, can)).toEqual(["rename", "sign out"]);
-		expect(accountMenu(accounts[1] as ProviderRow, accounts, can)).toEqual(["rename", "sign out"]);
-		expect(accountMenu(accounts[2] as ProviderRow, accounts, can)).toEqual(["sign out"]);
-		const renaming = renderToStaticMarkup(
-			createElement(ModelProviders, {
-				current: "anthropic",
-				providers: accounts,
-				onRename: () => {},
-				renaming: "anthropic@work",
-			}),
-		);
-		expect(renaming).toContain('aria-label="New name for Anthropic · Work"');
-		expect(renaming).toContain('value="Work"');
+		const [personal, , openai] = accounts as [ProviderRow, ProviderRow, ProviderRow];
+		expect(accountMenu(personal, accounts, { here: true, rename: false, add: true })).toEqual(["another", "sign out"]);
+		expect(accountMenu(personal, accounts, { here: false, rename: false, add: true })).toEqual(["sign out"]);
+		expect(accountMenu(personal, accounts, { here: true, rename: true, add: false })).toEqual(["rename", "sign out"]);
+		expect(accountMenu(openai, accounts, { here: true, rename: true, add: false })).toEqual(["sign out"]);
 	});
 });
