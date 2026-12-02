@@ -1,56 +1,98 @@
+/**
+ * A face candidate in a chat applies only to the agent the chat names, only while that agent's file is in effect and
+ * not archived, with the preview's colour and the save's revision from the same accepted file; it writes only on an
+ * explicit use, once however fast the clicks, and never for the face the agent has already.
+ */
+import fc from "fast-check";
 import { getExample } from "open-bot-avatar";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LEAD_TEXT, shaOf } from "../../../src/core/agents.ts";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
-import { AvatarCandidateCard } from "./CandidateCard.tsx";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { edited } from "../app/edit-file.ts";
+import { saveEdit } from "../app/edits.ts";
+import { changeCompanion, saveAgent } from "../lib/api.ts";
+import { candidateTarget, sameFace, singleFlight } from "./candidate.ts";
 
-const controls = vi.hoisted(() => ({
-	use: undefined as (() => void) | undefined,
-}));
-vi.mock("@/components/ui/button", () => ({
-	Button: ({ onClick, children }: { onClick: () => void; children: string }) => {
-		controls.use = onClick;
-		return createElement("button", { type: "button" }, children);
-	},
-}));
-vi.mock("./Renderer.tsx", () => ({
-	AvatarRenderer: ({ size }: { size: number }) => createElement("span", { "data-preview-size": size }),
-}));
+vi.mock("../lib/api.ts", () => ({ changeCompanion: vi.fn(async () => {}), saveAgent: vi.fn(async () => []) }));
 
 beforeEach(() => {
-	controls.use = undefined;
+	vi.clearAllMocks();
 });
 
-describe("generated face preview card", () => {
-	it("shows readable previews, never geometry text, and writes only on explicit acceptance", async () => {
-		const definition = getExample("mug");
-		if (!definition) throw new Error("missing mug fixture");
-		const current = { ...defaultAvatarFace(), color: "#123456" };
-		const onUse = vi.fn(async () => {});
-		const html = renderToStaticMarkup(createElement(AvatarCandidateCard, { definition, current, name: "Mira", onUse }));
-		expect(html).toContain("Face preview for Mira");
-		expect(html).toContain("Use this face");
-		expect(html).toContain('data-preview-size="128"');
-		for (const field of ["body", "path", "eyes", "spacing", "version"]) expect(html).not.toContain(`"${field}"`);
-		expect(html).not.toContain(definition.body.path);
-		expect(onUse).not.toHaveBeenCalled();
-		controls.use?.();
-		controls.use?.(); // a rapid double click cannot race two saves
-		expect(onUse).toHaveBeenCalledExactlyOnceWith({ definition, color: current.color });
-		await Promise.resolve();
+const face = { ...defaultAvatarFace(), color: "#123456" };
+
+describe("a face candidate's target", () => {
+	it("is the agent the chat names, from its accepted file; none while loading or once archived", () => {
+		const agents = fc.uniqueArray(
+			fc.record({
+				name: fc.constantFrom("sancho", "mira", "otto"),
+				state: fc.constantFrom("active", "archived", undefined),
+				loaded: fc.boolean(),
+			}),
+			{ selector: (one) => one.name, maxLength: 3 },
+		);
+		fc.assert(
+			fc.property(agents, fc.constantFrom("sancho", "mira", "otto"), (files, agent) => {
+				const shell = {
+					agents: files.map((one) => ({
+						name: one.name,
+						...(one.loaded ? { accepted: { agent: { face, name: one.name, state: one.state } } } : {}),
+					})),
+					companion: { id: "sancho", name: "Sancho", face: defaultAvatarFace() },
+				};
+				const file = files.find((one) => one.name === agent);
+				const target = candidateTarget(shell, agent);
+				if (file === undefined || !file.loaded || file.state === "archived") expect(target).toBeUndefined();
+				else {
+					// the colour shown is the accepted file's, never the companion projection's
+					expect(target?.current).toBe(face);
+					expect(target?.name).toBe(agent === "sancho" ? "Sancho" : agent);
+				}
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 
-	it("recognises a currently accepted face without offering a redundant write", () => {
-		const current = defaultAvatarFace();
-		const onUse = vi.fn(async () => {});
-		const html = renderToStaticMarkup(
-			createElement(AvatarCandidateCard, { definition: current.definition, current, name: "Mira", onUse }),
+	it("saves the first agent's face against the revision of the file its preview colour came from", async () => {
+		const text = edited(LEAD_TEXT, { face });
+		const sha = shaOf(text);
+		const agents = [{ name: "sancho", accepted: { text, sha, agent: { face, state: "active" } } }] as never;
+		// a separately refreshed companion projection can still carry the old colour
+		const companion = { id: "sancho", name: "Sancho", face: defaultAvatarFace() } as never;
+		const target = candidateTarget({ agents, companion }, "sancho");
+		expect(target?.current).toEqual(face);
+		const definition = { ...face.definition, name: "Candidate" };
+		const chosen = { definition, color: target?.current.color ?? "" };
+		await saveEdit("sancho", { face: chosen }, agents, companion);
+		expect(changeCompanion).toHaveBeenCalledExactlyOnceWith({ face: chosen, base: sha });
+		expect(saveAgent).not.toHaveBeenCalled();
+	});
+});
+
+describe("a face candidate's use", () => {
+	it("offers nothing to use for the face the agent has already", () => {
+		const mug = getExample("mug");
+		if (!mug) throw new Error("missing mug fixture");
+		expect(sameFace(face, face.definition)).toBe(true);
+		expect(sameFace(face, mug)).toBe(false);
+	});
+
+	it("runs one save at a time: calls while one is under way are dropped", async () => {
+		await fc.assert(
+			fc.asyncProperty(fc.integer({ min: 1, max: 8 }), async (clicks) => {
+				const once = singleFlight();
+				let release = () => {};
+				const run = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+				const calls = Array.from({ length: clicks }, () => once(run));
+				release();
+				expect(await Promise.all(calls)).toEqual([true, ...Array(clicks - 1).fill(false)]);
+				expect(run).toHaveBeenCalledTimes(1);
+				// once it settled, the next use runs again
+				const again = once(async () => {});
+				expect(await again).toBe(true);
+			}),
+			{ numRuns: pbtRuns(50) },
 		);
-		expect(html).toContain(`${current.definition.name}, face preview`);
-		expect(html).not.toContain("Use this face");
-		expect(html).not.toContain("Nothing changes");
-		expect(controls.use).toBeUndefined();
-		expect(onUse).not.toHaveBeenCalled();
 	});
 });

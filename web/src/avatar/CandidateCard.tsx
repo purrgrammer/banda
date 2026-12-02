@@ -1,10 +1,11 @@
 import { BrainIcon, CircleIcon, SmileIcon } from "lucide-react";
 import type { AvatarDefinition, AvatarMotion } from "open-bot-avatar";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { Tile } from "../chat/Cards.tsx";
+import { sameFace, singleFlight } from "./candidate.ts";
 import { AvatarRenderer } from "./Renderer.tsx";
 
 /**
@@ -24,20 +25,19 @@ export function AvatarCandidateCard({
 }) {
 	const [mood, setMood] = useState<AvatarMotion>("idle");
 	const [state, setState] = useState<"preview" | "saving" | "failed">("preview");
-	const saving = useRef(false);
-	const same = JSON.stringify(current.definition) === JSON.stringify(definition);
+	const [once] = useState(singleFlight);
+	const same = sameFace(current, definition);
 	const use = async () => {
-		if (saving.current || same) return;
-		saving.current = true;
-		setState("saving");
-		try {
-			await onUse({ definition, color: current.color });
-			setState("preview");
-		} catch {
-			setState("failed");
-		} finally {
-			saving.current = false;
-		}
+		if (same) return;
+		await once(async () => {
+			setState("saving");
+			try {
+				await onUse({ definition, color: current.color });
+				setState("preview");
+			} catch {
+				setState("failed");
+			}
+		});
 	};
 	return (
 		<Tile className="flex w-[22rem] max-w-full flex-col gap-3 p-4">
