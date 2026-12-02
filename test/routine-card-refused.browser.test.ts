@@ -195,7 +195,7 @@ for (const width of [390, 1440])
 						expect(await page.run<boolean>(`${button("Resume")} !== undefined`)).toBe(false);
 						await shot("4-detail-pause-refused");
 						// a row's Run now refused reads as a note too; the row stays
-						await page.click(button("Routines"));
+						await page.click(button("Activity"));
 						await page.until(named("Weekly summary draft: more"));
 						await page.run(
 							refuseOnce("run", 404, `there is no routine sancho/${NAME}: it is gone from the box and the store`),
