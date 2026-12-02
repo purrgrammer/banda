@@ -8,9 +8,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AccountView } from "../../../src/server/api.ts";
-import { ConnectCard, ConnectDialog, type ConnectStep } from "../chat/Connect.tsx";
+import { ConnectCard, ConnectDialog } from "../chat/Connect.tsx";
 import { actOnCapability, labelAccount, runsOnDevice, signIn, switchAccount } from "../lib/api.ts";
-import { connectState, freshAccounts, type Phase, scopeChoicesOf } from "../lib/connect.ts";
+import { asksName, connectState, connectStep, freshAccounts, type Phase, scopeChoicesOf } from "../lib/connect.ts";
 import { chatAgents } from "../lib/navigation.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
 
@@ -167,8 +167,7 @@ export function ConnectFlow({
 			? undefined
 			: freshAccounts(view).find((each) => each.account === view.finished?.account);
 	// a sign-in its server did not name asks what to call it before the dialog moves on, wherever it started
-	const signedIn = state.kind === "done" || state.kind === "already" || state.kind === "share";
-	const naming = signedIn && finishedNow && !used && !named && account?.numbered === true;
+	const naming = asksName(state, finishedNow, used, named, account);
 	const finished = useRef(false);
 	useEffect(() => {
 		if (login === undefined || naming || finished.current) return;
@@ -204,28 +203,19 @@ export function ConnectFlow({
 			setBusy(false);
 		}
 	};
-	const step: ConnectStep =
-		naming && account !== undefined
-			? { kind: "name", login: account.label, why: nameProblem }
-			: agent === undefined && login !== undefined && account !== undefined
-				? {
-						kind: "agents",
-						login,
-						agents: band.map((each) => ({
-							id: each.id,
-							name: each.name,
-							face: each.face,
-							on: account.agents.includes(each.id),
-						})),
-					}
-				: choosing
-					? { kind: "permissions" }
-					: busy && state.kind !== "known" && state.kind !== "share"
-						? { kind: "starting" }
-						: // until the daemon finishes this sign-in, what the agent had before is not its outcome
-							phase.kind === "started" && !finishedNow && state.kind !== "code" && state.kind !== "failed"
-							? { kind: "starting" }
-							: state;
+	const step = connectStep({
+		naming,
+		account,
+		nameProblem,
+		agent,
+		login,
+		band,
+		choosing,
+		busy,
+		state,
+		phase,
+		finishedNow,
+	});
 	return (
 		<ConnectDialog
 			open
