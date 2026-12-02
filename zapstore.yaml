@@ -1,7 +1,9 @@
 # Zapstore listing for banda's phone app (app.banda). Read by zsp
-# (https://github.com/zapstore/zsp, v2.x) and by Zapstore's indexer, which
-# picks up each new GitHub release of this repository on its own. Nothing here
-# is a key: the NIP-C1 proof links the APK certificate to the publisher's npub.
+# (https://github.com/zapstore/zsp, v2.x): the release workflow's `zapstore`
+# job publishes each stable v* tag's GitHub release, signed through the bunker
+# in the ZAPSTORE_SIGN_WITH secret; pre-releases are never published. Nothing
+# here is a key: the NIP-C1 proof links the APK certificate to the publisher's
+# npub.
 
 repository: https://github.com/purrgrammer/banda
 

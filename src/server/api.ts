@@ -59,8 +59,11 @@ import type { RoutineRun, RoutineState } from "./api/routines.ts";
  */
 export const API = 2;
 
-/** `GET /api/status`: what each chat is doing, and the API the daemon speaks; a daemon older than `API` 1 says none. */
-export type StatusView = Status & { readonly api?: number };
+/**
+ * `GET /api/status`: what each chat is doing, the API the daemon speaks (a daemon older than `API` 1 says none) and
+ * the build it runs (a daemon older than 0.2.0 says none).
+ */
+export type StatusView = Status & { readonly api?: number; readonly version?: string };
 
 /** A tool call in an answer: what the model asked to run, with its arguments. */
 export type ToolCall = {

@@ -1,5 +1,6 @@
 // The web UI's build: `npm run build:web` writes web/dist, which the daemon serves. `npm run web:dev` serves it with
 // hot reload and passes the API through to a daemon on BANDA_PORT (default 7787).
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -19,6 +20,29 @@ const daemon = `http://127.0.0.1:${process.env.BANDA_PORT ?? "7787"}`;
  * the daemon serves and the one the phone's shell carries are made without that code and its WebAssembly.
  */
 const hosted = process.env.BANDA_HOSTED === "1";
+
+/**
+ * The build the app is, shown in Settings so a report can say which one it was: the package's version and the commit
+ * it was built from. Vercel and Actions name the commit; elsewhere git does; a tree with no git (a source archive)
+ * names none.
+ */
+function buildVersion(): { version: string; commit: string | undefined } {
+	const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "../package.json"), "utf8")) as {
+		version: string;
+	};
+	const named = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA;
+	if (named) return { version, commit: named.slice(0, 7) };
+	try {
+		const commit = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+			cwd: import.meta.dirname,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		return { version, commit: commit === "" ? undefined : commit };
+	} catch {
+		return { version, commit: undefined };
+	}
+}
 
 /** Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew. */
 function stampWorker(): Plugin {
@@ -132,7 +156,7 @@ export default defineConfig({
 		vendorEmojibase(),
 		activityFixture(process.env.BANDA_ACTIVITY_FIXTURE),
 	],
-	define: { __BANDA_HOSTED__: JSON.stringify(hosted) },
+	define: { __BANDA_HOSTED__: JSON.stringify(hosted), __BANDA_BUILD__: JSON.stringify(buildVersion()) },
 	// shadcn's components import each other through `@/`
 	resolve: {
 		alias: [

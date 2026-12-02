@@ -358,33 +358,18 @@ the incoming list cannot be built.
 
 The use cases per slice, with their scenarios, are in [`wallets/use-cases.md`](wallets/use-cases.md).
 
-## Spikes before any of this is design
+## Spikes
 
-Each ran under [`wallets/spikes/`](wallets/spikes/); what is still open is listed in its README.
+Each ran under [`wallets/spikes/`](wallets/spikes/).
 
-- [x] Keychain from the daemon's bundled Node: `@napi-rs/keyring` in a signer child (keychain); a Developer
-  ID-signed bundle across an update and a locked login keychain still open
-- [ ] OD-11, the signer helper: design it, then spike a separately signed executable with its own keychain access
-  group on macOS (an item the bundled Node cannot read, the group kept across an update, notarization), before wallets
-  run beside a host coding agent; on Linux, what if anything narrows the session bus
-- [ ] Linux: Secret Service under a desktop session vs. systemd or SSH; a locked keyring mid-routine (run headless
-  on arm64 only)
-- [x] Signing library: `@noble/curves` + `@noble/hashes` + `micro-eth-signer`, pinned exactly, byte-identical to
+- Keychain from the daemon's bundled Node: `@napi-rs/keyring` in a signer child (keychain)
+- Signing library: `@noble/curves` + `@noble/hashes` + `micro-eth-signer`, pinned exactly, byte-identical to
   `ox` and `cast` (keys-and-signing; [`wallets/stack.md`](wallets/stack.md))
-- [x] Deny as a stored refusal on the recipient beside permissions, checked in the same commit (banda-integration,
+- Deny as a stored refusal on the recipient beside permissions, checked in the same commit (banda-integration,
   lane-model)
-- [x] The proxy observing a 402 over TLS (banda-integration, with banda's pinned mitmproxy), and the facilitator's settlement (x402-settlement)
-- [x] Nonce and replacement on anvil: a crash after broadcast, a dropped transaction, two processes (nonce-and-crash);
-  Base Sepolia still to run
-- [x] Transaction history without a keyed API: self-indexed logs and balance bisection (tx-history)
-- [x] The outside-world claims the scenarios lean on: anvil's `safe` and `finalized` tags and reorgs, a USDC fixture
+- The proxy observing a 402 over TLS (banda-integration, with banda's pinned mitmproxy), and the facilitator's settlement (x402-settlement)
+- Nonce and replacement on anvil: a crash after broadcast, a dropped transaction, two processes (nonce-and-crash)
+- Transaction history without a keyed API: self-indexed logs and balance bisection (tx-history)
+- The outside-world claims the scenarios lean on: anvil's `safe` and `finalized` tags and reorgs, a USDC fixture
   that works offline, Base's public endpoints, geth and reth pool errors, the L1 fee, the facilitator's
   `settlement_pending` (gaps)
-- [ ] Which calls and typed-data shapes reach future deposits, tested as refusals
-- [ ] C19's anchored window against the reference facilitator with chain time 60 s behind and 10 s ahead of the wall
-  clock, where the chain-time window was refused
-- [ ] `base-rpc.publicnode.com` as Base's default: its terms for sustained use, and the list's depth past its two
-  months
-- [ ] `synchronous=FULL` for the wallet's commits on the shipped build (C21, spike I12)
-- [ ] macOS: a locked login keychain, a Deny on its prompt, a session with no GUI; Touch ID before a later reveal,
-  and how Linux re-authenticates the owner at all (OD-2)

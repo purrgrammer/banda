@@ -6,8 +6,7 @@ are behavioral claims to measure, not consequences of having a memory system or 
 a research program and eval specification; it does not claim a mechanism is implemented, accepted, or safe.
 
 Behavioral evals complement, never replace, the deterministic trust, durability, fault, browser and product gates in
-[Verification](verification.md). Follow [Delivery](delivery.md); the current implementation order and acceptance
-remain in [Status](status.md). Synthetic tasks and eval dashboards do not replace using each slice through the app.
+[Verification](verification.md). Synthetic tasks and eval dashboards do not replace using each slice through the app.
 
 Use existing benchmark examples, harnesses and graders first. Do not build a general-purpose simulation platform or
 an original scenario corpus when a suitable benchmark exists. The first milestone is a small, inspectable run of

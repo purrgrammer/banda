@@ -123,8 +123,14 @@ async function call(path: string, init: RequestInit = {}, as: "request" | "strea
 
 export { API };
 
-/** The API the daemon speaks, as `GET /api/status` says: 0 for one from before it said any. */
-export const daemonApi = async (): Promise<number> => (await api<StatusView>("/status")).api ?? 0;
+/**
+ * The API the daemon speaks and the build it runs, as `GET /api/status` says: API 0 for one from before it said any,
+ * and no version for one from before 0.2.0.
+ */
+export const daemonApi = async (): Promise<{ api: number; version: string | undefined }> => {
+	const status = await api<StatusView>("/status");
+	return { api: status.api ?? 0, version: status.version };
+};
 
 /** The daemon answered, and refused: its status, and why in its words. Any other failure did not reach it. */
 export class Refused extends Error {

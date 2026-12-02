@@ -100,6 +100,8 @@ The words the rules lean on:
 | **Object** | the daemon's rendering of one thing in a connection, read with an account's credentials for the owner's eyes |
 | **Gateway** | where the owner reaches the band: the app and the CLI |
 
+pi-durable is experimental, so the primitives live in one module.
+
 ## The app
 The app is the owner's only way to work with the band, and one codebase serves every place: the daemon serves it on
 loopback, it installs as a PWA on the phone and desktop, and the desktop app is a shell around it: it starts the
@@ -1306,25 +1308,3 @@ without the computer's files, which no step touches. Until the last step ends th
 no earlier build opens it half converted. A home from a newer build is refused and left as it was: going back to an
 earlier build means the home as it was before the first step, not the converted one. A home from before
 0.1.0-alpha.14 is refused, and the owner starts a fresh one.
-
-## Open
-- A monitor: a command in the box whose output a watch-like file follows, waking when it changes; it needs its own
-  design, apart from watches.
-- Push to a watch: a service's notification or webhook reaching the daemon, through a relay while the daemon is
-  off; it only says when to look ("Watches"), and whether the relay keeps the bytes or only that one came is the
-  owner's choice.
-- A hand-off: one agent messaging another for a piece of work, visible to the owner in the receiving agent's chat.
-- A "before" gate for the facts an agent writes to memory.
-- Why a message said what it did: the facts and sources that shaped it, in one line the owner can tap.
-- A box per agent, so workspace files, processes and logins are a boundary between agents.
-- Approvals on the floor confirmed with the device's own authenticator (a passkey), so a tap on a forged screen cannot
-  confirm them.
-- Tools and connections the agent builds itself, offered once the owner accepts their definition.
-- Push to the phone without a vendor seeing the content: a notification that only says to open the app.
-- A guest in a group, through an invite scoped to that group.
-- Sending a copy of an agent's files to another banda.
-- The daemon on an always-on machine (a home server or a VPS), with the phone as its client.
-- Voice in the composer; the agent's voice.
-- Replying to or quoting a message, so "do this with that" can point at a card from last week; pinning rows; a
-  proactivity dial per agent.
-- pi-durable is experimental, so the primitives live in one module.
