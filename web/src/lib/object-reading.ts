@@ -40,3 +40,9 @@ export const readAsks = <Ask extends object>(
 	agent: { readonly id: string } | undefined,
 ): (Ask & { readonly agent?: string })[] =>
 	asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) }));
+
+/** The agent a group message's objects are read as: the member who spoke it, by the id the message names. */
+export const speakerOf = (
+	author: { readonly agent: string },
+	member: { readonly name: string },
+): { readonly id: string; readonly name: string } => ({ id: author.agent, name: member.name });

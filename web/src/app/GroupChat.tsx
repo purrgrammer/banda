@@ -35,6 +35,7 @@ import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
 import { mentionParts, mentionsIn } from "../lib/mentions.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
+import { speakerOf } from "../lib/object-reading.ts";
 import { useShell } from "../lib/shell.ts";
 import { ActivitySheet, type ActivityTarget } from "./Activity.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
@@ -237,11 +238,7 @@ export function GroupChat({
 								// what the member's message published to the Library, opened at that version
 								const artifacts = message.artifacts ?? [];
 								const objects = (
-									<MessageObjects
-										chat={room}
-										objects={message.objects}
-										agent={{ id: message.author.agent, name: member.name }}
-									/>
+									<MessageObjects chat={room} objects={message.objects} agent={speakerOf(message.author, member)} />
 								);
 								return (
 									<Run
@@ -255,7 +252,7 @@ export function GroupChat({
 													<MessageText
 														chat={room}
 														text={linkedMentions(message.text, message.mentions, known)}
-														agent={{ id: message.author.agent, name: member.name }}
+														agent={speakerOf(message.author, member)}
 														shown={message.objects}
 													/>
 												</Mentionable.Provider>

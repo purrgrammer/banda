@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ObjectShown } from "../../../src/server/objects.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { FRESH_MS, followSays, msUntilOld, readAsks, readingOld } from "./object-reading.ts";
+import { FRESH_MS, followSays, msUntilOld, readAsks, readingOld, speakerOf } from "./object-reading.ts";
 import { searchFacts } from "./slack-text.ts";
 
 const reading = fc.record({ at: fc.integer({ min: 0, max: 10 * FRESH_MS }), old: fc.boolean() });
@@ -79,6 +79,25 @@ describe("a message's objects, read", () => {
 					const read = readAsks(asks, agent);
 					expect(read.map(({ agent: _agent, ...ask }) => ask)).toEqual(asks);
 					for (const ask of read) expect(ask.agent).toBe(agent?.id);
+				},
+			),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+});
+
+describe("a group message's objects", () => {
+	it("are read as the member who spoke it: every ask names that member's id, never another member's", () => {
+		const id = fc.constantFrom("sancho", "curro", "ana");
+		fc.assert(
+			fc.property(
+				id,
+				fc.string({ maxLength: 8 }),
+				fc.array(fc.record({ ref: fc.string({ maxLength: 8 }) }), { minLength: 1, maxLength: 4 }),
+				(author, name, asks) => {
+					const speaker = speakerOf({ agent: author }, { name });
+					expect(speaker).toEqual({ id: author, name });
+					for (const ask of readAsks(asks, speaker)) expect(ask.agent).toBe(author);
 				},
 			),
 			{ numRuns: pbtRuns(100) },
