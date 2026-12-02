@@ -25,3 +25,44 @@ export const ownUrl = (url: string, key: string): boolean =>
 	linkedBlob(url) !== undefined ||
 	OBJECT.test(url) ||
 	(key === "href" && (ARTIFACT_HREF.test(url) || isSourceHref(url)));
+
+/** A URL without what a browser ignores in its scheme: whitespace and control characters, wherever they sit. */
+const withoutNoise = (href: string): string =>
+	Array.from(href)
+		.filter((char) => {
+			const code = char.charCodeAt(0);
+			return code > 0x20 && code !== 0x7f;
+		})
+		.join("");
+
+/** A link's scheme as a browser reads it, lower case: "artifact", "javascript"; undefined for a relative link. */
+const schemeOf = (href: string): string | undefined =>
+	/^([a-z][a-z0-9+.-]*):/i.exec(withoutNoise(href))?.[1]?.toLowerCase();
+
+/** Schemes a message's link never opens, whatever the sanitizer before it let through. */
+const NEVER = new Set(["javascript", "data", "vbscript"]);
+
+/**
+ * What a message's link is, and so how it is drawn: an artifact (drawn by the message's text, never navigated), a
+ * blob (the file itself), a source in the app (opened in place), its words alone, or an external page; only an
+ * external page or a source carries an href to follow.
+ */
+export type LinkKind =
+	| { readonly kind: "artifact"; readonly id: string | undefined }
+	| { readonly kind: "blob"; readonly sha: string }
+	| { readonly kind: "source"; readonly href: string }
+	| { readonly kind: "external"; readonly href: string }
+	| { readonly kind: "words" };
+
+export function linkKind(href: string | undefined): LinkKind {
+	if (href === undefined) return { kind: "words" };
+	const scheme = schemeOf(href);
+	if (scheme === "artifact") return { kind: "artifact", id: linkedArtifact(href) };
+	if (scheme === "sha256") {
+		const sha = linkedBlob(href);
+		return sha === undefined ? { kind: "words" } : { kind: "blob", sha };
+	}
+	if (scheme !== undefined && NEVER.has(scheme)) return { kind: "words" };
+	if (isSourceHref(href)) return { kind: "source", href };
+	return { kind: "external", href };
+}

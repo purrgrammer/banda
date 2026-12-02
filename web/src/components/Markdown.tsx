@@ -7,10 +7,9 @@
  * item's text and a block inside it (`blocksApart`).
  */
 import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, useContext } from "react";
-import { isSourceHref } from "../app/where.ts";
 import { blocksApart } from "../lib/blocks.ts";
 import { codePlugin } from "../lib/highlight.ts";
-import { ARTIFACT_HREF, linkedArtifact, linkedBlob, ownUrl } from "../lib/link-targets.ts";
+import { linkedArtifact, linkKind, ownUrl } from "../lib/link-targets.ts";
 import { plainText } from "../lib/plain.ts";
 import { BlobFile } from "./Blob.tsx";
 import { MentionChip, useMentioned } from "./MentionChip.tsx";
@@ -40,25 +39,26 @@ function Link({ href, children, node: _node, ...props }: ComponentProps<"a"> & {
 	const artifactLink = useContext(MarkdownArtifacts);
 	const mentioned = useMentioned(href);
 	if (mentioned !== undefined) return <MentionChip agent={mentioned} />;
-	if (href !== undefined && ARTIFACT_HREF.test(href))
+	const link = linkKind(href);
+	if (link.kind === "artifact")
 		return artifactLink === undefined ? (
 			<span data-artifact-link="words">{children}</span>
 		) : (
-			artifactLink(linkedArtifact(href), children)
+			artifactLink(link.id, children)
 		);
-	const sha = linkedBlob(href);
-	if (sha !== undefined)
-		return <BlobFile sha={sha} name={typeof children === "string" ? children : "file"} download="right" />;
-	const rich = href === undefined ? undefined : richLink?.(href, children);
+	if (link.kind === "blob")
+		return <BlobFile sha={link.sha} name={typeof children === "string" ? children : "file"} download="right" />;
+	if (link.kind === "words") return <span>{children}</span>;
+	const rich = richLink?.(link.href, children);
 	if (rich != null) return rich;
-	if (href !== undefined && isSourceHref(href))
+	if (link.kind === "source")
 		return (
-			<SourceReference {...props} href={href}>
+			<SourceReference {...props} href={link.href}>
 				{children}
 			</SourceReference>
 		);
 	return (
-		<a {...props} href={href} target="_blank" rel="noreferrer" data-markdown-link="">
+		<a {...props} href={link.href} target="_blank" rel="noreferrer" data-markdown-link="">
 			{children}
 		</a>
 	);

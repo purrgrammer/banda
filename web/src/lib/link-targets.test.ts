@@ -5,7 +5,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { linkedArtifact, linkedBlob, ownUrl } from "./link-targets.ts";
+import { linkedArtifact, linkedBlob, linkKind, ownUrl } from "./link-targets.ts";
 
 const hex = (length: number) =>
 	fc.string({ unit: fc.constantFrom(..."0123456789abcdef"), minLength: length, maxLength: length });
@@ -42,6 +42,72 @@ describe("banda's own links", () => {
 			fc.property(hex(16), (id) => {
 				expect(ownUrl(`artifact:${id}`, "src")).toBe(false);
 			}),
+		);
+	});
+});
+
+/** A scheme as a hostile message could write it: any case, with whitespace or control characters anywhere in it. */
+const hostile = (scheme: string) =>
+	fc
+		.tuple(
+			fc.array(fc.boolean(), { minLength: scheme.length, maxLength: scheme.length }),
+			fc.array(fc.constantFrom("", "", "", " ", "\t", "\n", "\r", "\u0000", "\u001f", "\u007f"), {
+				minLength: scheme.length + 1,
+				maxLength: scheme.length + 1,
+			}),
+		)
+		.map(([upper, noise]) =>
+			Array.from(scheme)
+				.map((char, n) => `${noise[n]}${upper[n] ? char.toUpperCase() : char}`)
+				.join("")
+				.concat(noise[scheme.length] ?? ""),
+		);
+const tail = fc.oneof(
+	fc.string(),
+	fc.constantFrom(
+		"javascript:alert(1)",
+		"//evil.example/",
+		"data:text/html,<script>",
+		"0123456789abcdef",
+		"x".repeat(64),
+	),
+);
+
+describe("how a message's link is drawn", () => {
+	it("never gives an artifact, a blob, a script or a data link an href to follow, however it is written", () => {
+		fc.assert(
+			fc.property(
+				fc.constantFrom("artifact", "sha256", "javascript", "data", "vbscript").chain(hostile),
+				tail,
+				(scheme, rest) => {
+					const link = linkKind(`${scheme}:${rest}`);
+					expect(link.kind).not.toBe("external");
+					expect(link.kind).not.toBe("source");
+				},
+			),
+			{ numRuns: pbtRuns(500) },
+		);
+	});
+
+	it("names an artifact only by an id of exactly 16 hex digits, and a blob only by 64", () => {
+		fc.assert(
+			fc.property(hex(16), hex(64), tail, (id, sha, rest) => {
+				expect(linkKind(`artifact:${id}`)).toEqual({ kind: "artifact", id });
+				expect(linkKind(`sha256:${sha}`)).toEqual({ kind: "blob", sha });
+				const artifact = linkKind(`artifact:${rest}`);
+				expect(artifact.kind).toBe("artifact");
+				if (!/^[0-9a-f]{16}$/.test(rest)) expect(artifact).toEqual({ kind: "artifact", id: undefined });
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+
+	it("opens a web page as an external link", () => {
+		fc.assert(
+			fc.property(fc.webUrl(), (url) => {
+				expect(linkKind(url)).toEqual({ kind: "external", href: url });
+			}),
+			{ numRuns: pbtRuns(100) },
 		);
 	});
 });
