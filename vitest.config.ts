@@ -11,8 +11,8 @@ import WeightedShardSequencer from "./test/shard-sequencer.ts";
  *   cores): many start a daemon, a store or a process;
  * - browser (`npm run test:browser`): the files that drive Chrome and Vite (`*.browser.test.ts`), each holding one of
  *   the machine's browser slots (test/slots.ts) while it runs: a file waits for one before its clock starts, however
- *   many runs are on the machine. Only what a real browser is the point of: layout at a width, focus, real events, the
- *   hosted app's storage and the artifact sandbox, an end-to-end flow;
+ *   many runs are on the machine. Only what the browser itself is the subject of (AGENTS.md): the hosted app's policy
+ *   and its pairing through the browser's own endpoint, the artifact sandbox, the box's browser;
  * - faults: the fault-injection suites (`*.faults.test.ts`), one file at a time: each runs a pool of killed worker
  *   processes of its own, and all of them side by side, with the unit files beside them, starved each other and every
  *   test of their time budgets;
