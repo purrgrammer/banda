@@ -4,7 +4,7 @@ banda 0.2.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 
 - Agents shape the band themselves. An agent can make an agent or a group, change an agent's name, face, description, instructions, model or tier, and write skills. These take effect at once, without asking you first; the chat shows a line that says what was done, and opens to what changed. A new agent gets no connection or permission, and a change keeps the ones the agent had: those stay yours to give.
 - Add an MCP server by its command, or paste its configuration as Claude Desktop or Cursor write it. It runs on your computer, outside the agents' computer, with your access. Nothing runs until you have read all of it and said run it, and only from the computer banda runs on, never from a paired phone. Its variables' values are kept apart and never shown again.
-- An agent's panel opens on its Library: what the agent published, one row per artifact at its current version. Routines is now Activity, the agent's routines and watches.
+- An agent's panel opens on its Work: its Library, what it published, one row per artifact at its current version, then its Activity, its routines and watches.
 - A routine's line in the chat opens that run's own conversation beneath it, live while the run goes on.
 - When one agent messages another, both chats show a line that opens what the two sent each other, read only.
 - Settings, Usage counts every call banda makes to a connection's server, by connection, account and tool, and what asked for it: an agent, a write you approved, a card, a watch or a sign-in. It now counts routines' runs too.
