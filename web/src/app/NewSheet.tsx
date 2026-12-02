@@ -21,6 +21,7 @@ import type { ChatAgent } from "../lib/navigation.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { useShell } from "../lib/shell.ts";
 import { agentFile } from "./edit-file.ts";
+import { nameTaken } from "./search-target.ts";
 import type { Where } from "./where.ts";
 
 /** The Agent/Group switch, styled as a segmented control; tabs, so the arrow keys move between them. */
@@ -75,8 +76,10 @@ export function NewSheet({
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
 	// the daemon gives the agent its id; two agents called the same would only confuse the owner
-	const named = new Set(agents.map((agent) => agent.name.trim().toLowerCase()));
-	const taken = named.has(who.name.trim().toLowerCase());
+	const taken = nameTaken(
+		agents.map((agent) => agent.name),
+		who.name,
+	);
 	// a group may start with nobody in it, and holds up to what Settings allows
 	const most = useShell().groupLimits?.members;
 	const full = most !== undefined && members.length >= most;

@@ -1,9 +1,9 @@
 /** An agent's accepted shape and colour. Motion lives in the face, never an orbit or working icon. */
 import { UsersIcon } from "lucide-react";
-import type { AvatarMotion } from "open-bot-avatar";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { AvatarRenderer } from "../avatar/Renderer.tsx";
+import { faceLabel, moodOf, stackLabel, stackOrder } from "./face-words.ts";
 import type { FaceState, Who } from "./types.ts";
 
 export type { FaceState } from "./types.ts";
@@ -11,9 +11,6 @@ export type { FaceState } from "./types.ts";
 export const FACE_SIZE = { mention: 20, message: 28, row: 40, panel: 64, hero: 96 } as const;
 /** A size in pixels, or `text`: as tall as the words it sits among, whatever their size (a mention in a message). */
 export type FaceSize = keyof typeof FACE_SIZE | "text";
-
-const moodOf = (state: FaceState | undefined): AvatarMotion =>
-	state === "working" ? "thinking" : state === "happy" ? "happy" : "idle";
 
 export function Face({
 	face,
@@ -35,14 +32,7 @@ export function Face({
 }) {
 	const text = size === "text";
 	const asks = waiting || state === "waiting";
-	const words = [
-		name,
-		state === "working" ? "working" : "",
-		asks ? "waiting on you" : "",
-		paused ? "routines paused" : "",
-	]
-		.filter(Boolean)
-		.join(", ");
+	const words = faceLabel(name, state, waiting, paused);
 	return (
 		<span
 			role="img"
@@ -90,15 +80,11 @@ export function FaceStack({
 	const box = FACE_SIZE[size];
 	const faceSize = Math.round(box * 0.7);
 	const offset = box - faceSize;
-	const ordered = [...faces].sort((a, b) => Number(b.state === "working") - Number(a.state === "working"));
-	const shown = ordered.slice(0, 2);
-	const working = faces.filter((who) => who.state === "working");
-	const waiting = awaiting || faces.some((who) => who.state === "waiting");
-	const paused = faces.filter((who) => who.paused);
+	const shown = stackOrder(faces).slice(0, 2);
 	return (
 		<span
 			role="img"
-			aria-label={`${name}: ${faces.map((who) => who.name).join(", ")}${working.length ? `; ${working.map((who) => who.name).join(" and ")} working` : ""}${waiting ? "; waiting on you" : ""}${paused.length ? `; ${paused.map((who) => who.name).join(" and ")} routines paused` : ""}`}
+			aria-label={stackLabel(name, faces, awaiting)}
 			className={cn("relative inline-block shrink-0", className)}
 			style={{ width: box, height: box }}
 		>
@@ -135,7 +121,7 @@ export function FaceStack({
 					+{faces.length - shown.length}
 				</span>
 			)}
-			{waiting && (
+			{(awaiting || faces.some((who) => who.state === "waiting")) && (
 				<span
 					aria-hidden="true"
 					className="absolute right-0 bottom-0 z-20 size-2 rounded-full bg-ink ring-2 ring-paper"

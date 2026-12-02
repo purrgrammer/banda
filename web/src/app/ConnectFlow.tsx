@@ -8,9 +8,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { AccountView } from "../../../src/server/api.ts";
-import { ConnectCard, ConnectDialog, type ConnectStep } from "../chat/Connect.tsx";
+import { ConnectCard, ConnectDialog } from "../chat/Connect.tsx";
 import { actOnCapability, labelAccount, runsOnDevice, signIn, switchAccount } from "../lib/api.ts";
-import { connectState, freshAccounts, type Phase, scopeChoicesOf } from "../lib/connect.ts";
+import {
+	asksName,
+	connectState,
+	connectStep,
+	startingScopes as firstScopes,
+	freshAccounts,
+	type Phase,
+	scopeChoicesOf,
+	signInBody,
+} from "../lib/connect.ts";
 import { chatAgents } from "../lib/navigation.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
 
@@ -97,14 +106,7 @@ export function ConnectFlow({
 	);
 	const offered = scopeChoicesOf(shipped?.access, shipped?.connection.required);
 	// the access it asks for starts as what it has now, as far as the definition still offers it
-	const startingScopes =
-		signingAgain?.scopes === undefined || offered === undefined
-			? currentScopes
-			: signingAgain.scopes.filter(
-					(scope) =>
-						(offered.required?.scopes ?? []).includes(scope) ||
-						offered.choices.some((choice) => choice.scopes.includes(scope)),
-				);
+	const startingScopes = firstScopes(signingAgain, offered, currentScopes);
 	const choices = offered !== undefined;
 	const band = useMemo(() => chatAgents(shell.agents, shell.companion), [shell.agents, shell.companion]);
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -133,10 +135,7 @@ export function ConnectFlow({
 				if (shipped === undefined) throw new Error(`${service} is not one banda can connect yet.`);
 				showCapabilities(await actOnCapability({ action: "add", name: connection }));
 			}
-			const started = await signIn(connection, agent?.id, {
-				...(choices ? { scopes: pickedScopes } : {}),
-				...(signingAgain === undefined ? {} : { account: signingAgain.account }),
-			});
+			const started = await signIn(connection, agent?.id, signInBody(choices, pickedScopes, signingAgain));
 			const page = "url" in started ? started.url : "page" in started ? started.page : undefined;
 			if (page === undefined) tab?.close();
 			else tab?.location.replace(page);
@@ -167,8 +166,7 @@ export function ConnectFlow({
 			? undefined
 			: freshAccounts(view).find((each) => each.account === view.finished?.account);
 	// a sign-in its server did not name asks what to call it before the dialog moves on, wherever it started
-	const signedIn = state.kind === "done" || state.kind === "already" || state.kind === "share";
-	const naming = signedIn && finishedNow && !used && !named && account?.numbered === true;
+	const naming = asksName(state, finishedNow, used, named, account);
 	const finished = useRef(false);
 	useEffect(() => {
 		if (login === undefined || naming || finished.current) return;
@@ -204,28 +202,19 @@ export function ConnectFlow({
 			setBusy(false);
 		}
 	};
-	const step: ConnectStep =
-		naming && account !== undefined
-			? { kind: "name", login: account.label, why: nameProblem }
-			: agent === undefined && login !== undefined && account !== undefined
-				? {
-						kind: "agents",
-						login,
-						agents: band.map((each) => ({
-							id: each.id,
-							name: each.name,
-							face: each.face,
-							on: account.agents.includes(each.id),
-						})),
-					}
-				: choosing
-					? { kind: "permissions" }
-					: busy && state.kind !== "known" && state.kind !== "share"
-						? { kind: "starting" }
-						: // until the daemon finishes this sign-in, what the agent had before is not its outcome
-							phase.kind === "started" && !finishedNow && state.kind !== "code" && state.kind !== "failed"
-							? { kind: "starting" }
-							: state;
+	const step = connectStep({
+		naming,
+		account,
+		nameProblem,
+		agent,
+		login,
+		band,
+		choosing,
+		busy,
+		state,
+		phase,
+		finishedNow,
+	});
 	return (
 		<ConnectDialog
 			open

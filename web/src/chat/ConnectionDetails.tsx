@@ -32,6 +32,7 @@ import {
 } from "../../../src/core/tool-kinds.ts";
 import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
+import { accountRow, accountsOffer } from "./account-actions.ts";
 import { Confirm } from "./Confirm.tsx";
 import { LocalCommandNote, McpAgents } from "./McpConnection.tsx";
 import type { Who } from "./Row.tsx";
@@ -430,6 +431,13 @@ export function ConnectionDetailsView({
 		if (document.activeElement === null || document.activeElement === document.body) list.current?.focus();
 	}, [here]);
 	const review = mode === "review";
+	const offers = {
+		review,
+		canChangeAccess: onChangeAccess !== undefined,
+		canSignOut: onSignOut !== undefined,
+		canAdd: onAddAccount !== undefined,
+	};
+	const offer = accountsOffer(view.accounts?.length ?? 0, offers);
 	const settingOf = (tool: Settable): Setting => (review ? (chosen[tool.title] ?? tool.setting) : tool.setting);
 	const onTools = (settings: { readonly [tool: string]: Setting }, group?: boolean) =>
 		review ? onChoose?.({ ...chosen, ...settings }) : onSetTools?.(settings, group);
@@ -478,7 +486,7 @@ export function ConnectionDetailsView({
 					expanded={review}
 				/>
 			</Part>
-			{view.accounts === undefined || view.accounts.length === 0 || review ? null : (
+			{view.accounts === undefined || !offer.list ? null : (
 				<Part title="Accounts" note="Each account you signed in to, with the access it was given.">
 					<ul
 						ref={list}
@@ -507,12 +515,12 @@ export function ConnectionDetailsView({
 								</span>
 								<span className="flex items-center gap-1.5">
 									{/* a sign-in that lapsed is the row's one visible action; the rest is its menu */}
-									{onChangeAccess === undefined || !account.stale ? null : (
+									{onChangeAccess === undefined || !accountRow(account.stale === true, offers).signInAgain ? null : (
 										<Button variant="outline" size="xs" disabled={accountsBusy} onClick={() => onChangeAccess(account)}>
 											Sign in again
 										</Button>
 									)}
-									{(onChangeAccess === undefined || account.stale) && onSignOut === undefined ? null : (
+									{!accountRow(account.stale === true, offers).menu ? null : (
 										<DropdownMenu>
 											<DropdownMenuTrigger asChild>
 												<Button
@@ -526,7 +534,8 @@ export function ConnectionDetailsView({
 												</Button>
 											</DropdownMenuTrigger>
 											<DropdownMenuContent align="end">
-												{onChangeAccess === undefined || account.stale ? null : (
+												{onChangeAccess === undefined ||
+												!accountRow(account.stale === true, offers).changeAccess ? null : (
 													<DropdownMenuItem onSelect={() => onChangeAccess(account)}>Change access</DropdownMenuItem>
 												)}
 												{onSignOut === undefined ? null : (
@@ -542,7 +551,7 @@ export function ConnectionDetailsView({
 						))}
 					</ul>
 					{/* what adds an account is under the list of them; what acts on one is in its row's menu */}
-					{onAddAccount === undefined ? null : (
+					{onAddAccount === undefined || !offer.add ? null : (
 						<Button
 							variant="ghost"
 							size="sm"

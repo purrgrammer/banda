@@ -19,6 +19,20 @@ export type TierPicksView = {
 const NONE: TierPicksView = { pick: undefined, saving: false, held: [] };
 
 /** The tier the selector shows, given what the store holds now. */
+/**
+ * Whether a pick can take effect: not before the chat has a tier, and not when its agent's file names a model of its
+ * own, which no tier changes.
+ */
+export const tierPickable = (tier: Tier | undefined, custom: boolean): boolean => !custom && tier !== undefined;
+
+/** Why the selector offers no pick, in words; none when it does. */
+export const tierNote = (tier: Tier | undefined, custom: boolean): string | undefined =>
+	custom
+		? "This agent's file names its own model, so it thinks the same whatever is picked here."
+		: tier === undefined
+			? "You can pick this once the chat has started."
+			: undefined;
+
 export const shownTier = (view: TierPicksView, stored: Tier | undefined): Tier | undefined =>
 	view.pick !== undefined && (view.saving || view.held.includes(stored)) ? view.pick : stored;
 

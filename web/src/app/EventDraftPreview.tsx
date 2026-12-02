@@ -4,9 +4,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { eventWhen } from "../chat/Object.tsx";
 import { wallOf, withWall } from "../lib/wall.ts";
+import { CALENDAR_DRAFT, eventDraftWhat } from "./draft-card.ts";
 
-/** The Calendar changes a draft may be, by the tool's own name. */
-export const CALENDAR_DRAFT = /^calendar__(create_event|update_event|respond_to_event|delete_event)$/;
+export { CALENDAR_DRAFT, eventDraftWhat };
 
 const FIELDS = [
 	{ name: "title", label: "Title" },
@@ -29,12 +29,6 @@ const ANSWER: { readonly [value: string]: string } = {
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
-
-/** A new event's heading as the owner edits it, naming it as the daemon's words do; its When is a line beneath. */
-export function eventDraftWhat(args: Record<string, unknown>, edits: Record<string, string>): string {
-	const title = (edits.title ?? text(args.title) ?? "").trim();
-	return title === "" ? "Create an event" : `Create “${title}”`;
-}
 
 /**
  * A Calendar change, as the owner approves it: a new or changed event's fields, editable while it waits; an answer to

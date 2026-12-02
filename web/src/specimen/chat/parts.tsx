@@ -479,6 +479,7 @@ export function Parts() {
 						object={<PullRequestCard pr={PR} />}
 						text={"Looks good to me. One nit: the routine card still says routine.\nOtherwise ready to merge."}
 						scope="Don't ask again for this task"
+						ask="specimen"
 					/>
 					<ApprovalCard
 						agent="Mara"
@@ -503,6 +504,7 @@ export function Parts() {
 							what="send a message to someone.with.a.really.long.address@subdomain.of.an.example-organisation.test"
 							verb="Allow"
 							scope="Send messages to someone.with.a.really.long.address@subdomain.of.an.example-organisation.test without asking until this task is done"
+							ask="specimen"
 							state={{ kind: "open" }}
 						/>
 					</Group>
@@ -610,6 +612,7 @@ export function Parts() {
 						object={<Facts rows={[["title", "Approval cards say a tool's name as a verb"]]} />}
 						text={"The card for issue_write read “issue write” and its button said “Issue”."}
 						scope="Create an issue on purrgrammer/banda as @purrgrammer without asking until this task is done"
+						ask="specimen"
 					/>
 					<ApprovalCard
 						agent="Sancho"
@@ -625,6 +628,7 @@ export function Parts() {
 							/>
 						}
 						scope="Use GitHub's label_write as @purrgrammer without asking until this task is done"
+						ask="specimen"
 					/>
 					<ChangeCard
 						agent="Mara"

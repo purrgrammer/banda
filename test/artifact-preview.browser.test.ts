@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { pageDocument } from "../web/src/lib/artifacts.ts";
+import { CHROME } from "./smoke/chrome.ts";
 
 const run = promisify(execFile);
-const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chrome = CHROME;
 
 it.skipIf(!existsSync(chrome))(
 	"runs inline page controls without granting the frame its parent's origin or a network",

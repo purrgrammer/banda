@@ -29,7 +29,7 @@ export function GithubSection() {
 			id="github"
 			note="A pull request, an issue, a check run, a workflow run, a repository, a discussion and a notification, in each state, with a draft on each."
 		>
-			<div className="grid gap-6 lg:grid-cols-2">
+			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<Labelled label="Quiet actions and details · long metadata">
 					<ObjectReading
 						chat={1}
@@ -209,6 +209,7 @@ export function GithubSection() {
 							object={<PullRequestCard pr={PR} />}
 							text="Looks good. One nit: `poll` still appears in docs/routines.md; rename it there too and this is ready."
 							scope="Don't ask again for comments on this pull request"
+							ask="specimen"
 						/>
 						<ApprovalCard
 							agent="Octo"
@@ -298,6 +299,7 @@ export function GithubSection() {
 							what="Mark 4 notifications done"
 							verb="Mark done"
 							scope="Don't ask again for marking notifications done"
+							ask="specimen"
 							state={{ kind: "declined" }}
 						/>
 					</div>

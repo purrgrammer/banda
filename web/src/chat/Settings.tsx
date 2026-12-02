@@ -41,8 +41,8 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
+import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { accountTitle } from "../../../src/core/provider-accounts.ts";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView } from "../lib/api.ts";
@@ -55,8 +55,9 @@ import { ProviderAccountForm, ProviderAccountRename } from "./ProviderAccountFor
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
 import { ProviderSignIn, type SignInWay } from "./ProviderSignIn.tsx";
+import { offersConnect, providerTitle, shownProviders } from "./provider-rows.ts";
 import type { Who } from "./Row.tsx";
-import { shownTier, tierPicks } from "./tier-picks.ts";
+import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
 
 /** A settings page: a bar with back and the title, then sections at a reading width. */
 export function SettingsPage({
@@ -433,17 +434,13 @@ export function ThinkingTiers({
 	useEffect(() => {
 		picks.saw(tier);
 	}, [picks, tier]);
-	const note = custom
-		? "This agent's file names its own model, so it thinks the same whatever is picked here."
-		: tier === undefined
-			? "You can pick this once the chat has started."
-			: undefined;
+	const note = tierNote(tier, custom);
 	return (
 		<Block title="Thinking" {...(note === undefined ? {} : { note })}>
 			<Thinking
 				value={shownTier(view, tier)}
 				saving={view.saving}
-				disabled={custom || tier === undefined}
+				disabled={!tierPickable(tier, custom)}
 				onPick={picks.pick}
 			/>
 		</Block>
@@ -1206,10 +1203,8 @@ export function ModelProviders({
 	const [leaving, setLeaving] = useState<string | undefined>(undefined);
 	const connected = providers.filter((each) => each.connected);
 	const backend = (row: ProviderRow) => row.provider ?? row.id;
-	const many = (row: ProviderRow) =>
-		(here ? providers : connected).filter((each) => backend(each) === backend(row)).length > 1;
-	const title = (row: ProviderRow) => accountTitle(row.name, row.label, many(row));
-	const shown = here ? providers : connected;
+	const title = (row: ProviderRow) => providerTitle(row, providers, here);
+	const shown = shownProviders(providers, here);
 	return (
 		<Block
 			title="Providers"
@@ -1337,7 +1332,7 @@ export function ModelProviders({
 													onOpenChange={(open) => setLeaving(open ? provider.id : undefined)}
 												/>
 											</>
-										) : !here ? null : (
+										) : !offersConnect(provider, here) ? null : (
 											<>
 												<Button
 													variant="outline"
@@ -1557,36 +1552,6 @@ export function Computer({
 	);
 }
 
-const BROWSER_PROBLEMS = {
-	"download-unavailable": "The browser download is unavailable. Try again later.",
-	"download-failed": "The browser download could not finish. Try again.",
-	integrity: "The browser download could not be verified. Try again.",
-	startup: "The browser could not start. Try again.",
-} satisfies Record<Extract<ComputerView["browser"], { state: "failed" }>["problem"], string>;
-
-function browserDetail(browser: ComputerView["browser"]): string {
-	switch (browser.state) {
-		case "unavailable":
-			return "Not available on this computer.";
-		case "idle":
-			return "Prepared on first use, or prepare it now.";
-		case "failed":
-			return BROWSER_PROBLEMS[browser.problem];
-		case "preparing":
-			return browser.phase === "checking"
-				? "Checking browser files…"
-				: browser.phase === "starting"
-					? "Starting the browser…"
-					: "Downloading browser…";
-		case "ready":
-			return "Available when needed.";
-		default: {
-			const exhaustive: never = browser;
-			return exhaustive;
-		}
-	}
-}
-
 function ComputerBrowser({
 	computer,
 	running,
@@ -1598,11 +1563,9 @@ function ComputerBrowser({
 }) {
 	const [pending, setPending] = useState(false);
 	const [refused, setRefused] = useState(false);
-	const browser = computer.browser;
-	const available = computer.state === "up";
-	const downloading = browser.state === "preparing" && browser.phase === "downloading" ? browser : undefined;
-	const detail = available ? browserDetail(browser) : "Waiting for the computer to start.";
-	const action = available && (browser.state === "idle" || browser.state === "failed") && onPrepare !== undefined;
+	const status = browserStatus(computer, running, onPrepare !== undefined);
+	const { detail, download: downloading, pages } = status;
+	const action = status.action !== undefined && onPrepare !== undefined;
 	return (
 		<RowOf
 			lead={<span className="w-8 shrink-0" />}
@@ -1612,7 +1575,7 @@ function ComputerBrowser({
 					<span className="block" role="status">
 						{detail}
 					</span>
-					{available && downloading !== undefined ? (
+					{downloading !== undefined ? (
 						<>
 							<progress
 								aria-label="Browser download"
@@ -1620,18 +1583,10 @@ function ComputerBrowser({
 								value={downloading.received}
 								max={downloading.total}
 							/>
-							<span className="block tabular-nums">
-								{(downloading.received / 1_000_000).toFixed(1)} of {(downloading.total / 1_000_000).toFixed(1)} MB
-							</span>
+							<span className="block tabular-nums">{downloading.words}</span>
 						</>
 					) : null}
-					{available && browser.state !== "unavailable" ? (
-						<span className="block">
-							{running === 0
-								? "No browser pages running."
-								: `${running} ${running === 1 ? "browser page" : "browser pages"} running.`}
-						</span>
-					) : null}
+					{pages === undefined ? null : <span className="block">{pages}</span>}
 					{refused && action ? (
 						<span className="block text-ink" role="alert">
 							Could not request browser preparation. Try again.
@@ -1654,7 +1609,7 @@ function ComputerBrowser({
 						}}
 					>
 						{pending ? <Spinner /> : null}
-						{browser.state === "failed" ? "Retry" : "Prepare browser"}
+						{status.action}
 					</Button>
 				) : null
 			}

@@ -2,9 +2,11 @@
  * Pairing on the phone: a code read, the daemon it names reached, the request made under the phone's name, then the
  * owner's answer waited for; a phone the daemon says was revoked forgets its key, and nothing else makes it forget.
  */
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { PairingState } from "../../../src/server/api.ts";
-import { fingerprint, NOTES, type PairingDeps, pairing, readPairingLink } from "./pairing.ts";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { approvedName, fingerprint, NOTES, type PairingDeps, pairing, readPairingLink } from "./pairing.ts";
 import type { BandaPlugin, ShellState } from "./transport.ts";
 
 const LINK = `banda://pair?ticket=${encodeURIComponent("endpointabc+/=")}&invite=${encodeURIComponent("s3cr3t_-")}`;
@@ -412,5 +414,18 @@ describe("pairing a phone", () => {
 		await later.flow.start();
 		later.flow.opened(LINK);
 		expect(later.flow.get()).toMatchObject({ step: "scan", link: { ticket: "endpointabc+/=" } });
+	});
+});
+
+describe("the owner's answer to a phone asking to pair", () => {
+	it("approves nothing until the owner says the phone shows this code, and then under a name with no blank ends", () => {
+		fc.assert(
+			fc.property(fc.string({ maxLength: 12 }), fc.boolean(), (name, matched) => {
+				const approved = approvedName(name, matched);
+				if (!matched || name.trim() === "") expect(approved).toBeUndefined();
+				else expect(approved).toBe(name.trim());
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 });

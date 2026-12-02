@@ -42,7 +42,7 @@ export function Line({
 	return (
 		<p
 			className={cn(
-				"mx-auto flex max-w-[var(--measure)] flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-ui",
+				"mx-auto flex max-w-[min(var(--measure),100%)] flex-wrap items-center justify-center gap-x-1.5 px-4 text-center text-ui",
 				tone === "danger" ? "text-danger" : "text-ink-2",
 				className,
 			)}

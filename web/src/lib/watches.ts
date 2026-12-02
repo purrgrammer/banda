@@ -3,6 +3,8 @@
  * them, their words for what each follows, what ends it and what it last saw, read at the time the daemon last
  * pushed, so nothing ticks on its own.
  */
+
+import { MAX_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
 
@@ -166,4 +168,10 @@ export function watchRows(
 				},
 			];
 		});
+}
+
+/** The wakes a day `typed` gives, when it is a whole number from 1 to the most a watch's file may hold; else none. */
+export function wakesADay(typed: string): number | undefined {
+	const wakes = Number(typed);
+	return typed.trim() !== "" && Number.isInteger(wakes) && wakes >= 1 && wakes <= MAX_WAKES_A_DAY ? wakes : undefined;
 }
