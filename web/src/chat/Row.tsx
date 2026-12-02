@@ -7,8 +7,9 @@ import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Face, FaceStack } from "./Face.tsx";
+import { faceOf, rowLabel, tileMark } from "./face-words.ts";
 import { Inline } from "./inline.tsx";
-import type { FaceState, RowView } from "./types.ts";
+import type { RowView } from "./types.ts";
 
 export type { RowView, Who } from "./types.ts";
 
@@ -50,13 +51,7 @@ export function Row({
 			)}
 		</Flies>
 	);
-	const label = [
-		row.name,
-		row.ask === undefined ? undefined : `waiting on you: ${row.ask}`,
-		unread ? `${row.unread} unread` : undefined,
-	]
-		.filter(Boolean)
-		.join(", ");
+	const label = rowLabel(row, false);
 	if (collapsed)
 		return (
 			<button
@@ -146,16 +141,6 @@ export function Row({
 	);
 }
 
-/**
- * What a row's face says: whether its agent works, and whether something of its waits on the owner. The two are told
- * apart, so neither hides the other: an agent at work with an ask open, or a change of its own waiting to be allowed,
- * keeps moving and carries the dot.
- */
-function faceOf(row: Pick<RowView, "ask" | "state">): { readonly state: FaceState; readonly waiting: boolean } {
-	const waiting = row.ask !== undefined || row.state === "waiting";
-	return { state: row.state === "working" ? "working" : waiting ? "waiting" : (row.state ?? "idle"), waiting };
-}
-
 /** A face that flies between the row and the tile of the same agent or group, growing or shrinking on the way. */
 function Flies({ id, children }: { id: string; children: ReactNode }) {
 	return (
@@ -220,16 +205,9 @@ export function PinnedTile({
 	onHold?: (() => void) | undefined;
 }) {
 	const [first] = row.faces;
-	const unread = (row.unread ?? 0) > 0;
-	const { state, waiting } = faceOf(row);
-	const label = [
-		row.name,
-		"pinned",
-		row.ask === undefined ? undefined : `waiting on you: ${row.ask}`,
-		unread ? `${row.unread} unread` : undefined,
-	]
-		.filter(Boolean)
-		.join(", ");
+	const { state } = faceOf(row);
+	const mark = tileMark(row);
+	const label = rowLabel(row, true);
 	return (
 		<div className="group/tile relative flex w-full snap-start">
 			<button
@@ -258,14 +236,14 @@ export function PinnedTile({
 							/>
 						)}
 					</Flies>
-					{unread ? (
+					{mark === "unread" ? (
 						<span
 							aria-hidden="true"
 							className="absolute -right-1 -bottom-0.5 z-20 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-meta font-semibold text-paper ring-2 ring-paper-2"
 						>
 							{row.unread}
 						</span>
-					) : waiting ? (
+					) : mark === "dot" ? (
 						<span
 							aria-hidden="true"
 							className="absolute right-0.5 bottom-0.5 z-20 size-3 rounded-full bg-ink ring-2 ring-paper-2"
@@ -276,7 +254,7 @@ export function PinnedTile({
 					arriving={arriving}
 					className={cn(
 						"max-w-full truncate text-meta",
-						unread || row.ask !== undefined ? "font-semibold text-ink" : "font-medium text-ink-2",
+						mark === "unread" || row.ask !== undefined ? "font-semibold text-ink" : "font-medium text-ink-2",
 					)}
 				>
 					{row.name}

@@ -56,7 +56,7 @@ import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
 import { ProviderSignIn, type SignInWay } from "./ProviderSignIn.tsx";
 import type { Who } from "./Row.tsx";
-import { shownTier, tierPicks } from "./tier-picks.ts";
+import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
 
 /** A settings page: a bar with back and the title, then sections at a reading width. */
 export function SettingsPage({
@@ -433,17 +433,13 @@ export function ThinkingTiers({
 	useEffect(() => {
 		picks.saw(tier);
 	}, [picks, tier]);
-	const note = custom
-		? "This agent's file names its own model, so it thinks the same whatever is picked here."
-		: tier === undefined
-			? "You can pick this once the chat has started."
-			: undefined;
+	const note = tierNote(tier, custom);
 	return (
 		<Block title="Thinking" {...(note === undefined ? {} : { note })}>
 			<Thinking
 				value={shownTier(view, tier)}
 				saving={view.saving}
-				disabled={custom || tier === undefined}
+				disabled={!tierPickable(tier, custom)}
 				onPick={picks.pick}
 			/>
 		</Block>
