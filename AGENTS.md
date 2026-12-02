@@ -1,7 +1,7 @@
 # Working on banda (humans and agents)
 
-Start with DESIGN.md (the ideas and the rules), docs/README.md (the section plans and delivery order),
-docs/status.md (current work and acceptance) and the relevant section's open work.
+Start with DESIGN.md (the ideas and the rules) and docs/README.md (each area's rules, mechanisms and findings in
+detail). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Principles
 1. **One store.** pi-durable holds all truth; bytes too big for it live beside it as blobs, by hash, and the store holds
@@ -20,9 +20,9 @@ docs/status.md (current work and acceptance) and the relevant section's open wor
    until the owner accepted it.
 6. **Spike every unknown before designing on it.** A DESIGN.md claim has evidence: a test, or a recorded manual run.
 7. **One word per thing.** A rename is a design smell: fix the concept, then the word.
-8. **Docs hold ideas and rules.** DESIGN.md never restates code and never records status or history; docs/status.md
-   records current work and acceptance, and each section in docs/ owns its open work. Decision logs and caveats go
-   in commit messages, not littered through docs and code.
+8. **Docs hold ideas and rules.** DESIGN.md and docs/ never restate code and never record status, history or a list
+   of work to do: work is tracked in GitHub issues and pull requests. Decision logs and caveats go in commit messages,
+   not littered through docs and code.
 9. **A slice is end to end.** A feature ships with its web UI and tests, so it can be tried and reviewed in the
    browser; the owner reviews each slice before the next starts. Nothing is done until it was used through the app
    against a running daemon (a throwaway home), as a person would, at desktop and phone width: the specimen and the

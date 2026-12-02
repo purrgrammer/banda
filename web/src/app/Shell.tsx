@@ -23,6 +23,7 @@ import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Setting
 import { SkillCatalogue } from "../chat/Skill.tsx";
 import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
+import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
 import { useMidnight } from "../lib/midnight.ts";
@@ -793,6 +794,7 @@ function Main() {
 								when: new Date(at).toLocaleDateString([], { day: "numeric", month: "short" }),
 							})),
 							notify,
+							builds: { app: appBuild(), daemon: shell.daemonVersion },
 						}}
 						onNotify={setNotify}
 						{...(tiers?.presets === true

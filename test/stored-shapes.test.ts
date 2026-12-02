@@ -128,7 +128,7 @@ it("reopens proposals as stored, each naming its tool call, and one from before 
 	const before = await open(home);
 	const group = { chat: 3, from: "sancho", kind: "group", name: "Research", members: ["sancho", "reader"] };
 	const proposals = {
-		// this build's: a minted id, and the tool call that made it (`task`, `call`), added to the record (Proposals 1)
+		// an earlier build's, which minted ids (none does now): the id and the call that made it (`task`, `call`)
 		pab3cd5ef7g: {
 			...group,
 			id: "pab3cd5ef7g",

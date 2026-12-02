@@ -59,8 +59,11 @@ import type { RoutineRun, RoutineState } from "./api/routines.ts";
  */
 export const API = 2;
 
-/** `GET /api/status`: what each chat is doing, and the API the daemon speaks; a daemon older than `API` 1 says none. */
-export type StatusView = Status & { readonly api?: number };
+/**
+ * `GET /api/status`: what each chat is doing, the API the daemon speaks (a daemon older than `API` 1 says none) and
+ * the build it runs (a daemon older than 0.2.0 says none).
+ */
+export type StatusView = Status & { readonly api?: number; readonly version?: string };
 
 /** A tool call in an answer: what the model asked to run, with its arguments. */
 export type ToolCall = {
@@ -112,7 +115,9 @@ export type Receipt =
 			readonly name: string;
 			readonly sha: string;
 			readonly change: "added" | "changed" | "same";
-	  };
+	  }
+	/** What `create_agent`, `update_agent` or `create_group` put in effect: the agent as it is after, or the group. */
+	| import("../core/band-tools.ts").BandReceipt;
 
 /** A remark the harness or the tool made about a call: its exit code, what was truncated, where the full output is. */
 export type ToolNote = { readonly severity: "info" | "warn" | "error"; readonly code: string; readonly text: string };

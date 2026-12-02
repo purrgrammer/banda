@@ -1,16 +1,12 @@
 #!/usr/bin/env node
 /** The minimal CLI (DESIGN.md "Clients"): `serve` runs the daemon; the other commands talk to it over loopback. */
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { OpenWait, Status } from "../core/status.ts";
+import { BANDA_VERSION as version } from "../core/version.ts";
 import { type Ask, fieldLines } from "../core/wait.ts";
 import { ownerToken, readDaemonFile, resolveHome, webLink } from "../home.ts";
 import { API } from "../server/api.ts";
-
-const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
-	version: string;
-};
 
 export const usage = `banda ${version}
 

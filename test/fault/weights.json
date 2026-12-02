@@ -8,6 +8,7 @@
 	"test/artifact.faults.test.ts": 100,
 	"test/backup.faults.test.ts": 7,
 	"test/backups.faults.test.ts": 6,
+	"test/band-tools.faults.test.ts": 230,
 	"test/box.faults.test.ts": 44,
 	"test/bring.faults.test.ts": 29,
 	"test/browser.faults.test.ts": 441,
