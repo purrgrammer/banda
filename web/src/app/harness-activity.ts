@@ -97,12 +97,9 @@ export function callSession(
 }
 
 export function harnessActivity(sessions: readonly HarnessSessionView[], chats: readonly number[]) {
-	const active = sessions.filter(
-		(session) =>
-			chats.includes(session.chat) &&
-			session.ended === undefined &&
-			["starting", "working", "waiting"].includes(session.state),
-	);
+	// live until it ended, whatever its state says (starting, working, waiting, settling): a list of states here would
+	// drop the next one the daemon adds
+	const active = sessions.filter((session) => chats.includes(session.chat) && session.ended === undefined);
 	const waiting = active.some((session) => (session.asks?.length ?? 0) > 0);
 	active.sort((a, b) => Number((b.asks?.length ?? 0) > 0) - Number((a.asks?.length ?? 0) > 0) || b.at - a.at);
 	return { sessions: active, waiting };
