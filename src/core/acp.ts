@@ -331,7 +331,7 @@ const valuesOf = (options: unknown): string[] =>
  * agent that does not is opened exactly as before, the instructions left unsent.
  *
  * The `initialize` asks for v2 and carries v1's fields beside v2's, so an agent that only speaks v1 reads it as its
- * own and answers 1. In v2, `session/resume` and `session/close` are the baseline (no capability announces them),
+ * own and answers 1; one that answers 2 in v1's shape (no `info`) is spoken to in v1. In v2, `session/resume` and `session/close` are the baseline (no capability announces them),
  * `session/resume` without `replayFrom` replays nothing, and the mode is the session's `mode` config option, which
  * must offer `mode`: one that does not stops the session before anything is sent.
  */
@@ -352,6 +352,7 @@ export async function openSession(
 			sessionCapabilities?: { resume?: unknown; close?: unknown; systemPrompt?: unknown };
 		};
 		capabilities?: { session?: { systemPrompt?: unknown } | null } | null;
+		info?: unknown;
 	}>("initialize", {
 		protocolVersion: ACP_PROTOCOL_VERSION,
 		// v2's fields: no client file system or terminals exist in v2
@@ -363,7 +364,8 @@ export async function openSession(
 	});
 	if (init.protocolVersion !== 1 && init.protocolVersion !== 2)
 		throw new AcpError("The coding agent does not support the required ACP protocol version.");
-	const protocol = init.protocolVersion;
+	// v2 by its shape (`info`), not its number alone: an agent may answer 2 and speak v1, and it is spoken to as it speaks
+	const protocol = init.protocolVersion === 2 && typeof init.info === "object" && init.info !== null ? 2 : 1;
 	const v1 = init.agentCapabilities?.sessionCapabilities ?? {};
 	const systemOffered = protocol === 2 ? offered(init.capabilities?.session?.systemPrompt) : offered(v1.systemPrompt);
 	const instructed =
