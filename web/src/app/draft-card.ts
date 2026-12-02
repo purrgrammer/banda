@@ -60,3 +60,30 @@ export function fieldValue(
 	const original = typeof drafted?.[name] === "string" ? (drafted[name] as string) : given;
 	return { value: readOnly ? given : (edits[name] ?? given), original };
 }
+
+/** The Calendar changes a draft may be, by the tool's own name. */
+export const CALENDAR_DRAFT = /^calendar__(create_event|update_event|respond_to_event|delete_event)$/;
+
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+/** A new event's heading as the owner edits it, naming it as the daemon's words do; its When is a line beneath. */
+export function eventDraftWhat(
+	args: { readonly [arg: string]: unknown },
+	edits: { readonly [arg: string]: string },
+): string {
+	const title = (edits.title ?? text(args.title) ?? "").trim();
+	return title === "" ? "Create an event" : `Create “${title}”`;
+}
+
+/**
+ * What the card says the approval does, its heading: an email names its recipient and a new event its title, each as
+ * the owner edited it, so the heading says what Allow sends; any other is the daemon's label. A run again says the
+ * label: it runs what was drafted, never an edit.
+ */
+export function draftWhat(ask: Approval, edits: { readonly [arg: string]: string }, label: string): string {
+	if (ask.interrupted === true) return label;
+	if (ask.tool === "gmail__send_message")
+		return `Send email to ${edits.to ?? (typeof ask.args.to === "string" ? ask.args.to : "the chosen recipient")}`;
+	if (CALENDAR_DRAFT.test(ask.tool) && ask.tool.endsWith("__create_event")) return eventDraftWhat(ask.args, edits);
+	return label;
+}

@@ -11,9 +11,9 @@ import { argList, draftParts, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
 import { CONTACT_DRAFT, ContactDraftPreview } from "./ContactDraftPreview.tsx";
 import { DRIVE_DRAFT, DriveDraftPreview } from "./DriveDraftPreview.tsx";
-import { approvalAnswer, draftCard, fieldValue } from "./draft-card.ts";
+import { approvalAnswer, CALENDAR_DRAFT, draftCard, draftWhat, fieldValue } from "./draft-card.ts";
 import { EmailDraftPreview } from "./EmailDraftPreview.tsx";
-import { CALENDAR_DRAFT, EventDraftPreview, eventDraftWhat } from "./EventDraftPreview.tsx";
+import { EventDraftPreview } from "./EventDraftPreview.tsx";
 import { ObjectPreviews } from "./Objects.tsx";
 import { SLACK_DRAFT, SLACK_REACTION, SlackDraftPreview, SlackReactionPreview } from "./SlackDraftPreview.tsx";
 
@@ -63,19 +63,11 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 	const changes = fileChanges(rest);
 	const facts = argList(changes.rest);
 	const emailDraft = ask.tool === "gmail__send_message" && !interrupted;
-	const emailRecipient = emailDraft
-		? (edits.to ?? (typeof ask.args.to === "string" ? ask.args.to : "the chosen recipient"))
-		: undefined;
 	const eventDraft = CALENDAR_DRAFT.test(ask.tool) && !interrupted;
 	const contactDraft = CONTACT_DRAFT.test(ask.tool) && !interrupted;
 	const slackDraft = SLACK_DRAFT.test(ask.tool) && !interrupted;
 	const slackReaction = SLACK_REACTION.test(ask.tool) && !interrupted;
-	const what =
-		emailRecipient !== undefined
-			? `Send email to ${emailRecipient}`
-			: eventDraft && ask.tool.endsWith("__create_event")
-				? eventDraftWhat(ask.args, edits)
-				: label;
+	const what = draftWhat(ask, edits, label);
 	const driveDraft = DRIVE_DRAFT.test(ask.tool) && !interrupted;
 	const preview = emailDraft || eventDraft || contactDraft || slackDraft;
 	const bubble =

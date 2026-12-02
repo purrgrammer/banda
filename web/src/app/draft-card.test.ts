@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Ask } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { approvalAnswer, draftCard, fieldValue } from "./draft-card.ts";
+import { approvalAnswer, draftCard, draftWhat, fieldValue } from "./draft-card.ts";
 
 type Approval = Extract<Ask, { type: "approval" }>;
 
@@ -76,6 +76,45 @@ describe("an approval card", () => {
 					const { value, original } = fieldValue(args, typed, drafted, name, readOnly);
 					expect(value).toBe(readOnly ? args[name] : (typed[name] ?? args[name]));
 					expect(original).toBe(drafted?.[name] ?? args[name]);
+				},
+			),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+});
+
+describe("an approval card's heading", () => {
+	it("names the email's recipient as the owner edited it, and the drafted one until they do", () => {
+		const address = fc.emailAddress();
+		fc.assert(
+			fc.property(address, fc.option(address, { nil: undefined }), fc.boolean(), (drafted, edited, interrupted) => {
+				const ask: Approval = {
+					type: "approval",
+					tool: "gmail__send_message",
+					args: { to: drafted, subject: "Hi", body: "Hello" },
+					interrupted,
+				};
+				const heading = draftWhat(ask, edited === undefined ? {} : { to: edited }, "Send an email");
+				if (interrupted) expect(heading).toBe("Send an email");
+				else expect(heading).toBe(`Send email to ${edited ?? drafted}`);
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+
+	it("names a new event by its title as edited, and says the daemon's label for any other draft", () => {
+		fc.assert(
+			fc.property(
+				fc.string({ maxLength: 12 }),
+				fc.option(fc.string({ maxLength: 12 }), { nil: undefined }),
+				(title, edited) => {
+					const event: Approval = { type: "approval", tool: "calendar__create_event", args: { title } };
+					const shown = (edited ?? title).trim();
+					expect(draftWhat(event, edited === undefined ? {} : { title: edited }, "label")).toBe(
+						shown === "" ? "Create an event" : `Create “${shown}”`,
+					);
+					const other: Approval = { type: "approval", tool: "github__create_issue", args: { to: "x", title } };
+					expect(draftWhat(other, { to: "y", title: "z" }, "Create an issue")).toBe("Create an issue");
 				},
 			),
 			{ numRuns: pbtRuns(100) },
