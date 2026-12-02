@@ -18,7 +18,7 @@ import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
-import { AgentPanel, firstTab, Panel, Routines, Watching } from "../chat/Panel.tsx";
+import { AgentPanel, firstTab, Library, Panel, Routines, Watching } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
 import { SkillCatalogue } from "../chat/Skill.tsx";
 import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
@@ -26,6 +26,7 @@ import { attempt } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
+import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
 import { setTheme, useTheme } from "../lib/prefs.ts";
@@ -34,7 +35,7 @@ import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
 import { AgentPersonality, createPersonalityDrafts } from "./AgentPersonality.tsx";
 import { AgentPublication } from "./AgentPublication.tsx";
-import { ArtifactPage } from "./ArtifactPage.tsx";
+import { ArtifactPage, kindWords } from "./ArtifactPage.tsx";
 import { BringOnboarding, BringSettings, useBring } from "./Bring.tsx";
 import { attentionOf, bandRows, titleOf, whoOf } from "./band.ts";
 import { ChatThinking } from "./ChatThinking.tsx";
@@ -458,7 +459,7 @@ function Main() {
 			// an agent's routines and watches wake in its chat; their times are read when the daemon last pushed them
 			const routines = routineRows(shell.control?.routines ?? [], where.id, pushedAt);
 			const watches = watchRows(shell.watches ?? [], where.id, pushedAt);
-			// a routine's editor and a watch's detail are opened from the Routines tab, and closing one goes back to it
+			// a routine's editor and a watch's detail are opened from the Activity tab, and closing one goes back to it
 			const backToRoutines = () => {
 				setEditing(undefined);
 				setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
@@ -525,6 +526,11 @@ function Main() {
 			const agentFile = agentView?.accepted;
 			// the body of its accepted file, the lead's included: what the model reads is what the owner edits
 			const personality = agentFile?.agent?.instructions;
+			// what the agent's chats published, one row per artifact at its current version
+			const library = libraryOf(
+				shell.artifacts ?? [],
+				new Set(shell.rows.filter((each) => each.agent === where.id).map((each) => each.chat)),
+			);
 			const agentPanel = (
 				<Panel name={who.name} phone={phone || !beside} onClose={() => (phone ? setSheet(false) : setPanel(false))}>
 					{editor ?? (
@@ -536,14 +542,23 @@ function Main() {
 							// Access while it can reach nothing (until the daemon says what it can, as if it could); once
 							// opened on Access, connecting there keeps it there, so the card the owner is on stays
 							tab={(() => {
-								if (focus?.agent === where.id) return "routines";
+								if (focus?.agent === where.id) return "activity";
 								const suggested = firstTab({
+									library: library.length,
 									routines: routines.length + watches.length,
 									connected: shell.capabilities === undefined || reachesSomething(shell.capabilities, where.id),
 								});
 								if (suggested === "access") onAccess.current.add(where.id);
 								return suggested === "about" && onAccess.current.has(where.id) ? "access" : suggested;
 							})()}
+							library={
+								<Library
+									agent={who.name}
+									rows={library}
+									hrefOf={(id) => hrefOf({ name: "artifact", id })}
+									kindWords={kindWords}
+								/>
+							}
 							routines={
 								<>
 									<Routines

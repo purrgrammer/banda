@@ -217,8 +217,12 @@ one that gives them one more thing to manage stays out.
 - **The panel** is a 20rem column at the right on the desktop, open by default on wide screens, and a sheet from the
   header on the phone. The chat beside it never narrows past the phone's width (24rem): a window without room for
   the band, the chat at that width and the panel opens the panel in the chat's place, as the phone does. An agent's panel is the agent's whole home; it has no settings page of its own. At the top, the
-  face large and the name; below, four tabs. It opens on Routines when the agent has routines or watches; else on Access
-  while it can reach nothing; else on About. **Routines**: Routines on (a switch) and Add, then rows (name, when in
+  face large and the name; below, five tabs. It opens on Library when the agent published something; else on Activity
+  when it has routines or watches; else on Access while it can reach nothing; else on About. **Library**: the
+  artifacts the agent's chats published, the newest first, one row each at its current version (an artifact is one
+  thing however many versions it has: its title, its kind, the version when past the first); five show, and the rest
+  in place; a row opens the artifact. **Activity**: what the agent does on its own, what wakes it unasked: its
+  routines and its watches, whose runs open their activity as every run does. Routines on (a switch) and Add, then rows (name, when in
   words, next run, last run and what it said, paused; run now and pause in now on the row; tapping opens its editor) or,
   with none, one example in muted text ("Every weekday at 8:00, …"); Add opens a short form the daemon writes as the
   owner's own file. Beneath them, **Watching**: rows (the object as the owner's references draw it: the service's mark,
