@@ -41,6 +41,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
+import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
 import { accountTitle } from "../../../src/core/provider-accounts.ts";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
@@ -1532,36 +1533,6 @@ export function Computer({
 	);
 }
 
-const BROWSER_PROBLEMS = {
-	"download-unavailable": "The browser download is unavailable. Try again later.",
-	"download-failed": "The browser download could not finish. Try again.",
-	integrity: "The browser download could not be verified. Try again.",
-	startup: "The browser could not start. Try again.",
-} satisfies Record<Extract<ComputerView["browser"], { state: "failed" }>["problem"], string>;
-
-function browserDetail(browser: ComputerView["browser"]): string {
-	switch (browser.state) {
-		case "unavailable":
-			return "Not available on this computer.";
-		case "idle":
-			return "Prepared on first use, or prepare it now.";
-		case "failed":
-			return BROWSER_PROBLEMS[browser.problem];
-		case "preparing":
-			return browser.phase === "checking"
-				? "Checking browser files…"
-				: browser.phase === "starting"
-					? "Starting the browser…"
-					: "Downloading browser…";
-		case "ready":
-			return "Available when needed.";
-		default: {
-			const exhaustive: never = browser;
-			return exhaustive;
-		}
-	}
-}
-
 function ComputerBrowser({
 	computer,
 	running,
@@ -1573,11 +1544,9 @@ function ComputerBrowser({
 }) {
 	const [pending, setPending] = useState(false);
 	const [refused, setRefused] = useState(false);
-	const browser = computer.browser;
-	const available = computer.state === "up";
-	const downloading = browser.state === "preparing" && browser.phase === "downloading" ? browser : undefined;
-	const detail = available ? browserDetail(browser) : "Waiting for the computer to start.";
-	const action = available && (browser.state === "idle" || browser.state === "failed") && onPrepare !== undefined;
+	const status = browserStatus(computer, running, onPrepare !== undefined);
+	const { detail, download: downloading, pages } = status;
+	const action = status.action !== undefined && onPrepare !== undefined;
 	return (
 		<RowOf
 			lead={<span className="w-8 shrink-0" />}
@@ -1587,7 +1556,7 @@ function ComputerBrowser({
 					<span className="block" role="status">
 						{detail}
 					</span>
-					{available && downloading !== undefined ? (
+					{downloading !== undefined ? (
 						<>
 							<progress
 								aria-label="Browser download"
@@ -1595,18 +1564,10 @@ function ComputerBrowser({
 								value={downloading.received}
 								max={downloading.total}
 							/>
-							<span className="block tabular-nums">
-								{(downloading.received / 1_000_000).toFixed(1)} of {(downloading.total / 1_000_000).toFixed(1)} MB
-							</span>
+							<span className="block tabular-nums">{downloading.words}</span>
 						</>
 					) : null}
-					{available && browser.state !== "unavailable" ? (
-						<span className="block">
-							{running === 0
-								? "No browser pages running."
-								: `${running} ${running === 1 ? "browser page" : "browser pages"} running.`}
-						</span>
-					) : null}
+					{pages === undefined ? null : <span className="block">{pages}</span>}
 					{refused && action ? (
 						<span className="block text-ink" role="alert">
 							Could not request browser preparation. Try again.
@@ -1629,7 +1590,7 @@ function ComputerBrowser({
 						}}
 					>
 						{pending ? <Spinner /> : null}
-						{browser.state === "failed" ? "Retry" : "Prepare browser"}
+						{status.action}
 					</Button>
 				) : null
 			}
