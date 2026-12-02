@@ -653,7 +653,8 @@ naming one that is not there answers with those that are.
   `CONTINUATIONS_MAX` (3) bounds a harness that keeps answering itself: past it, it ends done at its next quiet. A
   session whose work never ended past its turn, or that ends closed, does not wait. Its agent wakes once, at the real
   end; Stop ends a settling session as any other; a restart that finds one settling ends it done (only a follow-up
-  it may have started is lost), never interrupted. Both bounds are constants, not settings.
+  it may have started is lost; stopped, when Stop had been asked for), never interrupted. Both bounds are constants,
+  not settings.
 - **Once, and then the agent hears.** The ask is sent at most once: a restart after it was sent ends the session
   interrupted, never sends it again, and a session whose task ended without ending it ends failed. Either way, and
   when the harness finishes, its agent wakes once with what was done, fenced as foreign data: how it ended, what it

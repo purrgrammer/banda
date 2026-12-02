@@ -897,8 +897,14 @@ export function defineHarnesses(options: HarnessOptions) {
 					// what a process before this one left running goes, whatever happens next
 					killLeftovers(session);
 					if (session.prompted === true) {
-						// one that was settling had finished on evidence: only a follow-up it may have started is lost
-						await ending(tx, id, session.state === "settling" ? "done" : "interrupted", service);
+						// one that was settling had finished on evidence: only a follow-up it may have started is lost (or it was
+						// being stopped, as the owner asked)
+						await ending(
+							tx,
+							id,
+							session.state !== "settling" ? "interrupted" : session.stop === true ? "stopped" : "done",
+							service,
+						);
 						return terminal;
 					}
 					if (session.stop === true || definition === undefined || !harnessPlatform()) {
@@ -1597,7 +1603,9 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (found !== undefined && found.state.status !== "terminal") return 0;
 					const definition = options.definitions().get(session.harness);
 					killLeftovers(session);
-					await ending(tx, task, "failed", definition?.service ?? session.harness, "banda stopped while it ran");
+					// one that was settling had finished on evidence, whatever ended its task after
+					if (session.state === "settling") await ending(tx, task, "done", definition?.service ?? session.harness);
+					else await ending(tx, task, "failed", definition?.service ?? session.harness, "banda stopped while it ran");
 					return 1;
 				}, ctx);
 			} catch (error) {

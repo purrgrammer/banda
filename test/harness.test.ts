@@ -475,6 +475,33 @@ describe("a harness session", () => {
 		expect((await s.session())[task]?.state).toBe("interrupted");
 		await s.harness.close(context);
 	});
+
+	for (const [stop, ended] of [
+		[false, "done"],
+		[true, "stopped"],
+	] as const)
+		it(`a restart that finds a session settling ends it ${ended}, never interrupted: it had finished on evidence`, async () => {
+			const s = await setup();
+			const task = await s.harness.commit(async (tx) => {
+				const id = await s.made.begin(tx, {
+					chat: s.chat,
+					agent: "sancho",
+					harness: "fake",
+					folder: s.folder,
+					ask: "say hi",
+				});
+				const session = (await tx.doc(Harnesses)).sessions[id]!;
+				session.prompted = true;
+				session.state = "settling";
+				if (stop) session.stop = true;
+				return id;
+			}, context);
+			await until(() => s.woke.length > 0);
+			expect((await s.session())[task]?.state).toBe(ended);
+			// the ask was not sent again: no harness ran
+			expect(s.woke).toHaveLength(1);
+			await s.harness.close(context);
+		});
 });
 
 describe("a harness's account", () => {

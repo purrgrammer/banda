@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../src/core/harness.ts";
+import { CONTINUATIONS_MAX } from "../src/core/harness-lifecycle.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
 import { tempHome, until } from "./helpers.ts";
@@ -277,6 +278,19 @@ describe("a harness session over ACP v2", () => {
 		expect(ended?.continued).toBeUndefined();
 		expect(s.result(s.woke[0]?.text).said).toMatch(/noted$/);
 		expect(s.woke[0]?.text).not.toContain("going on by itself");
+	});
+
+	it("continues at most CONTINUATIONS_MAX times: past it, the next quiet ends it done", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1", FAKE_ACP_FOLLOW_MS: "400", FAKE_ACP_FOLLOW_AGAIN: "5" });
+		const task = await s.begin("bgfollow 200 went on\nsay started");
+		await until(() => s.woke.length === 1);
+		const ended = (await s.sessions())[task];
+		expect(ended?.state).toBe("done");
+		expect(ended?.continued).toBe(CONTINUATIONS_MAX);
+		expect(s.woke[0]?.text).toContain(`after going on by itself ${CONTINUATIONS_MAX} times`);
+		// the harness had more to say: the run past the bound was not waited for (the fake may still log it as it closes)
+		const followed = (await s.logged()).filter((entry) => entry.followedUp !== undefined).length;
+		expect(followed).toBeGreaterThanOrEqual(CONTINUATIONS_MAX);
 	});
 
 	it("Stop while it settles ends it stopped, at once", async () => {

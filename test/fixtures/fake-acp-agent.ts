@@ -260,58 +260,62 @@ async function run(sessionId: string, script: string): Promise<string> {
 		} else if (v2 && verb === "monitor") {
 			background(sessionId, "tool_call", Number(rest[0] ?? 0));
 		} else if (v2 && verb === "bgfollow") {
-			const ms = Number(rest[0] ?? 0);
-			const text = rest.slice(1).join(" ");
-			const id = `term-${++call}`;
-			update(sessionId, { sessionUpdate: "terminal_update", terminalId: id, command: `bg ${ms}` });
-			update(sessionId, {
-				sessionUpdate: "tool_call_update",
-				toolCallId: id,
-				title: `bg ${ms}`,
-				kind: "execute",
-				status: "in_progress",
-				rawInput: { command: `bg ${ms}` },
-				content: [{ type: "terminal", terminalId: id }],
-			});
-			const drop = () => {
-				const at = items.findIndex((item) => item.id === id);
-				if (at < 0) return false;
-				// as the adapter: Claude Code reports no exit code for a background command (background-work.js:206)
-				update(sessionId, { sessionUpdate: "terminal_update", terminalId: id, exitStatus: {} });
-				update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
-				items.splice(at, 1);
-				record({ backgroundEnded: id, status: "completed" });
-				return true;
-			};
-			items.push({
-				type: "terminal",
-				id,
-				end: () => {
-					if (drop()) state(sessionId, foreground);
-				},
-			});
-			state(sessionId, foreground);
-			setTimeout(() => {
-				if (!items.some((item) => item.id === id)) return;
-				const atomic = process.env.FAKE_ACP_FOLLOWUP === "atomic";
-				// proposed: the follow-up's foreground opens at the task notification, before the item leaves the list
-				if (atomic) state(sessionId, "running");
-				drop();
-				state(sessionId, foreground);
-				setTimeout(
-					() => {
-						if (!atomic) state(sessionId, "running");
-						update(sessionId, {
-							sessionUpdate: "agent_message_chunk",
-							messageId: `said-${++said}`,
-							content: { type: "text", text },
-						});
-						record({ followedUp: text });
-						state(sessionId, "idle", "end_turn");
+			// FAKE_ACP_FOLLOW_AGAIN=n: each follow-up starts another such command, n times, as a harness that keeps
+			// answering itself would
+			const follow = (ms: number, text: string, again: number) => {
+				const id = `term-${++call}`;
+				update(sessionId, { sessionUpdate: "terminal_update", terminalId: id, command: `bg ${ms}` });
+				update(sessionId, {
+					sessionUpdate: "tool_call_update",
+					toolCallId: id,
+					title: `bg ${ms}`,
+					kind: "execute",
+					status: "in_progress",
+					rawInput: { command: `bg ${ms}` },
+					content: [{ type: "terminal", terminalId: id }],
+				});
+				const drop = () => {
+					const at = items.findIndex((item) => item.id === id);
+					if (at < 0) return false;
+					// as the adapter: Claude Code reports no exit code for a background command (background-work.js:206)
+					update(sessionId, { sessionUpdate: "terminal_update", terminalId: id, exitStatus: {} });
+					update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed" });
+					items.splice(at, 1);
+					record({ backgroundEnded: id, status: "completed" });
+					return true;
+				};
+				items.push({
+					type: "terminal",
+					id,
+					end: () => {
+						if (drop()) state(sessionId, foreground);
 					},
-					Number(process.env.FAKE_ACP_FOLLOW_MS ?? 1500),
-				);
-			}, ms);
+				});
+				state(sessionId, foreground);
+				setTimeout(() => {
+					if (!items.some((item) => item.id === id)) return;
+					const atomic = process.env.FAKE_ACP_FOLLOWUP === "atomic";
+					// proposed: the follow-up's foreground opens at the task notification, before the item leaves the list
+					if (atomic) state(sessionId, "running");
+					drop();
+					state(sessionId, foreground);
+					setTimeout(
+						() => {
+							if (!atomic) state(sessionId, "running");
+							update(sessionId, {
+								sessionUpdate: "agent_message_chunk",
+								messageId: `said-${++said}`,
+								content: { type: "text", text },
+							});
+							record({ followedUp: text });
+							if (again > 0) follow(ms, text, again - 1);
+							state(sessionId, "idle", "end_turn");
+						},
+						Number(process.env.FAKE_ACP_FOLLOW_MS ?? 1500),
+					);
+				}, ms);
+			};
+			follow(Number(rest[0] ?? 0), rest.slice(1).join(" "), Number(process.env.FAKE_ACP_FOLLOW_AGAIN ?? 0));
 		} else if (v2 && verb === "task") {
 			background(sessionId, "_claude/task", Number(rest[0] ?? 0));
 		} else if (v2 && verb === "withdraw") {
