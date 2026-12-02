@@ -187,15 +187,8 @@ code {
 .pf-android { mask-image: url(./platforms/android.svg); }
 .pf-web { mask-image: url(./platforms/web.svg); }
 .pf-zapstore { mask-image: url(./platforms/zapstore.svg); }
-.store {
-	display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; margin-top: 12px;
-	border-radius: 10px; background: var(--ink); color: var(--paper); font-weight: 600; font-size: 15px;
-	text-decoration: none; transition: transform 120ms ease-out;
-}
-.store:active { transform: scale(0.97); }
-.store .pf { width: 16px; height: 16px; }
-.hero .store { margin-top: 0; background: transparent; color: var(--ink); border: 1px solid var(--line); }
-.store[hidden] { display: none; }
+.zapstore { display: inline-flex; align-items: center; gap: 6px; text-underline-offset: 3px; }
+.zapstore[hidden] { display: none; }
 
 .section-lede a { color: inherit; text-underline-offset: 3px; }
 
@@ -260,7 +253,7 @@ footer .wrap { padding-block: 48px 32px; }
 				<span id="download-label">Download banda</span>
 			</a>
 			<div class="sub platforms" id="download-sub"><a data-file="desktop/mac/arm64/dmg" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-mac-arm64.dmg"><i class="pf pf-macos" aria-hidden="true"></i>macOS</a><a data-file="desktop/linux/x64/deb" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-linux-amd64.deb"><i class="pf pf-linux" aria-hidden="true"></i>Linux</a><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-android-arm64.apk"><i class="pf pf-android" aria-hidden="true"></i>Android</a><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>Web</a><a href="#downloads">All downloads</a></div>
-			<a class="store" id="zapstore" href="https://zapstore.dev/apps/app.banda" hidden><i class="pf pf-zapstore" aria-hidden="true"></i>Or get it on Zapstore</a>
+			<a class="sub zapstore" id="zapstore" href="https://zapstore.dev/apps/app.banda" hidden><i class="pf pf-zapstore" aria-hidden="true"></i>Or get it for Android on Zapstore</a>
 		</div>
 		<div class="shot" data-showcase="app" role="img" aria-label="A group chat with Sancho and Mara: you ask for a Lisbon weekend, Sancho checks your calendar, Mara finds flights, and both get to work.">
 			<img src="../docs/screenshots/group.png" width="2560" height="1600" alt="">
@@ -419,9 +412,9 @@ footer .wrap { padding-block: 48px 32px; }
 					<p>Pair it in Settings → Devices on your computer, then reach your band from anywhere.</p>
 					<ul>
 						<li><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.1.0/banda-0.1.0-android-arm64.apk"><i class="pf pf-android" aria-hidden="true"></i>Android</a><span>.apk</span></li>
-												<li><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>iPhone, or any browser</a><span>web app</span></li>
+						<li><a href="https://zapstore.dev/apps/app.banda"><i class="pf pf-zapstore" aria-hidden="true"></i>Android, on Zapstore</a><span>updates</span></li>
+						<li><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>iPhone, or any browser</a><span>web app</span></li>
 					</ul>
-					<a class="store" href="https://zapstore.dev/apps/app.banda"><i class="pf pf-zapstore" aria-hidden="true"></i>Get it on Zapstore</a>
 				</div>
 			</div>
 		</div>
@@ -451,7 +444,7 @@ footer .wrap { padding-block: 48px 32px; }
 					<li><a href="#start">Get started</a></li>
 					<li><a href="#downloads">All downloads</a></li>
 					<li><a href="https://app.banda.rocks/">Web app</a></li>
-					<li><a href="https://zapstore.dev/apps/app.banda">Zapstore</a></li>
+					<li><a href="https://zapstore.dev/apps/app.banda">Android, on Zapstore</a></li>
 					<li><a href="https://github.com/purrgrammer/banda/releases">Release notes</a></li>
 				</ul>
 			</nav>
