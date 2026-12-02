@@ -161,7 +161,8 @@ for (const width of [390, 1440])
 					// a stale edit reports the conflict and keeps the draft, never overwriting newer words
 					const shared = (await api<MemoryView>("/memory")).facts.find((fact) => fact.scope === "global")!;
 					await api(`/memory/${shared.id}`, "PUT", { text: "Use metres" });
-					await page.until(`document.body.textContent.includes('Use metres')`);
+					// the fact keeps its id, so on the desktop its row stays the form being edited; the phone's list shows it
+					if (phone) await page.until(`document.body.textContent.includes('Use metres')`);
 					await click(page, button("Save"));
 					await page.until(`document.querySelector('[role="alert"]')?.textContent.includes('changed or was removed')`);
 					expect(await page.run(`${input("The fact")}.value`)).toBe("Use kilometres");

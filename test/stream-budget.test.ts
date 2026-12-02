@@ -51,7 +51,7 @@ const SHELL_CAPS: Record<string, number> = {
 	chats: 1_000,
 	computer: 120,
 	control: 5_550,
-	companion: 600,
+	companion: 670,
 	agents: 2_450,
 	memory: 60,
 	watches: 40,

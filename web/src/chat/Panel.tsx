@@ -269,12 +269,12 @@ export type RoutineRowView = {
 	readonly last?: string | undefined;
 	readonly paused?: boolean | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
-	readonly waiting?: "set up" | "change" | "stop" | undefined;
+	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
 
-const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it" } as const;
+const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it", move: "Move it" } as const;
 
 /** The agent's routines, the one section always present: rows, or one example of what a routine can be. */
 export function Routines({

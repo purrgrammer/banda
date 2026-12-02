@@ -97,7 +97,7 @@ export type DoneRef = {
 
 /** An agent made or changed: its mention, face and name, a link to its chat. */
 export type DoneAgent = {
-	readonly agent: Who & { readonly id?: string | undefined };
+	readonly agent: Who & { readonly id: string };
 	/** What changed, quiet after it; dropped on a narrow row. */
 	readonly title?: string | undefined;
 };

@@ -51,6 +51,11 @@ describe("the unanswered rule", () => {
 		expect(unanswered([end, ...acted("message_group", "m"), wrote])).toBeUndefined();
 	});
 
+	it("a message to another agent that went through hands the ask on, and answers", () => {
+		expect(unanswered([end, ...acted("message_agent", "m"), wrote])).toBeUndefined();
+		expect(unanswered([end, ...acted("message_agent", "m", true), wrote])).toEqual({ nudged: 0 });
+	});
+
 	it("the owner acting after the run spoke (a steer, an answer to an ask) is owed an answer again", () => {
 		expect(unanswered([end, wrote, ...acted("message_user", "m"), wrote])).toEqual({ nudged: 0 });
 		expect(

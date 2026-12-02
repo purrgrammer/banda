@@ -27,7 +27,7 @@ it("takes the first agent's preview colour and submitted revision from the same 
 	const sha = shaOf(text);
 	mocks.shell.agents = [{ name: "sancho", accepted: { text, sha, agent: { face: current, state: "active" } } }];
 	// A separately refreshed companion projection can still carry the old colour.
-	mocks.shell.companion = { name: "Sancho", face: defaultAvatarFace() };
+	mocks.shell.companion = { id: "sancho", name: "Sancho", face: defaultAvatarFace() };
 	const definition = { ...current.definition, name: "Candidate" };
 	renderToStaticMarkup(createElement(AvatarCandidateMessage, { agent: "sancho", definition }));
 	const card = mocks.card.mock.calls[0]?.[0];
@@ -39,7 +39,7 @@ it("takes the first agent's preview colour and submitted revision from the same 
 });
 
 it("cannot offer an unversioned first-agent candidate while the accepted file is still loading", () => {
-	mocks.shell.companion = { name: "Sancho", face: defaultAvatarFace() };
+	mocks.shell.companion = { id: "sancho", name: "Sancho", face: defaultAvatarFace() };
 	renderToStaticMarkup(
 		createElement(AvatarCandidateMessage, { agent: "sancho", definition: defaultAvatarFace().definition }),
 	);

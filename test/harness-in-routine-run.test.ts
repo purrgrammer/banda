@@ -85,8 +85,12 @@ async function setup() {
 	onTestFinished(() => harness.close(context));
 	harness.resume();
 	await harness.commit(async (tx) => {
-		(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(ROUTINE), text: ROUTINE, at: Date.now() };
-		(await tx.doc(Routines)).routines.tea = { since: Date.now() };
+		(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = {
+			sha: shaOf(ROUTINE),
+			text: ROUTINE,
+			at: Date.now(),
+		};
+		(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: Date.now() };
 	}, context);
 	await core.reconcile(harness);
 	expect(await core.runRoutine(harness, "tea", "a")).toBe("ran");
@@ -406,8 +410,12 @@ describe("the agent a session's end woke in a routine's run", () => {
 		onTestFinished(() => harness.close(context));
 		await harness.commit(async (tx) => {
 			await connectHarness(tx, "fake", root, LEAD);
-			(await tx.doc(Accepted)).files[routinePath("tea")] = { sha: shaOf(ROUTINE), text: ROUTINE, at: Date.now() };
-			(await tx.doc(Routines)).routines.tea = { since: Date.now() };
+			(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = {
+				sha: shaOf(ROUTINE),
+				text: ROUTINE,
+				at: Date.now(),
+			};
+			(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: Date.now() };
 		}, context);
 		harness.resume();
 		await core.reconcile(harness);

@@ -3,7 +3,7 @@
  * one verb and a quiet no), since a routine runs on its own once allowed. Who asks and whom it runs as are each said:
  * a routine runs as the agent whose folder holds it (or, shared, the one it belongs to), whoever wrote it, and another
  * routine of its name that wakes the same agent is said too, since both run. A change shows what it becomes; a removal
- * asks to stop it. When it runs and what it asks are the agent's words for the owner: they may edit them before
+ * asks to stop it; a routine's file renamed or moved asks to keep it as the routine it was. When it runs and what it asks are the agent's words for the owner: they may edit them before
  * setting it up, and what runs is their version.
  */
 import { CheckIcon } from "lucide-react";
@@ -29,7 +29,10 @@ export type RoutineProposalView = {
 	readonly twin?: "own" | "shared" | undefined;
 	/** Its name, as words. */
 	readonly title: string;
-	readonly kind: "new" | "changed" | "removed";
+	/** `moved`: its file is another routine's, renamed or moved, which allowing it keeps, history and all. */
+	readonly kind: "new" | "changed" | "removed" | "moved";
+	/** For a move: the routine it was, by its words. */
+	readonly was?: string | undefined;
 	/** When it runs, in words, and its next runs. */
 	readonly when: string;
 	readonly next: readonly string[];
@@ -75,9 +78,14 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 	const { kind } = routine;
 	const runsAs = routine.runsAs ?? routine.agent;
 	const elsewhere = runsAs !== routine.agent;
-	const what =
-		(kind === "new" ? "set up a routine" : kind === "changed" ? "change a routine" : "stop a routine") +
-		(elsewhere ? ` for ${runsAs}` : "");
+	const verbs = {
+		new: ["set up a routine", "set it up", "Set it up"],
+		changed: ["change a routine", "change it", "Change it"],
+		removed: ["stop a routine", "stop it", "Stop it"],
+		moved: ["move a routine", "move it", "Move it"],
+	} as const;
+	const [asks, did, verb] = verbs[kind];
+	const what = asks + (elsewhere ? ` for ${runsAs}` : "");
 	const scope = routine.shared === true ? `Shared routine · runs as ${runsAs}` : `${runsAs}'s own routine`;
 	const [when, setWhen] = useState(routine.schedule ?? "");
 	const [ask, setAsk] = useState(routine.ask);
@@ -99,7 +107,8 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 		);
 	};
 	const shown = problem ?? failed;
-	const editable = settled === undefined && onAllow !== undefined && kind !== "removed";
+	// a move allows the agent's file as it is: an edit of it is a change to allow once it moved
+	const editable = settled === undefined && onAllow !== undefined && kind !== "removed" && kind !== "moved";
 	const parsed = when === routine.schedule ? undefined : parseSchedule(when, routine.zone);
 	const whenEdited = routine.schedule !== undefined && when !== routine.schedule;
 	const hint = scheduleHint();
@@ -120,6 +129,11 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 					{scope}
 				</span>
 			</span>
+			{kind !== "moved" || routine.was === undefined ? null : (
+				<p className="text-meta text-ink" data-routine-moved>
+					It is {routine.was}, moved: allowed, it keeps its runs and its history.
+				</p>
+			)}
 			{routine.twin === undefined || kind === "removed" ? null : (
 				<p className="text-meta text-ink" role="note" data-routine-twin>
 					{routine.twin === "shared"
@@ -176,13 +190,9 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 					<Button
 						variant={kind === "removed" ? "destructive" : "default"}
 						disabled={busy || badWhen !== undefined || badAsk !== undefined}
-						onClick={() =>
-							answer(kind === "removed" ? "stop it" : kind === "changed" ? "change it" : "set it up", () =>
-								onAllow?.(Object.keys(edit).length === 0 ? undefined : edit),
-							)
-						}
+						onClick={() => answer(did, () => onAllow?.(Object.keys(edit).length === 0 ? undefined : edit))}
 					>
-						{kind === "removed" ? "Stop it" : kind === "changed" ? "Change it" : "Set it up"}
+						{verb}
 					</Button>
 					<Button
 						variant="ghost"

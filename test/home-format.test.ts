@@ -1,7 +1,7 @@
 /**
  * A home is marked with the format of what it stores. A build brings an earlier home to its own format step by step
- * before the store opens, and refuses one from before the floor or from a newer build. No build has a real step yet,
- * so the steps here are the test-only ones of `fault/format-scenario.ts`; `home-format.faults.test.ts` kills the same
+ * before the store opens, and refuses one from before the floor or from a newer build. The runner is
+ * proved on the test-only steps of `fault/format-scenario.ts`, whatever the build's own steps do; `home-format.faults.test.ts` kills the same
  * runs, and `home-upgrade.test.ts` opens homes that released builds made.
  */
 import { existsSync } from "node:fs";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { createRegistry } from "@earendil-works/pi-durable";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { readManifest } from "../src/core/backup.ts";
+import { readKept, readManifest } from "../src/core/backup.ts";
 import {
 	backupBeforeUpgrade,
 	FORMAT_FLOOR,
@@ -217,6 +217,7 @@ describe("home format", () => {
 		const kept = `${home}-backups/before-format-${FORMAT_FLOOR + 1}`;
 		// the backup is the home in the format it had: a restore of it opens in the earlier build
 		expect((await readManifest(kept)).format).toBe(FORMAT_FLOOR);
+		expect(await readKept(kept)).toMatchObject({ kind: "upgrade" });
 		expect(await markOf(home)).toBe(`${FORMAT_FLOOR + 2}\n`);
 		expect(said).toEqual([`home: backed up to ${kept} before its upgrade`]);
 		// a start killed after the backup and before the first mark asks again: the whole backup there is kept

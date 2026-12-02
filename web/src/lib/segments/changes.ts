@@ -8,7 +8,6 @@
 import type { AgentView, Item, RoutineView } from "../../../../src/server/api.ts";
 import type { Segment } from "../chat.ts";
 import type { FeedState } from "../feed.ts";
-import { routinePathOf } from "./routines.ts";
 import type { Segmenter } from "./types.ts";
 
 export type ChangeFolder = "agents" | "routines";
@@ -24,8 +23,12 @@ export type ChangeSegment = {
 	readonly key: string;
 	readonly state: FeedState;
 	readonly folder: ChangeFolder;
-	/** The file's name, without its folder or `.md`; for a routine, its id (`<agent>/<name>` in an agent's folder). */
+	/** The file's name, without its folder or `.md`. */
 	readonly name: string;
+	/** For a routine in an agent's folder: that agent. A shared routine, and an agent's file, have none. */
+	readonly agent?: string;
+	/** The file's path in the workspace, as the daemon's note names it. */
+	readonly path: string;
 	readonly subject?: ChangeSubject;
 	readonly at?: number;
 };
@@ -43,13 +46,9 @@ declare module "./types.ts" {
 }
 
 const FOLDERS: readonly ChangeFolder[] = ["agents", "routines"];
-const NOTED = /^(agents|routines)\/([a-z0-9][a-z0-9-]*)\.md takes effect only once/;
+const NOTED = /^((agents|routines)\/([a-z0-9][a-z0-9-]*)\.md) takes effect only once/;
 /** An agent's own routine: `agents/<agent>/routines/<name>.md`. */
-const OWN_ROUTINE = /^agents\/([a-z0-9][a-z0-9-]*)\/routines\/([a-z0-9][a-z0-9-]*)\.md takes effect only once/;
-
-/** The path of a line's file in the workspace. */
-const pathOf = (folder: ChangeFolder, name: string) =>
-	folder === "routines" ? routinePathOf(name) : `${folder}/${name}.md`;
+const OWN_ROUTINE = /^(agents\/([a-z0-9][a-z0-9-]*)\/routines\/([a-z0-9][a-z0-9-]*)\.md) takes effect only once/;
 
 /**
  * The "before" files a call's result says it changed, from the daemon's own notes. A write or edit that failed wrote
@@ -61,10 +60,11 @@ export function changedFiles(result: Extract<Item, { role: "tool" }> | undefined
 		if (note.code !== "awaits-acceptance") return [];
 
 		const own = OWN_ROUTINE.exec(note.text);
-		if (own !== null) return [{ folder: "routines" as const, name: `${own[1]}/${own[2]}` }];
+		if (own !== null)
+			return [{ folder: "routines" as const, name: own[3] as string, agent: own[2] as string, path: own[1] as string }];
 		const found = NOTED.exec(note.text);
-		return found !== null && FOLDERS.includes(found[1] as ChangeFolder)
-			? [{ folder: found[1] as ChangeFolder, name: found[2] as string }]
+		return found !== null && FOLDERS.includes(found[2] as ChangeFolder)
+			? [{ folder: found[2] as ChangeFolder, name: found[3] as string, path: found[1] as string }]
 			: [];
 	});
 }
@@ -74,12 +74,21 @@ type Known = {
 	readonly accepted?: unknown;
 };
 
-/** The file's subject in what the daemon reports, by folder; undefined while that part is not known yet. */
+/**
+ * The file's subject in what the daemon reports, by folder; undefined while that part is not known yet. A routine is
+ * found by what the note's path says of it and its view says too: its name, and whose folder it is in, or shared.
+ */
 function subjectOf(segment: ChangeSegment, context: Parameters<NonNullable<Segmenter["after"]>>[1]["context"]) {
-	const { folder, name } = segment;
+	const { folder, name, agent } = segment;
 	if (folder === "agents")
 		return context.agents === undefined ? undefined : { agent: context.agents.find((each) => each.name === name) };
-	return context.routines === undefined ? undefined : { routine: context.routines.find((each) => each.id === name) };
+	if (context.routines === undefined) return undefined;
+	return {
+		routine: context.routines.find(
+			(each) =>
+				each.name === name && (agent === undefined ? each.shared === true : !each.shared && each.agent === agent),
+		),
+	};
 }
 
 /** How the file stands: waiting for the owner, in effect, never in effect, or taken out of effect after the call. */
@@ -171,16 +180,15 @@ export const changes: Segmenter = {
 		// one line per file: where the chat last changed it
 		const last = new Map<string, number>();
 		segments.forEach((segment, i) => {
-			if (segment.kind === "change") last.set(`${segment.folder}/${segment.name}`, i);
+			if (segment.kind === "change") last.set(segment.path, i);
 		});
 		return segments.flatMap((segment, i): Segment[] => {
 			if (segment.kind !== "change") return [segment];
 
-			const path = `${segment.folder}/${segment.name}`;
-			if (last.get(path) !== i) return [];
+			if (last.get(segment.path) !== i) return [];
 			const subject = subjectOf(segment, context);
 			if (subject === undefined) return [segment];
-			const state = changeState(subject, pathOf(segment.folder, segment.name), context.removed, segment.at);
+			const state = changeState(subject, segment.path, context.removed, segment.at);
 			return [{ ...segment, subject, state }];
 		});
 	},

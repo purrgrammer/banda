@@ -7,7 +7,6 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { DEFAULT_FACE } from "../../../src/core/choices.ts";
 import type { AccountView } from "../../../src/server/api.ts";
 import { ConnectCard, ConnectDialog, type ConnectStep } from "../chat/Connect.tsx";
 import { actOnCapability, labelAccount, runsOnDevice, signIn, switchAccount } from "../lib/api.ts";
@@ -107,10 +106,7 @@ export function ConnectFlow({
 						offered.choices.some((choice) => choice.scopes.includes(scope)),
 				);
 	const choices = offered !== undefined;
-	const band = useMemo(
-		() => chatAgents(shell.agents, shell.companion ?? { face: DEFAULT_FACE }),
-		[shell.agents, shell.companion],
-	);
+	const band = useMemo(() => chatAgents(shell.agents, shell.companion), [shell.agents, shell.companion]);
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
 	const [busy, setBusy] = useState(false);
 	const [used, setUsed] = useState(false);

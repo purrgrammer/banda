@@ -43,6 +43,7 @@ async function start() {
 			method: "GET",
 			path: "/providers",
 			url: new URL("http://127.0.0.1/api/providers"),
+			api: 1,
 			json: async () => ({}),
 			signal: new AbortController().signal,
 		});

@@ -27,6 +27,7 @@ type Summary = {
 	due?: boolean;
 	open: number;
 	commits: number;
+	counted: number;
 	points?: Record<string, number>;
 };
 
@@ -48,6 +49,7 @@ const run = async (
 			kills,
 			home,
 			creates: count(fake, "create_event"),
+			sent: fake.calls.length,
 			events: fake.calls.filter((call) => call.tool === "create_event"),
 			tokens: [...fake.tokens],
 		};
@@ -77,6 +79,8 @@ function check(summary: Awaited<ReturnType<typeof run>>, { denied = false } = {}
 	// once, as approved; never again after an interruption, which the owner declined
 	expect(summary.creates).toBeLessThanOrEqual(1);
 	expect(summary.answers.filter((a) => a === "approve").length).toBeGreaterThanOrEqual(summary.creates);
+	// counted before it is sent: a kill between the two counts one more, never one fewer
+	expect(summary.counted).toBeGreaterThanOrEqual(summary.sent);
 	if (denied) expect(summary.creates).toBe(0);
 	else if (!summary.answers.includes("no-again")) expect(summary.creates).toBe(1);
 	const text = storeText(summary.home);
@@ -96,8 +100,10 @@ describe("connections under faults", () => {
 				["oauth:kept", 1],
 				["connect:listed", 1],
 				["connection:call", 1],
+				["connection:counted", 1],
 				["connection:answered", 1],
 				["connection:call", 2],
+				["connection:counted", 2],
 				["connection:answered", 2],
 				["answer", 1],
 				["model", 1],
@@ -120,6 +126,11 @@ describe("connections under faults", () => {
 							expect(killed.answers).toEqual(["approve", "no-again"]);
 						}
 						if (fault.point === "connection:call" && fault.hit === 2) expect(killed.creates).toBe(0);
+						if (fault.point === "connection:counted" && fault.hit === 2) {
+							// counted, then killed before it went: one more counted than sent, and the write never sent
+							expect(killed.creates).toBe(0);
+							expect(killed.counted).toBeGreaterThan(killed.sent);
+						}
 					} catch (error) {
 						throw new Error(`killed at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
 					}
@@ -127,6 +138,21 @@ describe("connections under faults", () => {
 			);
 		}
 	}, 600_000);
+
+	it("thrown where a call is counted: it is not sent, and nothing counted goes missing", async () => {
+		for (const hit of [1, 2]) {
+			const thrown = await run([[{ point: "connection:counted", hit, kind: "error" }]]);
+			try {
+				expect(thrown.kills).toBe(0);
+				expect(thrown.outcome.status).toBe("completed");
+				expect(thrown.parked).toEqual([]);
+				expect(thrown.counted).toBeGreaterThan(thrown.sent);
+				if (hit === 2) expect(thrown.creates).toBe(0);
+			} catch (error) {
+				throw new Error(`thrown at connection:counted #${hit}: ${(error as Error).message}`);
+			}
+		}
+	}, 300_000);
 
 	it("sweep, signing in by code: one kill once the code was given, once the tokens came and once they were kept", async () => {
 		const clean = await run([], "code");

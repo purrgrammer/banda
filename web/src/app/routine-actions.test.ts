@@ -78,7 +78,7 @@ describe("run now, pause, resume and remove from the panel", () => {
 		expect(toast.error.mock.calls.at(-1)?.[1].description).toBe("Its last run still goes");
 	});
 
-	it("an answer shows the control view, says nothing, and the request names the routine twice", async () => {
+	it("an answer shows the control view, says nothing, and the request names the routine by its id", async () => {
 		await runRoutineNow("curro/tea");
 		expect(shown).toHaveBeenLastCalledWith({ routines: [{ id: "curro/tea" }] });
 		await pauseRoutine("curro/tea", true);
@@ -87,16 +87,10 @@ describe("run now, pause, resume and remove from the panel", () => {
 		expect(done).toHaveBeenCalledOnce();
 		expect(shown).toHaveBeenCalledTimes(3);
 		expect(toast.error).not.toHaveBeenCalled();
-		expect(sent.map((each) => [each.path, (each.body as { id: string }).id])).toEqual([
-			["/api/routines/curro/tea/run", "curro/tea"],
-			["/api/routines/curro/tea/pause", "curro/tea"],
-			["/api/routines/curro/tea/remove", "curro/tea"],
+		expect(sent.map((each) => each.path)).toEqual([
+			"/api/routines/curro/tea/run",
+			"/api/routines/curro/tea/pause",
+			"/api/routines/curro/tea/remove",
 		]);
-	});
-
-	it("against a daemon older than this app, whose rows carry no id, nothing is sent and the note says what to do", async () => {
-		expect(await runRoutineNow(undefined as never)).toBeUndefined();
-		expect(sent).toEqual([]);
-		expect(toast.error.mock.calls[0]?.[1].description).toMatch(/older than this app.*update banda/);
 	});
 });

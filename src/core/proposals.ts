@@ -79,6 +79,12 @@ export type ProposalText = (typeof PROPOSAL_TEXT)[number];
 /** The owner's text for a proposal, by field. */
 export type ProposalEdits = { readonly [field in ProposalText]?: string };
 
+/**
+ * Each proposal by its id: an opaque string the daemon minted as it recorded the proposal (`p` and ten characters of a
+ * Wait's key), which nothing takes apart. Its record may also name the tool call that made it (`task`, `call`); neither
+ * is ever part of the id. One recorded before ids were minted keeps the id it was given then (`<task>:<call>`), as
+ * opaque.
+ */
 export const Proposals = defineDoc<{ proposals: { [id: string]: JsonObject } }>({
 	kind: "banda.meta-proposals",
 	version: 1,

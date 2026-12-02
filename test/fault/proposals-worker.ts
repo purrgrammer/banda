@@ -145,6 +145,7 @@ async function perform(current: Running) {
 		method: "POST",
 		path: `/proposals/${encodeURIComponent(proposal.id)}`,
 		url: new URL(`http://localhost/api/proposals/${encodeURIComponent(proposal.id)}`),
+		api: 1,
 		json: async () => ({ action: "accept" }),
 		signal: AbortSignal.abort(),
 	});

@@ -7,9 +7,18 @@
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
 import type { TroubleData } from "../../../src/core/routines.ts";
-import { isOwnerMessage, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
+import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
 import type { WatchTroubleData } from "../../../src/core/watches.ts";
-import type { Answer, Ask, Item, PermissionScope, Queued, RunningTool, ShownWait } from "../../../src/server/api.ts";
+import type {
+	Answer,
+	Ask,
+	Item,
+	PermissionScope,
+	Queued,
+	RoutineView,
+	RunningTool,
+	ShownWait,
+} from "../../../src/server/api.ts";
 import { routineTitle } from "../app/titles.ts";
 import { permissionWhen } from "./permissions.ts";
 import { SEGMENTERS } from "./segments/index.ts";
@@ -134,6 +143,17 @@ type CoreSegment =
 			readonly key: string;
 			readonly from: string;
 			readonly text: string;
+			readonly at?: number;
+			/** The sender's call that sent it: the exchange between the two opens at it. */
+			readonly call?: string;
+	  }
+	/** A message this chat's agent sent another agent (`message_agent`), as a feed line: the exchange opens at it. */
+	| {
+			readonly kind: "messaged";
+			readonly key: string;
+			readonly to: string;
+			readonly text: string;
+			readonly call: string;
 			readonly at?: number;
 	  }
 	/**
@@ -478,6 +498,21 @@ export function view(
 				const key = `${item.id}:${made.id}`;
 				// every speaking tool's call reads as one message's parts
 				const call = isOwnerMessage(made.name) ? { ...made, args: messageArgs(made.name, made.args) } : made;
+				if (call.name === MESSAGE_AGENT) {
+					// refused by the daemon (no such agent, a group chat…): nothing reached anyone; the agent was told why
+					const to = (call.args as { agent?: unknown }).agent;
+					const text = (call.args as { text?: unknown }).text;
+					if (results.get(call.id)?.error !== true && typeof to === "string" && typeof text === "string")
+						segments.push({
+							kind: "messaged",
+							key,
+							to,
+							text,
+							call: call.id,
+							...(item.at === undefined ? {} : { at: item.at }),
+						});
+					continue;
+				}
 				if (!isOwnerMessage(call.name)) {
 					const at = { ...withResult(results.get(call.id)), asks: () => asks(key, call.id), context };
 					let own: Segment[] | undefined;
@@ -594,6 +629,7 @@ export function view(
 				from: item.from,
 				text: item.text,
 				...(item.at === undefined ? {} : { at: item.at }),
+				...(item.call === undefined ? {} : { call: item.call }),
 			});
 		else if (item.role === "notice")
 			segments.push({
@@ -601,7 +637,7 @@ export function view(
 				key: `${item.id}`,
 				text:
 					item.routine !== undefined
-						? troubleWords(item.routine)
+						? troubleWords(item.routine, context.routines)
 						: item.watch !== undefined
 							? watchTroubleWords(item.watch)
 							: item.text,
@@ -625,9 +661,9 @@ export function view(
 				key: `${item.id}`,
 				text:
 					item.owner === true
-						? `You ran ${routineTitle(item.routine, item.text)}`
-						: `${routineTitle(item.routine, item.text)} ran`,
-				title: routineTitle(item.routine, item.text),
+						? `You ran ${titleOf(context.routines, item.routine, item.text)}`
+						: `${titleOf(context.routines, item.routine, item.text)} ran`,
+				title: titleOf(context.routines, item.routine, item.text),
 				routine: item.routine,
 				...(item.owner === true ? { owner: true as const } : {}),
 				...(item.at === undefined ? {} : { at: item.at }),
@@ -735,9 +771,18 @@ export function watchTroubleWords(data: WatchTroubleData): string {
 	return `${data.name} · can't reach ${data.service ?? "it"} since ${time} · ${data.why}`;
 }
 
+/**
+ * Routine `id`'s title where a line holds only its id and what it is for (a wake, its trouble): its name as the
+ * daemon reports it now, as words; what it is for once the routine is gone, or while the routines are not known yet.
+ */
+function titleOf(routines: readonly RoutineView[] | undefined, id: string, description: string): string {
+	const name = routines?.find((each) => each.id === id)?.name;
+	return name === undefined ? description : routineTitle(name, description);
+}
+
 /** A routine in trouble, in the owner's words: which, and what went wrong. */
-export function troubleWords(data: TroubleData): string {
-	const title = routineTitle(data.routine, data.description);
+export function troubleWords(data: TroubleData, routines?: readonly RoutineView[]): string {
+	const title = titleOf(routines, data.routine, data.description);
 	if (data.trouble === "failed") return `${title} failed: ${failureWords(data.why)}`;
 	if (data.trouble === "stalled") {
 		const time = new Date(data.due).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -829,6 +874,8 @@ export function shown(segment: Segment): string[] {
 			];
 		case "agentMessage":
 			return [segment.from, segment.text];
+		case "messaged":
+			return [segment.to, segment.text];
 		case "notice":
 		case "wake":
 		case "working":
@@ -848,6 +895,7 @@ const CORE_KINDS: ReadonlySet<string> = new Set<CoreSegment["kind"]>([
 	"effect",
 	"proposal",
 	"agentMessage",
+	"messaged",
 	"wake",
 	"watch",
 	"working",

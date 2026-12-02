@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
-import type { UsageReport, UsageRow, UsageTotals } from "../../../src/core/usage.ts";
+import type { ConnectionCallRow } from "../../../src/core/connection-calls.ts";
+import type { UsagePage, UsageRow, UsageTotals } from "../../../src/core/usage.ts";
+import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Face } from "./Face.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
 
@@ -140,14 +142,127 @@ function SpendBars({ group, rows, label }: { group: Group; rows: readonly UsageR
 	);
 }
 
+const sources = [
+	["chat", "From agents"],
+	["approved", "Approved"],
+	["card", "Cards"],
+	["watch", "Watches"],
+	["sign-in", "Sign-ins"],
+] as const;
+
+type CallGroup = Omit<ConnectionCallRow, "tool"> & { tools: ConnectionCallRow[] };
+
+/** The rows by connection and account, the most called first; each keeps its tools, the most called first. */
+function byAccount(rows: readonly ConnectionCallRow[]): CallGroup[] {
+	const groups = new Map<string, CallGroup>();
+	for (const row of rows) {
+		const key = JSON.stringify([row.connection, row.account]);
+		const group = groups.get(key) ?? {
+			connection: row.connection,
+			account: row.account,
+			chat: 0,
+			approved: 0,
+			card: 0,
+			watch: 0,
+			"sign-in": 0,
+			total: 0,
+			tools: [],
+		};
+		for (const [source] of sources) group[source] += row[source];
+		group.total += row.total;
+		group.tools.push(row);
+		groups.set(key, group);
+	}
+	return [...groups.values()].sort((a, b) => b.total - a.total);
+}
+
+const calls = (n: number) => `${count.format(n)} ${n === 1 ? "call" : "calls"}`;
+
+/** Every tool call banda made on a connection's server, by connection and account, split by what asked for it. */
+function ConnectionCalls({
+	rows,
+	connectionName,
+	accountName,
+}: {
+	rows: readonly ConnectionCallRow[];
+	connectionName?: ((name: string) => string | undefined) | undefined;
+	accountName?: ((connection: string, account: string) => string | undefined) | undefined;
+}) {
+	const groups = byAccount(rows);
+	return (
+		<section aria-labelledby="connection-calls" className="flex min-w-0 flex-col gap-2">
+			<h3 id="connection-calls" className="text-ui font-semibold text-ink">
+				Connection calls
+			</h3>
+			{groups.length === 0 ? (
+				<p className="text-ui text-ink-2">No calls to connections have been recorded yet.</p>
+			) : (
+				<ul aria-label="Calls by connection" className="divide-y divide-line-soft">
+					{groups.map((group) => {
+						const name = connectionName?.(group.connection) ?? group.connection;
+						return (
+							<li key={JSON.stringify([group.connection, group.account])} className="min-w-0">
+								<details className="group">
+									<summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-field px-1 hover:bg-paper-2 focus-visible:outline-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden">
+										<span aria-hidden="true" className="flex shrink-0">
+											<ConnectionIcon connection={group.connection} className="size-4" />
+										</span>
+										<span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+											<span className="truncate text-ui font-medium text-ink">{name}</span>
+											{group.account === "" ? null : (
+												<span className="truncate text-meta text-ink-2">
+													{accountName?.(group.connection, group.account) ?? group.account}
+												</span>
+											)}
+										</span>
+										<span className="whitespace-nowrap text-ui tabular-nums text-ink">{calls(group.total)}</span>
+										<ChevronRightIcon aria-hidden="true" className="size-3 shrink-0 text-ink-2 group-open:rotate-90" />
+									</summary>
+									<div className="mt-1 flex flex-col gap-2 rounded-field bg-paper-2 px-2.5 py-2">
+										<dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-meta sm:grid-cols-5">
+											{sources.map(([source, label]) => (
+												<div key={source} className="min-w-0">
+													<dt className="text-ink-2">{label}</dt>
+													<dd className="font-medium tabular-nums text-ink">{count.format(group[source])}</dd>
+												</div>
+											))}
+										</dl>
+										<ul aria-label={`Calls to ${name} by tool`} className="border-t border-line-soft pt-1.5 text-meta">
+											{group.tools.map((tool) => (
+												<li key={tool.tool} className="flex items-center justify-between gap-2 py-0.5">
+													<span className="truncate font-mono text-ink-2">{tool.tool}</span>
+													<span className="tabular-nums text-ink">{count.format(tool.total)}</span>
+												</li>
+											))}
+										</ul>
+									</div>
+								</details>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			<p className="text-meta text-ink-2">
+				Every tool call banda made on a connection&rsquo;s server. Some services bill per call.
+			</p>
+		</section>
+	);
+}
+
 export function UsagePanel({
 	report,
 	agent,
 	modelName,
+	connectionName,
+	accountName,
 }: {
-	report: UsageReport;
+	report: UsagePage;
 	agent: (id: string) => AgentLabel;
 	modelName?: (id: string) => string | undefined;
+	/** A connection's service, by its name. */
+	connectionName?: (name: string) => string | undefined;
+	/** An account's label, by its connection and key: none for an account since removed. */
+	accountName?: (connection: string, account: string) => string | undefined;
 }) {
 	const [group, setGroup] = useState<Group>("agent");
 	const { total, byAgent, byProvider, byModel, system } = report;
@@ -217,6 +332,7 @@ export function UsagePanel({
 					</p>
 				</>
 			)}
+			<ConnectionCalls rows={report.connections} connectionName={connectionName} accountName={accountName} />
 		</section>
 	);
 }

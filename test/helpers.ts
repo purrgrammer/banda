@@ -13,6 +13,7 @@ import { Accepted, agentPath, shaOf } from "../src/core/agents.ts";
 import { BlobStore } from "../src/core/blobs.ts";
 import { type Gateway, type Origin, type Outbound, PermanentSendError } from "../src/core/gateway.ts";
 import { context } from "../src/core/store.ts";
+import type { WatchView } from "../src/server/api.ts";
 
 export { echoModels, FAUX_MODEL } from "./fixtures/models.ts";
 
@@ -183,4 +184,32 @@ export async function webServer(config: InlineConfig = {}): Promise<WebServer> {
 			});
 		},
 	};
+}
+
+/** The watches the daemon at `base` says in its shell stream's first push: where a client learns their ids. */
+export async function shellWatches(base: string, token: string): Promise<WatchView[]> {
+	const stop = new AbortController();
+	const response = await fetch(`${base}/api/events`, {
+		headers: { authorization: `Bearer ${token}` },
+		signal: stop.signal,
+	});
+	if (!response.ok || response.body === null) throw new Error(`GET /events: ${response.status}`);
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	let text = "";
+	try {
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) throw new Error("the shell stream ended before it said the watches");
+			text += value;
+			const frames = text.split("\n\n");
+			text = frames.pop() ?? "";
+			for (const frame of frames) {
+				if (!frame.startsWith("data: ")) continue;
+				const event = JSON.parse(frame.slice("data: ".length)) as { type: string; watches?: WatchView[] };
+				if (event.type === "watches") return event.watches ?? [];
+			}
+		}
+	} finally {
+		stop.abort();
+	}
 }

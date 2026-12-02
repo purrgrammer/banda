@@ -270,13 +270,15 @@ describe("the box's tools run freely", () => {
 			{ busy: false, running: [], thinking: false },
 			{
 				routines: [
-					{ agent: "sancho", id: "tea", name: "tea", shared: true, state: "active" },
-					{ agent: "curro", id: "curro/tea", name: "tea", state: "allow", change },
+					{ agent: "sancho", id: "rsharedtea2", name: "tea", shared: true, state: "active" },
+					{ agent: "curro", id: "rcurrotea23", name: "tea", state: "allow", change },
 				],
 				agents: [],
 			},
-		).flatMap((segment) => (segment.kind === "change" ? [[segment.name, segment.state]] : []));
-		expect(lines).toEqual([["curro/tea", "pending"]]);
+		).flatMap((segment) =>
+			segment.kind === "change" ? [[segment.name, segment.agent, segment.subject?.routine?.id, segment.state]] : [],
+		);
+		expect(lines).toEqual([["tea", "curro", "rcurrotea23", "pending"]]);
 		await s.harness.close(context);
 	});
 

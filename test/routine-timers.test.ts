@@ -159,7 +159,9 @@ function setup(home: string, models: ReturnType<typeof createModels> = echoModel
 	/** Accept `text` as routine `name`, as the owner would, and let its task follow. */
 	const allow = async (harness: Harness, name: string, text: string) => {
 		await harness.commit(async (tx) => {
-			(await tx.doc(Accepted)).files[routinePath(name)] = { sha: shaOf(text), text, at: time.now() };
+			(await tx.doc(Accepted)).files[routinePath({ name })] = { sha: shaOf(text), text, at: time.now() };
+			// under its name, as a routine from before ids were minted: these tests are of its timer
+			(await tx.doc(Routines)).routines[name] ??= { path: routinePath({ name }) };
 		}, context);
 		await core.reconcile(harness);
 	};
@@ -285,7 +287,7 @@ describe("Routines", () => {
 		await until(async () => (await troubles(harness)).some((each) => each.trouble === "failed"));
 		await idle(harness);
 		await harness.commit(async (tx) => {
-			delete (await tx.doc(Accepted)).files[routinePath("flaky")];
+			delete (await tx.doc(Accepted)).files[routinePath({ name: "flaky" })];
 		}, context);
 		await s.core.reconcile(harness);
 		await s.allow(harness, "slow", "---\ndescription: Slow check\nevery: 10m\n---\nHANG a while.");
@@ -409,7 +411,7 @@ describe("Routines", () => {
 		s.clock.now += 5 * MINUTE;
 		await until(async () => (await wakes(harness)).length === 1);
 		await harness.commit(async (tx) => {
-			delete (await tx.doc(Accepted)).files[routinePath("tea")];
+			delete (await tx.doc(Accepted)).files[routinePath({ name: "tea" })];
 		}, context);
 		await s.core.reconcile(harness);
 		expect((await harness.snapshot(Routines, context))?.routines.tea?.task).toBeUndefined();

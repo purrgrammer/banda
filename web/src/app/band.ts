@@ -65,8 +65,8 @@ export function bandRows(
 			to: { name: "agent", id: agent.id },
 			name: agent.name,
 			faces: [{ id: agent.id, face: agent.face, name: agent.name }],
-			// before anything was said, its first words, as its chat shows them
-			excerpt: main?.excerpt ?? firstWords(agent.name, agent.id === "sancho" ? undefined : (agent.tools ?? [])),
+			// before anything was said, its first words, as its chat shows them (the lead names no tools: it gets every one)
+			excerpt: main?.excerpt ?? firstWords(agent.name, agent.tools),
 			...(main?.by === "owner" ? { by: "You" } : {}),
 			time: rowTime(main?.said, now),
 			at,

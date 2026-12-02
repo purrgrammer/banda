@@ -98,7 +98,15 @@ describe("a skill an agent wrote, in the feed", () => {
 		expect(lines).toEqual([
 			{ kind: "skillChange", key: "1:c1", state: "done", name: "a", change: "added", at: 5 },
 			{ kind: "skillChange", key: "1:c1:skill:1", state: "done", name: "b", change: "changed", at: 5 },
-			{ kind: "change", key: "1:c1:file:0", state: "working", folder: "agents", name: "writer", at: 5 },
+			{
+				kind: "change",
+				key: "1:c1:file:0",
+				state: "working",
+				folder: "agents",
+				name: "writer",
+				path: "agents/writer.md",
+				at: 5,
+			},
 			ask,
 		]);
 		// every key of one call is its own

@@ -289,9 +289,9 @@ export async function leftOf(tx: Tx, id: string): Promise<string[]> {
 	if (Object.values((await tx.doc(AgentChats)).chats).includes(id)) left.push("its chat");
 	if (Object.values((await tx.doc(Permissions)).permissions).some((permission) => permission.agent === id))
 		left.push("its permissions");
-	if (Object.entries((await tx.doc(Routines)).routines).some(([name, record]) => routineAgent(name, record) === id))
+	if (Object.values((await tx.doc(Routines)).routines).some((record) => routineAgent(record) === id))
 		left.push("its routines");
-	if (Object.entries((await tx.doc(Watches)).watches).some(([name, record]) => watchAgent(name, record) === id))
+	if (Object.values((await tx.doc(Watches)).watches).some((record) => watchAgent(record) === id))
 		left.push("its watches");
 	return left;
 }

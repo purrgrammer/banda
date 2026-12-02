@@ -1,4 +1,5 @@
 /** The Gateway slot (DESIGN.md "Slots"): where people reach the agent. */
+import { LEAD } from "./agent-id.ts";
 import type { Ask } from "./wait.ts";
 
 /** Where a message came from, and so where its reply goes. The gateway, peer and thread name a chat. */
@@ -18,19 +19,18 @@ export const OWNER = "owner";
  */
 export const MAIN_THREAD = "main";
 
-/** The stable web thread of an agent's main chat. The fixed default keeps the short historic route. */
-export const agentMainThread = (agent: string) => (agent === "sancho" ? MAIN_THREAD : `agent:${agent}`);
+/**
+ * The stable web thread of an agent's main chat: the daemon's to name, never the app's (DESIGN.md "Clients"). The lead
+ * keeps the short one it had first; a released app still writes these, so they never change.
+ */
+export const agentMainThread = (agent: string) => (agent === LEAD ? MAIN_THREAD : `agent:${agent}`);
 
 /** The agent whose main chat `origin` names, or undefined when it names a side chat. */
 export const mainAgentOf = (origin: Origin): string | undefined => {
 	if (origin.gateway !== "web" || origin.peer !== OWNER) return undefined;
-	if (origin.thread === MAIN_THREAD) return "sancho";
+	if (origin.thread === MAIN_THREAD) return LEAD;
 	return /^agent:([a-z][a-z0-9]*(?:-[a-z0-9]+)*)$/.exec(origin.thread ?? "")?.[1];
 };
-
-/** Whether `origin` is the main chat's home. */
-export const isMain = (origin: Origin) =>
-	origin.gateway === "web" && origin.peer === OWNER && origin.thread === MAIN_THREAD;
 
 /** Whether `origin` is any permanent agent's main chat. */
 export const isAgentMain = (origin: Origin) => mainAgentOf(origin) !== undefined;

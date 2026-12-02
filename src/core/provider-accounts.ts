@@ -6,6 +6,8 @@
  *
  * The ids and names here are plain data, shared with the web; the clone itself is `./account-provider.ts`.
  */
+import { freeId } from "./free-id.ts";
+
 const SEPARATOR = "@";
 
 /** An account by its parts: the backend's provider id, and the account's slug for any but the first. */
@@ -28,7 +30,7 @@ export const isClone = (id: string): boolean => parseAccount(id).account !== und
 /** The most characters an account's label takes. */
 export const MAX_LABEL = 60;
 
-/** An account slug for `label`, unique among `taken` (slugs already used by the backend). */
+/** An account slug for `label`, unique among `taken`: the slugs of the backend's accounts, and of every id still named. */
 export function accountSlug(label: string, taken: ReadonlySet<string>): string {
 	const base =
 		label
@@ -38,8 +40,7 @@ export function accountSlug(label: string, taken: ReadonlySet<string>): string {
 			.replace(/[^a-z0-9]+/g, "-")
 			.replace(/^-+|-+$/g, "")
 			.slice(0, 32) || "account";
-	if (!taken.has(base)) return base;
-	for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+	return freeId(base, taken);
 }
 
 /** How an account is named to the owner: the backend's name, with its label once the backend has more than one. */
