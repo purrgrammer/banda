@@ -7,7 +7,6 @@ import { AREA_HANDLERS } from "../areas/index.ts";
 import {
 	type AgentBrowserView,
 	type AgentView,
-	API,
 	type BrowserView,
 	type CapabilitiesView,
 	type ChatRow,
@@ -23,6 +22,7 @@ import {
 	type WatchView,
 } from "./api.ts";
 import { type ChatTierView, splitRows } from "./chat-rows.ts";
+import { isOlderApi } from "./older-daemon.ts";
 import { checkForUpdate } from "./worker.ts";
 
 /**
@@ -116,7 +116,7 @@ function takeRows(rows: readonly ChatRow[]): Partial<Shell> {
 function readApi() {
 	daemonApi().then(
 		(api) => {
-			if (api < API !== state.older) set({ older: api < API });
+			if (isOlderApi(api) !== state.older) set({ older: isOlderApi(api) });
 		},
 		() => {},
 	);
