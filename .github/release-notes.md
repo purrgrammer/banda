@@ -32,7 +32,7 @@ banda 0.2.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 
 **Updating.** banda does not update itself. To update, download the new release and install it over the old one. The Android app installs over the one before.
 
-**Coming from 0.1.0.** The first time 0.2.0 opens a home from 0.1.0, it backs the home up to `~/.banda-backups/before-format-5` (without the computer's files, which the upgrade does not touch), then upgrades it in place: your agents, chats, routines, connections and computer stay. After that, 0.1.0 refuses to open the home: going back to 0.1.0 means that backup, restored with 0.1.0's `banda restore ~/.banda-backups/before-format-5`, and loses what happened since. A home from a pre-release before 0.1.0-alpha.14 is refused and needs a fresh start.
+**Coming from 0.1.0.** The first time 0.2.0 opens a home from 0.1.0, it backs the home up to `~/.banda-backups/before-format-5` (without the computer's files, which the upgrade does not touch), then upgrades it in place: your agents, chats, routines, connections and computer stay. After that, 0.1.0 refuses to open the home. To go back to 0.1.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.2.0`), and run 0.1.0's `banda restore ~/.banda-backups/before-format-5`: it restores only into an empty home. What happened since the upgrade is lost, and the computer's files stay in the home you moved aside. A home from a pre-release before 0.1.0-alpha.14 is refused and needs a fresh start.
 
 The command-line archive includes Node.js. Unpack it and put `banda/bin` on your PATH. The desktop app and `banda serve` use the same home.
 
