@@ -29,7 +29,7 @@ export function GithubSection() {
 			id="github"
 			note="A pull request, an issue, a check run, a workflow run, a repository, a discussion and a notification, in each state, with a draft on each."
 		>
-			<div className="grid gap-6 lg:grid-cols-2">
+			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<Labelled label="Quiet actions and details · long metadata">
 					<ObjectReading
 						chat={1}

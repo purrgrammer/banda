@@ -338,7 +338,7 @@ export function SlackSection() {
 			id="slack"
 			note="Your Slack as you see it: threads, channels, searches and people as cards. Every message banda sends as you asks you, every time."
 		>
-			<div className="grid gap-6 lg:grid-cols-2">
+			<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 				<div className="flex min-w-0 flex-col gap-1.5">
 					<span className="text-meta text-ink-2">Slack's tile</span>
 					<span className="flex items-center gap-2 rounded-field border border-line-soft bg-paper-2 p-3 text-body text-ink">
