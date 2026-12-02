@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import type { ConnectionCallRow } from "../../../src/core/connection-calls.ts";
 import type { UsagePage, UsageRow, UsageTotals } from "../../../src/core/usage.ts";
+import { callsByAccount as byAccount, sources } from "../lib/connection-calls.ts";
 import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Face } from "./Face.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
@@ -140,40 +141,6 @@ function SpendBars({ group, rows, label }: { group: Group; rows: readonly UsageR
 			</ul>
 		</div>
 	);
-}
-
-const sources = [
-	["chat", "From agents"],
-	["approved", "Approved"],
-	["card", "Cards"],
-	["watch", "Watches"],
-	["sign-in", "Sign-ins"],
-] as const;
-
-type CallGroup = Omit<ConnectionCallRow, "tool"> & { tools: ConnectionCallRow[] };
-
-/** The rows by connection and account, the most called first; each keeps its tools, the most called first. */
-function byAccount(rows: readonly ConnectionCallRow[]): CallGroup[] {
-	const groups = new Map<string, CallGroup>();
-	for (const row of rows) {
-		const key = JSON.stringify([row.connection, row.account]);
-		const group = groups.get(key) ?? {
-			connection: row.connection,
-			account: row.account,
-			chat: 0,
-			approved: 0,
-			card: 0,
-			watch: 0,
-			"sign-in": 0,
-			total: 0,
-			tools: [],
-		};
-		for (const [source] of sources) group[source] += row[source];
-		group.total += row.total;
-		group.tools.push(row);
-		groups.set(key, group);
-	}
-	return [...groups.values()].sort((a, b) => b.total - a.total);
 }
 
 const calls = (n: number) => `${count.format(n)} ${n === 1 ? "call" : "calls"}`;

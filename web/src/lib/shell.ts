@@ -3,7 +3,6 @@
  * every screen. A dropped stream reopens after a pause, and the app says it cannot reach the daemon meanwhile.
  */
 import { useSyncExternalStore } from "react";
-import type { Tier } from "../../../src/core/tiers.ts";
 import { AREA_HANDLERS } from "../areas/index.ts";
 import {
 	type AgentBrowserView,
@@ -23,6 +22,7 @@ import {
 	Unauthorized,
 	type WatchView,
 } from "./api.ts";
+import { type ChatTierView, splitRows } from "./chat-rows.ts";
 import { checkForUpdate } from "./worker.ts";
 
 /**
@@ -96,8 +96,7 @@ function set(next: Partial<Shell>) {
 	for (const listener of listeners) listener();
 }
 
-/** How hard a chat thinks: the tier it runs on, and whether its agent's file names a model of its own instead. */
-export type ChatTierView = { readonly tier: Tier | undefined; readonly custom: boolean };
+export type { ChatTierView };
 
 const NO_TIER: ChatTierView = { tier: undefined, custom: false };
 
@@ -107,18 +106,10 @@ const NO_TIER: ChatTierView = { tier: undefined, custom: false };
  */
 let tiers: ReadonlyMap<number, ChatTierView> = new Map();
 
-/** Split the daemon's rows: the tiers kept apart, and the rows only if something other than a tier changed. */
 function takeRows(rows: readonly ChatRow[]): Partial<Shell> {
-	tiers = new Map(
-		rows.flatMap((row): [number, ChatTierView][] => {
-			if (row.tier === undefined) return [];
-			const was = tiers.get(row.chat);
-			const custom = row.custom === true;
-			return [[row.chat, was?.tier === row.tier && was.custom === custom ? was : { tier: row.tier, custom }]];
-		}),
-	);
-	const bare = rows.map(({ tier: _tier, custom: _custom, ...row }) => row);
-	return JSON.stringify(bare) === JSON.stringify(state.rows) ? {} : { rows: bare };
+	const split = splitRows(rows, { tiers, rows: state.rows });
+	tiers = split.tiers;
+	return split.rows === undefined ? {} : { rows: split.rows };
 }
 
 /** Ask the daemon which API it speaks: when the app first reaches it, and when it is back, perhaps another build. */
