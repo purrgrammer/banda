@@ -7,6 +7,7 @@
 import { join } from "node:path";
 import { createRegistry, createSession, defineTask, type TaskId } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { commitWrites } from "@earendil-works/pi-durable/testing";
 import { describe, expect, it } from "vitest";
 import { FORMAT_FLOOR, HOME_FORMAT, MIGRATIONS, migrateHome } from "../src/core/format.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -37,7 +38,8 @@ async function crashed(home: string, restarts: readonly number[]): Promise<TaskI
 		for (const [i, id] of ids.entries()) {
 			const record = await storage.task(id, context);
 			if (record === undefined || record.state.status !== "pending") throw new Error(`task ${id} was not created`);
-			await storage.commit(
+			await commitWrites(
+				storage,
 				[
 					{
 						type: "task",
