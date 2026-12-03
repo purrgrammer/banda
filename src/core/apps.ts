@@ -16,11 +16,13 @@ import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord";
 import { type Static, Type } from "@earendil-works/pi-ai";
 import {
+	defineDoc,
 	defineExtension,
 	defineTask,
 	type Extension,
 	type TaskId,
 	type ToolExecutionApi,
+	type Tx,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Value } from "typebox/value";
@@ -140,6 +142,19 @@ type BuildInput = {
 	readonly tools: string;
 };
 
+/**
+ * Which build task holds each app's folder, by the folder: a build empties and fills it, so two at once would each
+ * undo the other. A task gives the folder up in the commit that ends it; a holder the store no longer has, or one
+ * that ended, is passed over.
+ */
+export const AppBuilds = defineDoc<{ building: { [dir: string]: number } }>({
+	kind: "banda.app-builds",
+	version: 1,
+	scope: "session",
+	initial: () => ({ building: {} }),
+	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
+});
+
 /** A point a fault suite may fire at: before the build runs in the box, and once it ran, before its outcome is kept. */
 export type AppPoint = "app:build" | "app:built";
 
@@ -233,11 +248,30 @@ export function defineApps(options: {
 	const hit = options.hit ?? (() => {});
 	const run = options.run ?? runBuild;
 
-	const BuildTask = defineTask<BuildInput, { readonly phase: "build" }, Built>({
+	/** Give the folder up, if this task holds it. */
+	const release = async (tx: Tx, dir: string, id: number) => {
+		const doc = await tx.doc(AppBuilds);
+		if (doc.building[dir] === id) delete doc.building[dir];
+	};
+
+	const BuildTask = defineTask<BuildInput, { readonly phase: "claim" | "build" }, Built>({
 		name: "banda.app-build",
 		version: 1,
-		initial: () => ({ phase: "build" }),
+		initial: () => ({ phase: "claim" }),
 		phases: {
+			// one build in a folder at a time: a second one (another chat's publish of the same app) waits for the first
+			claim: (task, runtime, ctx) =>
+				runtime.commit(async (tx) => {
+					const doc = await tx.doc(AppBuilds);
+					const holder = doc.building[task.input.dir];
+					if (holder !== undefined && holder !== Number(task.id)) {
+						const before = await tx.task(holder as TaskId);
+						if (before !== undefined && before.state.status !== "terminal")
+							return { status: "waiting", on: [before.id], policy: "allSettled", checkpoint: { phase: "claim" } };
+					}
+					doc.building[task.input.dir] = Number(task.id);
+					return { status: "running", checkpoint: { phase: "build" } };
+				}, ctx),
 			build: async (task, runtime, ctx) => {
 				hit("app:build");
 				let built: Built;
@@ -249,11 +283,17 @@ export function defineApps(options: {
 					built = { ok: false, log: "", why: (error as Error).message };
 				}
 				hit("app:built");
-				return runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: built } }), ctx);
+				return runtime.commit(async (tx) => {
+					await release(tx, task.input.dir, Number(task.id));
+					return { status: "terminal", outcome: { status: "completed", result: built } };
+				}, ctx);
 			},
 		},
-		abort: (_task, runtime, ctx) =>
-			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted", reason: "aborted" } }), ctx),
+		abort: (task, runtime, ctx) =>
+			runtime.commit(async (tx) => {
+				await release(tx, task.input.dir, Number(task.id));
+				return { status: "terminal", outcome: { status: "aborted", reason: "aborted" } };
+			}, ctx),
 	});
 
 	return {
