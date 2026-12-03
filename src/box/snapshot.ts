@@ -117,6 +117,12 @@ export function maskKeys(text: string, keys: Map<string, string>): string {
 /** How long a snapshot may be: past it, the rest is cut and the agent told to scroll. */
 export const SNAPSHOT_CHARS = 24_000;
 
+const SECRET_WORDS = String.raw`passwd|\botp\b|one.?time|\b2fa\b|\bmfa\b|totp|\bcvc\b|\bcvv\b|\bcsc\b|card.?(number|num|no)\b|\bssn\b|secret|api.?key|access.?token|\bpin\b`;
+/** A field's name or label that says it holds a secret: a field named "pass" is one. */
+const SECRET_NAME = new RegExp(String.raw`pass(word|code|phrase)?\b|${SECRET_WORDS}`, "i");
+/** Prose that says a value is a secret: "pass" alone there is the verb ("pass a URL"), not a password. */
+export const SECRET_PROSE = new RegExp(String.raw`pass(word|code|phrase)\b|${SECRET_WORDS}`, "i");
+
 /** Whether a node is a field whose value must never be shown, given its DOM attributes. */
 export function sensitiveField(nodeName: string, attributes: Readonly<Record<string, string>>): boolean {
 	const type = (attributes.type ?? "").toLowerCase();
@@ -126,9 +132,7 @@ export function sensitiveField(nodeName: string, attributes: Readonly<Record<str
 	const named = [attributes.name, attributes.id, attributes["aria-label"], attributes.placeholder]
 		.filter((value): value is string => value !== undefined)
 		.join(" ");
-	return /pass(word|code|phrase)?\b|passwd|\botp\b|one.?time|\b2fa\b|\bmfa\b|totp|\bcvc\b|\bcvv\b|\bcsc\b|card.?(number|num|no)\b|\bssn\b|secret|api.?key|access.?token|\bpin\b/i.test(
-		named,
-	);
+	return SECRET_NAME.test(named);
 }
 
 const words = (value: unknown): string =>

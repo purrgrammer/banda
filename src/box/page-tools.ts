@@ -14,7 +14,7 @@
  * This module is pure: state and words, no DevTools.
  */
 import { createHash } from "node:crypto";
-import { maskKeys, sensitiveField } from "./snapshot.ts";
+import { maskKeys, SECRET_PROSE, sensitiveField } from "./snapshot.ts";
 
 /** A tool as the `WebMCP` domain reports it (`toolsAdded`); `toolId` only from a browser whose protocol has it. */
 export type WireTool = {
@@ -206,8 +206,9 @@ export function asksSecret(schema: unknown, depth = 0): boolean {
 		typeof node.properties === "object" && node.properties !== null ? (node.properties as Record<string, unknown>) : {};
 	for (const [name, sub] of Object.entries(properties)) {
 		const s = (typeof sub === "object" && sub !== null ? sub : {}) as Record<string, unknown>;
-		const words = [s.title, s.description].filter((w): w is string => typeof w === "string").join(" ");
-		if (sensitiveField("INPUT", { name, "aria-label": words })) return true;
+		const title = typeof s.title === "string" ? s.title : "";
+		if (sensitiveField("INPUT", { name, "aria-label": title })) return true;
+		if (typeof s.description === "string" && SECRET_PROSE.test(s.description)) return true;
 		if (asksSecret(sub, depth + 1)) return true;
 	}
 	for (const key of ["items", "anyOf", "oneOf", "allOf"]) {
