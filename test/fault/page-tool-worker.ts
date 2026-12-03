@@ -42,8 +42,8 @@ const respond = (ctx: { messages: readonly { role: string; content: unknown }[] 
 	const results = ctx.messages.slice(after).filter((m) => m.role === "toolResult");
 	const plan: [string, Record<string, unknown>][] = [
 		["browser_page_tools", {}],
-		["browser_call_page_tool", { tool: HANDLE, input: { n: 1 } }],
-		["browser_call_page_tool", { tool: HANDLE, input: { n: 2 } }],
+		["browser_call_page_tool", { tool: HANDLE, name: "buy", input: { n: 1 } }],
+		["browser_call_page_tool", { tool: HANDLE, name: "buy", input: { n: 2 } }],
 	];
 	const step = plan[results.length];
 	if (step === undefined) return fauxAssistantMessage("Done.");

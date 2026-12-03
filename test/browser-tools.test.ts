@@ -316,12 +316,27 @@ const SITE = "https://shop.example";
 const web = { gateway: "web", peer: OWNER };
 
 describe("a page's own tool (WebMCP, prototype)", () => {
+	it("is refused, and nothing called, when the name it is called by is not its handle's tool", async () => {
+		const s = await setup();
+		try {
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", name: "search", input: {} }]]);
+			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
+			expect(s.page.invoked).toEqual([]);
+			const [said] = await s.results(run.chat);
+			expect(said).toContain('pn0x1t1 is the page\'s tool "buy", not "search": nothing was called.');
+		} finally {
+			await s.close();
+		}
+	});
+
 	it("answers with its tool's answer when what the page wrote as it ran went after, not with the page alone", async () => {
 		const s = await setup();
 		try {
 			// as bitrefill.com's analytics: a write that acts as nobody, let go after the call
 			s.page.form({ url: "https://collect.example/track", body: "event=search" });
-			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { query: "amazon" } }]]);
+			const run = await s.say([
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { query: "amazon" } }],
+			]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.released.map((w) => w.url)).toEqual(["https://collect.example/track"]);
 			const [said] = await s.results(run.chat);
@@ -339,7 +354,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		try {
 			const run = await s.say([
 				["browser_page_tools", {}],
-				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 1 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { a: 1 } }],
 			]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.invoked).toEqual(["pn0x1t1"]);
@@ -359,7 +374,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 			giveBack: async () => {},
 			pageTools: true,
 		}).find((one) => one.name === "browser_call_page_tool");
-		const memos = new Map<string, unknown>([["page-tool", { tool: "pn0x1t1", at: 1 }]]);
+		const memos = new Map<string, unknown>([["page-tool", { tool: "pn0x1t1", name: "buy", at: 1 }]]);
 		const api = {
 			conversationId: "1",
 			taskId: "t1",
@@ -370,7 +385,11 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 				return memos.get(name);
 			},
 		};
-		const result = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
+		const result = await tool?.execute(
+			{ tool: "pn0x1t1", name: "buy", input: {} } as never,
+			api as never,
+			context as never,
+		);
 		expect(JSON.stringify(result)).toContain("it was not called again");
 		expect(page.invoked).toEqual([]);
 	});
@@ -414,12 +433,20 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 				return memos.get(name);
 			},
 		};
-		const first = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
+		const first = await tool?.execute(
+			{ tool: "pn0x1t1", name: "buy", input: {} } as never,
+			api as never,
+			context as never,
+		);
 		expect(JSON.stringify(first)).toContain("The page's tool answered.");
 		expect(seen).toEqual([true]);
 		expect(page.invoked).toEqual(["pn0x1t1"]);
 		// run again (a restart after it reached the page): not sent again
-		const again = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
+		const again = await tool?.execute(
+			{ tool: "pn0x1t1", name: "buy", input: {} } as never,
+			api as never,
+			context as never,
+		);
 		expect(JSON.stringify(again)).toContain("it was not called again");
 		expect(page.invoked).toEqual(["pn0x1t1"]);
 	});
@@ -429,8 +456,8 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		try {
 			const run = await s.say([
 				["browser_page_tools", {}],
-				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 1 } }],
-				["browser_call_page_tool", { tool: "pn0x1t1", input: { a: 2 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { a: 1 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { a: 2 } }],
 			]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.invoked).toEqual(["pn0x1t1", "pn0x1t1"]);
@@ -480,7 +507,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 			const input = { item: "gift card", amount: 50, email: "owner@example.com" };
 			const run = await s.say([
 				["browser_page_tools", {}],
-				["browser_call_page_tool", { tool: "pn0x1t1", input }],
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input }],
 			]);
 			const { wait } = await s.nextAsk(run.turn);
 			// nothing reached the page while it asks
@@ -511,7 +538,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 			expect(s.page.calls).toEqual([{ input, approved: { digest: "d-buy", origin: "https://shop.example" } }]);
 			expect((await s.results(run.chat))[1]).toContain("The page's tool answered.");
 			// a second call asks again: no approval covers the next one
-			const next = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input }]]);
+			const next = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input }]]);
 			const asked = await s.nextAsk(next.turn);
 			expect(asked.wait?.ask).toMatchObject({ type: "approval", floor: "page" });
 			await answer(s.harness, asked.wait!.key, "deny", web, "bearer");
@@ -526,7 +553,9 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		const s = await setup();
 		try {
 			s.page.consequential(true);
-			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { amount: "lots" } }]]);
+			const run = await s.say([
+				["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { amount: "lots" } }],
+			]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.invoked).toEqual([]);
 			expect((await s.results(run.chat))[0]).toContain("does not fit the tool");
@@ -539,7 +568,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		const s = await setup();
 		try {
 			s.page.consequential(true);
-			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { amount: 5 } }]]);
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: { amount: 5 } }]]);
 			const { wait } = await s.nextAsk(run.turn);
 			await answer(s.harness, wait!.key, "deny", web, "bearer");
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
@@ -557,7 +586,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 			const s = await setup();
 			s.page.consequential(true);
 			const input = { amount: 7 };
-			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input }]]);
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input }]]);
 			const before = await s.nextAsk(run.turn);
 			expect(before.wait?.ask).toMatchObject({ type: "approval", floor: "page" });
 			await s.close();
@@ -595,7 +624,7 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 	it("a tool the page does not say acts for the owner is called at once, as a click", async () => {
 		const s = await setup();
 		try {
-			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: {} }]]);
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", name: "buy", input: {} }]]);
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.invoked).toEqual(["pn0x1t1"]);
 		} finally {
