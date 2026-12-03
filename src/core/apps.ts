@@ -34,8 +34,7 @@ export const APP_MANIFEST = "banda-app.json";
 /** The most a manifest may weigh. */
 export const APP_MANIFEST_BYTES = 16 * 1024;
 
-/** The most a built app may weigh as an artifact's version. */
-export const APP_BUNDLE_BYTES = 5 * 1024 * 1024;
+export { APP_BUNDLE_BYTES } from "./artifacts.ts";
 
 /** How long a build may take, installs included, before it is stopped. */
 export const APP_BUILD_MS = 3 * 60_000;

@@ -67,7 +67,7 @@ export type Artifact = {
 	/** Where it lives in the box: the absolute path it was first published from, by which a publish finds it. */
 	readonly path: string;
 	readonly mimeType: string;
-	/** What it is shown as; a page becomes an app when a build publishes it. */
+	/** What it is shown as; a page becomes an app when a build publishes it, and never a page again. */
 	kind: ArtifactKind;
 	/**
 	 * What a request for a version served as a page carries instead of the token (an app's frame loads it by its
@@ -129,6 +129,23 @@ const KINDS: { readonly [mimeType: string]: ArtifactKind } = {
 };
 
 export const kindOf = (mimeType: string): ArtifactKind => KINDS[mimeType] ?? "file";
+
+/**
+ * The most a version of an app may weigh, however it is published: by its manifest's build, or its output file
+ * published again by its path. It is served whole to a frame on every open.
+ */
+export const APP_BUNDLE_BYTES = 5 * 1024 * 1024;
+
+/** How much a version published from `path` may weigh: an app's limit when the Library holds an app there. */
+export const versionLimit = (
+	artifacts: { readonly [id: string]: Artifact } | undefined,
+	path: string,
+	kind: ArtifactKind | undefined,
+	limit: number,
+) =>
+	kind === "app" || Object.values(artifacts ?? {}).some((artifact) => artifact.path === path && artifact.kind === "app")
+		? Math.min(limit, APP_BUNDLE_BYTES)
+		: limit;
 
 /** Whether the owner may edit a kind as text. */
 export const editable = (kind: ArtifactKind) => kind === "markdown" || kind === "text";
@@ -215,6 +232,9 @@ export async function publish(
 	const artifact = artifacts[id];
 	if (title !== undefined) artifact.title = title;
 	if (file.kind !== undefined) artifact.kind = file.kind;
+	// an app's version is an app's whatever published it: the tool reads no more than this, and nothing else may commit more
+	if (artifact.kind === "app" && file.size > APP_BUNDLE_BYTES)
+		throw new Refused(`${file.path} is ${sizeOf(file.size)}; an app may be ${sizeOf(APP_BUNDLE_BYTES)} at most`);
 	const newest = artifact.versions.at(-1);
 	let n = newest?.n ?? 0;
 	if (newest?.sha !== file.sha) {

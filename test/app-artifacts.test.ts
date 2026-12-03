@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { TOOLCHAIN, toolsDir } from "../src/box/app-build.ts";
-import { depsMarker } from "../src/core/apps.ts";
+import { APP_BUNDLE_BYTES, depsMarker } from "../src/core/apps.ts";
 import { ARTIFACT_SECRET } from "../src/core/artifacts.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
@@ -203,6 +203,19 @@ describe("an app published from its manifest", () => {
 				true,
 			);
 
+			// an app's version weighs an app's limit however it is published: its output file by its path, too
+			await writeFile(join(dir, "dist", "index.html"), Buffer.alloc(APP_BUNDLE_BYTES + 1, "a"));
+			await d.say("publish apps/counter/dist/index.html");
+			const heavy = await d.lastResult();
+			expect(heavy?.error).toBe(true);
+			expect(heavy?.text).toMatch(/dist\/index\.html is [\d.]+ ?\w+; a file may be [\d.]+ ?\w+ at most/);
+			expect((await d.library())[0]?.versions).toHaveLength(3);
+			// at the limit it is taken, and stays an app
+			await writeFile(join(dir, "dist", "index.html"), Buffer.alloc(APP_BUNDLE_BYTES, "a"));
+			await d.say("publish apps/counter/dist/index.html");
+			expect((await d.lastResult())?.text).toMatch(/^Published as version 4/);
+			expect((await d.library())[0]).toMatchObject({ kind: "app" });
+
 			// removing the artifact revokes every address
 			expect((await d.call(`/artifacts/${id}`, { method: "DELETE" })).status).toBe(200);
 			expect((await fetch(at)).status).toBe(404);
@@ -231,6 +244,26 @@ describe("an app published from its manifest", () => {
 			expect(refused?.error).toBe(true);
 			expect(refused?.text).toMatch(/^Not published: .*does not fit the manifest's schema: \/name/);
 
+			// a build whose output is past an app's limit publishes nothing
+			await d.app(
+				"heavy",
+				{ ...COUNTER, name: "heavy" },
+				{ "src/main.tsx": `document.title = ${JSON.stringify("a".repeat(APP_BUNDLE_BYTES))};\n` },
+			);
+			await d.say("publish apps/heavy/banda-app.json");
+			const heavy = await d.lastResult();
+			expect(heavy?.error).toBe(true);
+			expect(heavy?.text).toMatch(/dist\/index\.html is [\d.]+ ?\w+; a file may be [\d.]+ ?\w+ at most/);
+			expect(await d.library()).toEqual([]);
+
+			await d.app(
+				"ranged",
+				{ ...COUNTER, name: "ranged", dependencies: { react: "19.x" } },
+				{ "src/main.tsx": MAIN("x") },
+			);
+			await d.say("publish apps/ranged/banda-app.json");
+			expect((await d.lastResult())?.text).toMatch(/^Not published: .*"react" is "19\.x"; give its exact version/);
+
 			await d.app(
 				"shelly",
 				{ ...COUNTER, name: "shelly", dependencies: { react: "19.3.1; echo pwned" } },
@@ -242,7 +275,7 @@ describe("an app published from its manifest", () => {
 			expect((await d.lastResult())?.text).toMatch(/^Not published: .*\/dependencies\/react/);
 			expect(await d.library()).toEqual([]);
 			// no build task was ever made for a refused manifest
-			expect((await d.items()).filter((item) => item.role === "tool" && item.name === "publish")).toHaveLength(3);
+			expect((await d.items()).filter((item) => item.role === "tool" && item.name === "publish")).toHaveLength(5);
 		} finally {
 			await d.close();
 		}

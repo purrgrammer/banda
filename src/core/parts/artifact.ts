@@ -5,8 +5,7 @@
  * its call published instead of adding one.
  */
 import type { JsonObject } from "@earendil-works/pi-durable";
-import { APP_BUNDLE_BYTES } from "../apps.ts";
-import { publish, publishedBy, quoted, readBoxFile, titleOf, unseen } from "../artifacts.ts";
+import { Artifacts, publish, publishedBy, quoted, readBoxFile, titleOf, unseen, versionLimit } from "../artifacts.ts";
 import type { MessagePart } from "./part.ts";
 
 /** The file to publish; `kind: "app"` when it is the output a build of the box made (`apps.ts`), weighed as one. */
@@ -38,12 +37,9 @@ export const artifact: MessagePart = {
 		// its path reaches the owner and the chat as one plain line: a name that hides or steers text is refused
 		if (unseen(absolute.value))
 			return `${quoted(absolute.value)}: its name holds a control or invisible character; rename it`;
-		const read = await readBoxFile(
-			env,
-			absolute.value,
-			file.kind === "app" ? Math.min(limit, APP_BUNDLE_BYTES) : limit,
-			ctx,
-		);
+		// an app's version weighs an app's limit, whether a build made it or its output file is published by its path
+		const held = (await api.snapshot(Artifacts, ctx))?.artifacts;
+		const read = await readBoxFile(env, absolute.value, versionLimit(held, absolute.value, file.kind, limit), ctx);
 		if ("refused" in read) return read.refused;
 		const sha = await blobs.put(read.bytes);
 		await api.commit(
