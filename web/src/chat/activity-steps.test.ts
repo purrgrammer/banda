@@ -108,3 +108,14 @@ it("says what a request took, and what a work's requests took together", () => {
 	expect(totalWords([{ usage }, { usage }, {}])).toEqual(["15k in", "160 out", "93% cached", "$0.0084"]);
 	expect(prettyUrl("https://www.example.com/a/")).toBe("example.com/a");
 });
+
+it("says a page's own tools in the owner's words, never by the tool's name", () => {
+	const listing = toolHead(call("browser_page_tools", {}), true);
+	expect(listing).toMatchObject({ verb: "Read the page's tools", object: "" });
+	expect(toolHead(call("browser_call_page_tool", { tool: "pk3x2t1", input: { amount: 5 } }), false).verb).toBe(
+		"Using a tool of the page",
+	);
+	const used = toolHead(call("browser_call_page_tool", { tool: "pk3x2t1" }), true);
+	expect(used.verb).toBe("Used a tool of the page");
+	expect(`${used.verb} ${used.object}`).not.toMatch(/browser_|page_tool/);
+});

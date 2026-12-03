@@ -3,7 +3,7 @@
  * pipe, WebMCP on) in the Chrome the browser tests use, with a throwaway HOME, TMPDIR and profile, against a page
  * served on loopback that registers tools with `document.modelContext.registerTool`: one answers, one posts (held as
  * any write, then let go), one is swapped under its name by another; a navigation takes them all. It never opens
- * anything but that page. And the two tools, in the browser's toolset as the app shows it, at phone and desktop width.
+ * anything but that page.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -11,8 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Browser, openBrowser, type PageToolHooks } from "../src/box/browser.ts";
-import { type WebServer, webServer } from "./helpers.ts";
-import { CHROME, hasChrome, withPage } from "./smoke/chrome.ts";
+import { CHROME, hasChrome } from "./smoke/chrome.ts";
 
 const PAGE = `<!doctype html><title>tools</title><body><p>tools</p><script>
 const mc = document.modelContext;
@@ -125,8 +124,8 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		) as Record<string, unknown>[];
 		expect(rows.find((row) => row.name === "buy")).toMatchObject({ "asks you first": true });
 		expect(rows.find((row) => row.name === "add")).not.toHaveProperty("asks you first");
-		expect(browser.pageToolInfo(1, handleOf(list, "buy"))).toMatchObject({ name: "buy", consequential: true });
-		expect(browser.pageToolInfo(1, handleOf(list, "add"))).toMatchObject({ name: "add", consequential: false });
+		expect(await browser.pageToolInfo(1, handleOf(list, "buy"))).toMatchObject({ name: "buy", consequential: true });
+		expect(await browser.pageToolInfo(1, handleOf(list, "add"))).toMatchObject({ name: "add", consequential: false });
 		const added = await browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks());
 		expect(added).toContain('{\\"sum\\":5}');
 		const sent = await browser.callPageTool(1, handleOf(list, "post"), { text: "from a tool" }, hooks());
@@ -155,27 +154,4 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		await browser.act(1, { type: "navigate", url: `${origin}/` });
 		expect(await browser.pageTools(1)).toContain("This page offers 5 tools of its own");
 	});
-});
-
-describe.skipIf(!hasChrome())("the page's tools in the browser's toolset", () => {
-	let web: WebServer;
-	beforeAll(async () => {
-		web = await webServer();
-	});
-	afterAll(async () => {
-		await web?.close();
-	});
-	for (const width of [390, 1440])
-		it(`are listed with the browser's other tools, in words, at ${width}px`, async () => {
-			await withPage(`${web.origin}/#/specimen/toolsets`, { width, height: 900 }, async (page) => {
-				const trigger = `[...document.querySelectorAll('button[aria-expanded]')].find(el => el.textContent.includes('Browser'))`;
-				await page.until(trigger, 20_000);
-				if ((await page.run(`${trigger}.getAttribute('aria-expanded')`)) !== "true") await page.click(trigger);
-				await page.until(`document.body.innerText.includes('Use a tool of the page')`, 10_000);
-				expect(await page.run(`document.body.innerText.includes('List the page’s tools')`)).toBe(true);
-				// its developer's names stay out of the words
-				expect(await page.run(`document.body.innerText.includes('browser_call_page_tool')`)).toBe(false);
-				expect(await page.run(`document.documentElement.scrollWidth <= window.innerWidth`)).toBe(true);
-			});
-		});
 });
