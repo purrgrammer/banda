@@ -71,7 +71,7 @@ const browser: Browser = {
 		fault("browser:page-tool:sent");
 		const said = `The page's tool answered.\n<page-tool-output>\n"ok ${JSON.stringify(input)}"\n</page-tool-output>`;
 		fault("browser:page-tool:answered");
-		return said;
+		return { answer: said, page: 'Page "Shop"' };
 	},
 };
 

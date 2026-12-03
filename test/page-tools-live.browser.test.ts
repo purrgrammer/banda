@@ -10,8 +10,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PageToolSaid } from "../src/box/browser.ts";
 import { type Browser, openBrowser } from "../src/box/browser.ts";
 import { CHROME, hasChrome } from "./smoke/chrome.ts";
+
+/** A page tool's call as the model reads it: its answer, then the page. */
+const joined = (said: Promise<PageToolSaid>) => said.then(({ answer, page }) => `${answer}\n\n${page}`);
 
 const LIVE = process.env.BANDA_LIVE_BITREFILL === "1";
 const UA =
@@ -67,11 +71,13 @@ describe.skipIf(!LIVE || !hasChrome())("LIVE: bitrefill.com's own tools", () => 
 		const list = await browser.pageTools(1);
 		for (const name of ["search-products", "get-product-details", "buy-products"]) expect(list).toContain(`"${name}"`);
 		const handle = /"handle": "(p[0-9a-z]+x\d+t\d+)",\s*"name": "search-products"/.exec(list)?.[1] ?? "";
-		const said = await browser.callPageTool(
-			1,
-			handle,
-			{ query: "amazon", country: "US", limit: 2 },
-			{ started: async () => {}, free: async () => [] },
+		const said = await joined(
+			browser.callPageTool(
+				1,
+				handle,
+				{ query: "amazon", country: "US", limit: 2 },
+				{ started: async () => {}, free: async () => [] },
+			),
 		);
 		expect(said).toContain("The page's tool answered");
 		expect(said).toContain("amazon");

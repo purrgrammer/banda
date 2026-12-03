@@ -10,8 +10,12 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PageToolSaid } from "../src/box/browser.ts";
 import { type Browser, openBrowser, type PageToolHooks } from "../src/box/browser.ts";
 import { CHROME, hasChrome } from "./smoke/chrome.ts";
+
+/** A page tool's call as the model reads it: its answer, then the page. */
+const joined = (said: Promise<PageToolSaid>) => said.then(({ answer, page }) => `${answer}\n\n${page}`);
 
 const PAGE = `<!doctype html><title>tools</title><body><p>tools</p><script>
 const mc = document.modelContext;
@@ -126,9 +130,9 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		expect(rows.find((row) => row.name === "add")).not.toHaveProperty("asks you first");
 		expect(await browser.pageToolInfo(1, handleOf(list, "buy"))).toMatchObject({ name: "buy", consequential: true });
 		expect(await browser.pageToolInfo(1, handleOf(list, "add"))).toMatchObject({ name: "add", consequential: false });
-		const added = await browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks());
+		const added = await joined(browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks()));
 		expect(added).toContain('{\\"sum\\":5}');
-		const sent = await browser.callPageTool(1, handleOf(list, "post"), { text: "from a tool" }, hooks());
+		const sent = await joined(browser.callPageTool(1, handleOf(list, "post"), { text: "from a tool" }, hooks()));
 		expect(sent).toContain("[banda] The page sent POST");
 		expect(sent).toContain('{\\"status\\":200}');
 		expect(posted).toEqual(["from a tool"]);
@@ -138,15 +142,15 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		if (!webmcp) return ctx.skip("this Chrome's DevTools have no WebMCP");
 		const list = await browser.pageTools(1);
 		// the page's own JavaScript swaps what runs under the name "swap" (here: run by another of its tools)
-		await browser.callPageTool(1, handleOf(list, "reswap"), {}, hooks());
-		await expect(browser.callPageTool(1, handleOf(list, "swap"), {}, hooks())).rejects.toThrow(
+		await joined(browser.callPageTool(1, handleOf(list, "reswap"), {}, hooks()));
+		await expect(joined(browser.callPageTool(1, handleOf(list, "swap"), {}, hooks()))).rejects.toThrow(
 			/changed since you listed them/,
 		);
 		const relisted = await browser.pageTools(1);
 		expect(relisted).toContain('"description": "v2"');
-		expect(await browser.callPageTool(1, handleOf(relisted, "swap"), {}, hooks())).toContain('\\"v2\\"');
+		expect(await joined(browser.callPageTool(1, handleOf(relisted, "swap"), {}, hooks()))).toContain('\\"v2\\"');
 		await browser.act(1, { type: "navigate", url: `${origin}/other` });
-		await expect(browser.callPageTool(1, handleOf(relisted, "add"), { a: 1, b: 1 }, hooks())).rejects.toThrow(
+		await expect(joined(browser.callPageTool(1, handleOf(relisted, "add"), { a: 1, b: 1 }, hooks()))).rejects.toThrow(
 			/changed since you listed them/,
 		);
 		expect(await browser.pageTools(1)).toContain("offers no tools");

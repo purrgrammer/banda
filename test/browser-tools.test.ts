@@ -75,6 +75,23 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 	const page = () =>
 		`Page "Form" at ${url}\n- textbox "Comment" [ref=s1e1]\n- textbox "Password" [ref=s1e2]\n- button "Save" [ref=s1e3]` +
 		(held === undefined ? "" : `\n\n[banda] The page tried to send ${held.method} ${held.url} (write ${held.id}).`);
+	/** The page writes `form`, held as the browser holds any write. */
+	const hold = (form: Form) => {
+		const body = Buffer.from(form.body ?? "comment=hi");
+		held = {
+			id: `w${++next}`,
+			chat: 1,
+			method: "POST",
+			url: form.url,
+			headers: form.headers ?? [["Content-Type", "application/x-www-form-urlencoded"]],
+			body: body.toString("base64"),
+			hash: writeHash("POST", form.url, body),
+			page: url,
+			origin: url,
+			secret: form.secret === true,
+			cookies: cookies[new URL(form.url).hostname] ?? [],
+		};
+	};
 	const browser: Browser = {
 		snapshot: async () => page(),
 		act: async (_chat: number, action: Action) => {
@@ -85,20 +102,7 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 				if (action.ref === "s1e2") throw new Refused("That field is for a secret, which is never yours to type.");
 				typed.push(action.text);
 			} else if (action.type === "click" && form !== undefined) {
-				const body = Buffer.from(form.body ?? "comment=hi");
-				held = {
-					id: `w${++next}`,
-					chat: 1,
-					method: "POST",
-					url: form.url,
-					headers: form.headers ?? [["Content-Type", "application/x-www-form-urlencoded"]],
-					body: body.toString("base64"),
-					hash: writeHash("POST", form.url, body),
-					page: url,
-					origin: url,
-					secret: form.secret === true,
-					cookies: cookies[new URL(form.url).hostname] ?? [],
-				};
+				hold(form);
 			}
 			return page();
 		},
@@ -166,8 +170,13 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 				throw new Refused("That tool asks the owner first (the page says it acts for them): nothing was called.");
 			await hooks.started();
 			invoked.push(handle);
+			// a page's script writes as its tool runs (analytics, say): held, as any write
+			if (form !== undefined) hold(form);
 			calls.push({ input, ...(hooks.approved === undefined ? {} : { approved: hooks.approved }) });
-			return `The page's tool answered.\n\n${page()}`;
+			return {
+				answer: `The page's tool answered.\n<page-tool-output>\n"{\\"found\\":1}"\n</page-tool-output>`,
+				page: page(),
+			};
 		},
 		close: () => {},
 	};
@@ -307,6 +316,24 @@ const SITE = "https://shop.example";
 const web = { gateway: "web", peer: OWNER };
 
 describe("a page's own tool (WebMCP, prototype)", () => {
+	it("answers with its tool's answer when what the page wrote as it ran went after, not with the page alone", async () => {
+		const s = await setup();
+		try {
+			// as bitrefill.com's analytics: a write that acts as nobody, let go after the call
+			s.page.form({ url: "https://collect.example/track", body: "event=search" });
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { query: "amazon" } }]]);
+			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
+			expect(s.page.released.map((w) => w.url)).toEqual(["https://collect.example/track"]);
+			const [said] = await s.results(run.chat);
+			expect(said).toContain("[banda] The page sent POST");
+			expect(said).toContain("The page's tool answered.");
+			expect(said).toContain('{\\"found\\":1}');
+			expect(said).toContain('Page "Form"');
+		} finally {
+			await s.close();
+		}
+	});
+
 	it("is called once, marked started in its call's memo first; a rerun of a call so marked never calls it again", async () => {
 		const s = await setup();
 		try {

@@ -38,7 +38,15 @@ import { covering } from "../core/permissions.ts";
 import { addressWords, bodyFields, bodyWords, headersWords } from "../core/request-words.ts";
 import { context } from "../core/store.ts";
 import { type Ask, answer, liveWaits, type WaitResult } from "../core/wait.ts";
-import { type Action, type ApprovedTool, type Browser, type PageWrite, Refused, Taken } from "./browser.ts";
+import {
+	type Action,
+	type ApprovedTool,
+	type Browser,
+	type PageToolSaid,
+	type PageWrite,
+	Refused,
+	Taken,
+} from "./browser.ts";
 
 /** Where a key a page showed is kept: as a connection's key, or as a credential the proxy sets for a host. */
 export type KeyPlace =
@@ -365,15 +373,23 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 	 * Run `act`, then let go what the page wrote that acts as nobody, then take what the proxy saw into the store; a
 	 * refusal is the model's to read.
 	 */
-	const acting = (api: ToolExecutionApi, ctx: Context, act: () => Promise<string>) =>
+	const acting = (api: ToolExecutionApi, ctx: Context, act: () => Promise<string | PageToolSaid>) =>
 		egress === undefined
 			? actingNow(api, ctx, act)
 			: withIntake(egress, Number(api.conversationId), () => actingNow(api, ctx, act));
-	const actingNow = async (api: ToolExecutionApi, ctx: Context, act: () => Promise<string>) => {
+	const actingNow = async (api: ToolExecutionApi, ctx: Context, act: () => Promise<string | PageToolSaid>) => {
+		// what the action answered, kept whatever happens to the page; and the page after it, which the writes let go
+		// below may replace with the page as it is then
+		let answered = "";
 		let said: string;
 		let failed = false;
 		try {
-			said = await act();
+			const done = await act();
+			if (typeof done === "string") said = done;
+			else {
+				answered = done.answer;
+				said = done.page;
+			}
 		} catch (error) {
 			// the owner holds the browser: the call waits for them (`pausing`)
 			if (error instanceof Taken) throw error;
@@ -387,6 +403,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			const freed = await releaseFree(api, ctx);
 			if (freed.lines.length > 0) said = `${freed.lines.join("\n")}\n\n${freed.page ?? said}`;
 		}
+		if (answered !== "") said = `${answered}\n\n${said}`;
 		if (egress !== undefined) {
 			try {
 				said += await intake(egress, api, ctx, fault);
