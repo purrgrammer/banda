@@ -56,7 +56,6 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
-import { withNewerModels } from "./core/model-catalog.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -459,9 +458,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
 		const credentials = new FileCredentialStore(home);
-		const models = cacheLong(
-			timeThinking(dropEmptyReplies(options.models ?? withNewerModels(builtinModels({ credentials })))),
-		);
+		const models = cacheLong(timeThinking(dropEmptyReplies(options.models ?? builtinModels({ credentials }))));
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
 		const stored = await credentials.list().catch((error: unknown) => {
 			log(`provider accounts: ${error instanceof Error ? error.message : String(error)}`);
