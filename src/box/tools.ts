@@ -265,7 +265,7 @@ async function beforeFiles(
  * differs, and is not now the version in effect, is told awaiting the owner, so the app shows its change where it was
  * made. A file left as it was, or as the owner accepted it, is not told, nor is any file while the box cannot be read.
  */
-function telling(tool: ToolRegistration, workspace: string | undefined): ToolRegistration {
+export function telling(tool: ToolRegistration, workspace: string | undefined): ToolRegistration {
 	if (workspace === undefined) return tool;
 	return {
 		...tool,
@@ -273,7 +273,8 @@ function telling(tool: ToolRegistration, workspace: string | undefined): ToolReg
 			const env = api.env;
 			const before = env === undefined ? undefined : await beforeFiles(env, workspace, ctx).catch(() => undefined);
 			const result = await tool.execute(args, api, ctx);
-			if (env === undefined || before === undefined) return result;
+			// a parked call (pi-durable 1.6: `execute()` may return a `ToolPark`) ran nothing yet: passed on as it is
+			if (result.kind !== undefined || env === undefined || before === undefined) return result;
 			const after = await beforeFiles(env, workspace, ctx).catch(() => undefined);
 			if (after === undefined) return result;
 			// what is in effect: a file the command left as the accepted version (or the daemon wrote back meanwhile, as
@@ -382,7 +383,7 @@ export function accepting(tool: ToolRegistration, workspace: string | undefined)
 			const result = await tool.execute(args, api, ctx);
 			const path = (args as { path?: unknown }).path;
 			const cwd = api.env?.cwd ?? workspace;
-			if (typeof path !== "string" || result.isError === true) return result;
+			if (result.kind !== undefined || typeof path !== "string" || result.isError === true) return result;
 			const at = posix.resolve(cwd, path);
 			const file = beforeFile(workspace, at);
 			if (file !== undefined) api.diagnostic(awaiting(file));
