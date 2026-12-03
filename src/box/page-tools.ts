@@ -380,7 +380,11 @@ export function listPageTools({
 			...(why === undefined ? {} : { "not callable": why }),
 		});
 	}
-	if (tools.length === 0) return { text: "This page offers no tools of its own.", listing: { generation, handles } };
+	if (tools.length === 0) {
+		// named, so an agent whose browser started again (on about:blank) is not told of the page it had before
+		const at = JSON.stringify(foreign(top, NAME_CHARS)).replaceAll("<", "\\u003c");
+		return { text: `The page at ${at} offers no tools of its own.`, listing: { generation, handles } };
+	}
 	const more =
 		tools.length > PAGE_TOOLS_MAX ? `\n(It offers ${tools.length}; only the first ${PAGE_TOOLS_MAX} are listed.)` : "";
 	const fenced = maskKeys(JSON.stringify(rows, null, 1), keys).replaceAll("<", "\\u003c");
