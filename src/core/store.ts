@@ -1,7 +1,8 @@
 /** The one store: pi-durable over `<home>/durable.db`. Only the daemon opens it. */
+
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Harness, type HarnessOptions, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";

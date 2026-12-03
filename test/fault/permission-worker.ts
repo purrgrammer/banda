@@ -7,10 +7,12 @@
  *
  * argv: home, fault schedule JSON (Fault[])
  */
+
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { ActivityLog } from "../../src/core/activity.ts";
 import { EFFECT } from "../../src/core/ask.ts";
 import { BlobStore } from "../../src/core/blobs.ts";

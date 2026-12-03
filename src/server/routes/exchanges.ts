@@ -6,7 +6,7 @@
  * newest messages, older pages come by the cursor the page gives (`?before=`), and a page never leaves a hole: a side
  * that still has older messages holds the other side's back to where they could interleave.
  */
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, EntryRecord, Harness } from "@earendil-works/pi-durable";
 import { Accepted, agentPath } from "../../core/agents.ts";
 import { context } from "../../core/store.ts";

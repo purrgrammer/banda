@@ -1,12 +1,5 @@
-import type { Context } from "@earendil-works/chord";
-import {
-	createModels,
-	fauxAssistantMessage,
-	fauxProvider,
-	fauxToolCall,
-	type Message,
-	Type,
-} from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	createRegistry,
@@ -14,6 +7,7 @@ import {
 	type Harness,
 	type JsonObject,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { ToolAuthority } from "../src/core/connections.ts";
 import { type Inbound, type Origin, OWNER, type Received } from "../src/core/gateway.ts";
