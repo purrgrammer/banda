@@ -27,7 +27,7 @@ import { AvatarCandidateMessage } from "../avatar/CandidateMessage.tsx";
 import { AgentMessage } from "../chat/AgentMessage.tsx";
 import { ChangeCard } from "../chat/Approval.tsx";
 import { BandChangeRow } from "../chat/BandChange.tsx";
-import { Browsed, QuestionCard } from "../chat/Cards.tsx";
+import { QuestionCard } from "../chat/Cards.tsx";
 import { Done, Settling } from "../chat/Done.tsx";
 import { EDITED_WORDS } from "../chat/EditableText.tsx";
 import { Bubble, DaySeparator, MessageActions, Run, UnreadDivider } from "../chat/Feed.tsx";
@@ -446,7 +446,6 @@ const sideOf = (segment: Segment): "owner" | "agent" | "line" => {
 		segment.kind === "companion" ||
 		segment.kind === "question" ||
 		segment.kind === "approval" ||
-		segment.kind === "browsed" ||
 		segment.kind === "connect" ||
 		segment.kind === "harness" ||
 		segment.kind === "avatar"
@@ -972,8 +971,6 @@ function partOf(
 			return agent === undefined ? null : (
 				<ConnectFlowCard connection={segment.connection} agent={{ id: agent, name: who.name }} />
 			);
-		case "browsed":
-			return <Browsed pages={segment.pages} />;
 		case "refusal":
 			return (
 				<Line icon={CircleAlertIcon} tone="danger">
