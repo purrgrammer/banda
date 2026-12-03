@@ -199,7 +199,8 @@ export type Browser = {
 	/**
 	 * Call the page's tool `handle` with `input`, once: `hooks.started` is awaited after every check and before the
 	 * browser is told, so a call that may have reached the page is known to have; `hooks.free` lets go what the page wrote
-	 * that acts as nobody while the tool waits on it. Its answer, and the page after.
+	 * that acts as nobody while the tool waits on it. Its answer, and the page after, apart: what lets go the page's
+	 * writes later shows the page as it is then, and the answer stays.
 	 */
 	callPageTool(
 		chat: number,
@@ -207,7 +208,7 @@ export type Browser = {
 		input: unknown,
 		hooks: PageToolHooks,
 		signal?: AbortSignal,
-	): Promise<string>;
+	): Promise<PageToolSaid>;
 	/**
 	 * What handle `handle` names now, as the owner is shown it before a call that asks them: the page's words for it
 	 * (foreign), its frame's origin, its digest and whether the page says it acts for the owner; or why it names nothing
@@ -231,6 +232,9 @@ export type PageToolInfo = {
 export type ApprovedTool = { readonly digest: string; readonly origin: string };
 
 /** What a page tool's call is told to do around the browser: mark it started, and let free writes go. */
+/** What a call of a page's tool said: the tool's answer (or why there is none), and the page after it. */
+export type PageToolSaid = { readonly answer: string; readonly page: string };
+
 export type PageToolHooks = {
 	readonly started: () => Promise<void>;
 	/**
@@ -1707,7 +1711,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 		input: unknown,
 		hooks: PageToolHooks,
 		signal: AbortSignal,
-	): Promise<string> => {
+	): Promise<PageToolSaid> => {
 		offered(s);
 		const found = named(s, handle, hooks.approved);
 		if (typeof found === "string") throw new Refused(found);
@@ -1837,12 +1841,12 @@ export function openBrowser(options: BrowserOptions): Browser {
 		await settle(s, settleMs, signal);
 		signal.throwIfAborted();
 		const page = said(s, await read(s, true, signal));
-		return [
-			answer === undefined ? (ended ?? "") : answerText(answer, s.keys, await secretsOf(s)),
-			...lines,
-			"",
+		return {
+			answer: [answer === undefined ? (ended ?? "") : answerText(answer, s.keys, await secretsOf(s)), ...lines].join(
+				"\n",
+			),
 			page,
-		].join("\n");
+		};
 	};
 
 	return {

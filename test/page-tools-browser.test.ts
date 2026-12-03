@@ -5,9 +5,13 @@
  * taking the browser cancel the invocation.
  */
 import { describe, expect, it } from "vitest";
+import type { PageToolSaid } from "../src/box/browser.ts";
 import { type Browser, openBrowser, type PageToolHooks, Taken } from "../src/box/browser.ts";
 import type { Cdp, CdpEvent } from "../src/box/cdp.ts";
 import { until } from "./helpers.ts";
+
+/** A page tool's call as the model reads it: its answer, then the page. */
+const joined = (said: Promise<PageToolSaid>) => said.then(({ answer, page }) => `${answer}\n\n${page}`);
 
 const PAGE = "https://shop.example/";
 
@@ -154,7 +158,7 @@ describe("a page's own tools, at the browser", () => {
 		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(list)?.[1] ?? "";
 		s.cdp.onInvoke = (id) =>
 			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: { sum: 5 } });
-		const said = await s.browser.callPageTool(1, handle, { a: 2, b: 3 }, s.hooks());
+		const said = await joined(s.browser.callPageTool(1, handle, { a: 2, b: 3 }, s.hooks()));
 		expect(said).toContain('{\\"sum\\":5}');
 		expect(s.order).toEqual(["started before 0 invocations"]);
 		const invoked = s.cdp.sent.filter((one) => one.method === "WebMCP.invokeTool");
@@ -167,11 +171,11 @@ describe("a page's own tools, at the browser", () => {
 		const s = await setup();
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [ADD] });
 		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
-		await expect(s.browser.callPageTool(1, handle, { a: "two" }, s.hooks())).rejects.toThrow(/does not fit/);
+		await expect(joined(s.browser.callPageTool(1, handle, { a: "two" }, s.hooks()))).rejects.toThrow(/does not fit/);
 		// the page moved on: its tools went with it, and a new document registers one of the same name
 		s.cdp.emit("Page.frameNavigated", { frame: { id: "top", url: `${PAGE}other` } });
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...ADD, toolId: "id-add-2" }] });
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).rejects.toThrow(/changed since/);
+		await expect(joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).rejects.toThrow(/changed since/);
 		expect(s.cdp.count("WebMCP.invokeTool")).toBe(0);
 		expect(s.order).toEqual([]);
 	});
@@ -191,17 +195,19 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}notes`, headers: {}, postData: "hi" },
 			});
 		};
-		const call = s.browser.callPageTool(
-			1,
-			handle,
-			{ a: 1, b: 1 },
-			s.hooks(async () => {
-				const [write] = await s.browser.writes(1);
-				if (write === undefined) return [];
-				await s.browser.release(1, write.id, async () => {});
-				s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "posted" });
-				return [`[banda] The page sent POST (write ${write.id}).`];
-			}),
+		const call = joined(
+			s.browser.callPageTool(
+				1,
+				handle,
+				{ a: 1, b: 1 },
+				s.hooks(async () => {
+					const [write] = await s.browser.writes(1);
+					if (write === undefined) return [];
+					await s.browser.release(1, write.id, async () => {});
+					s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "posted" });
+					return [`[banda] The page sent POST (write ${write.id}).`];
+				}),
+			),
 		);
 		const said = await call;
 		expect(said).toContain("posted");
@@ -225,7 +231,7 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
 			});
 		};
-		const said = await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks());
+		const said = await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()));
 		expect(said).toContain("only browser_send lets go");
 		expect(said).toContain("(write w1)");
 		expect(s.cdp.count("WebMCP.cancelInvocation")).toBe(0);
@@ -238,20 +244,20 @@ describe("a page's own tools, at the browser", () => {
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [ADD] });
 		const list = async () => /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
 		const stop = new AbortController();
-		const stopped = s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks(), stop.signal);
+		const stopped = joined(s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks(), stop.signal));
 		await until(() => s.cdp.count("WebMCP.invokeTool") === 1);
 		stop.abort(new Error("Stopped"));
 		await expect(stopped).rejects.toThrow("Stopped");
 		expect(s.cdp.count("WebMCP.cancelInvocation")).toBe(1);
 
-		const taken = s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks());
+		const taken = joined(s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks()));
 		await until(() => s.cdp.count("WebMCP.invokeTool") === 2);
 		await s.browser.hold(true);
 		await expect(taken).rejects.toBeInstanceOf(Taken);
 		expect(s.cdp.count("WebMCP.cancelInvocation")).toBe(2);
 		await s.browser.hold(false);
 
-		const slow = await s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks());
+		const slow = await joined(s.browser.callPageTool(1, await list(), { a: 1, b: 1 }, s.hooks()));
 		expect(slow).toContain("did not answer in time");
 		expect(s.cdp.count("WebMCP.cancelInvocation")).toBe(3);
 	});
@@ -272,11 +278,13 @@ describe("a page's own tools, at the browser", () => {
 			s.cdp.emit("WebMCP.toolsAdded", { tools: [tool] });
 			const handle = handleIn(await s.browser.pageTools(1));
 			await expect(
-				s.browser.callPageTool(
-					1,
-					handle,
-					{ a: 1, b: 1 },
-					s.hooks(undefined, elsewhere(s.cdp, byName ? undefined : "id-add")),
+				joined(
+					s.browser.callPageTool(
+						1,
+						handle,
+						{ a: 1, b: 1 },
+						s.hooks(undefined, elsewhere(s.cdp, byName ? undefined : "id-add")),
+					),
 				),
 			).rejects.toThrow(/nothing was called/);
 			expect(s.order).toHaveLength(1);
@@ -290,7 +298,9 @@ describe("a page's own tools, at the browser", () => {
 		cdp = s.cdp;
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...ADD, toolId: undefined }] });
 		const handle = handleIn(await s.browser.pageTools(1));
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).rejects.toThrow(/nothing was called/);
+		await expect(joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).rejects.toThrow(
+			/nothing was called/,
+		);
 		expect(s.cdp.count("WebMCP.invokeTool")).toBe(0);
 	});
 
@@ -308,15 +318,17 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}notes`, headers: {}, postData: "x" },
 			});
 		};
-		const said = await s.browser.callPageTool(
-			1,
-			handle,
-			{ a: 1, b: 1 },
-			s.hooks(async () => {
-				// nothing went, but the tool answered meanwhile
-				s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "done anyway" });
-				return [];
-			}),
+		const said = await joined(
+			s.browser.callPageTool(
+				1,
+				handle,
+				{ a: 1, b: 1 },
+				s.hooks(async () => {
+					// nothing went, but the tool answered meanwhile
+					s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "done anyway" });
+					return [];
+				}),
+			),
 		);
 		expect(said).toContain("done anyway");
 		expect(said).not.toContain("still running");
@@ -338,7 +350,7 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
 			});
 		};
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain("still running");
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).toContain("still running");
 		s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "paid" });
 		const list = await s.browser.pageTools(1);
 		const late = list.slice(0, list.indexOf("\n\nThis page offers"));
@@ -365,7 +377,7 @@ describe("a page's own tools, at the browser", () => {
 			});
 		};
 		for (let i = 0; i < 9; i++)
-			expect(await s.browser.callPageTool(1, handle, { a: i, b: 1 }, s.hooks())).toContain("still running");
+			expect(await joined(s.browser.callPageTool(1, handle, { a: i, b: 1 }, s.hooks()))).toContain("still running");
 		// eight wait; the first stopped waiting and was told to stop
 		const cancelled = s.cdp.sent
 			.filter((one) => one.method === "WebMCP.cancelInvocation")
@@ -421,20 +433,24 @@ describe("a page's own tools, at the browser", () => {
 		const handle = handleIn(await s.browser.pageTools(1));
 		const info = await s.browser.pageToolInfo(1, handle);
 		if (typeof info === "string") throw new Error(info);
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).rejects.toThrow(/asks the owner first/);
-		const other = { digest: "0".repeat(64), origin: info.origin };
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved: other })).rejects.toThrow(
-			/changed the tool since the owner approved it/,
+		await expect(joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).rejects.toThrow(
+			/asks the owner first/,
 		);
+		const other = { digest: "0".repeat(64), origin: info.origin };
 		await expect(
-			s.browser.callPageTool(
-				1,
-				handle,
-				{ a: 1, b: 1 },
-				{
-					...s.hooks(),
-					approved: { digest: info.digest, origin: "https://elsewhere.example" },
-				},
+			joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved: other })),
+		).rejects.toThrow(/changed the tool since the owner approved it/);
+		await expect(
+			joined(
+				s.browser.callPageTool(
+					1,
+					handle,
+					{ a: 1, b: 1 },
+					{
+						...s.hooks(),
+						approved: { digest: info.digest, origin: "https://elsewhere.example" },
+					},
+				),
 			),
 		).rejects.toThrow(/changed the tool since the owner approved it/);
 		expect(s.order).toEqual([]);
@@ -443,7 +459,9 @@ describe("a page's own tools, at the browser", () => {
 		s.cdp.onInvoke = (id) =>
 			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: "ok" });
 		const approved = { digest: info.digest, origin: info.origin };
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved })).toContain('\\"ok\\"');
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved }))).toContain(
+			'\\"ok\\"',
+		);
 		expect(s.cdp.sent.filter((one) => one.method === "WebMCP.invokeTool").map((one) => one.params.toolId)).toEqual([
 			"id-buy",
 		]);
@@ -462,14 +480,16 @@ describe("a page's own tools, at the browser", () => {
 		s.cdp.emit("Page.frameNavigated", { frame: { id: "top", loaderId: "L2", url: PAGE } });
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...BUY, toolId: "id-buy-2" }] });
 		await s.browser.pageTools(1);
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved })).toContain('\\"ok\\"');
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved }))).toContain(
+			'\\"ok\\"',
+		);
 		expect(s.cdp.sent.filter((one) => one.method === "WebMCP.invokeTool").map((one) => one.params.toolId)).toEqual([
 			"id-buy-2",
 		]);
 		// again, but only its claim changed (it no longer says it acts for the owner): not the tool approved
 		s.cdp.emit("Page.frameNavigated", { frame: { id: "top", loaderId: "L3", url: PAGE } });
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...BUY, toolId: "id-buy-3", annotations: { readOnly: true } }] });
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved })).rejects.toThrow(
+		await expect(joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved }))).rejects.toThrow(
 			/no longer offers the tool the owner approved/,
 		);
 		// and a page that offers it twice is not guessed at
@@ -482,7 +502,7 @@ describe("a page's own tools, at the browser", () => {
 		});
 		s.cdp.emit("Page.frameNavigated", { frame: { id: "f2", parentId: "top", loaderId: "LF", url: `${PAGE}frame` } });
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...BUY, toolId: "b", frameId: "f2" }] });
-		await expect(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved })).rejects.toThrow(
+		await expect(joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, { ...s.hooks(), approved }))).rejects.toThrow(
 			/no longer offers the tool the owner approved/,
 		);
 		expect(s.cdp.count("WebMCP.invokeTool")).toBe(1);
@@ -494,7 +514,7 @@ describe("a page's own tools, at the browser", () => {
 		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
 		s.cdp.onInvoke = (id) =>
 			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: { sum: 2 } });
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain('{\\"sum\\":2}');
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).toContain('{\\"sum\\":2}');
 		expect(s.cdp.sent.filter((one) => one.method === "WebMCP.invokeTool").map((one) => one.params)).toEqual([
 			{ frameId: "top", toolName: "add", input: { a: 1, b: 1 } },
 		]);
@@ -517,7 +537,7 @@ describe("a page's own tools, at the browser", () => {
 				status: "Completed",
 				output: { state: { password: "correct-horse-7", other: "second-field-9" } },
 			});
-		const said = await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks());
+		const said = await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()));
 		expect(said).not.toContain("correct-horse-7");
 		expect(said).not.toContain("second-field-9");
 		expect(said).toContain("[hidden: what the owner typed]");
@@ -532,7 +552,7 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
 			});
 		};
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain("still running");
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).toContain("still running");
 		s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "correct-horse-7" });
 		const late = await s.browser.pageTools(1);
 		expect(late).toContain("answered after its call ended");
@@ -548,7 +568,7 @@ describe("a page's own tools, at the browser", () => {
 		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(await s.browser.pageTools(1))?.[1] ?? "";
 		s.cdp.onInvoke = (id) =>
 			s.cdp.emit("WebMCP.toolResponded", { invocationId: id, status: "Completed", output: { pw: "pw-on-the-page-1" } });
-		const said = await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks());
+		const said = await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()));
 		expect(said).not.toContain("pw-on-the-page-1");
 		expect(said).toContain("[hidden: what the owner typed]");
 		// the field changes after that answer; a late answer reads it again before it is told
@@ -563,7 +583,7 @@ describe("a page's own tools, at the browser", () => {
 				request: { method: "POST", url: `${PAGE}pay`, headers: {}, postData: "x" },
 			});
 		};
-		expect(await s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks())).toContain("still running");
+		expect(await joined(s.browser.callPageTool(1, handle, { a: 1, b: 1 }, s.hooks()))).toContain("still running");
 		s.cdp.field = "pw-changed-later-3";
 		s.cdp.emit("WebMCP.toolResponded", { invocationId: invocation, status: "Completed", output: "pw-changed-later-3" });
 		const late = await s.browser.pageTools(1);
@@ -574,7 +594,7 @@ describe("a page's own tools, at the browser", () => {
 	it("says so when the browser has no WebMCP, and invokes nothing", async () => {
 		const s = await setup({ webmcp: false });
 		await expect(s.browser.pageTools(1)).rejects.toThrow(/no WebMCP/);
-		await expect(s.browser.callPageTool(1, "p1t1", {}, s.hooks())).rejects.toThrow(/no WebMCP/);
+		await expect(joined(s.browser.callPageTool(1, "p1t1", {}, s.hooks()))).rejects.toThrow(/no WebMCP/);
 		expect(s.cdp.count("WebMCP.invokeTool")).toBe(0);
 	});
 });
