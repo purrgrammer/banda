@@ -703,8 +703,8 @@ export function view(
 	];
 }
 
-/** What a run shows that is not the agent saying anything: its browsing, and the working line. */
-const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
+/** What a run shows that is not the agent saying anything: the working line. */
+const QUIET: ReadonlySet<string> = new Set(["working"]);
 
 /**
  * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words or the

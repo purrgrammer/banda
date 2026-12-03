@@ -19,7 +19,6 @@ import {
 	ArtifactCard,
 	ArtifactImage,
 	ArtifactLink,
-	Browsed,
 	QuestionCard,
 	type QuestionState,
 	SignInCard,
@@ -387,16 +386,6 @@ export function Parts() {
 						/>
 					</Group>
 					<ViewCard host="flights.example" title="Lisbon, Fri 14 Nov" shot={PAGE} />
-					<Group label="After the browser closed: what it opened stays, where it happened">
-						<Browsed pages={["https://en.wikipedia.org/wiki/Lisbon"]} />
-						<Browsed
-							pages={[
-								"https://en.wikipedia.org/wiki/Braga",
-								"https://en.wikipedia.org/wiki/Porto",
-								"https://en.wikipedia.org/wiki/Coimbra",
-							]}
-						/>
-					</Group>
 					<QuestionCard
 						question="Which flight should I book?"
 						choices={["TP 1351 at 9:15", "IB 3105 at 11:05", "Neither"]}
