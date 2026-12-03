@@ -31,7 +31,8 @@ import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../
 import { appName, appUrl, boxNote, byWords, pageDocument, parseCsv, versionNote } from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
-import { inNativeShell, saveAndSay } from "../lib/save-file.ts";
+import { saveAndSay } from "../lib/save-file.ts";
+import { deviceShell } from "../lib/transport.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -246,7 +247,7 @@ export function ArtifactPage({
 					</Button>
 				</div>
 			) : null}
-			{(artifact.kind === "page" && !unread && text !== undefined) || (artifact.kind === "app" && !inNativeShell()) ? (
+			{(artifact.kind === "page" && !unread && text !== undefined) || (artifact.kind === "app" && appFrameable()) ? (
 				<>
 					{error === undefined ? null : (
 						<p role="alert" className="border-b border-line-soft px-4 py-2 text-ui text-danger">
@@ -360,6 +361,13 @@ function PagePreview({ title, path, text }: { title: string; path: string; text:
  * An app, the whole pane, as a page but loaded by its address, so its own routes work; the bar names the app, never
  * the address.
  */
+/**
+ * Whether an app's frame has something to load: only where the daemon is on the page's own origin. Through a shell
+ * (the phone's, or the browser's on the app's own origin) the daemon is reached by the device's transport, which a
+ * frame cannot use, and the address would name the shell's origin.
+ */
+const appFrameable = () => deviceShell() === undefined;
+
 /** Whether the page may go full screen: never where there is no document (the specimen rendered on the server). */
 const fullscreenAvailable = () => typeof document !== "undefined" && document.fullscreenEnabled;
 
