@@ -242,6 +242,7 @@ describe("a write-back of a removed artifact", () => {
 					path: s.path,
 					mimeType: "text/markdown",
 					kind: "markdown",
+					secret: "0".repeat(32),
 					chat: s.chat,
 					at: 2,
 					versions: [version],

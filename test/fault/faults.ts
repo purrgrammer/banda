@@ -151,6 +151,8 @@ export type FaultPoint =
 	| "artifact:write"
 	| "artifact:aside"
 	| "artifact:written"
+	/** An app's build in the box: before it runs, and once it ran, before its outcome is kept. */
+	| import("../../src/core/apps.ts").AppPoint
 	/**
 	 * A proposal accepted: what it writes into the box is there, before the commit that puts it in effect.
 	 */

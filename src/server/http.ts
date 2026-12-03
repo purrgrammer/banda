@@ -50,7 +50,7 @@ import {
 } from "./api.ts";
 import type { BringPick, BringView } from "./bring.ts";
 import type { ObjectAsk, ObjectShown } from "./objects.ts";
-import { SERVED_POLICY } from "./policy.ts";
+import { APP_ARTIFACT_POLICY, SERVED_POLICY } from "./policy.ts";
 import { endpointOf } from "./remote.ts";
 import type { Area, AreaReply, AreaRequest } from "./routes/area.ts";
 import type { SkillView } from "./skills.ts";
@@ -97,6 +97,8 @@ export type Routes = {
 	readonly upload: (name: string, bytes: Buffer) => Promise<Attachment>;
 	/** A blob some chat holds, with its media type; undefined when none does. */
 	readonly blob: (sha: string) => Promise<{ readonly mimeType: string; readonly bytes: Buffer } | undefined>;
+	/** Version `n` of app artifact `id`, by its secret; undefined when there is no such app or the secret is wrong. */
+	readonly app?: (id: string, n: number, secret: string) => Promise<Buffer | undefined>;
 	/** The `n`th file a `message_user` call sent, or undefined when there is none. */
 	readonly file: (
 		chat: number,
@@ -290,6 +292,18 @@ export type RemoteGate = {
 	readonly heard?: (id: string, method: string, path: string) => void;
 };
 
+/**
+ * An app artifact's version, and any path under it (the app's own routes, which a reload of the frame answers with the
+ * same bundle): `/apps/<id>/<n>/<secret>/…`.
+ */
+export const APP_PATH = /^\/apps\/([0-9a-f]{16})\/(\d{1,6})\/([0-9a-f]{32})(?:\/.*)?$/;
+
+/**
+ * A request's path as the daemon's log names it: an app artifact's address without its secret, or whatever of the
+ * app's own routes follows it (`/apps/<id>/<n>/…`), since who reads the log must not get the address from it.
+ */
+export const heardPath = (pathname: string) => pathname.replace(/^(\/apps\/[^/]*\/[^/]*)\/.*$/s, "$1/…");
+
 /** The one path any endpoint may ask for over Iroh. */
 export const PAIR_PATH = "/api/devices/pair";
 
@@ -349,7 +363,7 @@ export function handler(
 				return reply(res, answered.status ?? 200, answered.body);
 			}
 			if (!(await remote.paired(device))) return reply(res, 403, { error: "this device is not paired" });
-			remote.heard?.(device, req.method ?? "GET", url.pathname);
+			remote.heard?.(device, req.method ?? "GET", heardPath(url.pathname));
 		}
 		if (
 			req.method === "GET" &&
@@ -413,6 +427,24 @@ export function handler(
 				...(matches ? {} : { "content-length": bytes.length }),
 			});
 			return void res.end(matches || req.method === "HEAD" ? undefined : bytes);
+		}
+		// an app artifact's frame loads its version by address: its secret stands for the token, which a frame cannot send
+		const app = APP_PATH.exec(url.pathname);
+		if (app !== null) {
+			if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, { error: "method not allowed" });
+			if (req.headers["sec-fetch-site"] === "cross-site") return reply(res, 403, { error: "bad origin" });
+			const bytes = await routes.app?.(app[1] ?? "", Number(app[2]), app[3] ?? "");
+			if (bytes === undefined) return reply(res, 404, { error: "no such app" });
+			res.writeHead(200, {
+				"content-type": "text/html; charset=utf-8",
+				"content-security-policy": APP_ARTIFACT_POLICY,
+				"cross-origin-resource-policy": "same-origin",
+				"x-content-type-options": "nosniff",
+				"referrer-policy": "no-referrer",
+				"cache-control": "private, no-store",
+				"content-length": bytes.length,
+			});
+			return void res.end(req.method === "HEAD" ? undefined : bytes);
 		}
 		if (!url.pathname.startsWith("/api/")) {
 			if (req.method !== "GET" && req.method !== "HEAD") return reply(res, 405, { error: "method not allowed" });
@@ -1138,7 +1170,8 @@ async function file(res: ServerResponse, web: string, pathname: string): Promise
 	const relative = normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
 	const path = join(web, relative);
 	const headers = {
-		"content-security-policy": SERVED_POLICY,
+		// the specimen's stand-in for a built app (web/public/specimen) is served as an app is: framed by the app alone
+		"content-security-policy": relative.startsWith("/specimen/") ? APP_ARTIFACT_POLICY : SERVED_POLICY,
 		"x-content-type-options": "nosniff",
 		"referrer-policy": "no-referrer",
 	};

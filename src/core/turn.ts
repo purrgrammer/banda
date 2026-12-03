@@ -44,6 +44,7 @@ import {
 	refreshAs,
 	startAs,
 } from "./agents.ts";
+import type { Building } from "./apps.ts";
 import { retire } from "./archive.ts";
 import {
 	type AgentChatReading,
@@ -334,6 +335,8 @@ export type CoreOptions = {
 	) => Promise<void>;
 	/** What one file a message carries may weigh, in bytes; default 50 MB. */
 	readonly maxFileBytes?: number;
+	/** The build of an app in the box (`apps.ts`), which `publish` of a manifest runs first; without it, none builds. */
+	readonly building?: Building;
 	/** The workspace's root in the box, where the `schedule` and `watch` tools write their files. */
 	readonly workspace?: () => string | undefined;
 	/** Read an object for the daemon's eyes, as its card is read: what a watch looks with; none, and no watch looks. */
@@ -1909,6 +1912,7 @@ export function defineCore(options: CoreOptions) {
 		sending,
 		blobs: options.blobs,
 		limit: options.maxFileBytes ?? 50 * 1024 * 1024,
+		...(options.building === undefined ? {} : { building: options.building }),
 		// a group member's chat speaks in its room
 		venue: async (api, ctx) =>
 			(await api.snapshot(Groups, ctx))?.byExecution[Number(api.conversationId)] === undefined ? "owner" : "group",

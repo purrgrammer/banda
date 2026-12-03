@@ -268,8 +268,8 @@ describe("artifacts in the app", () => {
 		expect(view(refused, [], live).find((segment) => segment.kind === "artifact")).toMatchObject({ failed: true });
 	});
 
-	it("a page's frame navigates nowhere: the app's policy loads no frame, from the daemon and the dev server alike", async () => {
-		expect(FRAME_POLICY).toBe("frame-src 'none'");
+	it("a frame loads the daemon's origin alone, where an app artifact is served, from the daemon and the dev server alike", async () => {
+		expect(FRAME_POLICY).toBe("frame-src 'self'");
 		// the daemon's whole policy is in web.test.ts; the dev server sends the frame's part of it
 		const { default: config } = await import("../web/vite.config.ts");
 		expect(config.server?.headers?.["content-security-policy"]).toBe(FRAME_POLICY);

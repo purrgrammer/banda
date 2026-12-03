@@ -178,6 +178,7 @@ describe("band search", () => {
 						path: `/workspace/${n}.md`,
 						mimeType: "text/markdown",
 						kind: "markdown",
+						secret: "0".repeat(32),
 						chat: s.chat,
 						at: 1,
 						versions: [{ n: 1, sha, size: text.length, at: 1, by: "owner" }],

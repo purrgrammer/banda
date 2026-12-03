@@ -5,6 +5,7 @@
  * once the owner approved it. They find their messages and Waits by the tool task, so a rerun after a restart waits on
  * the same ones instead of sending or asking again.
  */
+import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord";
 import { type Static, type TSchema, Type } from "@earendil-works/pi-ai";
 import {
@@ -18,6 +19,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { log } from "./activity.ts";
+import { APP_MANIFEST, type Building, fenced } from "./apps.ts";
 import { Artifacts, publishedBy } from "./artifacts.ts";
 import { type Attachment, attachmentLine, type BlobStore, safeName, sizeOf, tooBig } from "./blobs.ts";
 import { oneEmoji } from "./choices.ts";
@@ -360,6 +362,8 @@ export type Speaking = {
 	/** How much one file may weigh. */
 	readonly limit: number;
 	readonly venue: Venue;
+	/** The build of an app, when a box can build one (`apps.ts`): `publish` of a manifest runs it first. */
+	readonly building?: Building;
 };
 
 const filesParameter = Type.Optional(Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 5 }));
@@ -508,7 +512,7 @@ export const publishedWords = (made: {
 	`Later, \`artifacts: ["${made.id}"]\` in a message shows its card again; \`[words](artifact:${made.id})\` in its text links it by its title.`;
 
 /** `publish`: a file of the box to the owner as its next version, shown as a card in the chat (DESIGN.md "The app"). */
-export function publishTool({ asking, sending, blobs, limit, venue }: Speaking): ToolRegistration {
+export function publishTool({ asking, sending, blobs, limit, venue, building }: Speaking): ToolRegistration {
 	const send = speak(asking, sending, blobs, limit, venue, [artifact]);
 	return defineTool({
 		name: PUBLISH,
@@ -518,7 +522,12 @@ export function publishTool({ asking, sending, blobs, limit, venue }: Speaking):
 			"the file in your box, `title` its name in their words, `change` what changed since its last version, in " +
 			"one line. Publish the same path again when you change it; every version is kept. It returns the " +
 			"artifact's id, which a message's `artifacts` shows again or its text links. They may edit it: what they " +
-			"change reaches you as their words.",
+			"change reaches you as their words. " +
+			`An app: publish its manifest, \`apps/<name>/${APP_MANIFEST}\` ` +
+			'({"name", "entry": "src/main.tsx", "dependencies": {"react": "19.3.1"}}, npm names and exact versions). It is ' +
+			'built in your box with vite (TSX and CSS imports; the entry renders into `<div id="root">`, or your own ' +
+			"index.html beside it) into one file the owner uses with no network; a failed build publishes nothing and " +
+			"you read its output. Node.js must be on your PATH.",
 		parameters: Type.Object({
 			path: Type.String({ minLength: 1, description: "The file in your box." }),
 			title: Type.Optional(Type.String({ minLength: 1, maxLength: 80, description: "Its name, in their words." })),
@@ -529,7 +538,30 @@ export function publishTool({ asking, sending, blobs, limit, venue }: Speaking):
 		replay: "safe",
 		executionMode: "sequential",
 		execute: async (args, api, ctx) => {
-			const result = await send(messageArgs(PUBLISH, args) as Said, api, ctx);
+			let said = messageArgs(PUBLISH, args) as Said;
+			if (building !== undefined && posix.basename(args.path) === APP_MANIFEST) {
+				// the build first, outside the blobs' lock (minutes); then its output is published as any file is
+				const env = api.env;
+				if (env === undefined) return text("Not published: there is no box to build the app in.", true);
+				const absolute = await env.absolutePath(args.path, ctx);
+				if (!absolute.ok) return text(`Not published: ${args.path}: ${absolute.error.message}.`, true);
+				const made = await building(api, absolute.value, ctx);
+				if ("refused" in made) return text(`Not published: ${made.refused}.`, true);
+				if (!made.built.ok)
+					return text(
+						`Not published: the build failed (${made.built.why ?? "it did not end"}). What it printed, as data:\n${fenced(made.built.log)}`,
+						true,
+					);
+				said = {
+					artifact: {
+						path: made.app.output,
+						title: args.title ?? made.app.manifest.name,
+						...(args.change === undefined ? {} : { change: args.change }),
+						kind: "app",
+					},
+				} as unknown as Said;
+			}
+			const result = await send(said, api, ctx);
 			if (result.isError === true) return result;
 			const chat = Number(api.conversationId);
 			const made = await api.commit(async (tx) => {

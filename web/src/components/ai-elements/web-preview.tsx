@@ -1,9 +1,11 @@
 /**
- * ai-elements' web-preview (https://elements.ai-sdk.dev/components/web-preview), for an artifact rendered as a page.
- * Adapted to banda, as AGENTS.md requires of anything showing what the box wrote: the frame shows a document given
- * whole (`srcdoc`), never a URL. Its CSP permits inline interactions but no fetch or external resources; the sandbox
- * permits scripts, never same origin, forms, popups or navigation of the app. No caller can widen the sandbox, and
- * the opaque origin cannot read the token or API. The address bar and console stay behind the raw setting.
+ * ai-elements' web-preview (https://elements.ai-sdk.dev/components/web-preview), for an artifact rendered as a page
+ * or an app. Adapted to banda, as AGENTS.md requires of anything showing what the box wrote: a page's frame shows a
+ * document given whole (`srcdoc`), never a URL; an app's frame loads the daemon's path for its version
+ * (`WebPreviewApp`), the one address the app's policy lets a frame load, served under a policy of its own with no
+ * network. Either sandbox permits scripts, never same origin, popups or navigation of the app; an app's permits forms
+ * too (sent nowhere: its policy allows no form action). No caller can widen a sandbox, and the opaque origin cannot
+ * read the token or API. The address bar and console stay behind the raw setting.
  */
 
 import { ChevronDownIcon } from "lucide-react";
@@ -82,6 +84,29 @@ export const WebPreviewBody = ({ className, document, title = "Preview", ...prop
 			// after the caller's props: no caller widens what the frame may do
 			sandbox="allow-scripts"
 			srcDoc={document}
+		/>
+	</div>
+);
+
+export type WebPreviewAppProps = Omit<ComponentProps<"iframe">, "src" | "sandbox" | "srcDoc" | "allow"> & {
+	/** The daemon's address of the app's version (`appUrl`). */
+	src: string;
+};
+
+/**
+ * An app's frame: its version by address, so its own routes work (`history.pushState` needs an address, which a
+ * `srcdoc` document has none of). The daemon answers every path under the version with the same bundle.
+ */
+export const WebPreviewApp = ({ className, src, title = "App", ...props }: WebPreviewAppProps) => (
+	<div className="min-h-0 flex-1">
+		<iframe
+			className={cn("size-full bg-white", className)}
+			title={title}
+			referrerPolicy="no-referrer"
+			{...props}
+			// after the caller's props: no caller widens what the frame may do
+			sandbox="allow-scripts allow-forms"
+			src={src}
 		/>
 	</div>
 );

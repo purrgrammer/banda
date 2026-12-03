@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import type { RoutineRunView } from "../../../../src/server/api.ts";
 import { AgentPublication } from "../../app/AgentPublication.tsx";
-import { kindWords } from "../../app/ArtifactPage.tsx";
+import { AppPreview, kindWords } from "../../app/ArtifactPage.tsx";
 import { MakeTabsList } from "../../app/NewSheet.tsx";
 import { WatchDetail } from "../../app/watches.tsx";
 import { Band } from "../../chat/Band.tsx";
@@ -126,6 +126,7 @@ const slowly = () => new Promise<void>((resolve) => setTimeout(resolve, 1500));
 
 /** A Library's rows: one artifact at its third version, others at their first, more than the five shown at once. */
 const LIBRARY: readonly LibraryRow[] = [
+	{ id: "a0", title: "Trip budget", kind: "app", version: 2, at: 7 },
 	{ id: "a1", title: "Lisbon weekend plan", kind: "markdown", version: 3, at: 6 },
 	{ id: "a2", title: "Flight options", kind: "table", version: 1, at: 5 },
 	{ id: "a3", title: "Packing list", kind: "markdown", version: 2, at: 4 },
@@ -595,6 +596,17 @@ export function PanelSections() {
 								detail={<p className="text-meta text-ink-2">Document · version 3</p>}
 							/>
 							<p className="whitespace-pre-line p-4 text-ui">{ITINERARY}</p>
+						</div>
+					</Specimen>
+					<Specimen label="An app, in its frame: loaded by its address, so its own routes work; sandboxed, no network">
+						<div className="flex h-96 w-80 max-w-full flex-col overflow-hidden rounded-tile border border-line-soft bg-paper">
+							<PaneHeader
+								title="Trip budget"
+								parent={{ title: "Mara", href: "#/specimen?section=panel-app" }}
+								icon={<FileTextIcon />}
+								detail={<p className="text-meta text-ink-2">App · version 2</p>}
+							/>
+							<AppPreview title="Trip budget" name="trip-budget" src="/specimen/app.html" />
 						</div>
 					</Specimen>
 					<Specimen label="Editing it">

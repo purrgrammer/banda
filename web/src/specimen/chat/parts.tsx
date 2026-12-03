@@ -361,6 +361,7 @@ export function Parts() {
 			<Section id="cards" note="What an agent made, sees, asks, or hands you.">
 				<div className="flex max-w-2xl flex-col gap-3">
 					<ArtifactCard title="Lisbon long weekend" kind="Plan" version="3 versions · you edited the last" />
+					<ArtifactCard title="Trip budget" kind="App" version="Version 2 · adds a total" />
 					<Group label="An artifact a message's words link: its icon and its title in the Library, opening it; no card">
 						<p className="text-ui text-ink">
 							The plan is in <ArtifactLink title="Lisbon long weekend" kind="Document" href="#/specimen" />, and the

@@ -4,11 +4,38 @@
  * holds to it where no daemon serves it: the phone's shell loads the bundled files from its own local server. A meta
  * policy cannot say `frame-ancestors`, so the header adds it.
  *
- * What the app's frames may load is `FRAME_POLICY`: nothing. A page's frame is a sandboxed `srcdoc`, which no request
- * loads, so it still renders and its inline interactions work; a link that would navigate the frame elsewhere is
- * refused.
+ * What the app's frames may load is `FRAME_POLICY`: the daemon's own origin alone, where an app artifact is served on a
+ * path of its own under `APP_ARTIFACT_POLICY`. A page's frame is a sandboxed `srcdoc`, which no request loads, so it
+ * still renders and its inline interactions work; a link that would navigate a frame elsewhere is refused.
  */
-export const FRAME_POLICY = "frame-src 'none'";
+export const FRAME_POLICY = "frame-src 'self'";
+
+/**
+ * What an app artifact is served with (`/apps/<id>/<n>/<secret>/`, DESIGN.md "Work products beside the talk"): the
+ * page runs what it holds inline and loads nothing from anywhere (no connection, no frame, no object, no form sent),
+ * only the app's own page may frame it, and `sandbox` without same origin makes its origin opaque however it is
+ * reached: what the box built never runs on the daemon's origin, reaches the token or the API. That it calls out
+ * nowhere holds in the frame, where the app's `FRAME_POLICY` keeps it on this origin; a document opened on its own
+ * may still navigate itself away (no policy forbids that), which is why the app never offers the address to open
+ * and the answer sends no referrer.
+ * `'self'` is left out on purpose: everything in a bundle is inline, and it would only reach the daemon's static files.
+ */
+export const APP_ARTIFACT_POLICY = [
+	"default-src 'none'",
+	"script-src 'unsafe-inline' data: blob:",
+	"style-src 'unsafe-inline' data: blob:",
+	"img-src data: blob:",
+	"font-src data: blob:",
+	"media-src data: blob:",
+	"worker-src blob:",
+	"connect-src 'none'",
+	"frame-src 'none'",
+	"object-src 'none'",
+	"form-action 'none'",
+	"base-uri 'none'",
+	"frame-ancestors 'self'",
+	"sandbox allow-scripts allow-forms",
+].join("; ");
 
 /** The policy the app holds to wherever it runs. */
 export const APP_POLICY = [

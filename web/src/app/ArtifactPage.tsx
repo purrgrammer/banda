@@ -2,11 +2,18 @@
  * An artifact in the main pane, at its own address (`#/artifact/<id>`, `?v=<n>` for a version): what an agent made,
  * read whole. Text and markdown read as a document, editable on the newest version (the owner's edit is a version of
  * its own, which the agent reads as their words); an image shows; a page renders in a sandbox of its own origin, never
- * the daemon's; anything else downloads. Any older version opens read only, with Restore.
+ * the daemon's, and an app the same way, loaded by its address so its own routes work; anything else downloads. Any
+ * older version opens read only, with Restore.
  */
 import { ChevronLeftIcon, DownloadIcon, FileTextIcon, HistoryIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { WebPreview, WebPreviewBody, WebPreviewNavigation, WebPreviewUrl } from "@/components/ai-elements/web-preview";
+import {
+	WebPreview,
+	WebPreviewApp,
+	WebPreviewBody,
+	WebPreviewNavigation,
+	WebPreviewUrl,
+} from "@/components/ai-elements/web-preview";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -21,10 +28,11 @@ import { ChatLoading } from "../chat/Loading.tsx";
 import { FileBody } from "../chat/Viewer.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../lib/api.ts";
-import { boxNote, byWords, pageDocument, parseCsv, versionNote } from "../lib/artifacts.ts";
+import { appName, appUrl, boxNote, byWords, pageDocument, parseCsv, versionNote } from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
+import { deviceShell } from "../lib/transport.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -33,6 +41,7 @@ const KIND: Record<string, string> = {
 	text: "Text",
 	table: "Table",
 	page: "Page",
+	app: "App",
 	image: "Image",
 	pdf: "PDF",
 	file: "File",
@@ -238,14 +247,18 @@ export function ArtifactPage({
 					</Button>
 				</div>
 			) : null}
-			{artifact.kind === "page" && !unread && text !== undefined ? (
+			{(artifact.kind === "page" && !unread && text !== undefined) || (artifact.kind === "app" && appFrameable()) ? (
 				<>
 					{error === undefined ? null : (
 						<p role="alert" className="border-b border-line-soft px-4 py-2 text-ui text-danger">
 							{error}
 						</p>
 					)}
-					<PagePreview title={artifact.title} path={artifact.path} text={text} />
+					{artifact.kind === "app" ? (
+						<AppPreview title={artifact.title} name={appName(artifact.path)} src={appUrl(artifact, version.n) ?? ""} />
+					) : (
+						<PagePreview title={artifact.title} path={artifact.path} text={text ?? ""} />
+					)}
 				</>
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto">
@@ -266,6 +279,8 @@ export function ArtifactPage({
 							) : (
 								<Code text={text} path={artifact.path} />
 							)
+						) : artifact.kind === "app" ? (
+							<p className="text-ui text-ink-2">An app opens on your computer for now. Download keeps a copy here.</p>
 						) : artifact.kind === "image" ? (
 							url === undefined ? (
 								<ChatLoading />
@@ -325,7 +340,7 @@ function PagePreview({ title, path, text }: { title: string; path: string; text:
 		<WebPreview ref={shown} url={path.split("/").at(-1) ?? path} className="min-h-0 flex-1 bg-paper">
 			<WebPreviewNavigation className="border-line-soft">
 				<WebPreviewUrl className="bg-paper-2 text-ink-2" />
-				{document.fullscreenEnabled ? (
+				{fullscreenAvailable() ? (
 					<Button
 						variant="ghost"
 						size="icon-sm"
@@ -338,6 +353,53 @@ function PagePreview({ title, path, text }: { title: string; path: string; text:
 				) : null}
 			</WebPreviewNavigation>
 			<WebPreviewBody title={title} document={pageDocument(text)} />
+		</WebPreview>
+	);
+}
+
+/**
+ * An app, the whole pane, as a page but loaded by its address, so its own routes work; the bar names the app, never
+ * the address.
+ */
+/**
+ * Whether an app's frame has something to load: only where the daemon is on the page's own origin. Through a shell
+ * (the phone's, or the browser's on the app's own origin) the daemon is reached by the device's transport, which a
+ * frame cannot use, and the address would name the shell's origin.
+ */
+const appFrameable = () => deviceShell() === undefined;
+
+/** Whether the page may go full screen: never where there is no document (the specimen rendered on the server). */
+const fullscreenAvailable = () => typeof document !== "undefined" && document.fullscreenEnabled;
+
+export function AppPreview({ title, name, src }: { title: string; name: string; src: string }) {
+	const [whole, setWhole] = useState(false);
+	const shown = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const changed = () => setWhole(document.fullscreenElement === shown.current && shown.current !== null);
+		document.addEventListener("fullscreenchange", changed);
+		return () => document.removeEventListener("fullscreenchange", changed);
+	}, []);
+	const toggle = () => {
+		if (document.fullscreenElement !== null) void document.exitFullscreen();
+		else void shown.current?.requestFullscreen?.();
+	};
+	return (
+		<WebPreview ref={shown} url={name} className="min-h-0 flex-1 bg-paper">
+			<WebPreviewNavigation className="border-line-soft">
+				<WebPreviewUrl className="bg-paper-2 text-ink-2" />
+				{fullscreenAvailable() ? (
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						className="text-ink-2"
+						aria-label={whole ? "Leave full screen" : "Full screen"}
+						onClick={toggle}
+					>
+						{whole ? <Minimize2Icon /> : <Maximize2Icon />}
+					</Button>
+				) : null}
+			</WebPreviewNavigation>
+			<WebPreviewApp title={title} src={src} />
 		</WebPreview>
 	);
 }
