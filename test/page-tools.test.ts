@@ -239,6 +239,15 @@ describe("a page tool's input, checked before it is sent", () => {
 		expect(asksSecret({ type: "object", properties: { q: { type: "string", format: "password" } } })).toBe(true);
 		expect(asksSecret({ type: "object", properties: { query: { type: "string" } } })).toBe(false);
 	});
+
+	it("reads a description as prose: the verb pass names no secret, a password in it does", () => {
+		const described = (description: string) =>
+			asksSecret({ type: "object", properties: { relays: { type: "array", description } } });
+		expect(described("Leave this out. Pass a URL only when the user named one.")).toBe(false);
+		expect(described("Your account password.")).toBe(true);
+		expect(described("The passphrase of the wallet.")).toBe(true);
+		expect(asksSecret({ type: "object", properties: { pass: { type: "string" } } })).toBe(true);
+	});
 });
 
 describe("what the owner typed, in a page tool's answer", () => {
