@@ -524,7 +524,7 @@ export function publishTool({ asking, sending, blobs, limit, venue, building }: 
 			"artifact's id, which a message's `artifacts` shows again or its text links. They may edit it: what they " +
 			"change reaches you as their words. " +
 			`An app: publish its manifest, \`apps/<name>/${APP_MANIFEST}\` ` +
-			'({"name", "entry": "src/main.tsx", "dependencies": {"react": "19.3.1"}}, npm names and versions). It is ' +
+			'({"name", "entry": "src/main.tsx", "dependencies": {"react": "19.3.1"}}, npm names and exact versions). It is ' +
 			'built in your box with vite (TSX and CSS imports; the entry renders into `<div id="root">`, or your own ' +
 			"index.html beside it) into one file the owner uses with no network; a failed build publishes nothing and " +
 			"you read its output. Node.js must be on your PATH.",

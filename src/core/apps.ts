@@ -47,10 +47,11 @@ export const APP_LOG_BYTES = 8 * 1024;
 const PACKAGE_NAME = "^(?:@[a-z0-9][a-z0-9._-]{0,99}/)?[a-z0-9][a-z0-9._-]{0,99}$";
 
 /**
- * A version or range as npm's semver takes it, without a shell or URL character: a tag, a range (`^19.3.1`, `19.x`), or
- * an exact version. No `/`, `:` or space, so a `file:`, a URL or a git spec is refused before it reaches a command.
+ * An exact version, `19.3.1` or `1.0.0-beta.2`: no range, no tag, so the same manifest installs the same packages in
+ * any box and the marker of what is installed stays true. No `/`, `:` or space either, so a `file:`, a URL or a git
+ * spec is refused before it reaches a command.
  */
-const VERSION_SPEC = "^[A-Za-z0-9^~][A-Za-z0-9.^~*+-]{0,63}$";
+const VERSION_SPEC = "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]{1,40})?(?:\\+[0-9A-Za-z.-]{1,40})?$";
 
 /** A path inside the app's folder, no folder up, no leading slash. */
 const ENTRY = "^(?!\\.\\.(?:/|$))(?:[^/\\x00]+/)*(?!\\.\\.(?:/|$))[^/\\x00]+$";
@@ -91,6 +92,14 @@ export function parseManifest(text: string): { readonly manifest: Manifest } | {
 	} catch {
 		return { refused: "it is not JSON" };
 	}
+	// said in words before the schema's own: a range or a tag is the mistake an agent makes first
+	const dependencies = (value as { dependencies?: unknown } | null)?.dependencies;
+	if (typeof dependencies === "object" && dependencies !== null)
+		for (const [name, spec] of Object.entries(dependencies))
+			if (typeof spec === "string" && /^[\w.^~*+<>= -]{1,64}$/.test(spec) && !new RegExp(VERSION_SPEC).test(spec))
+				return {
+					refused: `dependencies: ${JSON.stringify(name)} is ${JSON.stringify(spec)}; give its exact version, such as "19.3.1", not a range or a tag`,
+				};
 	if (!Value.Check(Manifest, value)) {
 		const [first] = Value.Errors(Manifest, value);
 		return {

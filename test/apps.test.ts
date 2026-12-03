@@ -33,11 +33,19 @@ describe("the manifest", () => {
 			JSON.stringify({
 				name: "trip-budget",
 				entry: "src/main.tsx",
-				dependencies: { react: "19.3.1", "@scope/x": "^1.2" },
+				dependencies: { react: "19.3.1", "@scope/x": "1.2.0-beta.3" },
 			}),
 		);
 		expect("manifest" in good && good.manifest.name).toBe("trip-budget");
 		expect(parseManifest("{")).toEqual({ refused: "it is not JSON" });
+		// exact versions alone: a range or a tag is refused in words that say what to write
+		for (const spec of ["19.x", "^19.3.1", "~19.3", "latest", "19", ">=19 <20", "*"])
+			expect(
+				parseManifest(JSON.stringify({ name: "trip", entry: "src/main.tsx", dependencies: { react: spec } })),
+				spec,
+			).toEqual({
+				refused: `dependencies: "react" is ${JSON.stringify(spec)}; give its exact version, such as "19.3.1", not a range or a tag`,
+			});
 		for (const bad of [
 			{ name: "Trip Budget", entry: "src/main.tsx" },
 			{ name: "trip", entry: "../other/main.tsx" },
