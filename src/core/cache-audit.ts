@@ -1,9 +1,13 @@
 /**
- * Whether a home used the provider's prompt cache well, from what its store already holds: pure over rows, so the
- * reading of the store stays in `scripts/cache-audit.ts`. Aggregates only; message text never reaches it.
+ * Whether a home used the provider's prompt cache well, from what its store already holds: the audit is pure over rows,
+ * and `chatRows` reads one chat's from the store, for `scripts/cache-audit.ts` and for usage over a window
+ * (`usage.ts`). Aggregates only; message text never reaches it.
  */
-import type { JsonRepresentation } from "@earendil-works/chord";
+import type { Context, JsonRepresentation } from "@earendil-works/chord";
 import type { Usage } from "@earendil-works/pi-ai";
+import type { ConversationId, EntryRecord, Session, Tx } from "@earendil-works/pi-durable";
+import type { Item } from "../server/api.ts";
+import { startsRun } from "./runs.ts";
 import type { Line, System, SystemUsageValue } from "./system-usage.ts";
 
 /** How long a prompt stays cached after its last use unless the audit is told otherwise: Anthropic's short cache. */
@@ -28,6 +32,43 @@ export type AuditRow =
 			readonly model: string;
 			readonly usage?: AuditUsage | undefined;
 	  };
+
+/**
+ * Chat `chat`'s own rows, oldest first, read a page a commit so a long chat never holds the store's line. `read` says
+ * what an entry is, as the app draws it (`itemOf`).
+ */
+export async function chatRows(
+	store: Pick<Session, "commit">,
+	chat: ConversationId,
+	read: (entry: EntryRecord) => Item | undefined,
+	ctx: Context,
+): Promise<AuditRow[]> {
+	const rows: AuditRow[] = [];
+	let cursor: Parameters<Tx["scanEntries"]>[2];
+	do {
+		const page = await store.commit(
+			(tx) => tx.scanEntries({ conversationId: chat, order: "ascending" }, 200, cursor),
+			ctx,
+		);
+		for (const entry of page.items) {
+			// a fork's scan includes what it inherited, and each conversation's ledger holds only its own spend
+			if (entry.conversationId !== chat) continue;
+			const item = read(entry);
+			if (item === undefined) continue;
+			if (startsRun(item)) rows.push({ type: "input", chat: Number(chat) });
+			else if (item.role === "assistant")
+				rows.push({
+					type: "request",
+					chat: Number(chat),
+					at: item.at ?? 0,
+					model: item.model ?? "unknown/unknown",
+					usage: item.usage,
+				});
+		}
+		cursor = page.next;
+	} while (cursor !== undefined);
+	return rows;
+}
 
 /** `first` should have read the cache; `first-cold` came too late to, or was the chat's first; `later` is mid-turn. */
 export type RequestClass = "first" | "first-cold" | "later";
