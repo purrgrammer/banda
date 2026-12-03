@@ -298,6 +298,12 @@ export type RemoteGate = {
  */
 export const APP_PATH = /^\/apps\/([0-9a-f]{16})\/(\d{1,6})\/([0-9a-f]{32})(?:\/.*)?$/;
 
+/**
+ * A request's path as the daemon's log names it: an app artifact's address without its secret, or whatever of the
+ * app's own routes follows it (`/apps/<id>/<n>/…`), since who reads the log must not get the address from it.
+ */
+export const heardPath = (pathname: string) => pathname.replace(/^(\/apps\/[^/]*\/[^/]*)\/.*$/s, "$1/…");
+
 /** The one path any endpoint may ask for over Iroh. */
 export const PAIR_PATH = "/api/devices/pair";
 
@@ -357,7 +363,7 @@ export function handler(
 				return reply(res, answered.status ?? 200, answered.body);
 			}
 			if (!(await remote.paired(device))) return reply(res, 403, { error: "this device is not paired" });
-			remote.heard?.(device, req.method ?? "GET", url.pathname);
+			remote.heard?.(device, req.method ?? "GET", heardPath(url.pathname));
 		}
 		if (
 			req.method === "GET" &&

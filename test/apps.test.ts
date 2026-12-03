@@ -20,7 +20,7 @@ import {
 	parseManifest,
 	tail,
 } from "../src/core/apps.ts";
-import { APP_PATH } from "../src/server/http.ts";
+import { APP_PATH, heardPath } from "../src/server/http.ts";
 import { APP_ARTIFACT_POLICY, APP_POLICY, FRAME_POLICY } from "../src/server/policy.ts";
 import { appName, appUrl } from "../web/src/lib/artifacts.ts";
 
@@ -97,6 +97,11 @@ describe("the policy and the address", () => {
 			expect(APP_PATH.exec(path)?.slice(1, 4)).toEqual(["0123456789abcdef", "2", secret]);
 		expect(APP_PATH.test(`/apps/0123456789abcdef/2/${secret.slice(1)}/`)).toBe(false);
 		expect(APP_PATH.test(`/apps/0123456789abcdef/x/${secret}/`)).toBe(false);
+		// a device's request is logged without the secret, or the app's own routes after it
+		expect(heardPath(`/apps/0123456789abcdef/2/${secret}/count/3`)).toBe("/apps/0123456789abcdef/2/…");
+		expect(heardPath(`/apps/0123456789abcdef/2/${secret}`)).toBe("/apps/0123456789abcdef/2/…");
+		expect(heardPath("/apps/x/y/anything-at-all")).not.toContain("anything");
+		expect(heardPath("/api/chats/3/items")).toBe("/api/chats/3/items");
 		expect(appName("/workspace/apps/trip-budget/dist/index.html")).toBe("trip-budget");
 		expect(appName("/workspace/page.html")).toBe("page.html");
 	});
