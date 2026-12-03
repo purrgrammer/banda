@@ -3,9 +3,11 @@
  * twice, with two inputs (two calls, two memos). The browser is a fake whose page, in a file, outlives a kill as a real
  * site would: every invocation that reached it is appended to `<home>/page-invoked.jsonl`, at the point the real
  * browser sends `WebMCP.invokeTool`. The fault points are the real browser's, in its order: marked started (the call's
- * memo), about to be sent, sent, answered. Prints a summary as its last line.
+ * memo), about to be sent, sent, answered. In `consequential` mode the page says its tool acts for the owner: each call
+ * asks them first (fault points: asked, approved), the owner approves each ask, and says no to running again one that
+ * a kill interrupted; the page takes no call without the approval of exactly its tool. Prints a summary as its last line.
  *
- * argv: home, fault schedule JSON (Fault[])
+ * argv: home, `plain` or `consequential`, fault schedule JSON (Fault[])
  */
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,8 +23,12 @@ import { openConnected } from "../fixtures/connected.ts";
 import { fakeBrowser } from "../fixtures/fake-browser.ts";
 import { answerNudge } from "../fixtures/models.ts";
 import { type Fault, type FaultPoint, Faults } from "./faults.ts";
+import { ownerAnswer } from "./owner.ts";
 
-const [home, scheduleJson] = process.argv.slice(2) as [string, string];
+const [home, mode, scheduleJson] = process.argv.slice(2) as [string, "plain" | "consequential", string];
+const consequential = mode === "consequential";
+const DIGEST = "d-page-tool";
+const ORIGIN = "https://shop.example";
 const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
 const fault = (point: string) => faults.hit(point as FaultPoint);
 const INVOKED = join(home, "page-invoked.jsonl");
@@ -50,11 +56,18 @@ const respond = (ctx: { messages: readonly { role: string; content: unknown }[] 
 const browser: Browser = {
 	...fakeBrowser(home, fault),
 	pageTools: async () => `This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "${HANDLE}"}]\n</page-tools>`,
+	pageToolInfo: async (_chat, handle) =>
+		handle !== HANDLE
+			? "That tool is not in your latest list of the page's tools."
+			: { name: "buy", description: "Buys it.", origin: ORIGIN, consequential, digest: DIGEST },
 	callPageTool: async (_chat, handle, input, hooks) => {
 		if (handle !== HANDLE) throw new Refused("That tool is not in your latest list of the page's tools.");
+		// as the browser does: a tool that asks is never sent without the approval of exactly it
+		if (consequential && (hooks.approved?.digest !== DIGEST || hooks.approved.origin !== ORIGIN))
+			throw new Refused("That tool asks the owner first: nothing was called.");
 		await hooks.started();
 		fault("browser:page-tool:invoke");
-		appendFileSync(INVOKED, `${JSON.stringify({ input, pid: process.pid })}\n`);
+		appendFileSync(INVOKED, `${JSON.stringify({ input, approved: hooks.approved !== undefined, pid: process.pid })}\n`);
 		fault("browser:page-tool:sent");
 		const said = `The page's tool answered.\n<page-tool-output>\n"ok ${JSON.stringify(input)}"\n</page-tool-output>`;
 		fault("browser:page-tool:answered");
@@ -89,19 +102,33 @@ const received = await s.core.receive(s.harness, {
 	text: "use the page's tool twice",
 });
 if (!("turn" in received)) throw new Error(`the message started no Turn: ${JSON.stringify(received)}`);
-await s.harness.waitForTask(received.turn as TaskId<TurnResult>, context);
+const ended = s.harness.waitForTask(received.turn as TaskId<TurnResult>, context).then(() => true);
+const web = { gateway: "web", peer: OWNER };
+// the owner: approves every ask of the page's tool, and says no to running again one a kill interrupted
+while (!(await Promise.race([ended, new Promise<false>((r) => setTimeout(r, 10, false))]))) {
+	for (const wait of await openWaits(s.harness)) {
+		if (wait.ask.type !== "approval") continue;
+		faults.hit("answer");
+		const again = wait.ask.interrupted === true;
+		appendFileSync(join(home, "answers.txt"), `${again ? "no-again" : `approve ${wait.ask.tool}`}\n`);
+		await ownerAnswer(s.harness, wait.key, again ? "deny" : "approve", web, "bearer");
+	}
+}
 const outcome = (await s.harness.getTask(received.turn as TaskId<TurnResult>, context))?.state.outcome;
 const { parked } = await status(s.harness);
 const invoked = readFileSync(INVOKED, { encoding: "utf8", flag: "a+" })
 	.split("\n")
 	.filter(Boolean)
-	.map((line) => (JSON.parse(line) as { input: unknown }).input);
+	.map((line) => JSON.parse(line) as { input: { n: number }; approved: boolean });
+const answers = readFileSync(join(home, "answers.txt"), { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean);
 console.log(
 	JSON.stringify({
 		outcome,
 		parked,
 		open: (await openWaits(s.harness)).length,
-		invoked,
+		invoked: invoked.map((one) => one.input),
+		approved: invoked.map((one) => one.approved),
+		answers,
 		commits: faults.hits("commit:after"),
 	}),
 );
