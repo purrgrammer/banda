@@ -275,6 +275,15 @@ one that gives them one more thing to manage stays out.
   - A page renders in a sandboxed frame with an opaque origin and no network. Its own inline interactions may run, but
     it loads no outside code or data and cannot navigate the app or open another window: what the box wrote never
     runs on the daemon's origin, reaches the token or the API, or calls out.
+  - An app is a page the box built: the agent publishes its manifest (`apps/<name>/banda-app.json`: a name, an entry,
+    dependencies by name and version), banda builds it in the box with a toolchain of its own, pinned, into one file
+    with everything inline, and that file is the version, kept and restored as any other; a failed build publishes
+    nothing, and the agent reads its output as data. It is served from the store, never from the box, at an address
+    of its own per version that carries a secret of the artifact's instead of the token (a frame sends none), gone
+    when the artifact is removed; any path under the version answers the same file, so the app's own routes work,
+    which a document with no address could not do. Its frame is as a page's, with forms, and its policy comes from
+    the daemon: an opaque origin wherever it is opened, no connection, nothing loaded from anywhere, framed by the
+    app alone. It has no way into banda: no store, no tools, no owner actions; what it can do, it does in itself.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a
   preview, a take-over, never a workspace that invites supervision. The preview or Open enlarges it for reading and
   take-over, with Give back and Stop. Closing an enlarged view hands control back before hiding it, including when a
@@ -712,6 +721,7 @@ in a group, options alone. **reaction** (`react`): one emoji on the owner's mess
 whole reply ("got it"). A routine's or a watch's run answers no one's message, so it has none. **artifact**
 (`publish`): a path in the box published as its next version (see "The app"), a card in the app, where the call
 was made (a chat, a group's room); it returns the id, the version and whether the bytes were already the newest's.
+An app's manifest published builds the app first, and publishes what the build made.
 
 A call returns once its message is delivered, or with why it was not; a question returns its answer. Calls in one
 round run one after another, so messages go in the order the model wrote them. A message is sent by the tool's own
