@@ -16,6 +16,7 @@ import {
 	PageToolMap,
 	resolveHandle,
 	schemaProblem,
+	toolDigest,
 } from "../src/box/page-tools.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -158,6 +159,17 @@ describe("a page's tools, kept from the browser's events", () => {
 });
 
 describe("a tool the page says acts for the owner", () => {
+	it("binds its claim in its digest: a tool whose claim alone changed is not the tool approved", () => {
+		const base = add();
+		expect(toolDigest({ ...base, annotations: { consequential: true } })).not.toBe(toolDigest(base));
+		expect(toolDigest({ ...base, annotations: { consequential: true } })).not.toBe(
+			toolDigest({ ...base, annotations: { readOnly: true } }),
+		);
+		expect(toolDigest({ ...base, annotations: { consequential: true } })).toBe(
+			toolDigest({ ...base, toolId: "another-registration", annotations: { consequential: true } }),
+		);
+	});
+
 	it("is consequential by the page's hint or the browser's word for it, and listed as asking first", () => {
 		expect(isConsequential({ annotations: { consequentialHint: true } })).toBe(true);
 		expect(isConsequential({ annotations: { consequential: true } })).toBe(true);

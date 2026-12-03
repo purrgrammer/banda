@@ -38,7 +38,7 @@ import { covering } from "../core/permissions.ts";
 import { addressWords, bodyFields, bodyWords, headersWords } from "../core/request-words.ts";
 import { context } from "../core/store.ts";
 import { type Ask, answer, liveWaits, TasksOf } from "../core/wait.ts";
-import { type Action, type Browser, type PageWrite, Refused, Taken } from "./browser.ts";
+import { type Action, type ApprovedTool, type Browser, type PageWrite, Refused, Taken } from "./browser.ts";
 
 /** Where a key a page showed is kept: as a connection's key, or as a credential the proxy sets for a host. */
 export type KeyPlace =
@@ -886,8 +886,11 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			Type.Record(Type.String(), Type.Unknown(), { description: "The tool's input, as its schema says." }),
 		),
 	});
-	/** Call the page's tool `handle` with `input`, once: the call's memo marks it started before the browser is told. */
-	const callOnce = (api: ToolExecutionApi, ctx: Context, handle: string, input: unknown) => {
+	/**
+	 * Call the page's tool `handle` with `input`, once: the call's memo marks it started before the browser is told.
+	 * `approved`: the tool the owner approved the call of, which the browser holds the call to.
+	 */
+	const callOnce = (api: ToolExecutionApi, ctx: Context, handle: string, input: unknown, approved?: ApprovedTool) => {
 		const chat = Number(api.conversationId);
 		let free = 0;
 		return acting(api, ctx, async () =>
@@ -906,6 +909,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 						free += lines.length;
 						return lines;
 					},
+					...(approved === undefined ? {} : { approved }),
 				},
 				ctx.abortSignal,
 			),
@@ -916,9 +920,25 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 		"interrupted): it was not called again. Take a snapshot to see what it did.";
 
 	/**
+	 * How a call goes, decided once (memo "page-tool-asks") from what the page offered when it was made: at once, or
+	 * through the owner's approval of the tool as it was then (its words, origin and digest), kept here so the ask shows
+	 * the same whatever the browser holds later, a restart included.
+	 */
+	type Decided =
+		| { readonly asks: false }
+		| {
+				readonly asks: true;
+				readonly name: string;
+				readonly description: string;
+				readonly origin: string;
+				readonly digest: string;
+		  };
+
+	/**
 	 * A page's tool that the page says acts for the owner (`consequentialHint`): the call waits for their approval, every
-	 * time (the floor: no permission covers it). They see the page's name and words for the tool, the frame's origin
-	 * and the exact input; approved, it is called once, as any call; declined, nothing is sent.
+	 * time (the floor: no permission covers it). They see the page's name for the tool and the frame's origin, then the
+	 * exact input, and, folded, what the page says of it (its words, never banda's); approved, it is called once, exactly
+	 * that tool (the browser holds the call to its digest and origin); declined, nothing is sent.
 	 */
 	const consequentialCall: EffectTool<typeof callParameters> = {
 		name: "browser_call_page_tool",
@@ -926,29 +946,35 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 		parameters: callParameters,
 		effect: "unsafe",
 		floor: "page",
-		describe: (args) => {
-			const drafted = args as unknown as JsonObject;
-			return `use the page's tool ${JSON.stringify(String(drafted["page tool"]))} on ${String(drafted.on)}`;
-		},
-		details: ["input"],
-		expand: async (args, api) => {
-			const chat = Number(api.conversationId);
-			const info = (await browser(chat)).pageToolInfo(chat, args.tool);
-			if (typeof info === "string") return info;
+		// banda's words only: the page's go in the facts below, never in the title
+		describe: (args) => `use a tool of the page at ${String((args as unknown as JsonObject).on)}`,
+		details: ["what the page says of it (its words, not banda's)"],
+		expand: async (args, api, ctx) => {
+			// what was decided when the call was made: never read again from the browser, which a restart empties
+			const decided = await api.memo<Decided>("page-tool-asks", ctx);
+			if (decided === undefined || !decided.asks) return "this call does not ask the owner";
+			const input = (args.input ?? {}) as JsonObject;
 			return {
-				// the page's words for its tool, as they are: data from outside, never banda's
-				"page tool": info.name,
-				"the page says": info.description,
-				on: info.origin,
-				input: JSON.stringify(args.input ?? {}, null, 2),
+				"page tool": decided.name,
+				on: decided.origin,
+				input: Object.keys(input).length === 0 ? "(nothing)" : input,
+				"what the page says of it (its words, not banda's)": decided.description,
 				_tool: args.tool,
-				_input: (args.input ?? {}) as JsonObject,
+				_input: input,
+				_digest: decided.digest,
 			};
 		},
 		run: async (args, { api }, ctx) => {
 			const drafted = args as unknown as JsonObject;
+			fault("browser:page-tool:approved");
 			if ((await api.memo<JsonObject>("page-tool", ctx)) !== undefined) return text(NOT_AGAIN, true);
-			return callOnce(api, ctx, String(drafted._tool), drafted._input);
+			// the input the owner was shown is the input sent
+			const shown = drafted.input;
+			const input = typeof shown === "object" && shown !== null && !Array.isArray(shown) ? shown : {};
+			return callOnce(api, ctx, String(drafted._tool), input, {
+				digest: String(drafted._digest),
+				origin: String(drafted.on),
+			});
 		},
 	};
 	const askingCall = options.effect(consequentialCall);
@@ -970,10 +996,31 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 				const args = given as Static<typeof callParameters>;
 				const chat = Number(api.conversationId);
 				if ((await api.memo<JsonObject>("page-tool", ctx)) !== undefined) return text(NOT_AGAIN, true);
-				// decided once per call: a rerun after a restart goes on the way it started (an open ask stays the ask)
-				const info = (await browser(chat)).pageToolInfo(chat, args.tool);
-				const asks = await api.memo("page-tool-asks", typeof info !== "string" && info.consequential, ctx);
-				if (asks) return askingCall.execute(given, api, ctx);
+				// decided once per call, from the page as it was then: a rerun after a restart goes on the way it started
+				// (an open ask stays the ask, showing what it showed)
+				let decided = await api.memo<Decided>("page-tool-asks", ctx);
+				if (decided === undefined) {
+					// what banda would refuse is refused now, before anyone is asked: nothing is sent
+					const info = await (await browser(chat)).pageToolInfo(chat, args.tool, args.input ?? {});
+					if (typeof info === "string") return text(info, true);
+					decided = await api.memo<Decided>(
+						"page-tool-asks",
+						info.consequential
+							? {
+									asks: true,
+									name: info.name,
+									description: info.description,
+									origin: info.origin,
+									digest: info.digest,
+								}
+							: { asks: false },
+						ctx,
+					);
+				}
+				if (decided.asks) {
+					fault("browser:page-tool:asked");
+					return askingCall.execute(given, api, ctx);
+				}
 				return callOnce(api, ctx, args.tool, args.input);
 			},
 		} as ToolRegistration) as ToolRegistration,
