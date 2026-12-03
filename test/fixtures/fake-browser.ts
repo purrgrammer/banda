@@ -99,7 +99,7 @@ export function fakeBrowser(home: string, fault: (point: string) => void = () =>
 			throw new Refused("Take the browser first.");
 		},
 		pageTools: async () => "This page offers no tools of its own.",
-		pageToolInfo: () => "That tool is not in your latest list of the page's tools.",
+		pageToolInfo: async () => "That tool is not in your latest list of the page's tools.",
 		callPageTool: async () => {
 			throw new Refused("That tool is not in your latest list of the page's tools.");
 		},

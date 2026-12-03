@@ -31,9 +31,12 @@ import {
 	isConsequential,
 	type Listing,
 	listPageTools,
+	type PageTool,
 	PageToolMap,
 	type PageToolSupport,
+	refusal,
 	resolveHandle,
+	toolDigest,
 } from "./page-tools.ts";
 import {
 	type AxNode,
@@ -207,10 +210,10 @@ export type Browser = {
 	): Promise<string>;
 	/**
 	 * What handle `handle` names now, as the owner is shown it before a call that asks them: the page's words for it
-	 * (foreign), its frame's origin and whether the page says it acts for the owner; or why it names nothing callable.
-	 * Reads only: nothing is sent.
+	 * (foreign), its frame's origin, its digest and whether the page says it acts for the owner; or why it names nothing
+	 * callable, or (given `input`) why a call with it would be refused before anything is sent. Reads only.
 	 */
-	pageToolInfo(chat: number, handle: string): PageToolInfo | string;
+	pageToolInfo(chat: number, handle: string, input?: unknown): Promise<PageToolInfo | string>;
 	close(): void;
 };
 
@@ -220,11 +223,22 @@ export type PageToolInfo = {
 	readonly description: string;
 	readonly origin: string;
 	readonly consequential: boolean;
+	/** What the page said of the tool, hashed: what an approval of it binds. */
+	readonly digest: string;
 };
+
+/** The tool an owner approved a call of, as they were shown it: its digest and its frame's origin. */
+export type ApprovedTool = { readonly digest: string; readonly origin: string };
 
 /** What a page tool's call is told to do around the browser: mark it started, and let free writes go. */
 export type PageToolHooks = {
 	readonly started: () => Promise<void>;
+	/**
+	 * The tool the owner approved this call of. A tool the page says acts for the owner is never sent without it; with
+	 * it, the tool called must be exactly the one approved, found again by its digest and origin when the handle died
+	 * (a restart, or the page's tools listed again while the owner was asked).
+	 */
+	readonly approved?: ApprovedTool;
 	/** Let go the writes held that act as nobody; a line for each, none when none went. */
 	readonly free: () => Promise<readonly string[]>;
 };
@@ -1639,6 +1653,54 @@ export function openBrowser(options: BrowserOptions): Browser {
 	/** How many writes acting as nobody one page tool's call lets go while it waits on them, at most. */
 	const TOOL_FREE_WRITES = 3;
 
+	/**
+	 * The tool `handle` names now, with the document it was listed for; or, for a call the owner approved whose handle
+	 * died, the one tool the page offers now that is exactly the one approved (same digest, same frame origin, callable),
+	 * with the document it stands in now; or why there is none.
+	 */
+	const named = (
+		s: Session,
+		handle: string,
+		approved?: ApprovedTool,
+	): { readonly tool: PageTool; readonly navigation: number } | string => {
+		const tool = resolveHandle({
+			handle,
+			listing: s.listing,
+			map: s.tools,
+			frames: framesOf(s),
+			navigation: s.navigations,
+		});
+		if (typeof tool !== "string") return { tool, navigation: s.listing?.handles.get(handle)?.navigation ?? -1 };
+		if (approved === undefined) return tool;
+		const same = s.tools.all().filter((one) => {
+			const at = framesOf(s)(one.frameId);
+			return (
+				toolDigest(one) === approved.digest &&
+				originOf(at ?? "") === approved.origin &&
+				refusal(one, at, s.url) === undefined
+			);
+		});
+		const only = same[0];
+		if (same.length !== 1 || only === undefined)
+			return (
+				"The page no longer offers the tool the owner approved, exactly as they were shown it (banda restarted, or " +
+				"the page changed): nothing was called. List the page's tools and call it again: it asks the owner again."
+			);
+		return { tool: only, navigation: s.navigations };
+	};
+
+	/** Why a call of `tool` with `given` is refused before anything is sent; undefined when it may go. */
+	const callProblem = async (s: Session, tool: PageTool, given: unknown): Promise<string | undefined> => {
+		if ((JSON.stringify(given) ?? "").length > INPUT_CHARS) return "That input is too long for a page tool.";
+		const problem = inputProblem(tool.inputSchema, given);
+		if (problem !== undefined) return `That input does not fit the tool: ${problem}. Nothing was called.`;
+		// a frame of a signed-in site this task did not allow runs no tool: its page could not have opened there
+		const at = await options.sessionAt?.(s.chat, framesOf(s)(tool.frameId) ?? s.url, []);
+		if (at !== undefined && !(at.allowed || s.allowing === at.site))
+			return `That tool is the page's at ${at.site}, where the owner is signed in, which this task may not open: nothing was called.`;
+		return undefined;
+	};
+
 	const callTool = async (
 		s: Session,
 		handle: string,
@@ -1647,24 +1709,26 @@ export function openBrowser(options: BrowserOptions): Browser {
 		signal: AbortSignal,
 	): Promise<string> => {
 		offered(s);
-		const resolve = () =>
-			resolveHandle({ handle, listing: s.listing, map: s.tools, frames: framesOf(s), navigation: s.navigations });
-		const tool = resolve();
-		if (typeof tool === "string") throw new Refused(tool);
-		// the document the handle was listed for: it is checked again just before the browser is told
-		const navigation = s.listing?.handles.get(handle)?.navigation ?? -1;
-		const given = input ?? {};
-		if ((JSON.stringify(given) ?? "").length > INPUT_CHARS)
-			throw new Refused("That input is too long for a page tool.");
-		const problem = inputProblem(tool.inputSchema, given);
-		if (problem !== undefined) throw new Refused(`That input does not fit the tool: ${problem}. Nothing was called.`);
-		// a frame of a signed-in site this task did not allow runs no tool: its page could not have opened there
+		const found = named(s, handle, hooks.approved);
+		if (typeof found === "string") throw new Refused(found);
+		const { tool, navigation } = found;
 		const frame = framesOf(s)(tool.frameId) ?? s.url;
-		const at = await options.sessionAt?.(s.chat, frame, []);
-		if (at !== undefined && !(at.allowed || s.allowing === at.site))
+		// a tool the page says acts for the owner never goes without their approval of exactly it, whoever called
+		if (isConsequential(tool) && hooks.approved === undefined)
 			throw new Refused(
-				`That tool is the page's at ${at.site}, where the owner is signed in, which this task may not open: nothing was called.`,
+				"That tool asks the owner first (the page says it acts for them): nothing was called. Call it with " +
+					"browser_call_page_tool, which asks them.",
 			);
+		if (
+			hooks.approved !== undefined &&
+			(toolDigest(tool) !== hooks.approved.digest || originOf(frame) !== hooks.approved.origin)
+		)
+			throw new Refused(
+				"The page changed the tool since the owner approved it: nothing was called. List the page's tools again.",
+			);
+		const given = input ?? {};
+		const problem = await callProblem(s, tool, given);
+		if (problem !== undefined) throw new Refused(problem);
 		signal.throwIfAborted();
 		const before = s.nextWrite;
 		// known as started before the browser is told: a call cut short here is never sent again
@@ -1672,8 +1736,8 @@ export function openBrowser(options: BrowserOptions): Browser {
 		fault("browser:page-tool:invoke");
 		// the page may have moved on while the start was kept (or the site was weighed): the same registration, the
 		// same document and frame address as checked, or nothing is sent. No await between this check and the send.
-		const now = resolve();
-		if (typeof now === "string" || now.seq !== tool.seq || s.navigations !== navigation)
+		const now = named(s, handle, hooks.approved);
+		if (typeof now === "string" || now.tool.seq !== tool.seq || s.navigations !== navigation)
 			throw new Refused(
 				"The page changed before its tool was called: nothing was called. List the page's tools again.",
 			);
@@ -2018,30 +2082,24 @@ export function openBrowser(options: BrowserOptions): Browser {
 				const s = await take(chat);
 				return listTools(s);
 			}),
-		pageToolInfo: (chat, handle) => {
+		pageToolInfo: async (chat, handle, input) => {
 			const s = session;
 			if (s === undefined || s.chat !== chat) return "The browser is not open: list the page's tools first.";
 			if (s.webmcp !== "on") return "This browser does not offer the page's own tools.";
-			const tool = resolveHandle({
-				handle,
-				listing: s.listing,
-				map: s.tools,
-				frames: framesOf(s),
-				navigation: s.navigations,
-			});
-			if (typeof tool === "string") return tool;
-			const frame = framesOf(s)(tool.frameId) ?? s.url;
-			let origin = frame;
-			try {
-				origin = new URL(frame).origin;
-			} catch {
-				// as it is
+			const found = named(s, handle);
+			if (typeof found === "string") return found;
+			const { tool } = found;
+			if (input !== undefined) {
+				const problem = await callProblem(s, tool, input ?? {});
+				if (problem !== undefined) return problem;
 			}
+			const frame = framesOf(s)(tool.frameId) ?? s.url;
 			return {
 				name: foreign(tool.name, 100),
 				description: foreign(tool.description, 1_000),
-				origin,
+				origin: originOf(frame) ?? frame,
 				consequential: isConsequential(tool),
+				digest: toolDigest(tool),
 			};
 		},
 		callPageTool: (chat, handle, input, hooks, stopped) =>

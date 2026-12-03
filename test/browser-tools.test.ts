@@ -52,6 +52,17 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 	const invoked: string[] = [];
 	/** Whether the page says its tool acts for the owner (`consequentialHint`). */
 	let consequential = false;
+	/**
+	 * The browser process: a handle names a tool of this process's list only, as the real browser's nonce makes it, so a
+	 * restart kills every handle. `offers`: whether the page, open again, offers the tool exactly as it was.
+	 */
+	let boot = 1;
+	let offers = true;
+	/** The inputs the page's tool was called with, and the approval each carried. */
+	const calls: { readonly input: unknown; readonly approved?: { digest: string; origin: string } }[] = [];
+	const DIGEST = "d-buy";
+	const ORIGIN = "https://shop.example";
+	const live = (handle: string) => handle === `pn0x${boot}t1`;
 	/** Each address opened, and the signed-in site it was let open as the owner allowed once. */
 	const opened: { readonly url: string; readonly as?: string }[] = [];
 	const host = () => {
@@ -126,16 +137,36 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 		hold: async () => ({ running: true, preparing: false, chat: 1, control: "agent" }),
 		input: async () => {},
 		forget: async () => {},
-		pageTools: async () => 'This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "pn0x1t1"}]\n</page-tools>',
-		pageToolInfo: () => ({
-			name: "buy",
-			description: "Buys what is in the cart.",
-			origin: "https://shop.example",
-			consequential,
-		}),
-		callPageTool: async (_chat, handle, _input, hooks) => {
+		pageTools: async () =>
+			`This page offers 1 tool of its own.\n<page-tools>\n[{"handle": "pn0x${boot}t1"}]\n</page-tools>`,
+		pageToolInfo: async (_chat, handle, input) => {
+			if (!live(handle))
+				return `${handle} is from an earlier list: list the page's tools again with browser_page_tools.`;
+			if (input !== undefined && typeof (input as { amount?: unknown }).amount === "string")
+				return "That input does not fit the tool: input.amount should be number, not string. Nothing was called.";
+			return {
+				name: "buy",
+				description: "Buys what is in the cart.",
+				origin: ORIGIN,
+				consequential,
+				digest: DIGEST,
+			};
+		},
+		callPageTool: async (_chat, handle, input, hooks) => {
+			// as the browser does: a dead handle goes on only for an approved call, to exactly the tool approved
+			const same = hooks.approved?.digest === DIGEST && hooks.approved.origin === ORIGIN;
+			if (!live(handle) && !(hooks.approved !== undefined && same && offers))
+				throw new Refused(
+					hooks.approved === undefined
+						? `${handle} is from an earlier list: list the page's tools again with browser_page_tools.`
+						: "The page no longer offers the tool the owner approved, exactly as they were shown it (banda restarted, or " +
+								"the page changed): nothing was called. List the page's tools and call it again: it asks the owner again.",
+				);
+			if (consequential && hooks.approved === undefined)
+				throw new Refused("That tool asks the owner first (the page says it acts for them): nothing was called.");
 			await hooks.started();
 			invoked.push(handle);
+			calls.push({ input, ...(hooks.approved === undefined ? {} : { approved: hooks.approved }) });
 			return `The page's tool answered.\n\n${page()}`;
 		},
 		close: () => {},
@@ -145,6 +176,12 @@ function scriptedBrowser(cookies: { [host: string]: readonly string[] }) {
 		typed,
 		released,
 		invoked,
+		calls,
+		/** The browser starts again (banda restarted): every handle dies; `still`: the page offers the tool as it was. */
+		restart: (still: boolean) => {
+			boot++;
+			offers = still;
+		},
 		/** The page says its tool acts for the owner, from now on. */
 		consequential: (on: boolean) => {
 			consequential = on;
@@ -311,6 +348,55 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		expect(page.invoked).toEqual([]);
 	});
 
+	it("marks the call started in its memo before the page is reached, so a rerun never sends it again", async () => {
+		const page = scriptedBrowser({});
+		const memos = new Map<string, unknown>();
+		/** Whether the call's memo said started when the browser was about to send it. */
+		const seen: boolean[] = [];
+		const tool = browserTools({
+			browser: async () => ({
+				...page.browser,
+				callPageTool: (chat, handle, input, hooks, signal) =>
+					page.browser.callPageTool(
+						chat,
+						handle,
+						input,
+						{
+							...hooks,
+							started: async () => {
+								await hooks.started();
+								seen.push(memos.has("page-tool"));
+							},
+						},
+						signal,
+					),
+			}),
+			effect: ((one: { name: string }) => ({ name: one.name })) as never,
+			ask: async () => undefined,
+			keep: async () => {},
+			giveBack: async () => {},
+		}).find((one) => one.name === "browser_call_page_tool");
+		const api = {
+			conversationId: "1",
+			taskId: "t1",
+			now: () => 2,
+			commit: async (change: (tx: unknown) => unknown) => change({ doc: async () => ({ pauses: 0 }) }),
+			// memo(name, ctx) reads; memo(name, candidate, ctx) keeps the candidate unless one is kept already
+			memo: async (name: string, ...rest: unknown[]) => {
+				if (rest.length === 2 && !memos.has(name)) memos.set(name, rest[0]);
+				return memos.get(name);
+			},
+		};
+		const first = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
+		expect(JSON.stringify(first)).toContain("The page's tool answered.");
+		expect(seen).toEqual([true]);
+		expect(page.invoked).toEqual(["pn0x1t1"]);
+		// run again (a restart after it reached the page): not sent again
+		const again = await tool?.execute({ tool: "pn0x1t1", input: {} } as never, api as never, context as never);
+		expect(JSON.stringify(again)).toContain("it was not called again");
+		expect(page.invoked).toEqual(["pn0x1t1"]);
+	});
+
 	it("two calls in one turn each have a memo of their own: both reach the page, once each", async () => {
 		const s = await setup();
 		try {
@@ -360,43 +446,63 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		expect(page.invoked).toEqual([]);
 	});
 
-	it("a tool the page says acts for the owner asks them first: shown the page's words, origin and input; approved, called once", async () => {
+	it("a tool the page says acts for the owner asks them first: its name at its origin, the exact input in view, the page's words folded; approved, that input is sent once", async () => {
 		const s = await setup();
 		try {
 			s.page.consequential(true);
+			const input = { item: "gift card", amount: 50, email: "owner@example.com" };
 			const run = await s.say([
 				["browser_page_tools", {}],
-				["browser_call_page_tool", { tool: "pn0x1t1", input: { item: "gift card", amount: 50 } }],
+				["browser_call_page_tool", { tool: "pn0x1t1", input }],
 			]);
 			const { wait } = await s.nextAsk(run.turn);
 			// nothing reached the page while it asks
 			expect(s.page.invoked).toEqual([]);
-			expect(wait?.ask).toMatchObject({
-				type: "approval",
-				tool: "browser_call_page_tool",
-				floor: "page",
-				args: {
-					"page tool": "buy",
-					"the page says": "Buys what is in the cart.",
-					on: "https://shop.example",
-					input: JSON.stringify({ item: "gift card", amount: 50 }, null, 2),
-				},
-			});
+			const ask = wait?.ask;
+			if (ask?.type !== "approval") throw new Error("no approval");
+			expect(ask).toMatchObject({ tool: "browser_call_page_tool", floor: "page" });
+			// the title is banda's words alone; the page's name for the tool is a fact beside its origin
+			expect(ask.label).toBe("use a tool of the page at https://shop.example");
+			// in view, in this order: the tool, where, the exact input (each field its own row); folded: the page's words
+			const parts = draftParts(ask);
+			expect(argList(parts.rest)).toEqual([
+				["page tool", "buy"],
+				["on", "https://shop.example"],
+				["input › item", "gift card"],
+				["input › amount", "50"],
+				["input › email", "owner@example.com"],
+			]);
+			expect(parts.details).toEqual([
+				["what the page says of it (its words, not banda's)", "Buys what is in the cart."],
+			]);
 			// on the floor: no permission is offered, so it asks every time
-			expect(wait?.ask.type === "approval" && (wait.ask.scopes ?? [])).toEqual([]);
+			expect(ask.scopes ?? []).toEqual([]);
 			await answer(s.harness, wait!.key, "approve", web, "bearer");
 			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
 			expect(s.page.invoked).toEqual(["pn0x1t1"]);
+			// the input sent is the input shown, held to the tool approved
+			expect(s.page.calls).toEqual([{ input, approved: { digest: "d-buy", origin: "https://shop.example" } }]);
 			expect((await s.results(run.chat))[1]).toContain("The page's tool answered.");
 			// a second call asks again: no approval covers the next one
-			const next = await s.say([
-				["browser_call_page_tool", { tool: "pn0x1t1", input: { item: "gift card", amount: 50 } }],
-			]);
+			const next = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input }]]);
 			const asked = await s.nextAsk(next.turn);
 			expect(asked.wait?.ask).toMatchObject({ type: "approval", floor: "page" });
 			await answer(s.harness, asked.wait!.key, "deny", web, "bearer");
 			await until(() => s.done(next.turn));
 			expect(s.page.invoked).toEqual(["pn0x1t1"]);
+		} finally {
+			await s.close();
+		}
+	});
+
+	it("an input banda would refuse is refused before the owner is asked: no ask, nothing sent", async () => {
+		const s = await setup();
+		try {
+			s.page.consequential(true);
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { amount: "lots" } }]]);
+			expect((await s.nextAsk(run.turn)).wait).toBeUndefined();
+			expect(s.page.invoked).toEqual([]);
+			expect((await s.results(run.chat))[0]).toContain("does not fit the tool");
 		} finally {
 			await s.close();
 		}
@@ -419,26 +525,45 @@ describe("a page's own tool (WebMCP, prototype)", () => {
 		}
 	});
 
-	it("an ask open when banda restarts stays the ask: approved after the restart, the tool is called once", async () => {
-		const s = await setup();
-		s.page.consequential(true);
-		const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input: { amount: 7 } }]]);
-		const before = await s.nextAsk(run.turn);
-		expect(before.wait?.ask).toMatchObject({ type: "approval", floor: "page" });
-		await s.close();
-		// the daemon starts again on the same home; the page is the same site
-		const again = await setup({}, async () => {}, { home: s.home, page: s.page });
-		try {
-			const { wait } = await again.nextAsk(run.turn);
-			expect(wait?.key).toBe(before.wait?.key);
-			expect(again.page.invoked).toEqual([]);
-			await answer(again.harness, wait!.key, "approve", web, "bearer");
-			expect((await again.nextAsk(run.turn)).wait).toBeUndefined();
-			expect(again.page.invoked).toEqual(["pn0x1t1"]);
-		} finally {
-			await again.close();
-		}
-	});
+	for (const still of [true, false])
+		it(`an ask open when banda restarts stays the ask, as it was shown; approved, ${still ? "the same tool, found again, is called once" : "a page that no longer offers it is told, and nothing is sent"}`, async () => {
+			const s = await setup();
+			s.page.consequential(true);
+			const input = { amount: 7 };
+			const run = await s.say([["browser_call_page_tool", { tool: "pn0x1t1", input }]]);
+			const before = await s.nextAsk(run.turn);
+			expect(before.wait?.ask).toMatchObject({ type: "approval", floor: "page" });
+			await s.close();
+			// the daemon starts again on the same home: its browser starts again, and every handle it gave dies
+			s.page.restart(still);
+			const again = await setup({}, async () => {}, { home: s.home, page: s.page });
+			try {
+				const { wait } = await again.nextAsk(run.turn);
+				// the same ask, showing what it showed, not a dead one: the Turn waits for the owner, nothing told the model
+				expect(wait?.key).toBe(before.wait?.key);
+				expect(wait?.ask.type === "approval" && wait.ask.args).toEqual(
+					before.wait?.ask.type === "approval" ? before.wait.ask.args : undefined,
+				);
+				expect(await again.done(run.turn)).toBe(false);
+				expect(await again.results(run.chat)).toEqual([]);
+				expect(again.page.invoked).toEqual([]);
+				await answer(again.harness, wait!.key, "approve", web, "bearer");
+				await until(() => again.done(run.turn));
+				expect((await again.nextAsk(run.turn)).wait).toBeUndefined();
+				const said = (await again.results(run.chat))[0] ?? "";
+				if (still) {
+					// called once, under the handle the owner approved, held to the tool they were shown
+					expect(again.page.invoked).toEqual(["pn0x1t1"]);
+					expect(again.page.calls).toEqual([{ input, approved: { digest: "d-buy", origin: "https://shop.example" } }]);
+					expect(said).toContain("The page's tool answered.");
+				} else {
+					expect(again.page.invoked).toEqual([]);
+					expect(said).toContain("The page no longer offers the tool the owner approved");
+				}
+			} finally {
+				await again.close();
+			}
+		});
 
 	it("a tool the page does not say acts for the owner is called at once, as a click", async () => {
 		const s = await setup();
