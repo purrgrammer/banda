@@ -156,6 +156,18 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(said).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
 		expect(answerText({ status: "Error", errorText: "boom" }, keys)).toContain("may have partly run");
 	});
+
+	it("an answer the browser dropped after a navigation says the tool may still finish, and not to call it again", () => {
+		const said = answerText(
+			{ status: "Error", errorText: "Cannot return tool results after a cross-origin navigation" },
+			new Map(),
+		);
+		expect(said).toContain("The browser lost the page tool's answer");
+		expect(said).toContain("may still finish");
+		expect(said).toContain("Do not call it again");
+		expect(said).not.toContain("What the page said");
+		expect(said).not.toContain("failed");
+	});
 });
 
 describe("a tool the page says acts for the owner", () => {

@@ -82,4 +82,40 @@ describe.skipIf(!LIVE || !hasChrome())("LIVE: bitrefill.com's own tools", () => 
 		expect(said).toContain("The page's tool answered");
 		expect(said).toContain("amazon");
 	}, 120_000);
+
+	// The checkout loads its captcha inside the call: its frame swaps to another process and Chromium drops the answer
+	// while the page's script goes on. The invoice the script then posts is never let go here, so no order is made.
+	it("buy-products: the browser loses the answer as the checkout loads its captcha, and banda says the tool may finish", async () => {
+		await browser.act(1, { type: "navigate", url: "https://www.bitrefill.com/us/en/" });
+		await browser.act(1, { type: "wait", seconds: 10 });
+		const list = await browser.pageTools(1);
+		const handle = /"handle": "(p[0-9a-z]+x\d+t\d+)",\s*"name": "buy-products"/.exec(list)?.[1] ?? "";
+		const input = {
+			cart_items: [{ product_id: "ppq-ai-international", package_value: 1 }],
+			payment_method: "lightning",
+			email: "webmcp-live-test@example.com",
+		};
+		const info = await browser.pageToolInfo(1, handle, input);
+		if (typeof info === "string") throw new Error(info);
+		const sent: string[] = [];
+		try {
+			const { answer } = await browser.callPageTool(1, handle, input, {
+				started: async () => {},
+				free: async () => {
+					for (const write of await browser.writes(1)) {
+						if (/\/accounts\/invoice/.test(write.url)) continue;
+						await browser.release(1, write.id, async () => {});
+						sent.push(write.url);
+					}
+					return [];
+				},
+				approved: { digest: info.digest, origin: info.origin },
+			});
+			expect(answer).toContain("The browser lost the page tool's answer");
+			expect(answer).toContain("Do not call it again");
+		} finally {
+			for (const write of await browser.writes(1)) await browser.drop(1, write.id);
+		}
+		expect(sent.filter((url) => /\/accounts\/invoice/.test(url))).toEqual([]);
+	}, 120_000);
 });
