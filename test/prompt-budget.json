@@ -15,12 +15,12 @@
 			}
 		},
 		"tools": {
-			"total": 23643,
+			"total": 24080,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
 				"react": 424,
-				"publish": 926,
+				"publish": 1363,
 				"tool_search": 615,
 				"search": 1034,
 				"read_search_result": 979,
@@ -59,12 +59,12 @@
 			}
 		},
 		"tools": {
-			"total": 23643,
+			"total": 24080,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
 				"react": 424,
-				"publish": 926,
+				"publish": 1363,
 				"tool_search": 615,
 				"search": 1034,
 				"read_search_result": 979,
@@ -101,12 +101,12 @@
 			}
 		},
 		"tools": {
-			"total": 18040,
+			"total": 18477,
 			"tools": {
 				"message_group": 2066,
 				"ask_user": 1550,
 				"react": 424,
-				"publish": 926,
+				"publish": 1363,
 				"tool_search": 615,
 				"search": 1034,
 				"read_search_result": 979,

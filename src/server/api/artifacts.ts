@@ -42,6 +42,11 @@ export type ArtifactView = {
 	readonly chat: number;
 	/** When it last changed. */
 	readonly at: number;
+	/**
+	 * An app's: what its frame's address carries instead of the token, `/apps/<id>/<n>/<secret>/` (any path under it
+	 * answers the same bundle). Gone with the artifact.
+	 */
+	readonly secret?: string;
 };
 
 /** The Library, pushed on the shell stream whenever it changes: every artifact, newest first. */

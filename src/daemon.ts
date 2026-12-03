@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
+import { toolsDir } from "./box/app-build.ts";
 import { type Box, type BoxKind, type BoxSetup, chooseBox, HOST_WARNING, openBox } from "./box/box.ts";
 import { Refused } from "./box/browser.ts";
 import {
@@ -35,6 +36,7 @@ import { webFetchTool } from "./box/web-fetch.ts";
 import { registerAccount } from "./core/account-provider.ts";
 import { ActivityLog } from "./core/activity.ts";
 import { Accepted, AgentChats, agentPath } from "./core/agents.ts";
+import { defineApps } from "./core/apps.ts";
 import { stopArchived } from "./core/archive.ts";
 import type { EffectTool } from "./core/ask.ts";
 import { allowHost, askHostsTool } from "./core/ask-hosts.ts";
@@ -94,6 +96,7 @@ import { add as addFact, boxMemory, edit as editFact, memory, remove as removeFa
 import { openObjects } from "./server/objects.ts";
 import { openRemote, type Remote, type RemoteSettings, type RemoteState, remoteSettings } from "./server/remote.ts";
 import type { Area, Boot } from "./server/routes/area.ts";
+import { appBundle } from "./server/routes/artifacts.ts";
 import { AREAS } from "./server/routes/index.ts";
 import {
 	accept as acceptRoutine,
@@ -297,6 +300,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		registry.install(toolSearchExtension);
 		// what a watch looks with: the connections' reads, once they are open below
 		let reader: Pick<Capabilities, "readFor"> | undefined;
+		// an app's build runs in the box as a task of its own, which `publish` waits for
+		const apps = defineApps({ tools: toolsDir(agentBox.kind, agentBox.attachments) });
 		const core = defineCore({
 			blobs,
 			registry,
@@ -308,6 +313,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			},
 			maxFileBytes: fileLimit,
 			box: attachmentsIn(agentBox),
+			building: apps.build,
 
 			workspace: () => agentBox.workspace,
 			// a model an agent names for an agent must be one this daemon can ask
@@ -343,6 +349,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		drain = core.drain;
 		registry.install(core.extension);
 		registry.install(core.groupExtension);
+		registry.install(apps.extension);
 		registry.install(compactionExtension);
 		registry.install(avatarInstructionsExtension);
 		registry.install(skillsExtension);
@@ -895,6 +902,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						if (known === undefined || Object.keys(known.holders).length === 0) return undefined;
 						return { mimeType: known.mimeType, bytes: await blobs.read(sha) };
 					},
+					app: (id, n, secret) => appBundle(open, blobs, id, n, secret),
 					image: (chat, item, n) => image(open, chat, item, n),
 					file: async (chat, call, n) => {
 						const attachment = await messageFile(open, chat, call, n);

@@ -34,7 +34,7 @@ import { mimeOf } from "./gateway.ts";
 import { context } from "./store.ts";
 import { hiddenIn } from "./visible.ts";
 
-export type ArtifactKind = "markdown" | "text" | "table" | "page" | "image" | "pdf" | "file";
+export type ArtifactKind = "markdown" | "text" | "table" | "page" | "app" | "image" | "pdf" | "file";
 
 /** What became of an owner's version in the box: on its way, written there, left out (the box changed it), failed. */
 export type WriteBack = "pending" | "written" | "kept" | "failed";
@@ -67,7 +67,13 @@ export type Artifact = {
 	/** Where it lives in the box: the absolute path it was first published from, by which a publish finds it. */
 	readonly path: string;
 	readonly mimeType: string;
-	readonly kind: ArtifactKind;
+	/** What it is shown as; a page becomes an app when a build publishes it. */
+	kind: ArtifactKind;
+	/**
+	 * What a request for a version served as a page carries instead of the token (an app's frame loads it by its
+	 * address): minted with the artifact, gone with it, never shown to anyone but the owner.
+	 */
+	readonly secret: string;
 	/** The chat that first published it, where the owner's versions are told. */
 	readonly chat: number;
 	/** When it last changed: the Library lists the newest first. */
@@ -106,6 +112,9 @@ function mint(artifacts: { readonly [id: string]: Artifact }): string {
 }
 
 export const ARTIFACT_ID = /^[0-9a-f]{16}$/;
+
+/** An artifact's secret: 128 random bits. */
+export const ARTIFACT_SECRET = /^[0-9a-f]{32}$/;
 
 const KINDS: { readonly [mimeType: string]: ArtifactKind } = {
 	"text/markdown": "markdown",
@@ -172,6 +181,8 @@ export async function publish(
 		readonly size: number;
 		readonly title?: string;
 		readonly change?: string;
+		/** What it is, when not what its media type says: a page a build made is an app. */
+		readonly kind?: ArtifactKind;
 		readonly chat: number;
 		readonly call: string;
 		readonly at: number;
@@ -193,7 +204,8 @@ export async function publish(
 		title: title ?? titleOf(file.path),
 		path: file.path,
 		mimeType,
-		kind: kindOf(mimeType),
+		kind: file.kind ?? kindOf(mimeType),
+		secret: randomBytes(16).toString("hex"),
 		chat: file.chat,
 		at: file.at,
 		versions: [],
@@ -202,6 +214,7 @@ export async function publish(
 	};
 	const artifact = artifacts[id];
 	if (title !== undefined) artifact.title = title;
+	if (file.kind !== undefined) artifact.kind = file.kind;
 	const newest = artifact.versions.at(-1);
 	let n = newest?.n ?? 0;
 	if (newest?.sha !== file.sha) {

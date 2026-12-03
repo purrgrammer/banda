@@ -3,10 +3,12 @@
  * Library. Pushed whole on the shell stream whenever it changes. A version's bytes are served as `/api/blobs` serves
  * them: an image shown, anything else downloaded, never rendered on the daemon's origin.
  */
+import { timingSafeEqual } from "node:crypto";
 import { posix } from "node:path";
 import type { Harness } from "@earendil-works/pi-durable";
 import {
 	ARTIFACT_ID,
+	ARTIFACT_SECRET,
 	type Artifact,
 	Artifacts,
 	defineArtifacts,
@@ -38,7 +40,28 @@ const viewOf = (id: string, artifact: Artifact): ArtifactView => ({
 	published: artifact.published,
 	chat: artifact.chat,
 	at: artifact.at,
+	// an app's frame loads a version by its address, which carries this instead of the token
+	...(artifact.kind === "app" ? { secret: artifact.secret } : {}),
 });
+
+/**
+ * Version `n` of app artifact `id`, for the frame that loads it by address: only with the artifact's secret, compared
+ * in constant time, and only while the artifact is in the Library (removing it revokes every address).
+ */
+export async function appBundle(
+	harness: Harness,
+	blobs: BlobStore,
+	id: string,
+	n: number,
+	secret: string,
+): Promise<Buffer | undefined> {
+	if (!ARTIFACT_ID.test(id) || !ARTIFACT_SECRET.test(secret)) return undefined;
+	const artifact = (await harness.snapshot(Artifacts, context))?.artifacts[id];
+	if (artifact === undefined || artifact.kind !== "app") return undefined;
+	if (!timingSafeEqual(Buffer.from(artifact.secret, "hex"), Buffer.from(secret, "hex"))) return undefined;
+	const version = artifact.versions.find((one) => one.n === n);
+	return version === undefined ? undefined : blobs.read(version.sha);
+}
 
 /** The kinds the app shows from their text. */
 const TEXT_KINDS = new Set(["markdown", "text", "table", "page"]);
