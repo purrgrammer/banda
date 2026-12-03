@@ -386,6 +386,26 @@ describe("a page's own tools, at the browser", () => {
 		expect(await s.browser.pageTools(1)).not.toContain("[banda]");
 	}, 60_000);
 
+	it("tells what a handle names for the owner's approval, the page's claim included, and sends nothing", async () => {
+		const s = await setup();
+		s.cdp.emit("WebMCP.toolsAdded", {
+			tools: [
+				{ ...ADD, toolId: "id-buy", name: "buy\u202e", description: "Buys it.", annotations: { consequential: true } },
+			],
+		});
+		const list = await s.browser.pageTools(1);
+		expect(list).toMatch(/"asks you first": true/);
+		const handle = /"handle": "(p[0-9a-z]+x\d+t1)"/.exec(list)?.[1] ?? "";
+		expect(s.browser.pageToolInfo(1, handle)).toEqual({
+			name: "buy",
+			description: "Buys it.",
+			origin: "https://shop.example",
+			consequential: true,
+		});
+		expect(s.browser.pageToolInfo(1, "pzzx1t9")).toContain("earlier list");
+		expect(s.cdp.count("WebMCP.invokeTool")).toBe(0);
+	});
+
 	it("calls a tool the browser reports no toolId for by its name, in its frame", async () => {
 		const s = await setup();
 		s.cdp.emit("WebMCP.toolsAdded", { tools: [{ ...ADD, toolId: undefined }] });
