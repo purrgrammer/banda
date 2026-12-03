@@ -149,7 +149,8 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 			value = text("ref");
 			break;
 		case "browser_call_page_tool":
-			value = text("tool");
+			// the page's name for its tool (banda refuses a call whose name is not its handle's); an older call has none
+			value = text("name") || text("tool");
 			break;
 		case "browser_type":
 			value = text("ref", "text") + (args.submit ? " · submit" : "");

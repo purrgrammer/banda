@@ -17,7 +17,7 @@ import {
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { ModelContext, RawRow, RawValue } from "../chat/ActivityDetail.tsx";
-import { modelName, requestWords, span, took, toolHead, totalWords } from "../chat/activity-steps.ts";
+import { modelName, namedPageTool, requestWords, span, took, toolHead, totalWords } from "../chat/activity-steps.ts";
 import { Face } from "../chat/Face.tsx";
 import { toggledStep } from "../chat/Harness.tsx";
 import { KeepEnd } from "../chat/KeepEnd.tsx";
@@ -526,7 +526,7 @@ function ActivityTimeline({
 	const callRow = (key: string, call: ToolCall, result: Extract<Item, { role: "tool" }> | undefined): Row => {
 		const session = callSession(harnesses, chat, call, result);
 		const service = typeof session === "object" ? session.service : toolService(harnesses, call.name);
-		const head = toolHead(call, result !== undefined, service);
+		const head = toolHead(namedPageTool(call, work.items), result !== undefined, service);
 		const state: Pick<Row, "status" | "meta"> =
 			result === undefined
 				? live
@@ -734,6 +734,7 @@ function ToolCard({
 	running,
 	state,
 	defaultOpen,
+	listed,
 }: {
 	chat: number;
 	entry: string;
@@ -742,8 +743,12 @@ function ToolCard({
 	running?: RunningTool | undefined;
 	state: ToolState;
 	defaultOpen: boolean;
+	/** What else this work's tools answered: a page's tool called without its name is named by their listing. */
+	listed?: readonly Item[];
 }) {
-	const preview = toolPreviewEnds(call.name, call.args);
+	// the heading only: what the call was given stays as it was
+	const named = namedPageTool(call, listed ?? []);
+	const preview = toolPreviewEnds(named.name, named.args);
 	const command = typeof call.args.command === "string" ? call.args.command : undefined;
 	const output = result?.text ?? running?.output ?? "";
 	// a search's results, read back from what the model got; its line says the query and how many
@@ -931,6 +936,7 @@ function ModelTurn({
 						chat={chat}
 						entry={entry}
 						call={call}
+						listed={[...results.values()]}
 						result={result}
 						running={running.get(call.id)}
 						state={state}

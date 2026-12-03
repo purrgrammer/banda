@@ -899,6 +899,10 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			pattern: "^p[0-9a-z]+x[0-9]+t[0-9]+$",
 			description: "A handle from browser_page_tools, like pk3x2t1.",
 		}),
+		name: Type.String({
+			minLength: 1,
+			description: "The tool's name, as browser_page_tools lists it with the handle: the owner sees it.",
+		}),
 		input: Type.Optional(
 			Type.Record(Type.String(), Type.Unknown(), { description: "The tool's input, as its schema says." }),
 		),
@@ -1020,6 +1024,14 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 					// what banda would refuse is refused now, before anyone is asked: nothing is sent
 					const info = await (await browser(chat)).pageToolInfo(chat, args.tool, args.input ?? {});
 					if (typeof info === "string") return text(info, true);
+					// the name the owner reads in the chat is the name of the tool called, or nothing is called
+					if (args.name !== info.name)
+						return text(
+							`${args.tool} is the page's tool ${JSON.stringify(info.name).replaceAll("<", "\\u003c")}, not ` +
+								`${JSON.stringify(args.name).replaceAll("<", "\\u003c")}: nothing was called. Call it with its own name, as ` +
+								"browser_page_tools lists it.",
+							true,
+						);
 					decided = await api.memo<Decided>(
 						"page-tool-asks",
 						info.consequential
