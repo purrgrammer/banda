@@ -282,8 +282,12 @@ one that gives them one more thing to manage stays out.
     of its own per version that carries a secret of the artifact's instead of the token (a frame sends none), gone
     when the artifact is removed; any path under the version answers the same file, so the app's own routes work,
     which a document with no address could not do. Its frame is as a page's, with forms, and its policy comes from
-    the daemon: an opaque origin wherever it is opened, no connection, nothing loaded from anywhere, framed by the
-    app alone. It has no way into banda: no store, no tools, no owner actions; what it can do, it does in itself.
+    the daemon: no connection, nothing loaded from anywhere, framed by the app alone. In its frame, the only place the
+    app shows it, it calls out nowhere: the app's own policy keeps the frame from leaving the daemon's origin. Its
+    address is never offered to open on its own: a document opened alone still has an opaque origin, no storage, no
+    API and no connection, but nothing keeps it from navigating itself away, its address with it. It has no way into
+    banda: no store, no tools, no owner actions; what it can do, it does in itself. Where no daemon is on the page's
+    own origin (the phone, the app on an origin of its own), the frame has nothing to load, and the page says so.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a
   preview, a take-over, never a workspace that invites supervision. The preview or Open enlarges it for reading and
   take-over, with Give back and Stop. Closing an enlarged view hands control back before hiding it, including when a

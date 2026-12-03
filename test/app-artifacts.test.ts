@@ -161,6 +161,8 @@ describe("an app published from its manifest", () => {
 			expect(page.headers.get("content-security-policy")).toBe(APP_ARTIFACT_POLICY);
 			expect(page.headers.get("cache-control")).toBe("private, no-store");
 			expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+			// a document that navigates itself away tells no one where it was: its address carries the secret
+			expect(page.headers.get("referrer-policy")).toBe("no-referrer");
 			expect(Buffer.from(await page.arrayBuffer()).equals(built)).toBe(true);
 			const deep = await fetch(`${at}count/3`);
 			expect(deep.status).toBe(200);

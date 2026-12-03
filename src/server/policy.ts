@@ -14,7 +14,10 @@ export const FRAME_POLICY = "frame-src 'self'";
  * What an app artifact is served with (`/apps/<id>/<n>/<secret>/`, DESIGN.md "Work products beside the talk"): the
  * page runs what it holds inline and loads nothing from anywhere (no connection, no frame, no object, no form sent),
  * only the app's own page may frame it, and `sandbox` without same origin makes its origin opaque however it is
- * reached, a tab included: what the box built never runs on the daemon's origin, reaches the token or the API.
+ * reached: what the box built never runs on the daemon's origin, reaches the token or the API. That it calls out
+ * nowhere holds in the frame, where the app's `FRAME_POLICY` keeps it on this origin; a document opened on its own
+ * may still navigate itself away (no policy forbids that), which is why the app never offers the address to open
+ * and the answer sends no referrer.
  * `'self'` is left out on purpose: everything in a bundle is inline, and it would only reach the daemon's static files.
  */
 export const APP_ARTIFACT_POLICY = [
