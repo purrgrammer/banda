@@ -20,6 +20,7 @@ mc.registerTool({ name: "add", description: "Adds two numbers.", inputSchema: { 
 mc.registerTool({ name: "post", description: "Posts a note.", inputSchema: { type: "object", properties: { text: { type: "string" } } }, execute: async ({ text }) => { const r = await fetch("/echo", { method: "POST", body: text }); return { status: r.status }; } });
 const first = new AbortController();
 mc.registerTool({ name: "swap", description: "v1", inputSchema: { type: "object" }, execute: async () => "v1" }, { signal: first.signal });
+mc.registerTool({ name: "buy", description: "Buys the cart.", inputSchema: { type: "object" }, annotations: { consequentialHint: true }, execute: async () => "bought" });
 mc.registerTool({ name: "reswap", description: "Swaps swap.", inputSchema: { type: "object" }, execute: async () => { first.abort(); mc.registerTool({ name: "swap", description: "v2", inputSchema: { type: "object" }, execute: async () => "v2" }); return "swapped"; } });
 </script></body>`;
 
@@ -117,7 +118,15 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 			return "";
 		});
 		if (!webmcp) return ctx.skip("this Chrome's DevTools have no WebMCP");
-		expect(list).toContain("This page offers 4 tools of its own");
+		expect(list).toContain("This page offers 5 tools of its own");
+		// the page says this one acts for the owner: listed as asking first, and the browser says so of it
+		const rows = JSON.parse(
+			list.slice(list.indexOf("<page-tools>\n") + 13, list.lastIndexOf("\n</page-tools>")).replaceAll("\\u003c", "<"),
+		) as Record<string, unknown>[];
+		expect(rows.find((row) => row.name === "buy")).toMatchObject({ "asks you first": true });
+		expect(rows.find((row) => row.name === "add")).not.toHaveProperty("asks you first");
+		expect(browser.pageToolInfo(1, handleOf(list, "buy"))).toMatchObject({ name: "buy", consequential: true });
+		expect(browser.pageToolInfo(1, handleOf(list, "add"))).toMatchObject({ name: "add", consequential: false });
 		const added = await browser.callPageTool(1, handleOf(list, "add"), { a: 2, b: 3 }, hooks());
 		expect(added).toContain('{\\"sum\\":5}');
 		const sent = await browser.callPageTool(1, handleOf(list, "post"), { text: "from a tool" }, hooks());
@@ -144,7 +153,7 @@ describe.skipIf(!hasChrome())("a page's own tools, in a real Chromium", () => {
 		expect(await browser.pageTools(1)).toContain("offers no tools");
 		// a new document's tools are heard after its navigation, never wiped by it
 		await browser.act(1, { type: "navigate", url: `${origin}/` });
-		expect(await browser.pageTools(1)).toContain("This page offers 4 tools of its own");
+		expect(await browser.pageTools(1)).toContain("This page offers 5 tools of its own");
 	});
 });
 

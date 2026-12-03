@@ -11,6 +11,7 @@ import {
 	HIDDEN,
 	hideSecrets,
 	inputProblem,
+	isConsequential,
 	listPageTools,
 	PageToolMap,
 	resolveHandle,
@@ -153,6 +154,28 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(said.match(/<\/page-tool-output>/g)).toHaveLength(1);
 		expect(said).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz0123");
 		expect(answerText({ status: "Error", errorText: "boom" }, keys)).toContain("may have partly run");
+	});
+});
+
+describe("a tool the page says acts for the owner", () => {
+	it("is consequential by the page's hint or the browser's word for it, and listed as asking first", () => {
+		expect(isConsequential({ annotations: { consequentialHint: true } })).toBe(true);
+		expect(isConsequential({ annotations: { consequential: true } })).toBe(true);
+		expect(isConsequential({ annotations: { consequential: "yes" } })).toBe(false);
+		expect(isConsequential({ annotations: { readOnlyHint: true } })).toBe(false);
+		expect(isConsequential({})).toBe(false);
+		const map = new PageToolMap();
+		map.added([
+			add({ toolId: "buy", name: "buy", annotations: { consequential: true } }),
+			add({ toolId: "look", name: "look", annotations: { readOnly: true } }),
+		]);
+		const { text } = listed(map);
+		const rows = JSON.parse(
+			text.slice(text.indexOf("<page-tools>\n") + 13, text.lastIndexOf("\n</page-tools>")).replaceAll("\\u003c", "<"),
+		) as Record<string, unknown>[];
+		expect(rows.find((row) => row.name === "buy")).toMatchObject({ "asks you first": true });
+		expect(rows.find((row) => row.name === "look")).not.toHaveProperty("asks you first");
+		expect(text).toContain('marked "asks you first": calling it waits for their approval');
 	});
 });
 
