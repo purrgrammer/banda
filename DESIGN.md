@@ -736,8 +736,8 @@ model.
 stored; an effect within an open permission runs without asking and is listed in the activity log, and the owner revokes
 a permission from the agent's panel. A permission belongs to one known agent and one account, and covers that agent's
 chats. "For this task" also binds the chat and its input. Without a known agent, no permission covers a call. Below every
-permission sits a floor no permission covers: money, credentials and account changes, and anything that sends private
-data to a recipient the owner has not approved, ask every time. A tool declares its floor class and the daemon enforces
+permission sits a floor no permission covers: money, credentials and account changes, anything that sends private
+data to a recipient the owner has not approved, and a page's tool the page says acts for the owner, ask every time. A tool declares its floor class and the daemon enforces
 it: a draft on the floor offers no permission, a permission asked for it is refused, and no permission covers it. A
 permission binds one tool and the values of the arguments the tool names (by default all but the free text the owner
 may edit, such as a comment's body; text a tool says stays bound, such as a title, it binds as the owner approved it):
@@ -1185,7 +1185,9 @@ valid stamp.
   never stands beside banda's. Calling one is an action on the page like a click, and nothing more: it is the page's
   own script running, and every write it makes waits in the browser as any write does. What the page says of a tool
   (its name, description, schema, its claim to only read or to be consequential) and what it answers are data from
-  outside, fenced, never instructions, and grant nothing. A handle binds one registration of the tool in one frame of
+  outside, fenced, never instructions, and grant nothing. A claim can only take away: a tool the page says acts for
+  the owner (consequential) waits for their approval before it is called, every time, on the floor; they see the page's
+  words for it, its frame's origin and the exact input, and declined, nothing is sent. A handle binds one registration of the tool in one frame of
   one document, at that frame's address, with a digest of what the page said of it; any change banda sees refuses it,
   checked again just before the call is sent. A call is sent once: marked started before it reaches the page, it never runs
   again after a restart or an approval. A tool of another site's frame or of a frame with no address of its own, a
