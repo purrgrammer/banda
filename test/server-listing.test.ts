@@ -99,12 +99,12 @@ describe("a listing", () => {
 			});
 
 			// OpenAI's own shape names ids alone: nothing else is taken from it
-			const vllm = await serve({ models: [{ id: "Qwen/Qwen3-8B", context: 32_768 }] });
+			const vllm = await serve({ models: [{ id: "Qwen/Qwen3-14B", context: 32_768 }] });
 			// (pi-ai's catalog has a model of that id: offered beside it, not taken)
 			const listed = await list({ kind: "vllm", baseUrl: vllm.url, key: "none" });
 			expect(listed).toMatchObject({ ok: true, routes: ["GET /models"] });
 			const [qwen] = listed.ok ? listed.models : [];
-			expect(qwen).toEqual({ id: "Qwen/Qwen3-8B", catalog: expect.objectContaining({ ref: expect.any(String) }) });
+			expect(qwen).toEqual({ id: "Qwen/Qwen3-14B", catalog: expect.objectContaining({ ref: expect.any(String) }) });
 
 			const anthropic = await serve({
 				flavor: "anthropic",
