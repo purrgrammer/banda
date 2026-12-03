@@ -1164,7 +1164,8 @@ async function file(res: ServerResponse, web: string, pathname: string): Promise
 	const relative = normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
 	const path = join(web, relative);
 	const headers = {
-		"content-security-policy": SERVED_POLICY,
+		// the specimen's stand-in for a built app (web/public/specimen) is served as an app is: framed by the app alone
+		"content-security-policy": relative.startsWith("/specimen/") ? APP_ARTIFACT_POLICY : SERVED_POLICY,
 		"x-content-type-options": "nosniff",
 		"referrer-policy": "no-referrer",
 	};

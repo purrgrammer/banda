@@ -72,6 +72,22 @@ export function boxNote(version: ArtifactVersionView, name: string): string | un
 	return undefined;
 }
 
+/**
+ * Where an app's frame loads version `n` from: the daemon's path for it, which carries the artifact's secret instead of
+ * the token, with the trailing slash so the app's own relative addresses stay under it. Undefined for anything that is
+ * not an app.
+ */
+export const appUrl = (artifact: Pick<ArtifactView, "id" | "kind" | "secret">, n: number): string | undefined =>
+	artifact.kind === "app" && artifact.secret !== undefined
+		? `/apps/${artifact.id}/${n}/${artifact.secret}/`
+		: undefined;
+
+/** An app's name from its output's path, `apps/<name>/dist/index.html`; the file's name when it is not that. */
+export const appName = (path: string) => {
+	const parts = path.split("/");
+	return parts.at(-2) === "dist" && parts.length >= 3 ? (parts.at(-3) ?? path) : (parts.at(-1) ?? path);
+};
+
 /** The version `n` of `artifact`, or its newest when `n` names none. */
 export const versionOf = (artifact: ArtifactView, n?: number) =>
 	(n === undefined ? undefined : artifact.versions.find((version) => version.n === n)) ?? artifact.versions.at(-1);

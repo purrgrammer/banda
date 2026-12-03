@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip budget</title>
+<style>
+	:root { color-scheme: light; font: 15px/1.4 system-ui, sans-serif; color: #1b1b1b; }
+	body { margin: 0; padding: 20px; background: #fff; }
+	nav { display: flex; gap: 8px; margin-bottom: 16px; }
+	nav button[aria-current] { background: #1b1b1b; color: #fff; border-color: #1b1b1b; }
+	table { border-collapse: collapse; width: 100%; max-width: 420px; }
+	td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; font-variant-numeric: tabular-nums; }
+	td:last-child, th:last-child { text-align: right; }
+	button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #ddd; background: #fafafa; }
+	p.where { color: #666; font-size: 13px; }
+</style>
+</head>
+<body>
+<nav><button type="button" data-route="/">Days</button><button type="button" data-route="/total">Total</button></nav>
+<main id="main"></main>
+<p class="where"></p>
+<script>
+	// The specimen's stand-in for a built app: its own routes, with pushState, inside the frame.
+	const days = [["Fri", 86], ["Sat", 142], ["Sun", 61]];
+	const main = document.getElementById("main");
+	const where = document.querySelector("p.where");
+	let extra = 0;
+	function draw() {
+		const route = location.pathname.endsWith("/total") ? "/total" : "/";
+		for (const a of document.querySelectorAll("nav button")) a.toggleAttribute("aria-current", a.dataset.route === route);
+		if (route === "/") {
+			const rows = days.map(([d, n]) => `<tr><td>${d}</td><td>€${n}</td></tr>`).join("");
+			main.innerHTML = `<table><tr><th>Day</th><th>Spent</th></tr>${rows}</table>`;
+		} else {
+			const total = days.reduce((sum, [, n]) => sum + n, 0) + extra;
+			main.innerHTML = `<p>Total <strong>€${total}</strong></p><button type="button" id="more">Add a coffee (€3)</button>`;
+			document.getElementById("more").onclick = () => { extra += 3; draw(); };
+		}
+		where.textContent = `Route ${route}`;
+	}
+	for (const a of document.querySelectorAll("nav button")) a.onclick = () => {
+		history.pushState(null, "", location.pathname.replace(/\/total$/, "/").replace(/\/$/, "") + a.dataset.route);
+		draw();
+	};
+	addEventListener("popstate", draw);
+	draw();
+</script>
+</body>
+</html>
