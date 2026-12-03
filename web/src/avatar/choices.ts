@@ -30,3 +30,16 @@ export const COLORS = [
 export function customColors(initial: string, added: readonly string[]): string[] {
 	return [...new Set([initial, ...added])].filter((color) => !COLORS.some((item) => item.value === color));
 }
+
+/**
+ * The shapes offered when editing a face: the gallery, and first, as "Current shape", the face's own when it is none of
+ * the gallery's (a generated one), so editing its colour never replaces it with a gallery face.
+ */
+export function shapeChoices<D>(
+	current: D,
+	shapes: readonly { readonly id: string; readonly name: string; readonly definition: D }[],
+): { readonly id: string; readonly name: string; readonly definition: D }[] {
+	return shapes.some((shape) => JSON.stringify(shape.definition) === JSON.stringify(current))
+		? [...shapes]
+		: [{ id: "current", name: "Current shape", definition: current }, ...shapes];
+}

@@ -1,0 +1,80 @@
+/**
+ * What a face, a row and a pinned tile say of an agent: whether it works (the face moves) and whether something of its
+ * waits on the owner (the dot and the words), told apart so neither hides the other.
+ */
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { faceLabel, faceOf, moodOf, rowLabel, stackLabel, stackOrder, tileMark } from "./face-words.ts";
+import type { FaceState } from "./types.ts";
+
+const state = fc.constantFrom<FaceState>("idle", "working", "waiting", "happy");
+const ask = fc.option(fc.constantFrom("Book the 9:15?", "a change to its routines"), { nil: undefined });
+const row = fc.record(
+	{ name: fc.constantFrom("Mara", "Otto"), state, ask, unread: fc.nat(3) },
+	{ requiredKeys: ["name"] },
+);
+
+describe("a face", () => {
+	it("moves only while working or happy, and names only what the owner must know", () => {
+		fc.assert(
+			fc.property(state, fc.boolean(), fc.boolean(), (at, waiting, paused) => {
+				expect(moodOf(at)).toBe(at === "working" ? "thinking" : at === "happy" ? "happy" : "idle");
+				const words = faceLabel("Otto", at, waiting, paused).split(", ");
+				expect(words[0]).toBe("Otto");
+				expect(words.includes("working")).toBe(at === "working");
+				expect(words.includes("waiting on you")).toBe(waiting || at === "waiting");
+				expect(words.includes("routines paused")).toBe(paused);
+				expect(words).not.toContain("happy");
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+
+	it("in a group's stack, puts working members first, keeps the rest in order, and names who works", () => {
+		const member = fc.record({ name: fc.constantFrom("A", "B", "C", "D"), state, paused: fc.boolean() });
+		fc.assert(
+			fc.property(fc.array(member, { maxLength: 6 }), fc.boolean(), (faces, awaiting) => {
+				const ordered = stackOrder(faces);
+				const working = faces.filter((who) => who.state === "working");
+				expect(ordered.slice(0, working.length)).toEqual(working);
+				expect(ordered.slice(working.length)).toEqual(faces.filter((who) => who.state !== "working"));
+				const words = stackLabel("Trip", faces, awaiting);
+				expect(words.startsWith(`Trip: ${faces.map((who) => who.name).join(", ")}`)).toBe(true);
+				expect(words.includes("; waiting on you")).toBe(awaiting || faces.some((who) => who.state === "waiting"));
+				expect(words.includes(" working")).toBe(working.length > 0);
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
+});
+
+describe("a row and a pinned tile", () => {
+	it("move the face exactly while working, and carry the dot exactly while something waits on the owner", () => {
+		fc.assert(
+			fc.property(row, (one) => {
+				const face = faceOf(one);
+				expect(face.state === "working").toBe(one.state === "working");
+				expect(face.waiting).toBe(one.ask !== undefined || one.state === "waiting");
+				// at work with something waiting: both, the face moving and the dot
+				if (one.state === "working" && one.ask !== undefined) expect(face).toEqual({ state: "working", waiting: true });
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+
+	it("say what waits and what is unread in their words, and a tile shows unread in the dot's place", () => {
+		fc.assert(
+			fc.property(row, fc.boolean(), (one, pinned) => {
+				const words = rowLabel(one, pinned);
+				expect(words.includes(`waiting on you: ${one.ask}`)).toBe(one.ask !== undefined);
+				expect(words.includes("unread")).toBe((one.unread ?? 0) > 0);
+				expect(words.includes("pinned")).toBe(pinned);
+				const mark = tileMark(one);
+				if ((one.unread ?? 0) > 0) expect(mark).toBe("unread");
+				else expect(mark).toBe(faceOf(one).waiting ? "dot" : undefined);
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+});

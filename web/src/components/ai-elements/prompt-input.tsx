@@ -36,6 +36,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
+import { oneAtATime, sendable } from "@/lib/composer";
 import type { ChatStatus, FileUIPart, SourceDocumentUIPart } from "./types.ts";
 
 // ============================================================================
@@ -445,7 +446,7 @@ export const PromptInput = ({
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const formRef = useRef<HTMLFormElement | null>(null);
 	// banda: a message on its way, until its submit settles
-	const sending = useRef(false);
+	const sending = useRef(oneAtATime());
 
 	// ----- Local attachments (only used when no provider)
 	const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
@@ -751,8 +752,7 @@ export const PromptInput = ({
 			// banda: the form itself refuses what is not a message, so no path to it (Send, Enter, a second tap that lands
 			// once the first has emptied the composer) can send one: nothing but blanks and no file is nothing to send, and
 			// a submit while another is on its way is the same message again (its words are still there until it settles)
-			if ((text.trim() === "" && files.length === 0) || sending.current) return;
-			sending.current = true;
+			if (!sendable(text, files.length) || !sending.current.start()) return;
 
 			// Reset form immediately after capturing text to avoid race condition
 			// where user input during async blob conversion would be lost
@@ -805,7 +805,7 @@ export const PromptInput = ({
 			} catch {
 				// Don't clear on error - user may want to retry
 			} finally {
-				sending.current = false;
+				sending.current.done();
 			}
 		},
 		[usingProvider, controller, files, onSubmit, remove, clearReferencedSources],

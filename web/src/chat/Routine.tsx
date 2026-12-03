@@ -9,14 +9,14 @@
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { parseSchedule, whenWords } from "../../../src/core/schedule.ts";
+import { whenWords } from "../../../src/core/schedule.ts";
 import { failureWords } from "../lib/attempt.ts";
 import { Facts } from "./Approval.tsx";
 import { Tile } from "./Cards.tsx";
 import { EditableText } from "./EditableText.tsx";
+import { type RoutineEdit, routineCard, routineEdit, routineEditable } from "./routine-card.ts";
 
-/** The owner's edit of a proposed routine, made before allowing it: one schedule line, what it does each run. */
-export type RoutineEdit = { readonly when?: string; readonly ask?: string };
+export type { RoutineEdit };
 
 export type RoutineProposalView = {
 	/** The agent that asks: the one whose chat this is. */
@@ -76,17 +76,8 @@ export function RoutineProposal(props: Props) {
 
 function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 	const { kind } = routine;
-	const runsAs = routine.runsAs ?? routine.agent;
-	const elsewhere = runsAs !== routine.agent;
-	const verbs = {
-		new: ["set up a routine", "set it up", "Set it up"],
-		changed: ["change a routine", "change it", "Change it"],
-		removed: ["stop a routine", "stop it", "Stop it"],
-		moved: ["move a routine", "move it", "Move it"],
-	} as const;
-	const [asks, did, verb] = verbs[kind];
-	const what = asks + (elsewhere ? ` for ${runsAs}` : "");
-	const scope = routine.shared === true ? `Shared routine · runs as ${runsAs}` : `${runsAs}'s own routine`;
+	const card = routineCard(routine);
+	const { did, verb } = card;
 	const [when, setWhen] = useState(routine.schedule ?? "");
 	const [ask, setAsk] = useState(routine.ask);
 	// an answer under way, and why the last one did not happen: the card stays as it was, its buttons with it, so the
@@ -107,38 +98,29 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 		);
 	};
 	const shown = problem ?? failed;
-	// a move allows the agent's file as it is: an edit of it is a change to allow once it moved
-	const editable = settled === undefined && onAllow !== undefined && kind !== "removed" && kind !== "moved";
-	const parsed = when === routine.schedule ? undefined : parseSchedule(when, routine.zone);
-	const whenEdited = routine.schedule !== undefined && when !== routine.schedule;
+	const editable = routineEditable(kind, settled, onAllow !== undefined);
 	const hint = scheduleHint();
-	const badWhen = whenEdited && parsed === undefined ? `Not a schedule: ${hint}.` : undefined;
-	const badAsk = ask !== routine.ask && ask.trim() === "" ? "Say what it does each run." : undefined;
-	const edit: RoutineEdit = {
-		...(whenEdited ? { when } : {}),
-		...(ask === routine.ask ? {} : { ask }),
-	};
+	const { parsed, badWhen, badAsk, edit } = routineEdit(routine, when, ask, hint);
+	const whenEdited = edit?.when !== undefined;
 	return (
 		<Tile className="flex flex-col gap-3 p-4">
 			<span className="flex flex-col gap-0.5">
 				<span className="text-meta text-ink-2">
-					{routine.agent} asks to {what}
+					{routine.agent} asks to {card.asks}
 				</span>
 				<span className="text-body font-semibold text-ink">{routine.title}</span>
 				<span className="text-meta text-ink-2" data-routine-scope>
-					{scope}
+					{card.scope}
 				</span>
 			</span>
-			{kind !== "moved" || routine.was === undefined ? null : (
+			{card.moved === undefined ? null : (
 				<p className="text-meta text-ink" data-routine-moved>
-					It is {routine.was}, moved: allowed, it keeps its runs and its history.
+					{card.moved}
 				</p>
 			)}
-			{routine.twin === undefined || kind === "removed" ? null : (
+			{card.twin === undefined ? null : (
 				<p className="text-meta text-ink" role="note" data-routine-twin>
-					{routine.twin === "shared"
-						? `A shared routine of this name also runs as ${runsAs}: both will run.`
-						: `${runsAs}'s own routine of this name also runs: both will run.`}
+					{card.twin}
 				</p>
 			)}
 			{kind === "removed" ? null : editable && routine.schedule !== undefined ? (
@@ -168,13 +150,7 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 					]}
 				/>
 			)}
-			<p className="text-meta text-ink-2">
-				{kind === "removed"
-					? "It stops waking; what it said stays in the chat."
-					: elsewhere
-						? `It wakes ${runsAs} on its own, with ${runsAs}'s instructions and access; what it finds lands in ${runsAs}'s chat, not here.`
-						: `It wakes ${runsAs} on its own; what it finds lands here, and it stays quiet when nothing does.`}
-			</p>
+			<p className="text-meta text-ink-2">{card.does}</p>
 			{shown === undefined || settled !== undefined ? null : (
 				<p role="alert" className="text-meta text-danger" data-routine-problem>
 					{shown}
@@ -190,7 +166,7 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 					<Button
 						variant={kind === "removed" ? "destructive" : "default"}
 						disabled={busy || badWhen !== undefined || badAsk !== undefined}
-						onClick={() => answer(did, () => onAllow?.(Object.keys(edit).length === 0 ? undefined : edit))}
+						onClick={() => answer(did, () => onAllow?.(edit))}
 					>
 						{verb}
 					</Button>

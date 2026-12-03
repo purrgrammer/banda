@@ -44,21 +44,34 @@ detail). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
-account, object, harness, session, artifact, memory, box, workspace, gateway, inference, device, as DESIGN.md defines them. One word per thing, in code, docs and the UI
+account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device, as DESIGN.md defines them. One word per thing, in code, docs and the UI
 (a harness is "coding agent" in what the owner reads).
 
 ## Setup and checks
 - Node 26, as `mise.toml` says (`mise install` gets it). `npm ci`, then `npm run check` (Biome: format and lint;
   `npm run fix` applies it), `npm run typecheck` and `npm test` (the fast ordinary suites). Before every commit, the
   checks its kind of change calls for (Checks by change, below) are green.
-- Fast tests only locally: `npm test` and `npm run test:fast` run the ordinary suites without Docker tests or
-  process-kill sweeps. During edits use `npm run test:fast -- <test-file>`. Do not run full/deep fault sweeps or
-  Docker suites on development machines.
+- Fast tests only locally: `npm test` and `npm run test:fast` run the ordinary suites in Node alone (the `web` and
+  `unit` projects), without Chrome, Vite, Docker tests or process-kill sweeps; `npm run test:web` runs the web app's
+  logic alone. During edits use `npm run test:fast -- <test-file>`. Do not run full/deep fault sweeps or Docker suites
+  on development machines.
+- Tests are few and of high value. A test earns its place by the bug it catches that no other test catches; none,
+  and it goes. Prefer a fast-check property over a list of examples. Test banda's logic only, never a dependency's
+  (React, Radix and shadcn, Vite, the browser, pi-ai and pi-durable, TypeBox): what a library does is its own tests'.
+  A test that guards trust or durability is moved, never dropped.
+- The UI's behaviour is functions, types and properties: a decision, a derivation, a state's transition or what a
+  card sends lives in a plain module of `web/src` (no DOM) with a Node test, and a component is a dumb render of its
+  output, with no test of its own. No test renders a component to read its markup, and no browser test checks a
+  component, its layout or a regression in it. The `browser` project (`npm run test:browser`, never in `npm test`)
+  holds only what the browser itself is the subject of: the hosted app's policy (CSP, worker) and its pairing
+  through the browser's own Iroh endpoint, the artifact sandbox, the box's browser, the Linux preflight against a
+  real Chrome, and the page helpers they use. The one exception: `web/src/specimen/registry.test.ts` renders the
+  specimen to hold it to its index, since its sections exist only as markup.
 - Many runs share one machine, so a test owns what it uses: its temp home (each run has a temp folder of its own,
   removed after it), ports the system assigns at bind, Vite through `webServer` (test/helpers.ts), Chrome through
   `withPage` or `openChrome` (test/smoke/chrome.ts). What the machine has only so much of, or one of, is held through
-  test/slots.ts: every file `npm test` runs waits for a slot before its clock starts (`BANDA_TEST_FILES`, `BANDA_TEST_BROWSERS`),
-  and a fixed port a dependency binds gets a slot of its own. Wait on state with `until`, never read async UI once.
+  test/slots.ts: every file of `test/` waits for a slot before its clock starts (`BANDA_TEST_FILES`, `BANDA_TEST_BROWSERS`),
+  and a fixed port a dependency binds gets a slot of its own; a `web/src` test holds none, since it starts nothing. Wait on state with `until`, never read async UI once.
 - Fault suites run nightly in CI; the box suites (the `box` project: a real box, its proxy, git and the browser) run in
   CI on pushes to main, all of them on the computer banda ships (`npm run test:computer`, a runner's KVM) and again on
   Docker (`npm run test:docker`, for `serve --box container`). `BANDA_TEST_BOX` names the box; a box named and missing
@@ -69,8 +82,8 @@ account, object, harness, session, artifact, memory, box, workspace, gateway, in
   reload against a daemon on `BANDA_PORT`, `npm run web:contrast` audits the palette, and `#/specimen` shows every
   component, indexed by `web/src/specimen/registry.ts` (how to add or retire a section: `web/src/specimen/README.md`).
   A new component or variant joins the specimen.
-- CI runs ordinary suites on every push to main and pull request, fault sweeps nightly at 02:17 UTC, and the box
-  suites on pushes to main. Manual CI runs select the fault and box suites. `node scripts/prebuild-images.ts`
+- CI runs the ordinary suites and, beside them, the browser project on every push to main and pull request, fault
+  sweeps nightly at 02:17 UTC, and the box suites on pushes to main. Manual CI runs select the fault and box suites. `node scripts/prebuild-images.ts`
   builds the box's images under the tags banda looks for (in CI through GitHub's layer cache).
 - Releases: `npm run desktop:dev` opens the desktop app on a throwaway home; `npm run cli:pack` and
   `npm run desktop:pack` build this computer's release files into `release/`; a `v*` tag makes the release workflow

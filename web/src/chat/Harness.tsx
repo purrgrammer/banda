@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { capEnds, commandEnds, pathEnds } from "@/lib/ends";
 import { askSummary } from "../app/harness-activity.ts";
+import { markSource } from "../lib/harness-mark.ts";
 import { projectOf } from "../lib/project.ts";
 import { Tile } from "./Cards.tsx";
 import { Confirm } from "./Confirm.tsx";
@@ -59,7 +60,19 @@ export type HarnessStep =
 	| { readonly kind: "decided"; readonly command: string; readonly allowed: boolean; readonly ask?: string }
 	| { readonly kind: "said"; readonly text: string };
 
-export type HarnessState = "working" | "waiting" | "done" | "stopped" | "interrupted" | "failed";
+/**
+ * `closed`: its turn ended, and its agent does not report what runs on, so banda stopped what was left. `settling`:
+ * finished, held a moment after its background work ended in case it follows up by itself.
+ */
+export type HarnessState =
+	| "working"
+	| "waiting"
+	| "settling"
+	| "done"
+	| "closed"
+	| "stopped"
+	| "interrupted"
+	| "failed";
 
 export type HarnessSessionView = {
 	/** The harness by name: "Claude Code". */
@@ -88,6 +101,10 @@ export type HarnessSessionView = {
 	readonly continuation?: "native" | "summary" | undefined;
 	/** Its agent stopped it, not the owner. */
 	readonly stoppedBy?: "agent" | undefined;
+	/** Working with its turn over: how many pieces of work it reports running on in the background. */
+	readonly background?: number | undefined;
+	/** How many times it went on by itself after its background work ended: the card says "followed up". */
+	readonly followUps?: number | undefined;
 };
 
 /**
@@ -106,10 +123,9 @@ export function HarnessMark({
 	className?: string;
 }) {
 	const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-	const own = logo === undefined ? undefined : `/harnesses/${logo}.svg`;
-	const providers = provider === undefined ? undefined : `/providers/${provider}.svg`;
-	const src = [own, providers].find((one) => one !== undefined && !failed.has(one));
-	if (src === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const mark = markSource(logo, provider, failed);
+	if (mark === undefined) return <TerminalIcon aria-hidden="true" className={cn("size-4.5 text-ink-2", className)} />;
+	const { src } = mark;
 	return (
 		<img
 			key={src}
@@ -117,7 +133,7 @@ export function HarnessMark({
 			alt=""
 			onError={() => setFailed((before) => new Set(before).add(src))}
 			// the provider logos are monochrome and padded inside their box: a size up reads as large as GitHub's mark
-			className={cn("size-6", src === providers && "dark:invert", className)}
+			className={cn("size-6", mark.provider && "dark:invert", className)}
 		/>
 	);
 }
@@ -273,13 +289,16 @@ export function headlineOf(
 }
 
 /** The session's state in words for the card's foot: the clock never runs loose, it belongs to a state. */
-export function stateWordsOf(state: HarnessState, elapsed: string): string {
+export function stateWordsOf(state: HarnessState, elapsed: string, background?: number): string {
 	switch (state) {
 		case "working":
-			return `Working ${elapsed}`;
+			return background === undefined ? `Working ${elapsed}` : `Working in background ${elapsed}`;
+		case "settling":
+			return `Finishing ${elapsed}`;
 		case "waiting":
 			return "Waiting on you";
 		case "done":
+		case "closed":
 			return `Took ${elapsed}`;
 		case "stopped":
 			return "Stopped";
@@ -297,8 +316,12 @@ export function announceOf(state: HarnessState, harness: string): string {
 			return `${harness} is working`;
 		case "waiting":
 			return `${harness} is waiting on you`;
+		case "settling":
+			return `${harness} is finishing`;
 		case "done":
 			return `${harness} finished`;
+		case "closed":
+			return `${harness} ended its turn`;
 		case "failed":
 			return `${harness} failed`;
 		case "interrupted":
@@ -346,7 +369,16 @@ export function changesOf(steps: readonly HarnessStep[]): { files: number; added
 	};
 }
 
-const live = (state: HarnessState) => state === "working" || state === "waiting";
+/** It went on by itself after its background work ended: a follow-up in the same session, on the same card. */
+function FollowedUpTag() {
+	return (
+		<span className="shrink-0 text-meta text-ink-2" title="It went on by itself after its background work ended">
+			followed up
+		</span>
+	);
+}
+
+const live = (state: HarnessState) => state === "working" || state === "waiting" || state === "settling";
 
 /** "No files changed" is only information once the session ended; while it works, silence. */
 function Changes({ steps, ended }: { steps: readonly HarnessStep[]; ended: boolean }) {
@@ -545,6 +577,9 @@ function outcomeWords(session: HarnessSessionView): string | undefined {
 	switch (session.state) {
 		case "done":
 			return session.outcome ?? "Finished";
+		case "closed":
+			// it never says what runs on: banda cannot tell whether all it started had finished, so it stopped the rest
+			return `${session.outcome ?? "Ended its turn"}. ${session.harness} doesn't report work left running, so banda stopped anything still running.`;
 		case "stopped":
 			return session.stoppedBy === "agent" ? `${session.agent ?? "Its agent"} stopped it` : "You stopped it";
 		case "interrupted":
@@ -573,7 +608,13 @@ export function HarnessCard({
 	const { verb, object, code } =
 		state === "waiting" && permissions !== undefined
 			? { verb: "Waiting on you", object: "", code: false }
-			: headlineOf(last, folder, session.root);
+			: // its turn is over and work it reports runs on: its last step is not what it is doing now
+				state === "working" && session.background !== undefined
+				? { verb: "Working in background", object: "", code: false }
+				: // its work is over; held a moment in case it goes on by itself
+					state === "settling"
+					? { verb: "Finishing", object: "", code: false }
+					: headlineOf(last, folder, session.root);
 	const outcome = outcomeWords(session);
 	const failed = state === "failed" || state === "interrupted";
 	const summary = (
@@ -605,6 +646,7 @@ export function HarnessCard({
 					<span className="truncate text-meta text-ink-2" title={folder}>
 						{projectOf(folder)}
 					</span>
+					{(session.followUps ?? 0) > 0 ? <FollowedUpTag /> : null}
 				</span>
 				{summary}
 			</span>
@@ -613,7 +655,9 @@ export function HarnessCard({
 	return (
 		<Tile data-harness-card="" className="flex min-w-0 flex-col p-1">
 			<span role="status" aria-live="polite" className="sr-only">
-				{announceOf(state, harness)}
+				{state === "working" && session.background !== undefined
+					? `${harness} is working in the background`
+					: announceOf(state, harness)}
 			</span>
 			<div className="flex min-w-0 items-center gap-1">
 				{onOpen === undefined ? (
@@ -710,6 +754,45 @@ function Raw({ text }: { text: string }) {
 	);
 }
 
+/**
+ * A step's folded row in words: its verb and what it acts on, and whether that is code. A row waiting on the owner or
+ * decided by them never shows a command, whole or in part: the ask's kind in words, the command whole once opened.
+ */
+export function stepWords(
+	step: Exclude<HarnessStep, { kind: "asked" }>,
+	folder: string,
+	agent?: string,
+	root?: string,
+): { readonly verb: string; readonly object: string; readonly code: boolean } {
+	const oneline = (text: string) => text.replace(/\s+/g, " ").trim();
+	switch (step.kind) {
+		case "steered":
+			return {
+				verb: `${step.from === "agent" ? `${agent ?? "Its agent"} followed up` : "You said"}${step.taken ? "" : " · after this step"}`,
+				object: oneline(step.text),
+				code: false,
+			};
+		case "decided":
+			return {
+				verb: step.allowed ? "You allowed:" : "You denied:",
+				object: askSummary(step.ask ?? "other"),
+				code: false,
+			};
+		case "read":
+			return { verb: "Read", object: relativeTo(step.path, folder, root), code: true };
+		case "thought":
+			return { verb: "Thought", object: oneline(step.text), code: false };
+		case "edit":
+			return { verb: "Edited", object: relativeTo(step.path, folder, root), code: true };
+		case "run":
+			return headlineOf(step, folder, root);
+		case "waiting":
+			return { verb: "Waiting on you to allow:", object: askSummary(step.ask ?? "other"), code: false };
+		case "said":
+			return { verb: "Said", object: oneline(step.text), code: false };
+	}
+}
+
 /** One step as a one-line row: its icon, its phrase, and what expands. `always` shows folded or not: the ask. */
 function stepLine(
 	step: HarnessStep,
@@ -717,49 +800,37 @@ function stepLine(
 	agent?: string,
 	root?: string,
 ): { icon: LucideIcon; words: ReactNode; detail?: ReactNode; always?: ReactNode } {
-	const oneline = (text: string) => text.replace(/\s+/g, " ").trim();
+	if (step.kind === "asked")
+		// what was asked is the session's point: three lines always, "Read more" for the rest, never a click to see it
+		return {
+			icon: MessageSquareIcon,
+			words: <span className="shrink-0 text-ink-2 max-sm:order-1">Asked</span>,
+			always: <ClampedText text={step.text} />,
+		};
+	const said = <StepWords {...stepWords(step, folder, agent, root)} />;
 	switch (step.kind) {
-		case "asked":
-			// what was asked is the session's point: three lines always, "Read more" for the rest, never a click to see it
-			return {
-				icon: MessageSquareIcon,
-				words: <span className="shrink-0 text-ink-2 max-sm:order-1">Asked</span>,
-				always: <ClampedText text={step.text} />,
-			};
 		case "steered":
 			return {
 				icon: step.from === "agent" ? BotIcon : UserIcon,
-				words: (
-					<StepWords
-						verb={`${step.from === "agent" ? `${agent ?? "Its agent"} followed up` : "You said"}${step.taken ? "" : " · after this step"}`}
-						object={oneline(step.text)}
-						code={false}
-					/>
-				),
+				words: said,
 				detail: <ClampedText text={step.text} />,
 			};
 		// a folded row never shows a command in part: the kind in words folded, the command whole once opened
 		case "decided":
 			return {
 				icon: step.allowed ? CheckIcon : XIcon,
-				words: (
-					<StepWords
-						verb={step.allowed ? "You allowed:" : "You denied:"}
-						object={askSummary(step.ask ?? "other")}
-						code={false}
-					/>
-				),
+				words: said,
 				detail: <Raw text={step.command} />,
 			};
 		case "read":
 			return {
 				icon: FileTextIcon,
-				words: <StepWords verb="Read" object={relativeTo(step.path, folder, root)} code />,
+				words: said,
 			};
 		case "thought":
 			return {
 				icon: BrainIcon,
-				words: <StepWords verb="Thought" object={oneline(step.text)} code={false} />,
+				words: said,
 				detail: <ClampedText text={step.text} muted />,
 			};
 		case "edit":
@@ -767,7 +838,7 @@ function stepLine(
 				icon: PencilIcon,
 				words: (
 					<>
-						<StepWords verb="Edited" object={relativeTo(step.path, folder, root)} code />
+						{said}
 						{step.added === undefined || step.removed === undefined ? null : (
 							<span className="shrink-0 text-meta tabular-nums max-sm:order-2">
 								<span className="text-alive">+{step.added}</span> <span className="text-danger">−{step.removed}</span>
@@ -781,23 +852,22 @@ function stepLine(
 					),
 			};
 		case "run": {
-			const { verb, object, code } = headlineOf(step, folder, root);
 			return {
 				icon: TerminalIcon,
-				words: <StepWords verb={verb} object={object} code={code} />,
+				words: said,
 				detail: <Terminal command={step.command} output={step.output ?? ""} isStreaming={step.running !== false} />,
 			};
 		}
 		case "waiting":
 			return {
 				icon: CircleAlertIcon,
-				words: <StepWords verb="Waiting on you to allow:" object={askSummary(step.ask ?? "other")} code={false} />,
+				words: said,
 				detail: <Raw text={step.command} />,
 			};
 		case "said":
 			return {
 				icon: MessageSquareIcon,
-				words: <StepWords verb="Said" object={oneline(step.text)} code={false} />,
+				words: said,
 				detail: <ClampedText text={step.text} />,
 			};
 	}
@@ -870,8 +940,9 @@ export function HarnessTranscript({
 				/>
 				<span className="font-medium text-ink">{session.harness}</span>
 				<span className="min-w-0 truncate text-meta text-ink-2">{projectOf(session.folder)}</span>
+				{(session.followUps ?? 0) > 0 ? <FollowedUpTag /> : null}
 				<span className="ml-auto shrink-0 text-meta text-ink-2 tabular-nums">
-					{stateWordsOf(session.state, session.elapsed)}
+					{stateWordsOf(session.state, session.elapsed, session.background)}
 				</span>
 			</span>
 			<span className="min-w-0 truncate text-meta text-ink-2">

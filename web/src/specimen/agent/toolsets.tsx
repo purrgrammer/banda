@@ -345,7 +345,7 @@ export function ToolsetsPreview() {
 							key={agent}
 							who={who}
 							tab="access"
-							routines={<p className="p-4 text-ui">No routines in this preview.</p>}
+							work={<p className="p-4 text-ui">Nothing in this preview.</p>}
 							memory={<p className="p-4 text-ui">No facts in this preview.</p>}
 							about={<p className="p-4 text-ui">Tool access preview for {who.name}.</p>}
 							access={

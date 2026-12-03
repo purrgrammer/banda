@@ -9,11 +9,11 @@ import { type Ask, answerWait } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { argList, draftParts, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
-import { scopeOf, scopesOf } from "../lib/permissions.ts";
 import { CONTACT_DRAFT, ContactDraftPreview } from "./ContactDraftPreview.tsx";
 import { DRIVE_DRAFT, DriveDraftPreview } from "./DriveDraftPreview.tsx";
+import { approvalAnswer, CALENDAR_DRAFT, draftCard, draftWhat, fieldValue } from "./draft-card.ts";
 import { EmailDraftPreview } from "./EmailDraftPreview.tsx";
-import { CALENDAR_DRAFT, EventDraftPreview, eventDraftWhat } from "./EventDraftPreview.tsx";
+import { EventDraftPreview } from "./EventDraftPreview.tsx";
 import { ObjectPreviews } from "./Objects.tsx";
 import { SLACK_DRAFT, SLACK_REACTION, SlackDraftPreview, SlackReactionPreview } from "./SlackDraftPreview.tsx";
 
@@ -57,25 +57,17 @@ export function DraftApproval(props: Props) {
 function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) {
 	const [edits, setEdits] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
-	const interrupted = ask.interrupted === true;
-	const readOnly = wait === undefined || interrupted;
+	const card = draftCard(ask, wait);
+	const { interrupted, readOnly, verb, scope } = card;
 	const { fields, rest, details } = draftParts(ask);
 	const changes = fileChanges(rest);
 	const facts = argList(changes.rest);
 	const emailDraft = ask.tool === "gmail__send_message" && !interrupted;
-	const emailRecipient = emailDraft
-		? (edits.to ?? (typeof ask.args.to === "string" ? ask.args.to : "the chosen recipient"))
-		: undefined;
 	const eventDraft = CALENDAR_DRAFT.test(ask.tool) && !interrupted;
 	const contactDraft = CONTACT_DRAFT.test(ask.tool) && !interrupted;
 	const slackDraft = SLACK_DRAFT.test(ask.tool) && !interrupted;
 	const slackReaction = SLACK_REACTION.test(ask.tool) && !interrupted;
-	const what =
-		emailRecipient !== undefined
-			? `Send email to ${emailRecipient}`
-			: eventDraft && ask.tool.endsWith("__create_event")
-				? eventDraftWhat(ask.args, edits)
-				: label;
+	const what = draftWhat(ask, edits, label);
 	const driveDraft = DRIVE_DRAFT.test(ask.tool) && !interrupted;
 	const preview = emailDraft || eventDraft || contactDraft || slackDraft;
 	const bubble =
@@ -86,9 +78,6 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 		changes.files.length === 0 &&
 		details.length === 0 &&
 		(fields.length === 0 || ask.tool === "ask_hosts");
-	// the daemon's verb, where the effect has one of its own; never a word of the label, which may be a tool's name
-	const verb = interrupted ? "Retry" : (ask.verb ?? "Allow");
-	const scope = !interrupted && ask.floor === undefined ? scopesOf(ask)[0] : undefined;
 	const asAgent = agent.id === undefined ? undefined : { id: agent.id, name: agent.name };
 	return (
 		<ApprovalCard
@@ -96,9 +85,10 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 			agent={agent.name}
 			what={what}
 			verb={verb}
-			declineLabel={interrupted ? "Skip" : undefined}
+			declineLabel={card.declineLabel}
 			as={ask.as}
 			state={state ?? { kind: "open" }}
+			ask={wait}
 			scope={scope?.words}
 			object={
 				<>
@@ -146,9 +136,7 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 						<FieldGroup>
 							{fields.map((name) => {
 								// answered, `ask` is what ran: the owner's text where they edited it, said against the agent's
-								const given = String(ask.args[name]);
-								const original = typeof drafted?.[name] === "string" ? (drafted[name] as string) : given;
-								const value = readOnly ? given : (edits[name] ?? given);
+								const { value, original } = fieldValue(ask.args, edits, drafted, name, readOnly);
 								// `*` on an ask_hosts draft is every destination: flagged in red, on the text as edited
 								const warning = name === "hosts" ? wildcardWarning(ask.tool, value) : undefined;
 								return (
@@ -174,17 +162,7 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 				setBusy(true);
 				try {
 					await attempt(verb.toLowerCase(), () =>
-						answerWait(
-							wait,
-							"approve",
-							"approval",
-							interrupted
-								? {}
-								: {
-										edits,
-										...(scoped && scope !== undefined ? { permission: scopeOf(scope.scope) } : {}),
-									},
-						),
+						answerWait(wait, "approve", "approval", approvalAnswer(card, edits, scoped)),
 					);
 				} finally {
 					setBusy(false);

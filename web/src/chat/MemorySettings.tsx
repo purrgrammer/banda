@@ -6,7 +6,7 @@
  * Facts are context, not permission: nothing here grants a tool or changes a personality.
  */
 import { ChevronDownIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -30,6 +30,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import type { AvatarFace, FactView, MemoryScope, MemoryView } from "../../../src/server/api.ts";
+import { draftOf as draftOfFact, factDrafts, savedText } from "../lib/fact-drafts.ts";
 import { Confirm } from "./Confirm.tsx";
 import { Face } from "./Face.tsx";
 import { Block, RowOf, Rows } from "./Settings.tsx";
@@ -327,12 +328,12 @@ function FactList({
 	// The fact being edited, as last seen: kept when SSE changes or removes it, so Save reports a conflict,
 	// never loses the draft.
 	const [editing, setEditing] = useState<FactView>();
-	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const [drafts, edit] = useReducer(factDrafts, {});
 	const [forgetting, setForgetting] = useState<FactView>();
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string>();
 	const shown = editing !== undefined && !facts.some((fact) => fact.id === editing.id) ? [...facts, editing] : facts;
-	const draftOf = (fact: FactView) => drafts[fact.id] ?? fact.text;
+	const draftOf = (fact: FactView) => draftOfFact(drafts, fact);
 	const save = async (run: () => void | Promise<void>, done: () => void = () => {}) => {
 		setPending(true);
 		setError(undefined);
@@ -346,13 +347,13 @@ function FactList({
 		}
 	};
 	const submitEdit = (fact: FactView) => {
-		const text = draftOf(fact).trim();
-		if (text === "") return;
+		const text = savedText(drafts, fact);
+		if (text === undefined) return;
 		void save(
 			() => onEdit(fact.id, text, (editing?.id === fact.id ? editing : fact).text),
 			() => {
 				setEditing(undefined);
-				setDrafts(({ [fact.id]: _saved, ...rest }) => rest);
+				edit({ type: "saved", fact: fact.id });
 			},
 		);
 	};
@@ -387,7 +388,7 @@ function FactList({
 							>
 								<Input
 									value={draftOf(fact)}
-									onChange={(event) => setDrafts((was) => ({ ...was, [fact.id]: event.target.value }))}
+									onChange={(event) => edit({ type: "typed", fact: fact.id, text: event.target.value })}
 									aria-label="The fact"
 									className="h-8 flex-1 text-ui"
 									maxLength={300}
@@ -533,7 +534,7 @@ function FactList({
 								)}
 								<Input
 									value={draftOf(editing)}
-									onChange={(event) => setDrafts((was) => ({ ...was, [editing.id]: event.target.value }))}
+									onChange={(event) => edit({ type: "typed", fact: editing.id, text: event.target.value })}
 									aria-label="The fact"
 									maxLength={300}
 									disabled={pending || !available}

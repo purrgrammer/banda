@@ -16,7 +16,8 @@ Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-re
 ../src/core/mcp-command.ts, ../src/core/oauth.ts,
 ../src/core/gmail-rest.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
 ../scripts/shipped-github.ts. Harnesses:
-../src/core/acp.ts, ../src/core/harness.ts, ../src/core/harness-files.ts, ../src/server/routes/harnesses.ts,
+../src/core/acp.ts, ../src/core/acp-v2.ts, ../src/core/harness.ts, ../src/core/harness-lifecycle.ts,
+../src/core/harness-files.ts, ../src/server/routes/harnesses.ts,
 ../shipped/harnesses/, ../web/src/chat/Harness.tsx and ../web/src/app/HarnessSession.tsx.
 
 ## How it works
@@ -70,6 +71,10 @@ interrupted sign-in, disconnect, tool switches and tools a server adds later.
 
 **Harnesses.** Any ACP agent, shipped as a file or added by its command line, connected in a folder per agent; one
 tool starts a session without a draft; the harness's asks, the owner's notes and Stop in the chat; the agent woken once
-at the end. A fake ACP harness (test/fixtures/fake-acp-agent.ts) stands in for the real ones in tests; the session
-runs under test/harness.faults.test.ts (a kill at every commit and harness boundary). Real runs use a scratch repository
-in a throwaway home, at desktop and phone width.
+at the end. A fake ACP harness (test/fixtures/fake-acp-agent.ts) stands in for the real ones in tests, in v1 or, with
+`FAKE_ACP_V2`, in v2 orders read from claude-agent-acp 0.100.0 and codex-acp 2.5.0's source; real sessions of the
+installed harnesses are recorded (scripts/acp-record.ts), cut to what the lifecycle reads (scripts/acp-scrub.ts) and
+replayed (test/fixtures/acp/); when a session may end is a pure function of what the harness said
+(test/harness-lifecycle.test.ts, a property over a simulated v2 agent and the replays); the session runs under
+test/harness.faults.test.ts (a kill at every commit and harness boundary, over v1 and v2, with Stop reaching
+background work). Real runs use a scratch repository in a throwaway home, at desktop and phone width.

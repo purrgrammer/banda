@@ -120,20 +120,20 @@ async function setup() {
 }
 
 describe("a coding agent's session begun in its agent's chat", () => {
-	it("ends as done and tells its agent", async () => {
+	it("ends as closed, as a harness that lists no background work does, and tells its agent", async () => {
 		const { harness, made, folder, agent, agentChat, session, outcome } = await setup();
 		const task = await harness.commit(
 			(tx) => made.begin(tx, { chat: agentChat, call: "c1", agent, harness: "fake", folder, ask: "say fixed" }),
 			context,
 		);
 		expect(await until(() => outcome(task))).toMatchObject({ status: "completed" });
-		expect(await session(task)).toMatchObject({ state: "done" });
+		expect(await session(task)).toMatchObject({ state: "closed" });
 		expect((await session(task))?.ended).toBeTypeOf("number");
 	});
 });
 
 describe("a coding agent's session begun in a routine's run", () => {
-	it("ends as done and wakes its agent in the run, which tells the owner in the agent's chat", async () => {
+	it("ends as closed and wakes its agent in the run, which tells the owner in the agent's chat", async () => {
 		const { harness, made, gateway, folder, run, agent, session, outcome } = await setup();
 		// the run's first turn is over before the session ends, as the tool answers at once: it left its agent's chats
 		await until(async () => (await harness.snapshot(AgentChats, context))?.chats[run] === undefined);
@@ -143,7 +143,7 @@ describe("a coding agent's session begun in a routine's run", () => {
 			context,
 		);
 		expect(await until(() => outcome(task))).toMatchObject({ status: "completed" });
-		expect(await session(task)).toMatchObject({ state: "done" });
+		expect(await session(task)).toMatchObject({ state: "closed" });
 		expect((await session(task))?.ended).toBeTypeOf("number");
 		await until(() => gateway.sent.length === 1);
 		expect(gateway.sent[0]).toMatchObject({
@@ -173,7 +173,7 @@ describe("a session's end in a run its agent no longer runs", () => {
 			context,
 		);
 		expect(await until(() => outcome(task))).toMatchObject({ status: "completed" });
-		expect(await session(task)).toMatchObject({ state: "done" });
+		expect(await session(task)).toMatchObject({ state: "closed" });
 		expect(logged).toEqual([`coding agents: session ${task} ended with nobody to tell in chat ${run}`]);
 		// no turn was queued for it, and it is not one of anybody's chats
 		const turns = await harness.commit(

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Facts } from "./Approval.tsx";
 import { Tile } from "./Cards.tsx";
 import { Line } from "./Line.tsx";
+import { watchCard } from "./watch-card.ts";
 
 /** An object named in a quiet line, standing out: primary text; its title is the link the object draws itself. */
 /** The object a line names, with what sits right after it, never broken apart: the link truncates instead. */
@@ -92,26 +93,21 @@ export function WatchProposal({
 	onDecline?: () => void;
 }) {
 	const { kind } = watch;
-	const runsAs = watch.runsAs ?? watch.agent;
-	const elsewhere = runsAs !== watch.agent;
-	const what =
-		(kind === "new" ? "follow" : kind === "changed" ? "change how it follows" : "stop following") +
-		(elsewhere ? ` for ${runsAs}` : "");
-	const scope = watch.shared === true ? `Shared watch · wakes ${runsAs}` : `${runsAs}'s own watch`;
+	const card = watchCard(watch);
 	return (
 		<Tile className="flex flex-col gap-3 p-4">
 			<span className="flex flex-col gap-0.5">
 				<span className="text-meta text-ink-2">
-					{watch.agent} asks to {what}
+					{watch.agent} asks to {card.asks}
 				</span>
 				<span className="text-body font-semibold text-ink [overflow-wrap:anywhere]">{watch.object ?? watch.title}</span>
 				<span className="text-meta text-ink-2" data-watch-scope>
-					{scope}
+					{card.scope}
 				</span>
 			</span>
-			{watch.twin !== true || kind === "removed" ? null : (
+			{card.twin === undefined ? null : (
 				<p className="text-meta text-ink" role="note" data-watch-twin>
-					Another watch of {runsAs}'s follows this too, as the same account: each wakes on its own.
+					{card.twin}
 				</p>
 			)}
 			{kind === "removed" ? null : (
@@ -124,17 +120,13 @@ export function WatchProposal({
 					]}
 				/>
 			)}
-			<p className="text-meta text-ink-2">
-				{kind === "removed"
-					? "It stops looking; what it saw stays in the chat."
-					: `banda reads it on its own and wakes ${runsAs} with what changed${elsewhere ? `, in ${runsAs}'s chat, not here` : ""}; ${runsAs} stays quiet when nothing matters.`}
-			</p>
+			<p className="text-meta text-ink-2">{card.does}</p>
 			<span className="flex items-center gap-2">
 				<Button variant={kind === "removed" ? "destructive" : "default"} onClick={onAllow}>
-					{kind === "removed" ? "Stop it" : kind === "changed" ? "Change it" : "Follow it"}
+					{card.allow}
 				</Button>
 				<Button variant="ghost" onClick={onDecline}>
-					{kind === "removed" ? "Keep it" : "Don't"}
+					{card.keep}
 				</Button>
 			</span>
 		</Tile>

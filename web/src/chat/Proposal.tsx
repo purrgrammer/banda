@@ -5,6 +5,7 @@ import type { Agent } from "../../../src/core/agents.ts";
 import type { ProposalEdits, ProposalText } from "../../../src/core/proposals.ts";
 import type { AgentDefinitionPreview, ProposalView } from "../../../src/server/proposals.ts";
 import { EDITED_WORDS, EditableText } from "./EditableText.tsx";
+import { declineWords, proposalText, proposedText } from "./proposal-text.ts";
 
 export function AvatarPreview({ face, label }: { face: Agent["face"]; label: string }) {
 	return (
@@ -106,15 +107,6 @@ function AgentChangePreview({
 	);
 }
 
-/** The proposed text of `proposal` the owner may edit: an agent's description and instructions, where it proposes them. */
-function proposedText(proposal: ProposalView): { [field in ProposalText]?: string } {
-	if (proposal.kind === "group") return {};
-	return {
-		...(proposal.description === undefined ? {} : { description: proposal.description }),
-		...(proposal.instructions === undefined ? {} : { instructions: proposal.instructions }),
-	};
-}
-
 /**
  * An agent's proposed creation or edit, reviewed in its chat and inert until the owner accepts it. Its description and
  * instructions are the agent's words for the owner and itself: the owner may edit them before accepting, and what is
@@ -141,26 +133,7 @@ export function ProposalCard({
 		setReviewState(state);
 	}, [state]);
 	const pending = reviewState === "pending";
-	/** The text as it stands: the owner's edit while pending, what was accepted after. */
-	const shown = (field: ProposalText) =>
-		(pending ? text[field] : reviewState === "accepted" ? (edited?.[field] ?? text[field]) : undefined) ??
-		proposed[field] ??
-		"";
-	const changes = Object.fromEntries(
-		(Object.keys(proposed) as ProposalText[]).flatMap((field) =>
-			text[field] !== undefined && text[field] !== proposed[field] ? [[field, text[field]]] : [],
-		),
-	) as ProposalEdits;
-	const invalid = {
-		description:
-			shown("description").trim() === "" || /[\r\n]/.test(shown("description"))
-				? "One line, not empty."
-				: shown("description").length > 240
-					? "At most 240 characters."
-					: undefined,
-		instructions: shown("instructions").trim() === "" ? "Some instructions, not empty." : undefined,
-	};
-	const blocked = pending && (Object.keys(changes) as ProposalText[]).some((field) => invalid[field] !== undefined);
+	const { shown, changes, invalid, blocked, editedAny } = proposalText(proposed, text, reviewState, edited);
 	const field = (name: ProposalText, label: string) =>
 		proposed[name] === undefined ? undefined : (
 			<EditableText
@@ -175,7 +148,6 @@ export function ProposalCard({
 				}
 			/>
 		);
-	const editedAny = (Object.keys(proposed) as ProposalText[]).some((name) => shown(name) !== proposed[name]);
 	const title =
 		proposal.kind === "agent"
 			? `Create ${proposal.name}`
@@ -256,7 +228,7 @@ export function ProposalCard({
 						onClick={() => void act("decline")}
 						className="rounded-field px-3 py-1.5 text-ui text-ink-2 hover:bg-paper-3"
 					>
-						{proposal.kind === "agentChange" ? "Keep current" : "Cancel"}
+						{declineWords(proposal.kind)}
 					</button>
 					<button
 						type="button"

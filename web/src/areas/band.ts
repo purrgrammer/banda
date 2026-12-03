@@ -8,6 +8,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import type { BandRow } from "../app/band.ts";
 import { api, type BandView, type Pin } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
+import { typedPins } from "../lib/older-daemon.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 let band: BandView | undefined;
@@ -18,9 +19,7 @@ const listeners = new Set<() => void>();
  * which the app does not read (it shows the owner that banda needs updating instead), and must not throw on.
  */
 function showBand(next: BandView): void {
-	const pinned: readonly unknown[] = Array.isArray(next.pinned) ? next.pinned : [];
-	const typed = pinned.filter((pin): pin is Pin => typeof pin === "object" && pin !== null);
-	band = typed.length === pinned.length ? next : { ...next, pinned: typed };
+	band = typedPins(next);
 	for (const listener of listeners) listener();
 }
 

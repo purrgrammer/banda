@@ -1,0 +1,87 @@
+name: zapstore
+
+# Publishes the newest stable GitHub release's signed APK to Zapstore with zsp. The release workflow calls it after a
+# stable tag's release is published; run it by hand to publish or check the newest release again (a release Zapstore
+# already has is success). SIGN_WITH is a NIP-46 bunker URL. A bunker trusts the client key that first used its secret,
+# and zsp keeps that key in its config folder under bunker-keys/<bunker pubkey>.key, so CI is given the key the owner's
+# own zsp holds (ZAPSTORE_BUNKER_CLIENT_KEY) instead of a new one per run, which the bunker refuses.
+
+on:
+  workflow_call:
+    secrets:
+      ZAPSTORE_SIGN_WITH:
+        required: false
+      ZAPSTORE_BUNKER_CLIENT_KEY:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zapstore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ZSP_VERSION: 2.1.0
+      ZSP_SHA256: 28160de61594c12d1d84ebd1dce8aa72ce6ff1be79375d90daa7f94ff8345125
+    steps:
+      - name: Skip without a signer
+        id: signer
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+        run: |
+          if [ -z "$SIGN_WITH" ]; then
+            echo "::notice::ZAPSTORE_SIGN_WITH is not set; Zapstore is left to its indexer."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.signer.outputs.skip != 'true'
+        with:
+          persist-credentials: false
+      - name: Install zsp
+        if: steps.signer.outputs.skip != 'true'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/zsp" \
+            "https://github.com/zapstore/zsp/releases/download/v$ZSP_VERSION/zsp-$ZSP_VERSION-linux-amd64"
+          echo "$ZSP_SHA256  $RUNNER_TEMP/zsp" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/zsp"
+      - name: Give zsp the bunker client key the owner's signer trusts
+        if: steps.signer.outputs.skip != 'true'
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+          CLIENT_KEY: ${{ secrets.ZAPSTORE_BUNKER_CLIENT_KEY }}
+        run: |
+          config="$RUNNER_TEMP/zsp-config"
+          echo "XDG_CONFIG_HOME=$config" >> "$GITHUB_ENV"
+          case "$SIGN_WITH" in bunker://*) ;; *) exit 0 ;; esac
+          if [ -z "$CLIENT_KEY" ]; then
+            echo "::warning::ZAPSTORE_BUNKER_CLIENT_KEY is not set: zsp makes a new client key, which a bunker whose secret was used refuses."
+            exit 0
+          fi
+          bunker="${SIGN_WITH#bunker://}"
+          bunker="${bunker%%\?*}"
+          printf '%s' "$bunker" | grep -qE '^[0-9a-f]{64}$' || { echo "::error::SIGN_WITH names no bunker pubkey"; exit 1; }
+          printf '%s' "$CLIENT_KEY" | grep -qE '^[0-9a-f]{64}$' || { echo "::error::ZAPSTORE_BUNKER_CLIENT_KEY is not 64 hex characters"; exit 1; }
+          umask 077
+          mkdir -p "$config/zsp/bunker-keys"
+          printf '%s\n' "$CLIENT_KEY" > "$config/zsp/bunker-keys/$bunker.key"
+      - name: Publish to Zapstore
+        if: steps.signer.outputs.skip != 'true'
+        env:
+          SIGN_WITH: ${{ secrets.ZAPSTORE_SIGN_WITH }}
+        run: |
+          # zsp writes its JSON result to stdout on success and to stderr on failure
+          set +e
+          "$RUNNER_TEMP/zsp" publish -q --json > "$RUNNER_TEMP/zsp.out" 2> "$RUNNER_TEMP/zsp.err"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/zsp.out" "$RUNNER_TEMP/zsp.err"
+          result=$(cat "$RUNNER_TEMP/zsp.out" "$RUNNER_TEMP/zsp.err" | grep '^{' | tail -n 1 || true)
+          status=$(printf '%s' "$result" | jq -r '.status // empty' 2>/dev/null || true)
+          error=$(printf '%s' "$result" | jq -r '.error.code // empty' 2>/dev/null || true)
+          case "$status:$error" in
+            published:* | pending:* | *:release_already_published) exit 0 ;;
+          esac
+          echo "::error::zsp exited $code: ${error:-no status}"
+          exit 1

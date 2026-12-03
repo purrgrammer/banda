@@ -48,7 +48,7 @@ code holds the details. If a sentence here only restates code, delete it.
 
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
-account, object, harness, session, artifact, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
+account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
 the UI; a harness alone has two, "harness" in code and docs and "coding agent" in what the owner reads.
 The words the rules lean on:
 - **band**: the owner's agents, as the sidebar lists them.
@@ -73,6 +73,8 @@ The words the rules lean on:
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
 - **artifact**: a work product the agent made (a document, a table, a page), shown beside the chat and versioned in
   the store.
+- **work**: an agent's panel's first tab, what it made and what it does on its own: its **Library** (the artifacts its
+  chats published) and its **activity** (its routines and watches, whose runs open the activity view of a run).
 - **notice**: an entry telling the owner something went wrong, such as a message that was not delivered.
 - **attachment**: a file a message carries, in either direction; **blob**: its bytes, stored once by their sha256.
 - **inference**: one bounded model request outside any chat, on a tier's model, whose answer the app reads on the spot
@@ -217,8 +219,13 @@ one that gives them one more thing to manage stays out.
 - **The panel** is a 20rem column at the right on the desktop, open by default on wide screens, and a sheet from the
   header on the phone. The chat beside it never narrows past the phone's width (24rem): a window without room for
   the band, the chat at that width and the panel opens the panel in the chat's place, as the phone does. An agent's panel is the agent's whole home; it has no settings page of its own. At the top, the
-  face large and the name; below, four tabs. It opens on Routines when the agent has routines or watches; else on Access
-  while it can reach nothing; else on About. **Routines**: Routines on (a switch) and Add, then rows (name, when in
+  face large and the name; below, four tabs. It opens on Work when either of its sections holds something; else on
+  Access while it can reach nothing; else on About. **Work**: what the agent made, then what it does on its own, each
+  section only when it holds something, and one quiet line saying what will appear there when neither does, with the two ways to start one: Add a routine, and the Watching section's Follow, which takes a
+  link. Its **Library**: the artifacts the agent's chats published, the newest first, one row each at its
+  current version (an artifact is one thing however many versions it has: its title, its kind, the version when past
+  the first); five show, and "Show all" the rest in place; a row opens the artifact. Its **Activity**: what wakes the
+  agent unasked, its routines and its watches, whose runs open their activity as every run does. Routines on (a switch) and Add, then rows (name, when in
   words, next run, last run and what it said, paused; run now and pause in now on the row; tapping opens its editor) or,
   with none, one example in muted text ("Every weekday at 8:00, …"); Add opens a short form the daemon writes as the
   owner's own file. Beneath them, **Watching**: rows (the object as the owner's references draw it: the service's mark,
@@ -581,7 +588,8 @@ naming one that is not there answers with those that are.
   project?, session?)`), whose description says where it works and the projects there, rebuilt when that changes.
   A call starts a session at once and answers with its number. Given an earlier `session`, it follows up: a running
   one takes the prompt as a note after its current step; an ended one goes on in a new session that reopens the
-  harness's own (`session/load`, its replayed history left out), else starts fresh with a summary of what the earlier one did.
+  harness's own (`session/resume` with nothing replayed, else `session/load` with its replayed history left out), else
+  starts fresh with a summary of what the earlier one did.
   Both the owner and the agent see which happened. Each continuation checks the currently connected folder and agent
   access; changing either stops the affected work, including notes and approvals not yet sent.
   `harness__sessions` shows the agent its sessions (others' are not its to see), and `harness__stop` stops one, as
@@ -608,7 +616,7 @@ naming one that is not there answers with those that are.
   never with the command or the path: a folded line never shows a command in part, so a cut can never hide its middle;
   the command shows whole only on the ask's card and in the sheet's row once opened. The card names the harness and the
   project; the session's number and full path belong to the sheet's detail, not the card. Its state is said in words
-  ("Working 1:48", "Waiting on you", "Took 0:03", "Stopped", "Interrupted", "Failed") and announced to a screen
+  ("Working 1:48", "Working in background 2:05", "Waiting on you", "Took 0:03", "Stopped", "Interrupted", "Failed") and announced to a screen
   reader when it changes, never colour alone. The owner's notes live behind "Add a note" and show on the card with
   whether each was taken; Stop and the step line's own target (and "Steps", the touch target the line repeats) open
   what it does. Every step lives in a sheet, each folded to its one line until opened: it opens at the newest step and
@@ -620,10 +628,40 @@ naming one that is not there answers with those that are.
   waits on the owner; nothing is said beneath the chat's name, of a session's work or of its asks, so the name never
   moves as an ask opens and is answered. Stop answers them all, and before the ask was sent,
   stops it from being sent. The owner steers in their own words: a note is sent to the harness as a
-  prompt it takes after its current step. Stop cancels the turn, and a harness that has not ended it within seconds is
-  ended, with all it started. Stop acts at once, with no confirmation: a stopped
-  session keeps its record, and the agent can follow it up (native resume where the harness supports it, otherwise a
-  fresh session handed a summary of what happened), so stopping loses nothing the owner cannot take up again.
+  prompt it takes after its current step. Over v2, Stop closes the session first (`session/close`): a cancel stops only
+  the foreground, and Claude Code's background command outlives it while a close ends it (recorded). A close not
+  answered within seconds falls back to cancelling the turn and each piece of work the harness lists running in the
+  background (its own cancel for a command, a tool call or a subagent; work with no cancel of its own ends the session
+  at once); over v1, Stop cancels the turn. A harness that has not ended within seconds is ended, with all it started. Stop acts at once, with no
+  confirmation: a stopped session keeps its record, and the agent can follow it up (native resume where the harness
+  supports it, otherwise a fresh session handed a summary of what happened). A follow-up takes up the conversation,
+  not the work Stop ended: a background command or a subagent it stopped is not running again until the harness starts it again.
+- **Unless stopped, a session ends on what the harness says; one bounded wait is the only clock.** A turn's end is not the session's: Claude Code ends a
+  turn while a background command, a monitor or a subagent it started runs on. Over ACP v2 (spoken to an agent that
+  answers 2 in v2's shape, with `info`; v1 otherwise) a prompt is answered once the harness took it in, its foreground is reported as states, and
+  a harness that reports background work lists all of it on each: left out is "not reported", never "nothing runs".
+  A session is live while any prompt is not yet taken in or its run not over, an ask is open, its foreground is not
+  idle or its list names work; its card says "Working in background" once only the list holds it, and its agent hears
+  nothing until it ends. It ends done only when every prompt's run is over, no ask is open, its foreground is idle and
+  its list is reported empty. A harness that does not report the list (every v1 harness, and a v2 one that leaves it
+  out) ends closed when the rest holds: its turn is over, but whether all it started had finished is not known, so
+  banda stops whatever is left, says so on the card and in its agent's wake, and never calls it done. A list left out
+  after one that named work leaves that list standing (the work may still run, so it is not killed); after an empty
+  one it is unknown again. An ask the harness withdraws leaves the owner's view. A piece of work a list drops is ended
+  with the final status the harness sent first, or with none said, never taken for completed.
+- **A session done on evidence settles for the harness's own follow-up.** Claude Code answers background work that
+  ended after its turn with a run of its own, and claude-agent-acp reports that run only once the list is empty and the
+  run's first message is written; no frame says one is coming. So a session done on evidence whose background work
+  ended while its turn was over is held, its process alive, for `SETTLE_MS` (15 s: the recorded follow-ups came 1.1 to
+  2.2 s after the list emptied, and a bound well past them keeps a slower model's first message without holding every
+  session); its card says "Finishing". Work of its own in that time (a run, a list naming work, an ask) is a follow-up in the
+  same session, on the same card, which then says "followed up"; the wait passing quiet ends it done. A note the owner or
+  its agent sends meanwhile ends the wait as ordinary work, never counted as the harness going on by itself.
+  `FOLLOW_UPS_MAX` (3) bounds a harness that keeps answering itself: past it, it ends done at its next quiet. A
+  session whose work never ended past its turn, or that ends closed, does not wait. Its agent wakes once, at the real
+  end; Stop ends a settling session as any other; a restart that finds one settling ends it done (only a follow-up
+  it may have started is lost; stopped, when Stop had been asked for), never interrupted. Both bounds are constants,
+  not settings.
 - **Once, and then the agent hears.** The ask is sent at most once: a restart after it was sent ends the session
   interrupted, never sends it again, and a session whose task ended without ending it ends failed. Either way, and
   when the harness finishes, its agent wakes once with what was done, fenced as foreign data: how it ended, what it

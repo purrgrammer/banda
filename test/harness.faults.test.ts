@@ -15,7 +15,10 @@ type Summary = {
 };
 
 let n = 0;
-const run = async (schedules: readonly (readonly Fault[])[], mode?: "continue" | "note") => {
+const run = async (
+	schedules: readonly (readonly Fault[])[],
+	mode?: "continue" | "note" | "v2" | "v2stop" | "v2stophang",
+) => {
 	// a mark no other run shares, so a command that outlived its process is this run's
 	const mark = `banda-harness-fault-${process.pid}-${n++}`;
 	const { last, kills } = await runWorker(
@@ -28,14 +31,17 @@ const run = async (schedules: readonly (readonly Fault[])[], mode?: "continue" |
 
 /**
  * A harness session under kills: its ask reaches the harness at most once, and exactly once when it finished; it ends
- * once (done, interrupted past the ask, failed before it), waking its agent once; nothing its harness started outlives
- * the process that started it; nothing is parked.
+ * once (closed with its turn, as a v1 harness that reports no background work does; interrupted past the ask; failed
+ * before it), waking its agent once; never done, which only a harness that reports its background work can earn;
+ * nothing its harness started outlives the process that started it; nothing is parked.
  */
-function check(summary: Summary) {
-	expect(["done", "interrupted", "failed"]).toContain(summary.state);
+function check(summary: Summary, finished: "closed" | "done" | "stopped" = "closed") {
+	// v2stop: a fault that ends the turn before its background command starts leaves nothing to stop: done is right
+	const ends = finished === "stopped" ? ["stopped", "done"] : [finished];
+	expect([...ends, "interrupted", "failed"]).toContain(summary.state);
 	expect(summary.woke).toHaveLength(1);
 	expect(summary.prompts).toBeLessThanOrEqual(1);
-	if (summary.state === "done") expect(summary.prompts).toBe(1);
+	if (summary.state === "closed" || summary.state === "done") expect(summary.prompts).toBe(1);
 	expect(summary.orphans).toBe(0);
 	expect(summary.parked).toEqual([]);
 }
@@ -60,7 +66,7 @@ describe("a harness session under faults", () => {
 	it("sweep: one kill at every commit and at every harness boundary", async () => {
 		const clean = await run([]);
 		check(clean);
-		expect(clean.state).toBe("done");
+		expect(clean.state).toBe("closed");
 		await pool(
 			2,
 			sweep(clean.commits).map((fault) => async () => {
@@ -80,7 +86,7 @@ describe("a harness session under faults", () => {
 	it("sweep, following up on an ended session: it reopens that one, the follow-up sent alone, at most once", async () => {
 		const clean = await run([], "continue");
 		check(clean);
-		expect(clean.state).toBe("done");
+		expect(clean.state).toBe("closed");
 		expect(clean.loaded).toBe(1);
 		await pool(
 			2,
@@ -97,6 +103,46 @@ describe("a harness session under faults", () => {
 			}),
 		);
 	}, 600_000);
+	for (const [mode, finished] of [
+		["v2", "done"],
+		["v2stop", "stopped"],
+		["v2stophang", "stopped"],
+	] as const)
+		it(`sweep over ACP v2 (${mode}): a turn that ends while reported background work runs ends ${finished}, never earlier`, async () => {
+			const clean = await run([], mode);
+			check(clean, finished);
+			expect(clean.state).toBe(finished);
+			const points: Fault[] = [
+				...sweep(clean.commits),
+				...(mode === "v2"
+					? ([
+							{ point: "harness:settle", hit: 1, kind: "kill" },
+							{ point: "harness:settle", hit: 1, kind: "error" },
+						] as const)
+					: ([
+							{ point: "harness:stop-close", hit: 1, kind: "kill" },
+							{ point: "harness:stop-close", hit: 1, kind: "error" },
+							...(mode === "v2stophang"
+								? ([
+										{ point: "harness:cancel-item", hit: 1, kind: "kill" },
+										{ point: "harness:cancel-item", hit: 1, kind: "error" },
+									] as const)
+								: []),
+						] as const)),
+			];
+			await pool(
+				2,
+				points.map((fault) => async () => {
+					const killed = await run([[fault]], mode);
+					try {
+						if (fault.kind === "kill") expect(killed.kills).toBe(1);
+						check(killed, finished);
+					} catch (error) {
+						throw new Error(`${fault.kind} at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
+					}
+				}),
+			);
+		}, 600_000);
 	it("sweep, a queued note: committed once, sent at most once, cancelled on restart", async () => {
 		const clean = await run([], "note");
 		check(clean);
@@ -144,7 +190,7 @@ const runInRun = async (schedules: readonly (readonly Fault[])[]) => {
 
 /**
  * A coding agent's session begun in a routine's run, and the sessions a dead daemon left, under kills: every session
- * ends once, each waking its agent exactly once in the chat it ran in (a left one as failed; the live one as done,
+ * ends once, each waking its agent exactly once in the chat it ran in (a left one as failed; the live one as closed,
  * interrupted past its ask, or failed); the live one's ask reaches the harness at most once, and exactly once when it
  * finished; the run is one of its agent's chats only while a turn of it goes, so none at the end; every turn ended
  * completed; what each wake said reached the owner; nothing is parked.
@@ -157,12 +203,12 @@ function checkRun(summary: RunSummary) {
 	expect(live, "the session begun in the run").toHaveLength(1);
 	const session = sessions[String(live[0])]!;
 	expect(session.chat).toBe(run);
-	expect(["done", "interrupted", "failed"]).toContain(session.state);
+	expect(["closed", "interrupted", "failed"]).toContain(session.state);
 	for (const task of Object.values(LEFT))
 		expect(sessions[String(task)], `left session ${task}`).toMatchObject({ state: "failed", ended: true });
 	expect(session.ended).toBe(true);
 	expect(summary.prompts).toBeLessThanOrEqual(1);
-	if (session.state === "done") expect(summary.prompts).toBe(1);
+	if (session.state === "closed") expect(summary.prompts).toBe(1);
 	// one wake per session, in the chat it ran in, however many processes ended them
 	expect([...(summary.woke[String(chat)] ?? [])].sort(), "the agent's chat was told of").toEqual(
 		[LEFT.first, LEFT.second].sort(),
@@ -201,7 +247,7 @@ describe("a coding agent's session in a routine's run, and a dead daemon's left 
 						.find((task) => !Object.values(LEFT).includes(task)),
 				)
 			]?.state,
-		).toBe("done");
+		).toBe("closed");
 		const faults: Fault[] = [
 			{ point: "harness:spawn", hit: 1, kind: "kill" },
 			{ point: "harness:prompted", hit: 1, kind: "kill" },

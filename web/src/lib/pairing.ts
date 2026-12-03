@@ -13,6 +13,15 @@
 import type { PairingState } from "../../../src/server/api.ts";
 import type { BandaPlugin, ScannerPlugin } from "./device-shell.ts";
 
+/**
+ * The name a pairing request is approved under, once the owner said the phone in their hand shows this request's code:
+ * anyone who saw the code can ask under any name, so nothing is approved before. Undefined while it cannot be.
+ */
+export function approvedName(name: string, matched: boolean): string | undefined {
+	const trimmed = name.trim();
+	return matched && trimmed !== "" ? trimmed : undefined;
+}
+
 /** An endpoint id as people compare it: its first 16 hex digits, in fours. */
 export const fingerprint = (id: string) => (id.slice(0, 16).match(/.{1,4}/g) ?? []).join(" ");
 

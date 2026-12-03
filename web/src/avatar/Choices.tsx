@@ -5,7 +5,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { CustomColour } from "./CustomColour.tsx";
-import { COLORS, customColors, SHAPES } from "./choices.ts";
+import { COLORS, customColors, SHAPES, shapeChoices } from "./choices.ts";
 import { AvatarRenderer } from "./Renderer.tsx";
 
 /** Shape and colour picks apply as they are chosen; motion controls only change the preview. */
@@ -22,9 +22,7 @@ export function AvatarChoices({
 	const [color, setColor] = useState(initial.color);
 	const [added, setAdded] = useState<string[]>([]);
 	const [mood, setMood] = useState<AvatarMotion>("idle");
-	const shapes = SHAPES.some((shape) => JSON.stringify(shape.definition) === JSON.stringify(initial.definition))
-		? SHAPES
-		: [{ id: "current", name: "Current shape", definition: initial.definition }, ...SHAPES];
+	const shapes = shapeChoices(initial.definition, SHAPES);
 	return (
 		<div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
 			<span

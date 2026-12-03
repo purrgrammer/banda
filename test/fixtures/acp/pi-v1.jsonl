@@ -1,0 +1,16 @@
+{"t":2,"dir":"out","msg":{"id":1,"method":"initialize","params":{"protocolVersion":2}}}
+{"t":60,"dir":"in","msg":{"id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"pi (banda)"},"agentCapabilities":{"loadSession":false,"sessionCapabilities":{"close":{}}}}}}
+{"t":60,"dir":"out","msg":{"id":2,"method":"session/new","params":{}}}
+{"t":65,"dir":"in","msg":{"id":2,"result":{"sessionId":"id1"}}}
+{"t":65,"dir":"out","msg":{"id":3,"method":"session/prompt","params":{"sessionId":"id1"}}}
+{"t":365,"dir":"ps","count":2}
+{"t":709,"dir":"ps","count":1}
+{"t":6097,"dir":"in","msg":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call","toolCallId":"id2","status":"in_progress","kind":"execute"}}}}
+{"t":6104,"dir":"in","msg":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"tool_call_update","toolCallId":"id2","status":"completed"}}}}
+{"t":10967,"dir":"in","msg":{"method":"session/update","params":{"sessionId":"id1","update":{"sessionUpdate":"agent_message_chunk"}}}}
+{"t":11097,"dir":"in","msg":{"id":3,"result":{"stopReason":"end_turn"}}}
+{"t":16216,"dir":"act","do":"close"}
+{"t":16217,"dir":"out","msg":{"id":4,"method":"session/close","params":{"sessionId":"id1"}}}
+{"t":16228,"dir":"in","msg":{"id":4,"result":{}}}
+{"t":19909,"dir":"act","do":"kill"}
+{"t":19967,"dir":"ps","count":0}

@@ -31,6 +31,7 @@ import {
 import { Named } from "../chat/Watch.tsx";
 import { Markdown, MarkdownArtifacts, MarkdownLinks } from "../components/Markdown.tsx";
 import { api, gmailAttachment, objectAttachment } from "../lib/api.ts";
+import { followSays, msUntilOld, readAsks, readingOld } from "../lib/object-reading.ts";
 import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
 import { type Shell, useShellPick } from "../lib/shell.ts";
@@ -138,7 +139,7 @@ export function MessageText({
 	shown?: readonly string[] | undefined;
 }) {
 	const asks = objectAsks(text).filter((ask) => !("ref" in ask) || !shown.includes(ask.ref));
-	const request = JSON.stringify(asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) })));
+	const request = JSON.stringify(readAsks(asks, agent));
 	return (
 		<MarkdownArtifacts.Provider value={artifactReference}>
 			{asks.length === 0 ? (
@@ -202,7 +203,7 @@ export function ObjectPreviews({
 	agent?: { readonly id: string; readonly name: string } | undefined;
 	explicit?: readonly string[] | undefined;
 }) {
-	const request = JSON.stringify(asks.map((ask) => ({ ...ask, ...(agent === undefined ? {} : { agent: agent.id }) })));
+	const request = JSON.stringify(readAsks(asks, agent));
 	return asks.length === 0 ? null : (
 		<ReadObjects key={`${chat}:${request}`} chat={chat} request={request} agent={agent} explicit={explicit} />
 	);
@@ -686,25 +687,14 @@ function useOldReading(shown: Extract<ObjectShown, { shown: "card" }>) {
 				? "looking"
 				: "",
 		) === "looking";
-	const old = !looking && (shown.old || expiredAt === shown.at || Date.now() - shown.at > 3_600_000);
+	const old = !looking && (expiredAt === shown.at || readingOld(shown, Date.now(), looking));
 	useEffect(() => {
-		if (looking || shown.old || Date.now() - shown.at > 3_600_000) return;
-		const timer = setTimeout(() => setExpiredAt(shown.at), shown.at + 3_600_001 - Date.now());
+		const wait = msUntilOld({ at: shown.at, old: shown.old }, Date.now(), looking);
+		if (wait === undefined) return;
+		const timer = setTimeout(() => setExpiredAt(shown.at), wait);
 		return () => clearTimeout(timer);
 	}, [shown.at, shown.old, looking]);
 	return old;
-}
-
-/**
- * What following a Slack channel does, said before the owner follows it: a mention wakes, the rest only tells, and words
- * (or a mention in a thread, which the channel's history never shows) are a search's to follow.
- */
-function followSays(card: Extract<ObjectShown, { shown: "card" }>["card"], agent: string): string | undefined {
-	if (card.card !== "messages" || card.service !== "slack" || card.place !== "channel") return undefined;
-	return (
-		`A message that mentions you wakes ${agent}; every other message only tells. ` +
-		`To follow words, or mentions in threads, follow a Slack search: slack/search/in:${card.title} your words.`
-	);
 }
 
 function ReadingCard({

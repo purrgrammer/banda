@@ -1,46 +1,16 @@
 /**
- * A connection's accounts: each is a row that says who uses it, what acts on one is in its row's menu, what adds one is
- * under the list, and signing out says who loses the account.
+ * A connection's accounts: signing out says who loses the account; the review offers nothing to act on an account,
+ * and the page only what the caller can do; a long tool list is filtered by every word typed.
  */
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { ConnectionView } from "../../../src/server/api.ts";
+import { pbtRuns } from "../../../test/pbt.ts";
 import { MARA, SANCHO } from "../specimen/fixtures.ts";
-import { ConnectionDetailsView, filterTools, signOutWords } from "./ConnectionDetails.tsx";
+import { accountRow, accountsOffer } from "./account-actions.ts";
+import { filterTools, signOutWords } from "./ConnectionDetails.tsx";
 
 const AGENTS = [MARA, SANCHO];
 const account = (label: string, agents: readonly string[]) => ({ account: label, id: label, label, at: 0, agents });
-const VIEW: ConnectionView = {
-	name: "github",
-	state: "connected",
-	accepted: {
-		version: "test",
-		connection: {
-			service: "GitHub",
-			url: "https://example.com/mcp",
-			where: "example.com",
-			auth: "oauth",
-			reads: [],
-			floors: {},
-		},
-	},
-	tools: [],
-	groups: [],
-	draws: [],
-	accounts: [account("@bandarra", ["mara", "sancho"]), account("@purrgrammer", [])],
-};
-const html = (props: Partial<Parameters<typeof ConnectionDetailsView>[0]> = {}) =>
-	renderToStaticMarkup(
-		createElement(ConnectionDetailsView, {
-			view: VIEW,
-			service: "GitHub",
-			mode: "details",
-			agents: AGENTS,
-			agentsFor: [],
-			...props,
-		}),
-	);
 
 describe("a connection's accounts", () => {
 	it("says who loses an account signed out of, by name", () => {
@@ -56,54 +26,54 @@ describe("a connection's accounts", () => {
 		expect(signOutWords(account("Work", []), AGENTS)).toBe("No agent uses Work. You can sign in again.");
 	});
 
-	it("keeps what acts on an account in its row's menu, and what adds one under the list", () => {
-		const page = html({ onSignOut: () => {}, onAddAccount: () => {} });
-		expect(page).toContain('aria-label="More for @bandarra"');
-		expect(page).toContain('aria-label="More for @purrgrammer"');
-		expect(page).toContain("Used by Mara and Sancho");
-		// signing out is behind the menu and asks first: nothing on the page signs out at a tap
-		expect(page).not.toContain("Sign out");
-		expect(page.indexOf("Add account")).toBeGreaterThan(page.lastIndexOf("</ul>"));
-		expect(page.match(/Add account/g)?.length).toBe(1);
-	});
-
-	it("offers neither where the caller has none to offer, nor in the review", () => {
-		const plain = html();
-		expect(plain).not.toContain("More for");
-		expect(plain).not.toContain("Add account");
-		expect(html({ mode: "review", onSignOut: () => {}, onAddAccount: () => {} })).not.toContain("Add account");
+	it("offers nothing in the review, and on the page only what the caller can do", () => {
+		const offers = fc.record({
+			review: fc.boolean(),
+			canChangeAccess: fc.boolean(),
+			canSignOut: fc.boolean(),
+			canAdd: fc.boolean(),
+		});
+		fc.assert(
+			fc.property(offers, fc.nat(3), fc.boolean(), (given, count, stale) => {
+				const offer = accountsOffer(count, given);
+				expect(offer.list).toBe(count > 0 && !given.review);
+				if (given.review) expect(offer).toEqual({ list: false, add: false });
+				expect(offer.add).toBe(offer.list && given.canAdd);
+				const row = accountRow(stale, given);
+				expect(row.signOut).toBe(given.canSignOut);
+				expect(row.signInAgain).toBe(given.canChangeAccess && stale);
+				expect(row.changeAccess).toBe(given.canChangeAccess && !stale);
+				// the menu holds something whenever it shows, and shows whenever it would
+				expect(row.menu).toBe(row.changeAccess || row.signOut);
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
 	});
 });
 
 describe("a long tool list", () => {
-	const tool = (title: string, words: string, description = "") => ({ title, words, description });
-	const tools = [
-		tool("list_deployments", "List deployments", "Every deployment of a project."),
-		tool("get_project", "Get project"),
-		tool("delete_deployment", "Delete deployment", "Removes one for good."),
-	];
-
-	it("is filtered by every word typed, in a tool's words, its name or what it says it does", () => {
-		expect(filterTools(tools, "deploy").map((each) => each.title)).toEqual(["list_deployments", "delete_deployment"]);
-		expect(filterTools(tools, "  DELETE deploy ").map((each) => each.title)).toEqual(["delete_deployment"]);
-		expect(filterTools(tools, "for good").map((each) => each.title)).toEqual(["delete_deployment"]);
-		expect(filterTools(tools, "get_project").map((each) => each.title)).toEqual(["get_project"]);
-		expect(filterTools(tools, "nothing here")).toEqual([]);
-		expect(filterTools(tools, "")).toHaveLength(3);
+	const words = fc.constantFrom("list", "get", "delete", "deploy", "project", "for", "good");
+	const tool = fc.record({
+		title: fc.array(words, { minLength: 1, maxLength: 2 }).map((parts) => parts.join("_")),
+		words: fc.array(words, { maxLength: 3 }).map((parts) => parts.join(" ")),
+		description: fc.array(words, { maxLength: 4 }).map((parts) => parts.join(" ")),
 	});
 
-	it("has a filter above it only once it is long", () => {
-		const listed = (count: number) =>
-			Array.from({ length: count }, (_, at) => ({
-				name: `cal__t${at}`,
-				title: `t${at}`,
-				words: `Tool ${at}`,
-				description: "",
-				parameters: {},
-				kind: "read" as const,
-				on: true,
-			}));
-		expect(html({ view: { ...VIEW, tools: listed(8) } })).not.toContain("Filter tools");
-		expect(html({ view: { ...VIEW, tools: listed(9) } })).toContain('aria-label="Filter tools"');
+	it("keeps exactly the tools holding every word typed, in any case, in their order; an empty query keeps all", () => {
+		fc.assert(
+			fc.property(
+				fc.array(tool, { maxLength: 6 }),
+				fc.array(words, { maxLength: 3 }),
+				fc.boolean(),
+				(tools, typed, loud) => {
+					const query = ` ${typed.join("  ")} `;
+					const found = filterTools(tools, loud ? query.toUpperCase() : query);
+					const holds = (one: (typeof tools)[number]) =>
+						typed.every((word) => `${one.words} ${one.title} ${one.description}`.toLowerCase().includes(word));
+					expect(found).toEqual(tools.filter(holds));
+				},
+			),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 });

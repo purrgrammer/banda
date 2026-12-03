@@ -38,6 +38,7 @@ import type { BringPick, BringView } from "../../../src/server/bring.ts";
 import type { DesignedFace } from "../../../src/server/routes/faces.ts";
 import type { SkillView } from "../../../src/server/skills.ts";
 import { oneStream } from "./one-stream.ts";
+import { Refused, Unauthorized } from "./refusals.ts";
 import { pickTransport } from "./transport.ts";
 
 export type * from "../../../src/server/api.ts";
@@ -64,11 +65,10 @@ function take(): string | undefined {
 	}
 }
 
+export { Refused, Unauthorized };
+
 const transport = pickTransport();
 let token = transport.identified ? undefined : take();
-
-/** No token, or the daemon refused it: the UI says where the link is. */
-export class Unauthorized extends Error {}
 
 export const hasToken = () => transport.identified || token !== undefined;
 
@@ -131,15 +131,6 @@ export const daemonApi = async (): Promise<{ api: number; version: string | unde
 	const status = await api<StatusView>("/status");
 	return { api: status.api ?? 0, version: status.version };
 };
-
-/** The daemon answered, and refused: its status, and why in its words. Any other failure did not reach it. */
-export class Refused extends Error {
-	readonly status: number;
-	constructor(message: string, status: number) {
-		super(message);
-		this.status = status;
-	}
-}
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const response = await call(path, init);

@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
 	createModels,
 	fauxAssistantMessage,
@@ -105,20 +105,30 @@ const Placed = defineDoc<{ routines: { [id: string]: { agent?: string } } }>({
 });
 
 /**
- * A daemon on a throwaway home whose model calls `schedule` as each message's words say. `known` are routine files
- * the home's store already has records for, as a build from before ids were minted left them (format 4): the daemon
- * brings the home to its own format as it starts.
+ * A daemon on a throwaway home whose model calls `schedule` as each message's words say. `known` are the routines the
+ * home's store already has records for, by their file, as a build from before ids were minted left them (format 4):
+ * each record as it was, and its file's text when the box holds it. The daemon brings the home to its own format as it
+ * starts. A record that holds nothing but its place, with no file in the box, goes on the daemon's first read of the
+ * box: a home keeps such a record only beside its file.
  */
-async function daemon(plans: { [said: string]: object }, known: readonly string[] = []) {
+async function daemon(
+	plans: { [said: string]: object },
+	known: { readonly [path: string]: { readonly record: { agent?: string }; readonly text?: string } } = {},
+) {
 	const home = await tempHome();
-	if (known.length > 0) {
+	if (Object.keys(known).length > 0) {
 		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 		await store.commit(async (tx) => {
 			const { routines } = await tx.doc(Placed);
-			for (const path of known) routines[placed(path)] = {};
+			for (const [path, { record }] of Object.entries(known)) routines[placed(path)] = { ...record };
 		}, context);
 		await store.close(context);
 		await writeFile(join(home, "format"), "4\n");
+		for (const [path, { text }] of Object.entries(known)) {
+			if (text === undefined) continue;
+			await mkdir(join(home, "workspace", dirname(path)), { recursive: true });
+			await writeFile(join(home, "workspace", path), text);
+		}
 	}
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
 	const web = join(home, "web");
@@ -668,6 +678,7 @@ describe("a home made before agents had folders", () => {
 
 describe("an app built when a routine's id was its name alone", () => {
 	it("is refused on a bare name, told to update, and nothing moves; ids from before ids were minted act as they did", async () => {
+		const sharedText = "---\ndescription: Shared summary\nevery: 1d\n---\nSHARED ASK.\n";
 		// a home from before ids were minted: the shared routine is known by its name, Curro's by its folder and name
 		const {
 			home,
@@ -680,14 +691,15 @@ describe("an app built when a routine's id was its name alone", () => {
 			{
 				"curro schedules": plan("Curro", "30 9 * * *"),
 			},
-			[routinePath({ name: NAME }), routinePath({ agent: "curro", name: NAME })],
+			{
+				// a shared routine of the name, its file in the box; and Curro's own, as its `schedule` then left it
+				[routinePath({ name: NAME })]: { record: {}, text: sharedText },
+				[routinePath({ agent: "curro", name: NAME })]: { record: { agent: "curro" } },
+			},
 		);
 		try {
 			const workspace = join(home, "workspace");
-			// a shared routine of the name, and Curro's own: two routines, both waiting for the owner
-			await mkdir(join(workspace, "routines"), { recursive: true });
-			const sharedText = "---\ndescription: Shared summary\nevery: 1d\n---\nSHARED ASK.\n";
-			await writeFile(join(workspace, "routines", `${NAME}.md`), sharedText);
+			// Curro schedules its own again: two routines, both waiting for the owner
 			await say("curro schedules", "agent:curro");
 			const both = await until(async () => {
 				const all = (await routines()).filter((each) => each.name === NAME && each.change !== undefined);

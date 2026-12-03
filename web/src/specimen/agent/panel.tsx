@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import type { RoutineRunView } from "../../../../src/server/api.ts";
 import { AgentPublication } from "../../app/AgentPublication.tsx";
+import { kindWords } from "../../app/ArtifactPage.tsx";
 import { MakeTabsList } from "../../app/NewSheet.tsx";
 import { WatchDetail } from "../../app/watches.tsx";
 import { Band } from "../../chat/Band.tsx";
@@ -16,12 +17,15 @@ import {
 	AgentPanel,
 	firstTab,
 	GroupPanel,
+	Library,
 	Panel,
 	type PanelTab,
 	type RoutineRowView,
 	Routines,
 	Watching,
 	type WatchRowView,
+	Work,
+	workSections,
 } from "../../chat/Panel.tsx";
 import { RoutineDetail } from "../../chat/RoutineDetail.tsx";
 import { RoutineEditor } from "../../chat/RoutineEditor.tsx";
@@ -44,6 +48,7 @@ import {
 import { SkillCatalogue } from "../../chat/Skill.tsx";
 import { ArtifactViewer, FileViewer, Versions } from "../../chat/Viewer.tsx";
 import { sayFailed } from "../../lib/attempt.ts";
+import type { LibraryRow } from "../../lib/library.ts";
 import { runRows } from "../../lib/routine-runs.ts";
 import {
 	ATLAS,
@@ -119,12 +124,23 @@ const rows = (runs: readonly RoutineRunView[]) => runRows(runs, SPECIMEN_NOW, "M
 /** A save slow enough to see the selector's saving state. */
 const slowly = () => new Promise<void>((resolve) => setTimeout(resolve, 1500));
 
-/** An agent's panel with its four tabs filled; `tab` picks the one open. */
+/** A Library's rows: one artifact at its third version, others at their first, more than the five shown at once. */
+const LIBRARY: readonly LibraryRow[] = [
+	{ id: "a1", title: "Lisbon weekend plan", kind: "markdown", version: 3, at: 6 },
+	{ id: "a2", title: "Flight options", kind: "table", version: 1, at: 5 },
+	{ id: "a3", title: "Packing list", kind: "markdown", version: 2, at: 4 },
+	{ id: "a4", title: "Budget", kind: "table", version: 1, at: 3 },
+	{ id: "a5", title: "Hotel shortlist", kind: "page", version: 1, at: 2 },
+	{ id: "a6", title: "Restaurant notes", kind: "text", version: 1, at: 1 },
+];
+
+/** An agent's panel with its five tabs filled; `tab` picks the one open. */
 function AgentPanelOf({
 	who,
 	phone = false,
 	tab,
 	state,
+	library = LIBRARY,
 	routines = ROUTINES,
 	watches = WATCHES,
 	paused = false,
@@ -136,6 +152,7 @@ function AgentPanelOf({
 	phone?: boolean;
 	tab?: PanelTab;
 	state?: FaceState;
+	library?: readonly LibraryRow[];
 	routines?: readonly RoutineRowView[];
 	watches?: readonly WatchRowView[];
 	paused?: boolean;
@@ -150,14 +167,27 @@ function AgentPanelOf({
 				onIdentity={() => {}}
 				paused={paused}
 				tab={
-					tab ?? firstTab({ routines: routines.length, connected: connections.some((row) => row.accounts.length > 0) })
+					tab ??
+					firstTab({
+						work: workSections({ library: library.length, routines: routines.length, watches: watches.length }),
+						connected: connections.some((row) => row.accounts.length > 0),
+					})
 				}
 				{...(state === undefined ? {} : { state })}
-				routines={
-					<>
-						<Routines agent={who.name} routines={routines} allPaused={paused} />
-						<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
-					</>
+				work={
+					<Work
+						agent={who.name}
+						sections={workSections({ library: library.length, routines: routines.length, watches: watches.length })}
+						onAddRoutine={() => {}}
+						follow={<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />}
+						library={<Library rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
+						activity={
+							<>
+								<Routines agent={who.name} routines={routines} allPaused={paused} />
+								<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
+							</>
+						}
+					/>
 				}
 				access={
 					<>
@@ -204,7 +234,7 @@ export function PanelSections() {
 			>
 				{phone ? null : <Band rows={ROWS} selected="mara" />}
 				{phone ? null : <MaraChat panelOpen />}
-				<AgentPanelOf who={MARA} state="waiting" phone={phone} tab="routines" />
+				<AgentPanelOf who={MARA} state="waiting" phone={phone} tab="work" />
 			</Section>
 			<Section
 				id="thinking-tiers"
@@ -257,10 +287,19 @@ export function PanelSections() {
 					/>
 				</div>
 			</Section>
-			<Section id="panel" note="The agent's home: routines, access, memory and who it is.">
+			<Section
+				id="panel"
+				note="The agent's home: what it published, what it does on its own, access, memory and who it is."
+			>
 				<div className="flex flex-wrap items-start gap-4">
-					<Specimen label="Routines">
+					<Specimen label="Work: the Library (five, then Show all), then Activity (routines, then watches)">
 						<AgentPanelOf who={MARA} state="waiting" />
+					</Specimen>
+					<Specimen label="Work with nothing published: Activity alone">
+						<AgentPanelOf who={OCTO} tab="work" library={[]} />
+					</Specimen>
+					<Specimen label="Work with nothing in it: one quiet line, Add a routine, and Follow">
+						<AgentPanelOf who={OCTO} tab="work" library={[]} routines={[]} watches={[]} />
 					</Specimen>
 					<Specimen label="Access: connections, then what it may do without asking">
 						<AgentPanelOf who={MARA} tab="access" />
@@ -284,7 +323,7 @@ export function PanelSections() {
 						<AgentPanelOf who={SANCHO} routines={[]} facts={[]} permissions={[]} />
 					</Specimen>
 					<Specimen label="No routines or watches yet: Add takes a link">
-						<AgentPanelOf who={OCTO} tab="routines" routines={[]} watches={[]} />
+						<AgentPanelOf who={OCTO} tab="work" routines={[]} watches={[]} />
 					</Specimen>
 					<Specimen label="Every watch's state: looking, waiting for you, can't reach, behind, paused at its wakes a day, done, ended by authority">
 						<Panel name="Mara">
