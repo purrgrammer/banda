@@ -37,7 +37,12 @@ function worker() {
 		let answer: Promise<Response> | undefined;
 		const request = new Request(`${scope.location.origin}${path}`);
 		Object.defineProperty(request, "mode", { value: "navigate" });
-		listeners.get("fetch")?.({ request, respondWith: (given) => void (answer = given) });
+		listeners.get("fetch")?.({
+			request,
+			respondWith: (given) => {
+				answer = given;
+			},
+		});
 		return answer === undefined ? undefined : (await answer).text();
 	};
 	return { navigate, shell: async () => kept.get("/")?.clone().text() };
