@@ -126,6 +126,18 @@ describe("a page's tools, kept from the browser's events", () => {
 		expect(why[6]).toContain("refers elsewhere");
 	});
 
+	it("a page with no tools says which page it is: a browser started again is on about:blank, not the page before", () => {
+		const { text } = listPageTools({
+			tools: [],
+			frames: () => undefined,
+			top: "about:blank",
+			navigation: 0,
+			generation: "x1",
+			keys: new Map(),
+		});
+		expect(text).toBe('The page at "about:blank" offers no tools of its own.');
+	});
+
 	it("whatever the page says, nothing of it closes the fence, and a key it shows is a handle", () => {
 		fc.assert(
 			fc.property(fc.string(), fc.string(), (name, description) => {
