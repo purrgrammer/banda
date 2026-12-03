@@ -28,6 +28,7 @@ import {
 	foreign,
 	INPUT_CHARS,
 	inputProblem,
+	isConsequential,
 	type Listing,
 	listPageTools,
 	PageToolMap,
@@ -204,7 +205,21 @@ export type Browser = {
 		hooks: PageToolHooks,
 		signal?: AbortSignal,
 	): Promise<string>;
+	/**
+	 * What handle `handle` names now, as the owner is shown it before a call that asks them: the page's words for it
+	 * (foreign), its frame's origin and whether the page says it acts for the owner; or why it names nothing callable.
+	 * Reads only: nothing is sent.
+	 */
+	pageToolInfo(chat: number, handle: string): PageToolInfo | string;
 	close(): void;
+};
+
+/** A page's tool as the owner is shown it: its name and description in the page's words, where, and whether it asks. */
+export type PageToolInfo = {
+	readonly name: string;
+	readonly description: string;
+	readonly origin: string;
+	readonly consequential: boolean;
 };
 
 /** What a page tool's call is told to do around the browser: mark it started, and let free writes go. */
@@ -2003,6 +2018,32 @@ export function openBrowser(options: BrowserOptions): Browser {
 				const s = await take(chat);
 				return listTools(s);
 			}),
+		pageToolInfo: (chat, handle) => {
+			const s = session;
+			if (s === undefined || s.chat !== chat) return "The browser is not open: list the page's tools first.";
+			if (s.webmcp !== "on") return "This browser does not offer the page's own tools.";
+			const tool = resolveHandle({
+				handle,
+				listing: s.listing,
+				map: s.tools,
+				frames: framesOf(s),
+				navigation: s.navigations,
+			});
+			if (typeof tool === "string") return tool;
+			const frame = framesOf(s)(tool.frameId) ?? s.url;
+			let origin = frame;
+			try {
+				origin = new URL(frame).origin;
+			} catch {
+				// as it is
+			}
+			return {
+				name: foreign(tool.name, 100),
+				description: foreign(tool.description, 1_000),
+				origin,
+				consequential: isConsequential(tool),
+			};
+		},
 		callPageTool: (chat, handle, input, hooks, stopped) =>
 			agent(stopped, async (signal) => {
 				const s = await take(chat);
