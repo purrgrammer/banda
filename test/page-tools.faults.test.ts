@@ -15,16 +15,25 @@ type Summary = {
 	parked: unknown[];
 	open: number;
 	invoked: { n: number }[];
+	approved: boolean[];
+	answers: string[];
 	commits: number;
 };
 
-const run = async (schedules: readonly (readonly Fault[])[]) => {
+const run = async (schedules: readonly (readonly Fault[])[], mode: "plain" | "consequential" = "plain") => {
 	const home = await tempHome();
-	const { last, kills } = await runWorker("test/fault/page-tool-worker.ts", [home], schedules);
+	const { last, kills } = await runWorker("test/fault/page-tool-worker.ts", [home, mode], schedules);
 	return { ...(last as Summary), kills };
 };
 
-function check(summary: Summary) {
+function check(summary: Summary, mode: "plain" | "consequential" = "plain") {
+	// a tool that asks reaches the page only with the owner's approval of exactly it, and each approval once at most
+	if (mode === "consequential") {
+		expect(summary.approved.every(Boolean)).toBe(true);
+		expect(summary.invoked.length).toBeLessThanOrEqual(
+			summary.answers.filter((one) => one === "approve browser_call_page_tool").length,
+		);
+	}
 	expect(summary.outcome.status).toBe("completed");
 	expect(summary.parked).toEqual([]);
 	expect(summary.open).toBe(0);
@@ -72,4 +81,40 @@ describe("a page's own tool under faults", () => {
 			}),
 		);
 	}, 600_000);
+
+	it("consequential: asked and approved, with one kill at every commit and boundary; never sent unapproved or twice", async () => {
+		const clean = await run([], "consequential");
+		check(clean, "consequential");
+		expect(clean.invoked).toEqual([{ n: 1 }, { n: 2 }]);
+		expect(clean.answers).toEqual(["approve browser_call_page_tool", "approve browser_call_page_tool"]);
+		const points: [FaultPoint, number][] = [];
+		for (const point of [
+			"browser:page-tool:asked",
+			"browser:page-tool:approved",
+			"browser:page-tool:started",
+			"browser:page-tool:invoke",
+			"browser:page-tool:sent",
+			"browser:page-tool:answered",
+		] as const)
+			points.push([point, 1], [point, 2]);
+		points.push(["answer", 1], ["answer", 2], ["model", 1], ["model", 2], ["model", 3]);
+		const faults: Fault[] = points.map(([point, hit]) => ({ point, hit, kind: "kill" }));
+		for (let hit = 1; hit <= clean.commits; hit++)
+			faults.push({ point: "commit:before", hit, kind: "kill" }, { point: "commit:after", hit, kind: "kill" });
+		await pool(
+			2,
+			faults.map((fault) => async () => {
+				const killed = await run([[fault]], "consequential");
+				try {
+					expect(killed.kills).toBe(1);
+					check(killed, "consequential");
+					// killed before its approval's run started the call: never sent after the restart without asking again
+					if (fault.point === "browser:page-tool:asked")
+						expect(killed.invoked.filter(({ n }) => n === fault.hit).length).toBeLessThanOrEqual(1);
+				} catch (error) {
+					throw new Error(`killed at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
+				}
+			}),
+		);
+	}, 900_000);
 });
