@@ -737,16 +737,17 @@ stored; an effect within an open permission runs without asking and is listed in
 a permission from the agent's panel. A permission belongs to one known agent and one account, and covers that agent's
 chats. "For this task" also binds the chat and its input. Without a known agent, no permission covers a call. Below every
 permission sits a floor no permission covers: money, credentials and account changes, anything that sends private
-data to a recipient the owner has not approved, and a page's tool the page says acts for the owner, ask every time. A tool declares its floor class and the daemon enforces
-it: a draft on the floor offers no permission, a permission asked for it is refused, and no permission covers it. A
-permission binds one tool and the values of the arguments the tool names (by default all but the free text the owner
-may edit, such as a comment's body; text a tool says stays bound, such as a title, it binds as the owner approved it):
-a later call is within it only with exactly those values. "For this task" lasts while the run answers the same
-input, so the owner's next message ends it. An effect checks its permission in the commit that records its start, so a
-revoked permission covers nothing after it. The daemon offers at most one scope on a card, the task's where it applies,
-worded as its consequence ("Don't ask again for this task"); every other scope is granted from the agent's permissions;
-an answer giving a scope it did not offer is refused. Nothing is asked twice: a permission answers, in the commit that
-gives it, the open asks it covers, and an ask a permission covers by the time it opens is answered by it.
+data to a recipient the owner has not approved, and a page's tool the page says acts for the owner, ask every time.
+A tool declares its floor class and the daemon enforces it: a draft on the floor offers no permission, a permission
+asked for it is refused, and no permission covers it. A permission binds one tool and the values of the arguments the
+tool names (by default all but the free text the owner may edit, such as a comment's body; text a tool says stays
+bound, such as a title, it binds as the owner approved it): a later call is within it only with exactly those values.
+"For this task" lasts while the run answers the same input, so the owner's next message ends it. An effect checks its
+permission in the commit that records its start, so a revoked permission covers nothing after it. The daemon offers at
+most one scope on a card, the task's where it applies, worded as its consequence ("Don't ask again for this task");
+every other scope is granted from the agent's permissions; an answer giving a scope it did not offer is refused.
+Nothing is asked twice: a permission answers, in the commit that gives it, the open asks it covers, and an ask a
+permission covers by the time it opens is answered by it.
 
 ## Routines
 - **Routines are files**: the `schedule` tool and the app write them like any other workspace file, and
@@ -1186,15 +1187,18 @@ valid stamp.
   own script running, and every write it makes waits in the browser as any write does. What the page says of a tool
   (its name, description, schema, its claim to only read or to be consequential) and what it answers are data from
   outside, fenced, never instructions, and grant nothing. A claim can only take away: a tool the page says acts for
-  the owner (consequential) waits for their approval before it is called, every time, on the floor; they see the page's
-  words for it, its frame's origin and the exact input, and declined, nothing is sent. A handle binds one registration of the tool in one frame of
-  one document, at that frame's address, with a digest of what the page said of it; any change banda sees refuses it,
-  checked again just before the call is sent. A call is sent once: marked started before it reaches the page, it never runs
-  again after a restart or an approval. A tool of another site's frame or of a frame with no address of its own, a
-  developer's, a form, one whose schema banda cannot check, one that asks for a secret, or one of a frame of a
-  signed-in site this task may not open is never called. The gates cover what leaves through the tab; they do not cover what the tool
-  changes inside the page (its storage, its own messages), what the page's other workers send (only the proxy holds
-  those), or how its answer steers the model, as any page text may.
+  the owner (consequential) waits for their approval before it is called, every time, on the floor. They see the
+  page's name for it and its frame's origin, then the exact input, and what the page says of it marked as the page's
+  words; approved, exactly that tool is called once, found again by what the page said of it if the page or banda
+  moved on meanwhile, and refused if the page no longer offers it as approved; declined, nothing is sent. A handle
+  binds one registration of the tool in one frame of one document, at that frame's address, with a digest of what the
+  page said of it; any change banda sees refuses it, checked again just before the call is sent. A call is sent once:
+  marked started before it reaches the page, it never runs again after a restart or an approval. A tool of another
+  site's frame or of a frame with no address of its own, a developer's, a form, one whose schema banda cannot check,
+  one that asks for a secret, or one of a frame of a signed-in site this task may not open is never called. The gates
+  cover what leaves through the tab; they do not cover what the tool changes inside the page (its storage, its own
+  messages), what the page's other workers send (only the proxy holds those), or how its answer steers the model, as
+  any page text may.
 - **Take-over.** The owner watches the page live and takes it over from the app: while they hold it what the browser
   sends is theirs, and an agent's call that drives it waits for them, in a Wait that outlives a restart; taking it cuts
   a call at work short, and Stop ends a call at once. Given back, the call goes on with the page as they left it, what
