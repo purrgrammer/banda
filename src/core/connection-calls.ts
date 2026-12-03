@@ -5,7 +5,7 @@
  * out; only a count the store failed to write (logged) leaves one fewer.
  */
 
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { DocumentReader, Harness } from "@earendil-works/pi-durable";
 import { defineDoc } from "@earendil-works/pi-durable";
 import { context } from "./store.ts";

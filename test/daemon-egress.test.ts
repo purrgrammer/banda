@@ -2,11 +2,12 @@
  * The daemon's side of the egress proxy without Docker: every config it pushes carries its own port, even one a
  * watcher pushes before the daemon listens (DESIGN.md "The box", Network: the daemon's port is never reached).
  */
+
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Type } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
 import type { BoxEgress, EgressConfig } from "../src/box/box.ts";

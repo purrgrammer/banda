@@ -5,7 +5,6 @@
  */
 
 import type { AssistantMessage, Message, ToolResultMessage, Usage } from "@earendil-works/pi-ai";
-import { Type } from "@earendil-works/pi-ai";
 import {
 	defineExtension,
 	defineTool,
@@ -15,6 +14,7 @@ import {
 	section,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { Accepted, type AcceptedFile, shaOf } from "./agents.ts";
 import { parseSkill, SKILL_FILE, SKILL_NAME, type Skill } from "./skill-file.ts";
 import { hiddenError } from "./visible.ts";

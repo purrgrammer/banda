@@ -55,11 +55,11 @@
 		"mobile:test": "npm --prefix mobile test"
 	},
 	"dependencies": {
-		"@earendil-works/chord": "1.4.0",
-		"@earendil-works/pi-ai": "1.4.0",
-		"@earendil-works/pi-durable": "1.4.0",
-		"@earendil-works/pi-env": "1.4.0",
-		"@earendil-works/pi-mcp": "1.4.0",
+		"@earendil-works/chord": "1.8.0",
+		"@earendil-works/pi-ai": "1.8.0",
+		"@earendil-works/pi-durable": "1.8.0",
+		"@earendil-works/pi-env": "1.8.0",
+		"@earendil-works/pi-mcp": "1.8.0",
 		"@number0/iroh": "1.2.0",
 		"@resvg/resvg-js": "2.6.2",
 		"decode-named-character-reference": "1.3.0",

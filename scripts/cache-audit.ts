@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-/**
- * How well a home used the provider's prompt cache, from a fork of it (`npm run home:fork -- --no-volumes`), never the
- * live home: aggregates by request class, system and provider, and no message text.
- */
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import type { JsonRepresentation } from "@earendil-works/chord";
+/**
+ * How well a home used the provider's prompt cache, from a fork of it (`npm run home:fork -- --no-volumes`), never the
+ * live home: aggregates by request class, system and provider, and no message text.
+ */
+import type { JsonRepresentation } from "@earendil-works/chord/json";
 import { createModels, type Usage } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type Harness, type Tx, UsageDoc } from "@earendil-works/pi-durable";
 import { type AuditRow, auditCache, CACHE_WINDOW, type CacheAudit, chatRows } from "../src/core/cache-audit.ts";

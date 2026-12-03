@@ -3,6 +3,7 @@
  * draft prepared under the old one: an approval answers for the bytes and the sign-in it was shown, never another's.
  * Through the daemon's API alone, as the app answers: no browser.
  */
+
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -13,11 +14,9 @@ import {
 	fauxAssistantMessage,
 	fauxProvider,
 	fauxToolCall,
-	type Static,
-	type TSchema,
-	Type,
 } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
+import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import { expect, it } from "vitest";
 import { Connected } from "../src/core/connections.ts";

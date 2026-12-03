@@ -6,10 +6,11 @@
  * file (its name, description and instructions; its own tools and model are another harness's words) and is saved as
  * the owner's. Either way the step is not offered again.
  */
+
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, relative, sep } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { Accepted, AGENT_NAME, agentText, LEAD, MAX_AGENT_BYTES, parseAgent, shaOf } from "../core/agents.ts";
 import { DEFAULT_FACE } from "../core/choices.ts";

@@ -9,8 +9,9 @@
  * checked against the Library before anything is sent; the call's result says what the owner sees, naming by title
  * only the artifacts of this chat, as the refusal lists them: an id from elsewhere is named by its id.
  */
-import { Type } from "@earendil-works/pi-ai";
+
 import type { JsonObject } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { ARTIFACT_ID, type Artifact, Artifacts, quoted } from "../artifacts.ts";
 import { callsOfRun } from "../runs.ts";
 import { ARTIFACT_SCHEME } from "../source-link.ts";
