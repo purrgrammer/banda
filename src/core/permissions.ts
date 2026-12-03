@@ -4,7 +4,8 @@
  * approval that gave it, and it is bound to content: one tool, and the values of the arguments that tool names as what
  * a permission binds (every argument, unless the tool says fewer). A later call is covered when it calls the same tool with
  * exactly those values (equal as canonical JSON); its other arguments are free. Below every permission sits the floor:
- * money, credentials, account changes and private data to a recipient the owner has not approved. A draft on the floor
+ * money, credentials, account changes, private data to a recipient the owner has not approved, and a page's tool the
+ * page says acts for the owner. A draft on the floor
  * carries no permission shape, a permission for it is refused, and no permission ever covers it, whatever the store holds.
  *
  * Scopes: once (no permission at all); the task, which is the input the chat is answering, so a permission for the task

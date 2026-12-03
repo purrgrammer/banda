@@ -592,7 +592,7 @@ export function proposeAvatarTool({ asking, sending, blobs, limit }: Speaking): 
  * The draft the owner approves is the call's arguments, stored whole, shown in the daemon's words (`describe`, the
  * tool's own code, never the model's). `editable` names the text arguments the owner may edit before approving; what
  * runs is the draft as edited. `floor` says the effect is on the floor (money, credentials, an account, private data to
- * someone the owner has not approved): it asks every time, whatever permissions exist. `permission` says what a permission from its
+ * someone the owner has not approved, a page's tool the page says acts for the owner): it asks every time, whatever permissions exist. `permission` says what a permission from its
  * approval binds: the arguments named (default every argument but the editable ones), and those effects in words; and
  * `host`, for a held request alone, the argument naming its host: a second shape, offered as a permission for anything
  * sent there, for the chats of the agent that asked.
