@@ -5,6 +5,7 @@
 		"includes": [
 			"src/**",
 			"test/**",
+			"!test/fixtures/duckduckgo",
 			"web/**",
 			"!web/dist",
 			"!web/iroh/pkg",
