@@ -4,14 +4,11 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { type WebServer, webServer } from "./helpers.ts";
 import { hasChrome, withPage } from "./smoke/chrome.ts";
 
-// the landing's own Vite config serves the repository at /, the page at /site/; its public files as the build does
+// the landing's own Vite config serves the repository at /, the page at /site/
 let server: WebServer | undefined;
 beforeAll(async () => {
 	if (!hasChrome()) return;
-	server = await webServer({
-		configFile: fileURLToPath(new URL("../site/vite.config.ts", import.meta.url)),
-		publicDir: fileURLToPath(new URL("../site/public", import.meta.url)),
-	});
+	server = await webServer({ configFile: fileURLToPath(new URL("../site/vite.config.ts", import.meta.url)) });
 });
 afterAll(async () => {
 	await server?.close();

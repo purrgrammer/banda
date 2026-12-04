@@ -40,6 +40,8 @@ function appMarks(): Plugin {
 export default defineConfig(({ command }) => ({
 	// the page reaches into ../web/public and ../docs: the dev server serves from the repository so they resolve, at /site/
 	root: command === "serve" ? join(site, "..") : site,
+	// the page's own files (download-choice.js, og.png), at / in both: beside the repository's root the dev server would look in its public/
+	publicDir: join(site, "public"),
 	plugins: [react(), tailwindcss(), appMarks()],
 	resolve: { alias: { "@": join(site, "../web/src") } },
 	// served from the repository, Vite would scan every page under it for dependencies, other checkouts' too
