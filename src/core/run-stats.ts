@@ -12,8 +12,11 @@ import { ASK_USER, isMessageTool } from "./toolsets.ts";
 import type { UsageNumbers } from "./usage.ts";
 
 /**
- * How a run ended, for the owner: `said` something to them (or to its group), `asked` them and waited, stayed `silent`
- * (its words were its notes, which they never see) or `failed`. A run that both asked and said `asked`.
+ * How a run ended, by what it showed: `said` when it called a speaking tool other than `ask_user` (`message_user`,
+ * `message_group`, which speaks to its group's room rather than the owner, `react`, `publish`, `connect`,
+ * `propose_avatar`), whether or not the send went through; `asked` when it called `ask_user`, even if it said
+ * something too; `silent` when it showed nothing (its words were its notes, which nobody sees); `failed` when its
+ * Turn failed, whatever it showed before.
  */
 export const OUTCOMES = ["said", "asked", "silent", "failed"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
@@ -48,8 +51,10 @@ export type RunStat = Omit<RunTally, "said" | "asked" | "model" | "startedAt"> &
 	readonly routine?: string;
 	readonly model: string;
 	readonly outcome: Outcome;
+	/** When its input entered the chat, and when its Turn ended. */
 	readonly startedAt: number;
 	readonly endedAt: number;
+	/** `endedAt - startedAt`: the wall clock, so an `asked` run's includes its wait for the owner; `requestMs` does not. */
 	readonly durationMs: number;
 };
 
@@ -68,8 +73,9 @@ const prompt = (usage: AssistantMessage["usage"]) => usage.input + usage.cacheRe
 
 /**
  * Tally chat `chat`'s run that began at entry `from`, read oldest first up to `to` when given, else to the chat's end,
- * and never past the next entry that starts a run (an input that steered in): a request is counted in one run only.
- * `read` says what an entry is, as the app draws it. Reads only.
+ * and never past the next input placed in the chat (one that steered in): a request is counted in one run only, and
+ * in one always. `read` says what an entry is, as the app draws it; an input is an entry the model reads as the
+ * user's that the app draws as starting a run. Reads only.
  */
 export async function tallyRun(
 	tx: Pick<Tx, "scanEntries">,
@@ -103,7 +109,9 @@ export async function tallyRun(
 		for (const entry of page.items) {
 			// a fork's scan includes what it inherited
 			if (entry.conversationId !== (chat as ConversationId)) continue;
-			if (entry.id !== from) {
+			// the next input a submission placed: what the feed alone draws as one (the line of a routine's run that
+			// spoke here, which starts no turn) has no model message, and ends nothing
+			if (entry.id !== from && entry.model?.some((message) => message.role === "user")) {
 				const item = read(entry);
 				if (item !== undefined && startsRun(item)) {
 					done = true;

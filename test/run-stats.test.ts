@@ -342,6 +342,41 @@ describe("a run's stats, written once when it ends", () => {
 		}
 	});
 
+	it("a routine's run that speaks into a chat at work ends nothing there: the chat's run keeps its later requests", async () => {
+		const s = setup();
+		s.state.mode = "work";
+		const harness = await s.open(await tempHome());
+		try {
+			const text = "---\ndescription: Tea\ncron: 0 16 * * *\n---\nSay tea.\n";
+			await harness.commit(async (tx) => {
+				(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = { sha: shaOf(text), text, at: s.clock.now };
+				(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: s.clock.now };
+			}, context);
+			await s.core.reconcile(harness);
+			const hold = holding(s);
+			const working = await s.say(harness, "work");
+			await hold.inFlight;
+			// the routine runs apart and speaks: its line and its words are drawn in the chat, between the chat's requests
+			expect(await s.core.runRoutine(harness, "tea", "k1")).toBe("ran");
+			await until(async () => {
+				const runs = (await harness.snapshot(Routines, context))?.routines.tea?.runs ?? [];
+				return runs.length > 0 && runs.every((run) => run.ended !== undefined) ? runs : undefined;
+			});
+			const [conversation, ran] = Object.entries((await harness.snapshot(RoutineRuns, context))?.runs ?? {})[0] ?? [];
+			expect(ran?.line).toBeDefined();
+			hold.release();
+			await harness.waitForTask(working.turn, context);
+			const run = (await statsOf(harness, working.chat))[working.turn];
+			expect(await requestsIn(harness, working.chat)).toBe(2);
+			expect(run).toMatchObject({ requests: 2, toolCalls: 1, outcome: "silent" });
+			expect(Object.values(await statsOf(harness, Number(conversation)))).toMatchObject([
+				{ requests: 2, outcome: "said", routine: "tea" },
+			]);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
 	it("a routine's run names its routine and the chat it speaks in, and `read_usage` sums runs by outcome", async () => {
 		const s = setup();
 		const harness = await s.open(await tempHome());
