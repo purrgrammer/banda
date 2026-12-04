@@ -86,6 +86,7 @@ describe("a chat's prompt", () => {
 			expect(body.tools.map((tool) => tool.name).sort()).toEqual([
 				"ask_user",
 				"bash",
+				"codemode",
 				"create_agent",
 				"create_group",
 				"edit",
