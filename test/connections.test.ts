@@ -209,11 +209,16 @@ describe("a remote connection", () => {
 		await s.done(turn);
 		expect(fake.calls).toEqual([]);
 		const [write, read] = await s.results(chat);
+		// the write was parked on its approval: woken by the answer, it is gated again by the tools installed now, so it
+		// is refused before it runs, as the read is
 		expect(write).toEqual({
-			text: "cal__create_event did not run: the owner switched it off or took it back.",
+			text: "<harness>\n[error] Tool cal__create_event is not available\n</harness>",
 			error: true,
 		});
-		expect(read?.error).toBe(true);
+		expect(read).toEqual({
+			text: "<harness>\n[error] Tool cal__list_events is not available\n</harness>",
+			error: true,
+		});
 		await switchTool(s, "cal__list_events", true);
 		s.model.plan([{ tool: "cal__list_events", args: { day: "tue" } }]);
 		const again = await s.say("tuesday?");
