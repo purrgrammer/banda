@@ -50,6 +50,7 @@ const ICONS: Record<string, LucideIcon> = {
 	edit: FilePenLineIcon,
 	read: FileTextIcon,
 	web_fetch: GlobeIcon,
+	web_search: SearchIcon,
 	browser_snapshot: MonitorIcon,
 	browser_navigate: NavigationIcon,
 	browser_click: MousePointer2Icon,
@@ -178,6 +179,9 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 		case "search":
 		case "recall":
 			value = text("query");
+			break;
+		case "web_search":
+			value = text("query") === "" ? "" : `“${text("query")}”`;
 			break;
 		case "forget":
 			value = text("id");
