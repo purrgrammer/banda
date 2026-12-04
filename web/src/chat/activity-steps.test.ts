@@ -21,6 +21,12 @@ it("says a call as going on, then as done, in the owner's words", () => {
 	});
 	expect(toolHead(call("skill", { name: "research" }), true)).toMatchObject({ verb: "Loaded", object: "/research" });
 	expect(toolHead(call("browser_snapshot", {}), true)).toMatchObject({ verb: "Read the page", object: "" });
+	expect(toolHead(call("read_usage", { by: "day", scope: "band" }), false)).toMatchObject({
+		verb: "Reading usage",
+		object: "by day · band",
+		code: false,
+	});
+	expect(toolHead(call("read_usage", {}), true)).toMatchObject({ verb: "Read usage", object: "by model" });
 });
 
 it("names a coding agent's call by the coding agent, never by its tool", () => {

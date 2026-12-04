@@ -11,12 +11,11 @@ import { parseArgs } from "node:util";
 import type { JsonRepresentation } from "@earendil-works/chord";
 import { createModels, type Usage } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type Harness, type Tx, UsageDoc } from "@earendil-works/pi-durable";
-import { type AuditRow, auditCache, CACHE_WINDOW, type CacheAudit } from "../src/core/cache-audit.ts";
+import { type AuditRow, auditCache, CACHE_WINDOW, type CacheAudit, chatRows } from "../src/core/cache-audit.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { SystemUsage } from "../src/core/system-usage.ts";
 import { resolveHome } from "../src/home.ts";
 import { itemOf } from "../src/server/transcript.ts";
-import { startsRun } from "../web/src/lib/feed.ts";
 
 const canonical = (path: string) => realpath(path).catch(() => resolve(path));
 
@@ -38,34 +37,6 @@ export async function conversations(harness: Harness): Promise<ConversationId[]>
 		cursor = page.next;
 	} while (cursor !== undefined);
 	return found;
-}
-
-async function rowsOf(harness: Harness, chat: ConversationId): Promise<AuditRow[]> {
-	const rows: AuditRow[] = [];
-	let cursor: Parameters<Tx["scanEntries"]>[2];
-	do {
-		const page = await harness.commit(
-			(tx) => tx.scanEntries({ conversationId: chat, order: "ascending" }, 200, cursor),
-			context,
-		);
-		for (const entry of page.items) {
-			// a fork's scan includes what it inherited, and each conversation's ledger holds only its own spend
-			if (entry.conversationId !== chat) continue;
-			const item = itemOf(entry);
-			if (item === undefined) continue;
-			if (startsRun(item)) rows.push({ type: "input", chat: Number(chat) });
-			else if (item.role === "assistant")
-				rows.push({
-					type: "request",
-					chat: Number(chat),
-					at: item.at ?? 0,
-					model: item.model ?? "unknown/unknown",
-					usage: item.usage,
-				});
-		}
-		cursor = page.next;
-	} while (cursor !== undefined);
-	return rows;
 }
 
 function addLedger(
@@ -103,7 +74,7 @@ async function readHome(home: string) {
 		const rows: AuditRow[] = [];
 		const ledger: { [model: string]: JsonRepresentation<Usage> } = {};
 		for (const chat of await conversations(harness)) {
-			rows.push(...(await rowsOf(harness, chat)));
+			rows.push(...(await chatRows(harness, chat, itemOf, context)));
 			const spent = await harness.snapshot(UsageDoc, chat, context);
 			for (const [model, usage] of Object.entries(spent?.models ?? {})) addLedger(ledger, model, usage);
 		}
