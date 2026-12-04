@@ -112,8 +112,8 @@ export const EVERY_AGENT: readonly string[] = [
 	...Object.values(TOOLSETS).flat(),
 ];
 
-/** Whether `name` is a connection's tool (`<connection>__<tool>`), which only the owner's account brings. */
-export const isConnectionTool = (name: string): boolean => name.includes("__");
+/** The extension the connections' tools are installed as: the one whose tools say themselves who may call them. */
+export const CAPABILITIES = "banda.capabilities";
 
 /**
  * The tools a script may call (`tools.<name>()` in a `codemode` script), besides a connection's reads: those that read,

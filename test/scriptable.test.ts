@@ -10,7 +10,7 @@ import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { context } from "../src/core/store.ts";
 import { scriptCallers, toolRegistry } from "../src/core/tool-discovery.ts";
-import { isConnectionTool, SCRIPTABLE } from "../src/core/toolsets.ts";
+import { CAPABILITIES, SCRIPTABLE } from "../src/core/toolsets.ts";
 import { connectionDefinition, define } from "./fixtures/connected.ts";
 import { closeAll, fakes, open } from "./fixtures/connections-world.ts";
 import { startFakeMcp } from "./fixtures/mcp-server.ts";
@@ -30,8 +30,11 @@ const tool = (name: string, callers?: ToolRegistration["callers"]): ToolRegistra
 /** Whether a tool's `callers` let a script (another tool) call it. */
 const scriptable = (tool: ToolRegistration) => tool.callers === undefined || tool.callers.includes("tools");
 
+const callersOf = (extension: ReturnType<typeof scriptCallers>) =>
+	Object.fromEntries((extension.tools ?? []).map((each) => [each.name, each.callers ?? "any"]));
+
 describe("who may call a tool banda installs", () => {
-	it("scripts reach SCRIPTABLE and what a connection registers as a read; the model alone reaches the rest", () => {
+	it("scripts reach SCRIPTABLE; the model alone reaches the rest, whatever it registered or is named", () => {
 		const extension = scriptCallers(
 			defineExtension({
 				name: "test",
@@ -41,14 +44,12 @@ describe("who may call a tool banda installs", () => {
 					tool("message_user", ["model", "tools"]),
 					tool("tool_search", ["model"]),
 					tool("hidden", ["tools"]),
+					tool("harness__x", ["model", "tools"]),
 					tool("cal__list_events", ["model", "tools"]),
-					tool("cal__create_event", ["model"]),
-					tool("cal__whoami"),
 				],
 			}),
 		);
-		const callers = Object.fromEntries((extension.tools ?? []).map((each) => [each.name, each.callers ?? "any"]));
-		expect(callers).toEqual({
+		expect(callersOf(extension)).toEqual({
 			read: "any",
 			watch: ["model"],
 			// registered for both, narrowed: not in SCRIPTABLE
@@ -56,12 +57,28 @@ describe("who may call a tool banda installs", () => {
 			tool_search: ["model"],
 			// registered for tools alone: no one, never widened to the model
 			hidden: [],
-			// a connection's tool says itself; unsaid, the model's alone
+			// a name shaped like a connection's tool is not one: only the connections' extension says for its tools
+			harness__x: ["model"],
+			cal__list_events: ["model"],
+		});
+	});
+
+	it("a tool of the connections' extension says itself; unsaid, it is the model's alone", () => {
+		const extension = scriptCallers(
+			defineExtension({
+				name: CAPABILITIES,
+				tools: [
+					tool("cal__list_events", ["model", "tools"]),
+					tool("cal__create_event", ["model"]),
+					tool("cal__whoami"),
+				],
+			}),
+		);
+		expect(callersOf(extension)).toEqual({
 			cal__list_events: ["model", "tools"],
 			cal__create_event: ["model"],
 			cal__whoami: ["model"],
 		});
-		expect([...SCRIPTABLE].some(isConnectionTool)).toBe(false);
 	});
 
 	it("the registry applies it to every install, together with what is deferred", () => {
@@ -92,6 +109,18 @@ describe("what a script may call in an agent's chat", () => {
 			connectionDefinition({ url: fake.url, reads: ["list_events", "whoami"], money: ["send_payment"] }),
 		);
 		expect(s.offered()).toEqual(["cal__create_event", "cal__list_events", "cal__send_payment", "cal__whoami"]);
+		// an effect is the model's alone as `effect()` makes it, before any registry narrows it
+		const pay = s.core.effect({
+			name: "pay",
+			description: "pay someone",
+			parameters: Type.Object({ to: Type.String() }),
+			effect: "unsafe",
+			floor: "money",
+			describe: (args) => `pay ${args.to}`,
+			run: async () => ({ output: [{ type: "text" as const, text: "paid" }] }),
+		});
+		expect(pay.callers).toEqual(["model"]);
+		s.registry.install(defineExtension({ name: "test.effects", tools: [pay] }));
 		const said = await s.say("hello");
 		await s.done(said.turn);
 		const chat = said.chat as ConversationId;
@@ -116,6 +145,8 @@ describe("what a script may call in an agent's chat", () => {
 		// the connection's writes are effects: enabled for the model, never for a script
 		expect(callable).not.toContain("cal__create_event");
 		expect(callable).not.toContain("cal__send_payment");
+		expect(enabled).toContain("pay");
+		expect(callable).not.toContain("pay");
 		// and so is every tool installed that is not scriptable, whatever it registered
 		for (const { tool } of s.registry.snapshot().tools())
 			expect(scriptable(tool), tool.name).toBe(SCRIPTABLE.has(tool.name) || reads.includes(tool.name));

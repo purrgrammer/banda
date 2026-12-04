@@ -160,6 +160,7 @@ import {
 	SETTING_WORDS,
 	type Setting,
 } from "../core/tool-kinds.ts";
+import { CAPABILITIES } from "../core/toolsets.ts";
 import { liveWaits, TasksOf } from "../core/wait.ts";
 import { endWatches } from "../core/watches.ts";
 import { finishAgentPublication, queueAgentPublication } from "./agent-publication.ts";
@@ -264,7 +265,7 @@ const plainId = (value: unknown) =>
 export const SHIPPED = fileURLToPath(new URL("../../shipped/connections/", import.meta.url));
 
 /** The extension the tools are installed as; replaced whole whenever what is in effect changes. */
-const EXTENSION = "banda.capabilities";
+const EXTENSION = CAPABILITIES;
 /** How a script sees the connections' tools, as one group: the `codemode` section names it before any is loaded. */
 const NAMESPACE = {
 	name: "connections",
