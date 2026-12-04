@@ -1,7 +1,7 @@
 {
 	"lead": {
 		"system": {
-			"total": 2868,
+			"total": 9861,
 			"sections": {
 				"speaking": 1066,
 				"roster": 95,
@@ -11,17 +11,19 @@
 				"memory": 37,
 				"now": 265,
 				"tool_discovery": 292,
+				"codemode": 6991,
 				"instructions": 298
 			}
 		},
 		"tools": {
-			"total": 23643,
+			"total": 25280,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
 				"react": 424,
 				"publish": 926,
 				"tool_search": 615,
+				"codemode": 1636,
 				"search": 1034,
 				"read_search_result": 979,
 				"read": 653,
@@ -45,7 +47,7 @@
 	},
 	"helper": {
 		"system": {
-			"total": 2913,
+			"total": 9906,
 			"sections": {
 				"speaking": 1066,
 				"roster": 387,
@@ -55,17 +57,19 @@
 				"memory": 37,
 				"now": 265,
 				"tool_discovery": 292,
+				"codemode": 6991,
 				"instructions": 51
 			}
 		},
 		"tools": {
-			"total": 23643,
+			"total": 25280,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
 				"react": 424,
 				"publish": 926,
 				"tool_search": 615,
+				"codemode": 1636,
 				"search": 1034,
 				"read_search_result": 979,
 				"read": 653,
@@ -89,7 +93,7 @@
 	},
 	"group": {
 		"system": {
-			"total": 2368,
+			"total": 9361,
 			"sections": {
 				"group": 914,
 				"skills": 663,
@@ -97,17 +101,19 @@
 				"memory": 37,
 				"now": 267,
 				"tool_discovery": 284,
+				"codemode": 6991,
 				"instructions": 53
 			}
 		},
 		"tools": {
-			"total": 18040,
+			"total": 19677,
 			"tools": {
 				"message_group": 2066,
 				"ask_user": 1550,
 				"react": 424,
 				"publish": 926,
 				"tool_search": 615,
+				"codemode": 1636,
 				"search": 1034,
 				"read_search_result": 979,
 				"read": 653,

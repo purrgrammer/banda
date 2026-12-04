@@ -357,6 +357,18 @@ permissions, its routines or watches, or the record of its removal): a new agent
 fails closed and the owner's sheet, which they review, is the way. An accepted change reaches
 its chat at the next model boundary and deliberately starts its prompt cache cold.
 
+**Scripts.** A `codemode` call runs JavaScript the agent wrote, in a sandbox in the daemon whose only capability is
+calling tools: `tools.read(…)`, `tools.web_fetch(…)`, a connection's `tools.github__get_issue(…)`, each the same tool
+with the same checks as when the model calls it, and nothing else (`SCRIPTABLE`, above). What the calls answer stays in
+the script; the model sees the script's output and return value alone, so a hundred reads cost one tool result. The
+prompt's `codemode` section lists the scriptable tools as declarations; a connection's reads are found from inside the
+script with `searchTools`. A script has a deadline, tool calls included: two minutes unless it asks for less, ten at
+most; one that outlives it fails with what it had printed. A daemon runs at most four scripts at once. When a call the
+script made read from outside (a connection's answer, a page), the script's whole result is framed as data under a line
+that says so, as a harness's result is: the frame a read puts around its answer does not survive a script that prints
+it, so the result gets one. A script survives a restart: pi-durable replays it from its journal, its calls reattach,
+and each runs again only by its own replay policy.
+
 The workspace starts with one agent, which is ordinary: renameable and archivable like any other, except
 that the last active agent cannot be archived, since the app opens in a chat. The owner makes another from the sheet:
 a face, a name, a personality, connections; nothing runs before the file is written. The owner never writes a
