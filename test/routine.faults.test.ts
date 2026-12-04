@@ -18,6 +18,7 @@ type Summary = {
 	task?: { status: string; until?: number; checkpoint?: { phase: string; due?: number } };
 	wakes: WakeData[];
 	turns: ({ status: string } | undefined)[];
+	requests: Record<string, { entries: number; stats: number }>;
 	sent: string[];
 	parked: unknown[];
 	commits: number;
@@ -33,8 +34,8 @@ const run = async (schedules: readonly (readonly Fault[])[]) => {
  * The invariants of the owner's actions on a routine: the accepted file ends as the edited one, never a third,
  * and once the owner's edit took the box holds exactly what the store accepted, with only the schedule line changed;
  * the routine's task sleeps until the accepted file's next due time, not the old one's; the click run now ran once,
- * whatever was killed and however often it was sent; its run ended and what it said reached the owner; nothing is
- * parked.
+ * whatever was killed and however often it was sent; its run ended and what it said reached the owner; its stats count
+ * each of its requests once, and the line it drew in the chat it speaks in counts as nobody's; nothing is parked.
  */
 function check(summary: Summary) {
 	expect(summary.accepted, "the accepted file").toBe(NEW);
@@ -50,6 +51,9 @@ function check(summary: Summary) {
 	expect(summary.record.ranNow).toEqual(["k1"]);
 	for (const turn of summary.turns) expect(turn?.status, "a run").toBe("completed");
 	expect(summary.turns).toHaveLength(1);
+	for (const [conversation, { entries, stats }] of Object.entries(summary.requests))
+		expect(stats, `the requests conversation ${conversation}'s runs' stats count`).toBe(entries);
+	expect(Object.values(summary.requests).reduce((sum, { stats }) => sum + stats, 0)).toBeGreaterThan(0);
 	expect(summary.sent.some((text) => text.includes('asked your routine \\"tea\\" to run now'))).toBe(true);
 	expect(summary.parked).toEqual([]);
 	// the owner's own routine: made once, in the store and the box alike, the lead's, scheduled, nothing left to write

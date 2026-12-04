@@ -18,7 +18,16 @@ import { boxEnv, boxTools } from "../../src/box/tools.ts";
 import { Accepted, shaOf } from "../../src/core/agents.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
-import { Routines, routineAt, routineOfPath, routinePath, WAKE, type WakeData } from "../../src/core/routines.ts";
+import {
+	RoutineRuns,
+	Routines,
+	routineAt,
+	routineOfPath,
+	routinePath,
+	WAKE,
+	type WakeData,
+} from "../../src/core/routines.ts";
+import { RunStats } from "../../src/core/run-stats.ts";
 import { status } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
@@ -163,6 +172,18 @@ const turns = await harness.commit(async (tx) => {
 	} while (cursor !== undefined);
 	return found.map((task) => (task.state as { outcome?: { status: string; result?: TurnResult } }).outcome);
 }, context);
+// each conversation's requests, as its entries record them and as its runs' stats count them: the chat the routine
+// speaks in, and each run's own
+const requests: Record<string, { entries: number; stats: number }> = {};
+const ran = Object.keys((await harness.snapshot(RoutineRuns, context))?.runs ?? {}).map(Number);
+for (const id of [...Object.values(routes).map(({ chat }) => chat), ...ran]) {
+	const page = await (await harness.conversation(id as ConversationId, context))!.entries({}, 1000, undefined, context);
+	const stats = Object.values((await harness.snapshot(RunStats, id as ConversationId, context))?.runs ?? {});
+	requests[id] = {
+		entries: page.items.filter((entry) => entry.model?.some((message) => message.role === "assistant")).length,
+		stats: stats.reduce((sum, run) => sum + run.requests, 0),
+	};
+}
 const records = (await harness.snapshot(Routines, context))?.routines ?? {};
 const record = records.tea;
 if (record === undefined) throw new Error("the routine has no record");
@@ -185,6 +206,7 @@ console.log(
 		task: task?.state,
 		wakes,
 		turns,
+		requests,
 		sent: readFileSync(join(home, "sent.jsonl"), { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean),
 		parked: (await status(harness)).parked,
 		commits: faults.hits("commit:after"),
