@@ -1,0 +1,341 @@
+/**
+ * `RunStats`: a run's stats, written once in the commit that ends its Turn, through the real core on the faux provider:
+ * a run that called tools and spoke, one that stayed silent, one that asked, one that failed, one restarted in the
+ * middle, and a routine's run, which `read_usage` then sums by outcome.
+ */
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import {
+	type ConversationId,
+	createRegistry,
+	defineExtension,
+	defineTool,
+	type Harness,
+	type SetTimer,
+	type TaskId,
+	type Tx,
+	UsageDoc,
+} from "@earendil-works/pi-durable";
+import { describe, expect, it } from "vitest";
+import { Accepted, LEAD, shaOf } from "../src/core/agents.ts";
+import { OWNER } from "../src/core/gateway.ts";
+import { RoutineRuns, Routines, routinePath } from "../src/core/routines.ts";
+import { type RunStat, RunStats } from "../src/core/run-stats.ts";
+import { openWaits } from "../src/core/status.ts";
+import { context, openStore } from "../src/core/store.ts";
+import { defineCore, type TurnResult } from "../src/core/turn.ts";
+import { usageBreakdown } from "../src/core/usage.ts";
+import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
+
+type Mode = "tools" | "silent" | "ask" | "fail" | "hang";
+type Faux = { messages: readonly { role: string; toolName?: string }[] };
+
+const COUNT = "count";
+/** Where the owner speaks to the lead: its one chat, where its routines wake too. */
+const OWNER_ORIGIN = { gateway: "fake", peer: OWNER, thread: `agent:${LEAD}` };
+const COUNTED = "x".repeat(1000);
+
+function setup() {
+	const gateway = new FakeGateway();
+	const faux = fauxProvider({ provider: "faux", models: [{ id: "one" }] });
+	const models = createModels();
+	models.setProvider(faux.provider);
+	const state: { mode: Mode; hold: Promise<void>; held: () => void } = {
+		mode: "tools",
+		hold: Promise.resolve(),
+		held: () => {},
+	};
+	faux.setResponses(
+		Array.from({ length: 50 }, () => async (ctx: Faux, options?: { signal?: AbortSignal }) => {
+			const last = ctx.messages.at(-1);
+			if (last?.role === "toolResult") {
+				if (last.toolName === COUNT && state.mode === "tools")
+					return fauxAssistantMessage([fauxToolCall("message_user", { text: "Counted." })], { stopReason: "toolUse" });
+				return fauxAssistantMessage("done");
+			}
+			switch (state.mode) {
+				case "tools":
+					return fauxAssistantMessage([fauxToolCall(COUNT, {})], { stopReason: "toolUse" });
+				case "silent":
+					return fauxAssistantMessage("nothing to say");
+				case "ask":
+					return fauxAssistantMessage([fauxToolCall("ask_user", { question: "Which?" })], { stopReason: "toolUse" });
+				case "fail":
+					return fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded" });
+				case "hang": {
+					// held until released, or until the daemon dies under it
+					state.held();
+					const signal = options?.signal;
+					await Promise.race([
+						state.hold,
+						new Promise<void>((_, reject) =>
+							signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+						),
+					]);
+					return fauxAssistantMessage("late");
+				}
+			}
+		}) as never,
+	);
+	const clock = { now: new Date(2026, 10, 2, 9, 0).getTime() };
+	const core = defineCore({
+		blobs: blobStore(),
+		gateway: () => gateway,
+		model: () => ({ provider: "faux", modelId: "one" }),
+		retryDelay: () => 5,
+		now: () => clock.now,
+		agentOrigin: (agent) => ({ gateway: "fake", peer: OWNER, thread: `agent:${agent}` }),
+	});
+	const setTimer: SetTimer = (callback, delay, { background }) => {
+		const timer = setTimeout(callback, Math.max(0, Math.min(delay, 5)));
+		if (background) timer.unref();
+		return () => clearTimeout(timer);
+	};
+	const open = async (home: string) => {
+		const registry = createRegistry();
+		registry.install(core.extension);
+		registry.install(
+			defineExtension({
+				name: "test.count",
+				tools: [
+					defineTool({
+						name: COUNT,
+						description: "count",
+						parameters: Type.Object({}),
+						replay: "safe",
+						execute: async () => ({ output: [{ type: "text", text: COUNTED }] }),
+					}),
+				],
+			}),
+		);
+		const harness = await openStore(home, {
+			models,
+			registry,
+			now: () => clock.now,
+			setTimer,
+			settings: { retry: { maxRetries: 0 } },
+		});
+		harness.resume();
+		return harness;
+	};
+	let n = 0;
+	const say = async (harness: Harness, text: string) => {
+		const got = await core.receive(harness, { id: `m${++n}`, origin: OWNER_ORIGIN, text });
+		if (!("turn" in got)) throw new Error(JSON.stringify(got));
+		return { turn: got.turn as TaskId<TurnResult>, chat: got.chat };
+	};
+	return { gateway, core, open, state, clock, say };
+}
+
+const statsOf = async (harness: Harness, chat: number) =>
+	(await harness.snapshot(RunStats, chat as ConversationId, context))?.runs ?? {};
+
+/** The chat's entries' model messages, oldest first. */
+async function messagesOf(harness: Harness, chat: number) {
+	return harness.commit(async (tx) => {
+		const found: NonNullable<Awaited<ReturnType<Tx["scanEntries"]>>["items"][number]["model"]>[number][] = [];
+		let cursor: Parameters<Tx["scanEntries"]>[2];
+		do {
+			const page = await tx.scanEntries({ conversationId: chat as ConversationId, order: "ascending" }, 100, cursor);
+			for (const entry of page.items) found.push(...(entry.model ?? []));
+			cursor = page.next;
+		} while (cursor !== undefined);
+		return found;
+	}, context);
+}
+
+describe("a run's stats, written once when it ends", () => {
+	it("a run that called a tool and spoke: its requests, tool calls and bytes, its growth, and `said`", async () => {
+		const s = setup();
+		const harness = await s.open(await tempHome());
+		try {
+			const { turn, chat } = await s.say(harness, "count");
+			await harness.waitForTask(turn, context);
+			const runs = await statsOf(harness, chat);
+			expect(Object.keys(runs)).toEqual([String(turn)]);
+			const run = runs[turn] as RunStat;
+			const messages = await messagesOf(harness, chat);
+			const results = messages.filter((message) => message.role === "toolResult");
+			const bytes = results.reduce(
+				(sum, message) =>
+					sum +
+					message.content.reduce((n, part) => n + (part.type === "text" ? Buffer.byteLength(part.text, "utf8") : 0), 0),
+				0,
+			);
+			expect(bytes).toBeGreaterThanOrEqual(1000);
+			expect(run).toMatchObject({
+				agent: LEAD,
+				chat,
+				model: "faux/one",
+				outcome: "said",
+				requests: 3,
+				toolCalls: 2,
+				toolResultBytes: bytes,
+				coldStart: true,
+				startedAt: s.clock.now,
+				endedAt: s.clock.now,
+				durationMs: 0,
+			});
+			expect(run.routine).toBeUndefined();
+			// the first and the last request's prompt (the faux provider's token estimate says nothing of growth)
+			expect(run.promptFirst).toBeGreaterThan(0);
+			expect(run.promptLast).toBeGreaterThan(0);
+			// what the run spent is what its chat's ledger holds
+			const ledger = (await harness.snapshot(UsageDoc, chat as ConversationId, context))?.models["faux/one"];
+			expect(run.usage).toEqual({
+				input: ledger?.input,
+				output: ledger?.output,
+				cacheRead: ledger?.cacheRead,
+				cacheWrite: ledger?.cacheWrite,
+				estimatedUsd: ledger?.cost.total,
+			});
+			// pi-ai times each response it streamed
+			expect(run.requestMs).toBeGreaterThanOrEqual(0);
+			// no text of any message
+			expect(JSON.stringify(run)).not.toMatch(/Counted|count|xxx/);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("a run whose words were its notes alone is `silent`; one that asked is `asked`; one that failed, `failed`", async () => {
+		const s = setup();
+		const harness = await s.open(await tempHome());
+		try {
+			s.state.mode = "silent";
+			const quiet = await s.say(harness, "think");
+			await harness.waitForTask(quiet.turn, context);
+			expect((await statsOf(harness, quiet.chat))[quiet.turn]).toMatchObject({
+				outcome: "silent",
+				requests: 1,
+				toolCalls: 0,
+				toolResultBytes: 0,
+			});
+			// the nudge the silent run earned is a run of its own: it ends before the next test step
+			await until(
+				async () =>
+					(await openWaits(harness)).length === 0 && Object.keys(await statsOf(harness, quiet.chat)).length >= 2,
+			);
+
+			s.state.mode = "ask";
+			const asking = await s.say(harness, "pick");
+			const [wait] = await until(async () => {
+				const waits = await openWaits(harness);
+				return waits.length > 0 ? waits : undefined;
+			});
+			await until(() => s.gateway.sent.find((sent) => sent.out.ask?.key === wait?.key));
+			s.state.mode = "silent";
+			expect(await s.core.receive(harness, { id: "a1", origin: OWNER_ORIGIN, text: "blue" })).toEqual({
+				answered: expect.any(Number),
+				chat: asking.chat,
+			});
+			await harness.waitForTask(asking.turn, context);
+			expect((await statsOf(harness, asking.chat))[asking.turn]).toMatchObject({
+				outcome: "asked",
+				requests: 2,
+				toolCalls: 1,
+			});
+
+			s.state.mode = "fail";
+			const failing = await s.say(harness, "break");
+			const { outcome } = (await harness.waitForTask(failing.turn, context)).state;
+			expect(outcome).toMatchObject({ status: "completed", result: { failed: expect.stringContaining("overloaded") } });
+			const failed = (await statsOf(harness, failing.chat))[failing.turn];
+			expect(failed).toMatchObject({ outcome: "failed", toolCalls: 0 });
+			expect(failed?.requests).toBeGreaterThanOrEqual(1);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("a run interrupted by a restart has one record when it ends, counting every request it made", async () => {
+		const s = setup();
+		const home = await tempHome();
+		let harness = await s.open(home);
+		try {
+			s.state.mode = "hang";
+			const first = new Promise<void>((resolve) => {
+				s.state.held = resolve;
+			});
+			let release = () => {};
+			s.state.hold = new Promise((resolve) => {
+				release = resolve;
+			});
+			const { turn, chat } = await s.say(harness, "wait");
+			await first;
+			// the daemon dies with the request in flight: no stats yet
+			await harness.close(context);
+			expect(await statsOf(await s.open(home).then((h) => (harness = h)), chat)).toEqual({});
+			s.state.mode = "silent";
+			release();
+			await harness.waitForTask(turn, context);
+			const runs = await statsOf(harness, chat);
+			expect(Object.keys(runs)).toEqual([String(turn)]);
+			expect(runs[turn]).toMatchObject({ outcome: "silent" });
+			// the request cut short is one of the run's, with the one that answered
+			const requests = (await messagesOf(harness, chat)).filter((message) => message.role === "assistant").length;
+			expect(runs[turn]?.requests).toBe(requests);
+			expect(requests).toBeGreaterThanOrEqual(1);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("a routine's run names its routine and the chat it speaks in, and `read_usage` sums runs by outcome", async () => {
+		const s = setup();
+		const harness = await s.open(await tempHome());
+		try {
+			// the lead's chat exists first: the owner spoke in it, and that run spoke back
+			const spoke = await s.say(harness, "count");
+			await harness.waitForTask(spoke.turn, context);
+			const text = "---\ndescription: Tea\ncron: 0 16 * * *\n---\nSay tea.\n";
+			await harness.commit(async (tx) => {
+				(await tx.doc(Accepted)).files[routinePath({ name: "tea" })] = { sha: shaOf(text), text, at: s.clock.now };
+				(await tx.doc(Routines)).routines.tea = { path: "routines/tea.md", since: s.clock.now };
+			}, context);
+			await s.core.reconcile(harness);
+			s.state.mode = "silent";
+			s.clock.now += 60_000;
+			expect(await s.core.runRoutine(harness, "tea", "k1")).toBe("ran");
+			await until(async () => {
+				const runs = (await harness.snapshot(Routines, context))?.routines.tea?.runs ?? [];
+				return runs.length > 0 && runs.every((run) => run.ended !== undefined) ? runs : undefined;
+			});
+			const [conversation, ran] = Object.entries((await harness.snapshot(RoutineRuns, context))?.runs ?? {})[0] ?? [];
+			expect(ran?.chat).toBe(spoke.chat);
+			const stats = Object.values(await statsOf(harness, Number(conversation)));
+			expect(stats).toHaveLength(1);
+			expect(stats[0]).toMatchObject({ agent: LEAD, chat: spoke.chat, routine: "tea", outcome: "silent", requests: 1 });
+			expect(stats[0]?.startedAt).toBe(s.clock.now);
+
+			const outcomes = await usageBreakdown(harness, context, { agent: LEAD, by: "outcome" });
+			expect(outcomes.rows.map(({ id, runs, requests }) => [id, runs, requests])).toEqual([
+				["said", 1, 3],
+				["silent", 1, 1],
+			]);
+			expect(outcomes.total.requests).toBe(4);
+			expect(outcomes.total.input).toBeGreaterThan(0);
+			// the routine's run began a minute later: the window cuts by when a run began
+			const later = await usageBreakdown(harness, context, { agent: LEAD, by: "outcome", since: s.clock.now });
+			expect(later.rows.map(({ id, runs }) => [id, runs])).toEqual([["silent", 1]]);
+			// all-time, the requests are counted from the runs' stats: on the total, and on each chat's row
+			const chats = await usageBreakdown(harness, context, { agent: LEAD, by: "chat" });
+			expect(chats.total.requests).toBe(4);
+			expect(chats.rows.map(({ id, requests }) => [id, requests])).toEqual([[`chat ${spoke.chat}`, 4]]);
+			const routines = await usageBreakdown(harness, context, { agent: LEAD, by: "routine" });
+			expect(routines.rows.map(({ id, runs, requests }) => [id, runs, requests])).toEqual(
+				expect.arrayContaining([
+					["tea", 1, 1],
+					["not a routine", undefined, 3],
+				]),
+			);
+			// a model's row sums ledgers, which say nothing of runs: the total alone counts requests
+			const models = await usageBreakdown(harness, context, { agent: LEAD });
+			expect(models.total.requests).toBe(4);
+			expect(models.rows[0]?.requests).toBeUndefined();
+			// another agent sees none of these
+			expect((await usageBreakdown(harness, context, { agent: "mara", by: "outcome" })).rows).toEqual([]);
+		} finally {
+			await harness.close(context);
+		}
+	});
+});

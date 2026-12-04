@@ -103,6 +103,7 @@ import {
 	WAKE,
 	type WakeData,
 } from "./routines.ts";
+import { outcomeOf, RunStats, tallyRun } from "./run-stats.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
 import { context } from "./store.ts";
@@ -338,7 +339,7 @@ export type CoreOptions = {
 	readonly workspace?: () => string | undefined;
 	/** Read an object for the daemon's eyes, as its card is read: what a watch looks with; none, and no watch looks. */
 	readonly read?: WatchesOptions["read"];
-	/** A fault point a watch's look passes (`watch:read`), for the fault suites. */
+	/** A fault point a watch's look passes (`watch:read`) and a run's end (`run:end`), for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/**
 	 * The home origin of agent `agent`'s one chat, where a routine of its starts it when the owner has not yet: default
@@ -1254,13 +1255,42 @@ export function defineCore(options: CoreOptions) {
 					const { reason, detail } = settled;
 					result = { failed: typeof detail === "string" && detail !== "" ? `${reason}: ${detail}` : reason };
 				}
+				options.fault?.("run:end");
 				await runtime.commit(async (tx) => {
 					// a routine's run apart from its chat: what it says of how it ended goes to that chat
 					const ran = (await tx.doc(RoutineRuns)).runs[task.input.chat];
 					const agents = (await tx.doc(AgentChats)).chats;
-					if (answer !== undefined) await check(tx, task.input, answer);
 					const { internal } = task.input;
 					const chat = ran?.chat ?? task.input.chat;
+					// the run's stats, read before this transaction writes: its entries, from its input to its answer
+					const agent = ran?.agent ?? agents[task.input.chat];
+					const stats =
+						settled?.entry === undefined ? undefined : await tx.doc(RunStats, task.input.chat as ConversationId);
+					if (stats !== undefined && settled?.entry !== undefined && agent !== undefined) {
+						const { itemOf } = await import("../server/transcript.ts");
+						const { said, asked, model, startedAt, ...tally } = await tallyRun(
+							tx,
+							task.input.chat,
+							settled.entry,
+							settled.answer,
+							itemOf,
+						);
+						const endedAt = runtime.now();
+						const began = startedAt ?? endedAt;
+						const configured = options.model();
+						stats.runs[task.id] = {
+							...tally,
+							agent,
+							chat,
+							...(ran === undefined ? {} : { routine: ran.routine }),
+							model: model ?? `${configured.provider}/${configured.modelId}`,
+							outcome: outcomeOf({ said, asked }, "failed" in result),
+							startedAt: began,
+							endedAt,
+							durationMs: Math.max(0, endedAt - began),
+						};
+					}
+					if (answer !== undefined) await check(tx, task.input, answer);
 					// its run is over: it is no longer one of the agent's chats, which a definition's change reaches
 					if (ran !== undefined && !(await turnsLeft(tx, task.input.chat, Number(task.id))))
 						delete agents[task.input.chat];
