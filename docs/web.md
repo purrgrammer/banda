@@ -27,9 +27,18 @@ go or what they cost.
 (`d|w|m|y`), User-Agent `banda/<version>`. It needs no key and no sign-up, and was the only key-less engine that
 answered real queries in the research (issue #199). Links may come wrapped as `//duckduckgo.com/l/?uddg=<url>`;
 the tool unwraps them. Ads (`result--ad`) are left out. The engine may answer with a bot check ("Unfortunately, bots
-use DuckDuckGo too", HTTP 202) at any time: the tool recognises the page by its text, says plainly that DuckDuckGo
-answered with a challenge instead of results, and points at a search provider with a key. It never passes for a
-person to get past one, and does not retry.
+use DuckDuckGo too", HTTP 202) at any time: the tool recognises the page by its text and says plainly that DuckDuckGo
+answered with a challenge instead of results, and about when to try again. It never passes for a person to get past
+one. Once a provider with a key can be connected, that sentence names it too; until then it names none.
+
+**The gate** (`src/core/search-gate.ts`). A key-less engine serves people and answers a burst from one address with
+that bot check (seen live: a first search answered, the next two, 20 and 10 seconds later, were challenged). So the
+daemon asks as one patient person would: one request at a time with 1.5 s between the end of one and the start of
+the next, whoever called; after a challenge, none for 2 minutes, doubling up to 15 while it keeps challenging, a call
+in that while told so with what is left of it and nothing leaving; and the same `(query, count, recency)` within 10
+minutes answered from what was read, the same fenced text. All of it is the daemon process's memory: derived, never
+stored, gone at a restart, where the next search goes out as a first one would. A call the gate answers left
+nothing, so it logs no read.
 
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").

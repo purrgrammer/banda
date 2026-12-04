@@ -15,7 +15,7 @@
 			}
 		},
 		"tools": {
-			"total": 24688,
+			"total": 24686,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
@@ -40,7 +40,7 @@
 				"recall": 606,
 				"forget": 259,
 				"web_fetch": 1221,
-				"web_search": 1044
+				"web_search": 1042
 			}
 		}
 	},
@@ -60,7 +60,7 @@
 			}
 		},
 		"tools": {
-			"total": 24688,
+			"total": 24686,
 			"tools": {
 				"message_user": 2085,
 				"ask_user": 1550,
@@ -85,7 +85,7 @@
 				"recall": 606,
 				"forget": 259,
 				"web_fetch": 1221,
-				"web_search": 1044
+				"web_search": 1042
 			}
 		}
 	},
@@ -103,7 +103,7 @@
 			}
 		},
 		"tools": {
-			"total": 19085,
+			"total": 19083,
 			"tools": {
 				"message_group": 2066,
 				"ask_user": 1550,
@@ -123,7 +123,7 @@
 				"recall": 606,
 				"forget": 259,
 				"web_fetch": 1221,
-				"web_search": 1044
+				"web_search": 1042
 			}
 		}
 	}

@@ -23,12 +23,20 @@ import { ActivityLog } from "../src/core/activity.ts";
 import { DUCKDUCKGO_HOST, duckduckgo, parseDuckDuckGo, unwrap } from "../src/core/duckduckgo.ts";
 import { OWNER, type Received } from "../src/core/gateway.ts";
 import type { PublicFetch, PublicFetchInit } from "../src/core/public-fetch.ts";
+import {
+	COOLDOWN_MS,
+	GAP_MS,
+	type GateClock,
+	MAX_COOLDOWN_MS,
+	type SearchGate,
+	searchGate,
+} from "../src/core/search-gate.ts";
 import { openWaits } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { EVERY_AGENT, TOOLSETS } from "../src/core/toolsets.ts";
 import { defineCore } from "../src/core/turn.ts";
 import { BANDA_VERSION } from "../src/core/version.ts";
-import { type SearchProvider, WEB_SEARCH, webSearchTool } from "../src/core/web-search.ts";
+import { type Searched, type SearchProvider, WEB_SEARCH, webSearchTool } from "../src/core/web-search.ts";
 import { framedResults, parseResultsText, resultsText } from "../src/core/web-search-text.ts";
 import { doing } from "../src/server/doing.ts";
 import { answerNudge } from "./fixtures/models.ts";
@@ -50,8 +58,32 @@ function answering(status: number, body: string) {
 }
 
 /** The tool over `fetch`, called outside any chat: what it says, and what it logged. */
-function tool(fetch: PublicFetch, provider?: SearchProvider) {
-	const registration = webSearchTool({ fetch, ...(provider === undefined ? {} : { provider }) });
+/** A clock a test moves: `sleep` passes its time at once, and keeps how long each wait was. */
+function fakeClock(start = 1_000_000) {
+	let now = start;
+	const slept: number[] = [];
+	const clock: GateClock = {
+		now: () => now,
+		sleep: async (ms) => {
+			slept.push(ms);
+			now += ms;
+		},
+	};
+	return {
+		clock,
+		slept,
+		pass: (ms: number) => {
+			now += ms;
+		},
+	};
+}
+
+function tool(
+	fetch: PublicFetch,
+	provider?: SearchProvider,
+	gate: SearchGate = searchGate({ clock: fakeClock().clock }),
+) {
+	const registration = webSearchTool({ fetch, gate, ...(provider === undefined ? {} : { provider }) });
 	const logged: { what: string; outside?: string; chat?: number; at?: number }[] = [];
 	const api = {
 		conversationId: "7",
@@ -204,15 +236,17 @@ describe("web_search", () => {
 		expect((await call({ query: "x", count: 1 })).text).not.toContain("\n2. ");
 	});
 
-	it("says the engine challenged it, plainly, naming what the owner can do, and still logs the search", async () => {
+	it("says the engine challenged it, plainly, and when to try again, naming no provider; and still logs the search", async () => {
 		const { fetch } = answering(202, CHALLENGE);
 		const { call, logged } = tool(fetch);
 		const searched = await call({ query: "pi-durable earendil" });
 		expect(searched.error).toBe(true);
-		expect(searched.text).toContain(
-			"DuckDuckGo answered with a challenge instead of results; try again later or connect a search provider with a key.",
+		expect(searched.text).toBe(
+			"DuckDuckGo answered with a challenge instead of results; try again in a while: it will not be asked again " +
+				"for about 2 minutes. Tell the owner if you cannot go on without it.",
 		);
-		expect(searched.text).not.toMatch(/Brave|Tavily|Exa/);
+		expect(searched.text).not.toMatch(/provider|key|connect|Brave|Tavily|Exa/i);
+		expect(JSON.stringify(webSearchTool().description)).not.toMatch(/connect|provider|owner chose/i);
 		expect(logged.map((event) => event.what)).toEqual([`Searched the web: ${DUCKDUCKGO_HOST}`]);
 		// a 202 with nothing in it is the check with its words changed
 		const empty = tool(answering(202, "<html><body>Nothing</body></html>").fetch);
@@ -247,6 +281,138 @@ describe("web_search", () => {
 		expect(webSearchTool().replay).toBe("safe");
 		expect(doing(WEB_SEARCH, { query: "anything" })).toBe("searching the web");
 		expect(duckduckgo.host).toBe(DUCKDUCKGO_HOST);
+	});
+});
+
+describe("the gate between web_search and the engine", () => {
+	/** An engine that keeps when each request started and ended, and how many were in flight at once. */
+	function engine(answer: (n: number) => Searched, clock: GateClock) {
+		const spans: { query: string; start: number; end: number }[] = [];
+		let inFlight = 0;
+		let most = 0;
+		const provider: SearchProvider = {
+			name: "Fake",
+			host: "search.test",
+			async search(asked) {
+				inFlight += 1;
+				most = Math.max(most, inFlight);
+				const start = clock.now();
+				// the request takes a real turn of the loop, so an ungated burst would overlap here
+				await new Promise((resolve) => setTimeout(resolve, 5));
+				inFlight -= 1;
+				spans.push({ query: asked.query, start, end: clock.now() });
+				return answer(spans.length);
+			},
+		};
+		return { provider, spans, most: () => most };
+	}
+	const found = (n: number): Searched => ({
+		results: [{ title: `T${n}`, url: `https://r${n}.example/`, snippet: "" }],
+	});
+	const never: PublicFetch = async () => {
+		throw new Error("the fake engine never fetches");
+	};
+
+	it("a burst of five calls leaves one at a time, each a pause after the one before", async () => {
+		const time = fakeClock();
+		const { provider, spans, most } = engine(found, time.clock);
+		const { call, logged } = tool(never, provider, searchGate({ clock: time.clock }));
+		const said = await Promise.all([1, 2, 3, 4, 5].map((n) => call({ query: `q${n}` })));
+		expect(said.every((one) => !one.error)).toBe(true);
+		expect(spans.map((span) => span.query)).toEqual(["q1", "q2", "q3", "q4", "q5"]);
+		expect(most()).toBe(1);
+		for (let i = 1; i < spans.length; i++) expect(spans[i]!.start - spans[i - 1]!.end).toBeGreaterThanOrEqual(GAP_MS);
+		expect(time.slept).toEqual([GAP_MS, GAP_MS, GAP_MS, GAP_MS]);
+		expect(logged).toHaveLength(5);
+	});
+
+	it("after a challenge the next call leaves nothing and says how long is left; the wait doubles, up to its cap", async () => {
+		const time = fakeClock();
+		let challenge = true;
+		const { provider, spans } = engine((n) => (challenge ? { challenge: true } : found(n)), time.clock);
+		const { call, logged } = tool(never, provider, searchGate({ clock: time.clock }));
+		expect((await call({ query: "a" })).text).toContain("for about 2 minutes");
+		expect(spans).toHaveLength(1);
+		time.pass(30_000);
+		const held = await call({ query: "b" });
+		expect(held).toEqual({
+			error: true,
+			text:
+				"Fake answered an earlier search with a challenge instead of results, so it is not being asked again yet: " +
+				"try again in about 2 minutes. Tell the owner if you cannot go on without it.",
+		});
+		time.pass(60_000);
+		expect((await call({ query: "b" })).text).toContain("try again in about 1 minute.");
+		// nothing left for either, so no read was logged for them
+		expect(spans).toHaveLength(1);
+		expect(logged).toHaveLength(1);
+		// past the cooldown it asks again; challenged again, it waits twice as long, then twice that, never past the cap
+		time.pass(COOLDOWN_MS);
+		expect((await call({ query: "b" })).text).toContain("for about 4 minutes");
+		expect(spans).toHaveLength(2);
+		for (const minutes of [8, 15, 15]) {
+			time.pass(MAX_COOLDOWN_MS);
+			expect((await call({ query: "b" })).text).toContain(`for about ${minutes} minutes`);
+		}
+		// once it answers, the count starts over
+		time.pass(MAX_COOLDOWN_MS);
+		challenge = false;
+		expect((await call({ query: "b" })).error).toBe(false);
+		challenge = true;
+		expect((await call({ query: "c" })).text).toContain("for about 2 minutes");
+	});
+
+	it("a challenge met by the first of a burst holds the rest of it back", async () => {
+		const time = fakeClock();
+		const { provider, spans } = engine(() => ({ challenge: true }), time.clock);
+		const { call } = tool(never, provider, searchGate({ clock: time.clock }));
+		const said = await Promise.all([1, 2, 3].map((n) => call({ query: `q${n}` })));
+		expect(spans).toHaveLength(1);
+		expect(said.map((one) => one.text.includes("not being asked again yet"))).toEqual([false, true, true]);
+	});
+
+	it("the same question again within ten minutes is answered from what was read: the same text, nothing leaves", async () => {
+		const time = fakeClock();
+		const { fetch, asked } = answering(200, RESULTS);
+		const { call, logged } = tool(fetch, undefined, searchGate({ clock: time.clock }));
+		const first = await call({ query: "pi-durable earendil", count: 3 });
+		time.pass(9 * 60_000);
+		const again = await call({ query: " pi-durable  earendil", count: 3 });
+		expect(again).toEqual(first);
+		expect(again.text).toContain("<results>\n1. Pi Durable | Earendil");
+		expect(asked).toHaveLength(1);
+		expect(logged).toHaveLength(1);
+		// another count or recency is another question; so is the same one once the ten minutes passed
+		await call({ query: "pi-durable earendil", count: 4 });
+		await call({ query: "pi-durable earendil", count: 3, recency: "week" });
+		expect(asked).toHaveLength(3);
+		time.pass(2 * 60_000);
+		await call({ query: "pi-durable earendil", count: 3 });
+		expect(asked).toHaveLength(4);
+		// two of the same at once: one leaves, the other reads what it brought
+		const both = await Promise.all([call({ query: "twice" }), call({ query: "twice" })]);
+		expect(both[0]).toEqual(both[1]);
+		expect(asked).toHaveLength(5);
+	});
+
+	it("keeps no failure and no empty page, and a failure does not hold the queue", async () => {
+		const time = fakeClock();
+		let n = 0;
+		const provider: SearchProvider = {
+			name: "Fake",
+			host: "search.test",
+			async search() {
+				n += 1;
+				if (n === 1) throw new Error("boom");
+				return n === 2 ? { failed: "HTTP 503" } : { results: [] };
+			},
+		};
+		const { call } = tool(never, provider, searchGate({ clock: time.clock }));
+		await expect(call({ query: "x" })).rejects.toThrow("boom");
+		expect((await call({ query: "x" })).text).toContain("HTTP 503");
+		expect((await call({ query: "x" })).text).toContain("no results");
+		expect((await call({ query: "x" })).text).toContain("no results");
+		expect(n).toBe(4);
 	});
 });
 
