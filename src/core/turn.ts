@@ -524,6 +524,10 @@ const yesNo = (text: string): Answer | undefined =>
 /** 1 s doubling to 10 min: 50 attempts cover a gateway that is down for about eight hours. */
 const defaultRetryDelay = (attempt: number) => Math.min(1000 * 2 ** (attempt - 1), 600_000);
 
+/** The request id an input is submitted under: one per message, so a redelivery finds it. */
+const requestIdOf = ({ origin, message, internal }: Pick<Input, "origin" | "message" | "internal">): string =>
+	internal === undefined ? messageKey(origin.gateway, message.id) : `${internal.kind}:${message.id}`;
+
 /** Submit an input (or find it, by its request id). */
 async function submit(
 	runtime: { conversation(id: ConversationId, ctx: Context): Promise<ConversationHandle | undefined> },
@@ -537,7 +541,7 @@ async function submit(
 			{
 				type: "input",
 				content: message.text,
-				requestId: `${internal.kind}:${message.id}`,
+				requestId: requestIdOf({ origin, message, internal }),
 				whenBusy: "followUp",
 				entry: { kind: internal.kind, data: internal.data },
 			},
@@ -553,7 +557,7 @@ async function submit(
 							...(message.text === "" ? [] : [{ type: "text" as const, text: message.text }]),
 							...message.images.map((image) => ({ type: "image" as const, ...image })),
 						],
-			requestId: messageKey(origin.gateway, message.id),
+			requestId: requestIdOf({ origin, message }),
 			// the owner steers the run at work; anyone else's input waits for it to answer
 			whenBusy: origin.peer === OWNER ? "steer" : "followUp",
 			entry: {
@@ -1197,6 +1201,36 @@ export function defineCore(options: CoreOptions) {
 			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted", reason: "aborted" } }), ctx),
 	});
 
+	/**
+	 * The entry the next input placed in `chat` after `from`: the earliest entry the submissions of the Turns made after
+	 * Turn `turn` placed there, whatever those inputs are (the owner steering in, another agent's message, a nudge, a
+	 * harness's end, a release) and whatever the feed draws them as. Inputs are admitted in the order their Turns were
+	 * made, so the Turns before this one placed nothing after it. Reads only.
+	 */
+	async function nextInputAfter(tx: Tx, chat: number, turn: number, from: EntryId): Promise<EntryId | undefined> {
+		let next: number | undefined;
+		let cursor: Parameters<Tx["scanTasks"]>[2];
+		do {
+			const page = await tx.scanTasks(
+				{ kind: TURN, conversationId: chat as ConversationId, order: "descending" },
+				50,
+				cursor,
+			);
+			for (const task of page.items) {
+				if (Number(task.id) <= turn) return next === undefined ? undefined : (next as EntryId);
+				const placed = await tx.submissionByRequest(
+					chat as ConversationId,
+					requestIdOf(task.input as unknown as TurnInput),
+				);
+				const entry = placed?.type === "input" ? placed.entry : undefined;
+				if (entry !== undefined && Number(entry) > Number(from) && (next === undefined || Number(entry) < next))
+					next = Number(entry);
+			}
+			cursor = page.next;
+		} while (cursor !== undefined);
+		return next === undefined ? undefined : (next as EntryId);
+	}
+
 	/** Whether `chat` has a turn other than `except` that has not ended: a run woken again while one still goes. Reads only. */
 	async function turnsLeft(tx: Tx, chat: number, except: number): Promise<boolean> {
 		for (const status of ["pending", "running", "waiting", "sleeping", "completing"] as const) {
@@ -1262,18 +1296,18 @@ export function defineCore(options: CoreOptions) {
 					const agents = (await tx.doc(AgentChats)).chats;
 					const { internal } = task.input;
 					const chat = ran?.chat ?? task.input.chat;
-					// the run's stats, read before this transaction writes: its entries, from its input to its answer
+					// the run's stats, read before this transaction writes: its entries, from its input to its answer, and
+					// never as far as the next input placed in the chat, whose own run they are
 					const agent = ran?.agent ?? agents[task.input.chat];
 					const stats =
 						settled?.entry === undefined ? undefined : await tx.doc(RunStats, task.input.chat as ConversationId);
 					if (stats !== undefined && settled?.entry !== undefined && agent !== undefined) {
-						const { itemOf } = await import("../server/transcript.ts");
 						const { said, asked, model, startedAt, ...tally } = await tallyRun(
 							tx,
 							task.input.chat,
 							settled.entry,
 							settled.answer,
-							itemOf,
+							await nextInputAfter(tx, task.input.chat, Number(task.id), settled.entry),
 						);
 						const endedAt = runtime.now();
 						const began = startedAt ?? endedAt;

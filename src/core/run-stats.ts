@@ -5,9 +5,7 @@
  * that runs all day and speaks once, a tool whose results fatten its context, or a first request that reads no cache.
  */
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { type ConversationId, defineDoc, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
-import type { Item } from "../server/api.ts";
-import { startsRun } from "./runs.ts";
+import { type ConversationId, defineDoc, type EntryId, type Tx } from "@earendil-works/pi-durable";
 import { ASK_USER, isMessageTool } from "./toolsets.ts";
 import type { UsageNumbers } from "./usage.ts";
 
@@ -72,17 +70,17 @@ export const RunStats = defineDoc<{ runs: { [turn: string]: RunStat } }>({
 const prompt = (usage: AssistantMessage["usage"]) => usage.input + usage.cacheRead + usage.cacheWrite;
 
 /**
- * Tally chat `chat`'s run that began at entry `from`, read oldest first up to `to` when given, else to the chat's end,
- * and never past the next input placed in the chat (one that steered in): a request is counted in one run only, and
- * in one always. `read` says what an entry is, as the app draws it; an input is an entry the model reads as the
- * user's that the app draws as starting a run. Reads only.
+ * Tally chat `chat`'s run that began at entry `from`, read oldest first up to `to` (its answer) when given, else to
+ * the chat's end, and never as far as `until`: the entry the next input placed in the chat, which the caller finds from
+ * that input's own submission, so a request is counted in one run only and in one always, whatever the feed draws
+ * between them. Reads only.
  */
 export async function tallyRun(
 	tx: Pick<Tx, "scanEntries">,
 	chat: number,
 	from: EntryId,
 	to: EntryId | undefined,
-	read: (entry: EntryRecord) => Item | undefined,
+	until: EntryId | undefined,
 ): Promise<RunTally> {
 	const usage: UsageNumbers = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, estimatedUsd: 0 };
 	const models = new Map<string, number>();
@@ -109,14 +107,9 @@ export async function tallyRun(
 		for (const entry of page.items) {
 			// a fork's scan includes what it inherited
 			if (entry.conversationId !== (chat as ConversationId)) continue;
-			// the next input a submission placed: what the feed alone draws as one (the line of a routine's run that
-			// spoke here, which starts no turn) has no model message, and ends nothing
-			if (entry.id !== from && entry.model?.some((message) => message.role === "user")) {
-				const item = read(entry);
-				if (item !== undefined && startsRun(item)) {
-					done = true;
-					break;
-				}
+			if (until !== undefined && Number(entry.id) >= Number(until)) {
+				done = true;
+				break;
 			}
 			for (const message of entry.model ?? []) {
 				if (message.role === "user") {

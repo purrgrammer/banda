@@ -377,6 +377,54 @@ describe("a run's stats, written once when it ends", () => {
 		}
 	});
 
+	it("two follow-ups placed at once, one drawn as nothing, share an answer: each request is one of their runs'", async () => {
+		const s = setup();
+		s.state.mode = "work";
+		const harness = await s.open(await tempHome());
+		try {
+			const hold = holding(s);
+			const working = await s.say(harness, "work");
+			await hold.inFlight;
+			// another agent's message and a harness's end, queued behind the run at work and placed together once it ends
+			const [agents, ended] = await harness.commit(async (tx) => {
+				const agents = await s.core.followUp(tx, working.chat, {
+					key: "agent:1",
+					text: "Another agent sent you a message.",
+					entry: { kind: "banda.agent-message", data: { from: "mara", text: "hi", at: 1 } },
+				});
+				const ended = await s.core.followUp(tx, working.chat, {
+					key: "harness:1",
+					text: "Your coding session ended.",
+					entry: { kind: "banda.harness-ended", data: { task: 1 } },
+				});
+				return [agents, ended];
+			}, context);
+			hold.release();
+			for (const turn of [working.turn, agents, ended]) await harness.waitForTask(turn as TaskId<TurnResult>, context);
+			// the harness's end was placed together with the nudge the working run earned; the nudge's Turn ends last
+			const turns = await harness.commit(async (tx) => {
+				const page = await tx.scanTasks({ kind: "banda.turn", conversationId: working.chat as ConversationId }, 100);
+				return page.items.map((task) => Number(task.id));
+			}, context);
+			expect(turns.length).toBeGreaterThan(3);
+			const runs = await until(async () => {
+				const stats = await statsOf(harness, working.chat);
+				return Object.keys(stats).length === turns.length ? stats : undefined;
+			});
+			// the run at work kept its two requests; the agent's message got a run of its own
+			expect(runs[working.turn]).toMatchObject({ requests: 2 });
+			expect(runs[agents]).toMatchObject({ requests: 2 });
+			// placed together with the nudge, the harness's end got no request of its own: the answer to both is the nudge's
+			expect(runs[ended]).toMatchObject({ requests: 0, outcome: "silent" });
+			const nudge = turns.find((turn) => ![Number(working.turn), agents, ended].includes(turn));
+			expect(runs[nudge ?? -1]?.requests).toBeGreaterThanOrEqual(1);
+			const counted = Object.values(runs).reduce((sum, run) => sum + run.requests, 0);
+			expect(counted).toBe(await requestsIn(harness, working.chat));
+		} finally {
+			await harness.close(context);
+		}
+	});
+
 	it("a routine's run names its routine and the chat it speaks in, and `read_usage` sums runs by outcome", async () => {
 		const s = setup();
 		const harness = await s.open(await tempHome());
