@@ -31,14 +31,14 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import type { AgentBrowserView } from "../box/browsers.ts";
-import { ActivityLog } from "../core/activity.ts";
+import { ActivityLog, readOutside } from "../core/activity.ts";
 import { Accepted, AgentChats, ChatTier } from "../core/agents.ts";
 import { ARTIFACT_EDIT } from "../core/artifacts.ts";
 import { EFFECT, type EffectRan } from "../core/ask.ts";
 import { readBandReceipt } from "../core/band-tools.ts";
 import type { Attachment } from "../core/blobs.ts";
 import { ChatReads } from "../core/chat-reads.ts";
-import { CODEMODE, readOutside } from "../core/codemode.ts";
+import { CODEMODE } from "../core/codemode.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
@@ -173,10 +173,6 @@ const RECEIPTS: { readonly [tool: string]: Receipt["kind"] } = {
 };
 
 /**
- * The receipt a successful call of one of the daemon's tools put in its result's details; none for any other tool, so
- * nothing a connection or the box returns can pose as one.
- */
-/**
  * The calls a script made, from its result's details (pi-durable's `CodemodeToolDetails.calls`): each with its
  * arguments parsed back from the daemon's compact JSON, `{}` where that was cut short, and how it ended.
  */
@@ -207,6 +203,10 @@ export function scriptCalls(details: unknown): ScriptCall[] {
 	});
 }
 
+/**
+ * The receipt a successful call of one of the daemon's tools put in its result's details; none for any other tool, so
+ * nothing a connection or the box returns can pose as one.
+ */
 export function receiptOf(tool: string, isError: boolean, details: unknown): Receipt | undefined {
 	const kind = RECEIPTS[tool];
 	if (kind === undefined || isError) return undefined;

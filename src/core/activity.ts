@@ -35,3 +35,15 @@ export async function log(tx: Tx, event: Activity): Promise<void> {
 	events.push({ ...event });
 	if (events.length > ACTIVITY_KEPT) events.splice(0, events.length - ACTIVITY_KEPT);
 }
+
+/**
+ * What a tool whose answer is from outside the box puts in its result's details, beside its entry in the log: a
+ * script's result that carries such an answer on is framed as data (codemode.ts). A connection's read and `web_fetch`
+ * say it; a connection's write says `sent`.
+ */
+export const OUTSIDE_READ = { outside: "read" } as const;
+
+/** Whether a result's details say its answer came from outside. */
+export function readOutside(details: unknown): boolean {
+	return typeof details === "object" && details !== null && (details as { outside?: unknown }).outside === "read";
+}

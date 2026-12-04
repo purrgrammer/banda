@@ -18,8 +18,9 @@ import {
 	type TaskId,
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
+import { OUTSIDE_READ } from "../../src/core/activity.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
-import { CODEMODE, codemodeExtension, OUTSIDE_READ, openScripts } from "../../src/core/codemode.ts";
+import { CODEMODE, codemodeExtension, openScripts } from "../../src/core/codemode.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";

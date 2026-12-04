@@ -21,8 +21,7 @@ import {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Type } from "typebox";
-import { log } from "../core/activity.ts";
-import { OUTSIDE_READ } from "../core/codemode.ts";
+import { log, OUTSIDE_READ } from "../core/activity.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { MAX_RESULT_CHARS } from "../core/mcp.ts";

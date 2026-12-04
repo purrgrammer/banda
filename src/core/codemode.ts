@@ -7,7 +7,8 @@
  *   so the script's text gets one before it runs: `SCRIPT_TIMEOUT_MS` when it names none, at most `MAX_SCRIPT_TIMEOUT_MS`
  *   when it names more. Text, deterministic, so a rerun after a restart replays the same script.
  * - **A fence.** A connection's read and `web_fetch` answer data from outside, framed as such for the model; a script
- *   that prints what it read loses the frame. Each such tool says so in its result's details (`OUTSIDE_READ`), the guard
+ *   that prints what it read loses the frame. Each such tool says so in its result's details (`OUTSIDE_READ`,
+ *   activity.ts), the guard
  *   sees it on the nested call's result and notes it in the call's task, and the script's result is then framed whole as
  *   data, under a line that says why, as a harness's result is (harness.ts `wakeText`).
  *
@@ -29,6 +30,7 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { CODEMODE_TOOL_NAME, createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
+import { OUTSIDE_READ, readOutside } from "./activity.ts";
 
 export const CODEMODE = CODEMODE_TOOL_NAME;
 
@@ -44,25 +46,26 @@ export const MAX_SCRIPT_TIMEOUT_MS = 600_000;
 /** The extension the tool is installed as. */
 export const EXTENSION = "banda.codemode";
 
+/** What a script is told of a call it made, kept to be told to the model: a call's remark that is no error and no cut. */
+type Note = { severity: "info" | "warn"; code: string; message: string };
+
 /**
- * What a tool whose answer is from outside the box puts in its result's details, so a script's result that carries it
- * on is framed as data (`readOutside`). A connection's read and `web_fetch` say it; a write says `sent`.
+ * What the guard noted of a `codemode` call, each in the commit before the nested result reaches the script: whether
+ * a call the script made read from outside, and what its calls remarked. Retires with the call.
  */
-export const OUTSIDE_READ = { outside: "read" } as const;
-
-/** Whether a result's details say its answer came from outside. */
-export function readOutside(details: unknown): boolean {
-	return typeof details === "object" && details !== null && (details as { outside?: unknown }).outside === "read";
-}
-
-/** What the guard noted of a `codemode` call: whether a call the script made read from outside. Retires with the call. */
-export const ScriptDoc = defineDoc<{ outside: boolean }>({
+export const ScriptDoc = defineDoc<{ outside: boolean; notes: Note[] }>({
 	kind: "banda.script",
 	version: 1,
 	scope: "task",
-	initial: () => ({ outside: false }),
+	initial: () => ({ outside: false, notes: [] }),
 	checkpointWhen: () => false,
 });
+
+/**
+ * pi-durable's own remarks on a nested call, which its `codemode` already carries to the script's result (a cut
+ * output and where the whole of it is); every other remark that is no error is banda's to carry.
+ */
+const CARRIED = new Set(["truncated", "full_output"]);
 
 /**
  * The script with a deadline in its options line: `SCRIPT_TIMEOUT_MS` added when the line names none (or there is no
@@ -171,34 +174,49 @@ export function openScripts(max = MAX_WORKERS): Scripts {
 	};
 }
 
-/** The `codemode` tool with banda's guards around its execution: the deadline before, the fence after. */
+/**
+ * The `codemode` tool with banda's guards around its execution: the deadline before, the fence after, and what its
+ * calls remarked told to the model. A tool tells the model what its result alone does not say with a remark
+ * (`api.diagnostic`: a "before" file that waits for the owner, a skill put in effect), and pi-durable carries a nested
+ * call's remarks no further than its result, so a script's `write` of an agent's file would read as done. The guard
+ * sees each nested result, keeps its remarks in the call's task with the outside mark, in one commit before the result
+ * reaches the script, and says them again on the `codemode` call itself, so the model reads them whatever the script
+ * printed and the app shows them as it shows a `write`'s. From the task's doc, never from memory: a rerun after a
+ * restart, or one that returns the stored result, says the same.
+ */
 function guarded(tool: ToolRegistration): ToolRegistration {
 	return {
 		...tool,
 		execute: async (args, api, context) => {
 			const code = withDeadline((args as { code: string }).code);
-			// a nested call that answered from outside is noted in this call's task before its result reaches the script,
-			// so a rerun that returns the stored result after a restart still knows to frame it
-			let noted = false;
-			const note = async () => {
-				if (noted) return;
-				noted = true;
-				await api.commit(async (tx) => {
-					(await tx.doc(ScriptDoc, api.taskId)).outside = true;
-				}, context);
-			};
 			const watched: ToolExecutionApi = {
 				...api,
 				executeTool: (async (name: string, nested: never, ctx: Context, options?: object) => {
 					const result = await api.executeTool(name, nested, ctx, options as never);
-					if ("isError" in result && readOutside(result.details)) await note();
+					if (!("isError" in result)) return result;
+					const outside = readOutside(result.details);
+					const notes = result.diagnostics.flatMap((note): Note[] =>
+						note.severity === "error" || CARRIED.has(note.code ?? "")
+							? []
+							: [{ severity: note.severity, code: note.code ?? "", message: note.message }],
+					);
+					if (outside || notes.length > 0)
+						await api.commit(async (tx) => {
+							const doc = await tx.doc(ScriptDoc, api.taskId);
+							if (outside) doc.outside = true;
+							// a call a rerun got back by its key remarks the same again: once each
+							for (const note of notes)
+								if (!doc.notes.some((kept) => kept.code === note.code && kept.message === note.message))
+									doc.notes.push(note);
+						}, context);
 					return result;
 				}) as ToolExecutionApi["executeTool"],
 			};
 			const result = await tool.execute({ code }, watched, context);
 			if (result.kind !== undefined) return result;
-			const outside = noted || (await api.snapshot(ScriptDoc, api.taskId, context))?.outside === true;
-			return outside ? fenced(result) : result;
+			const noted = await api.snapshot(ScriptDoc, api.taskId, context);
+			for (const note of noted?.notes ?? []) api.diagnostic({ ...note });
+			return noted?.outside === true ? fenced(result) : result;
 		},
 	};
 }
