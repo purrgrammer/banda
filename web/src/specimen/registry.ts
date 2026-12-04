@@ -351,7 +351,13 @@ export const SECTIONS: readonly Entry[] = [
 		title: "Activity",
 		group: "agent",
 		status: "app",
-		sources: ["web/src/app/Activity.tsx", "web/src/chat/ActivityDetail.tsx", HEADER, FEED],
+		sources: [
+			"web/src/app/Activity.tsx",
+			"web/src/chat/ActivityDetail.tsx",
+			"web/src/chat/ScriptCalls.tsx",
+			HEADER,
+			FEED,
+		],
 	},
 	{
 		id: "activity-open",

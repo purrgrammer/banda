@@ -17,6 +17,7 @@ export const TOOL_NAMES = [
 	"ask_user",
 	"propose_avatar",
 	"schedule",
+	"codemode",
 ] as const;
 
 /** Whether `text` holds a tool's name as a word of its own (so `readme.md` is fine, `notes.read` is not). */
@@ -69,6 +70,8 @@ export function doing(tool: string, args: unknown): string | undefined {
 			return "finding a tool";
 		case "bash":
 			return "running a command";
+		case "codemode":
+			return "running a script";
 		case "read": {
 			const name = basename(given.path);
 			return name === undefined ? "reading a file" : `reading ${name}`;

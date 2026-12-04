@@ -23,6 +23,23 @@ it("says a call as going on, then as done, in the owner's words", () => {
 	expect(toolHead(call("browser_snapshot", {}), true)).toMatchObject({ verb: "Read the page", object: "" });
 });
 
+it("says a script by what it did: running, then how many calls it made, never their tools", () => {
+	const script = call("codemode", {
+		code: '// @options: {"timeout_ms": 1000}\nconst a = await tools.read({ path: "x" });',
+	});
+	expect(toolHead(script, false)).toMatchObject({ verb: "Running a script", object: "", code: false });
+	// the result not known: the verb alone
+	expect(toolHead(script, true)).toMatchObject({ verb: "Ran a script", object: "" });
+	expect(toolHead(script, true, undefined, { calls: [] }).object).toBe("· no calls");
+	expect(toolHead(script, true, undefined, { calls: [{ name: "read" }] }).object).toBe("· 1 call");
+	const three = toolHead(script, true, undefined, {
+		calls: [{ name: "read" }, { name: "bash" }, { name: "web_fetch" }],
+	});
+	expect(three.object).toBe("· 3 calls");
+	for (const word of ["read", "bash", "web_fetch", "codemode", "tools"])
+		expect(`${three.verb} ${three.object}`).not.toContain(word);
+});
+
 it("names a coding agent's call by the coding agent, never by its tool", () => {
 	const work = call("harness__claude_code", { prompt: "Fix the login test.", project: "auth" });
 	expect(toolHead(work, false, "Claude Code")).toMatchObject({

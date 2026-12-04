@@ -6,6 +6,7 @@ import { pbtRuns } from "./pbt.ts";
 describe("doing", () => {
 	it("says what each tool is doing in plain words", () => {
 		expect(doing("bash", { command: "rm -rf /tmp/x" })).toBe("running a command");
+		expect(doing("codemode", { code: "await tools.read({ path: 'x' })" })).toBe("running a script");
 		expect(doing("read", { path: "/workspace/x/notes.md" })).toBe("reading notes.md");
 		expect(doing("read", { path: "README.md" })).toBe("reading README.md");
 		expect(doing("write", { path: "/workspace/draft.txt", content: "…" })).toBe("writing draft.txt");

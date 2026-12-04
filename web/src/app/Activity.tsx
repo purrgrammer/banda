@@ -22,6 +22,7 @@ import { Face } from "../chat/Face.tsx";
 import { toggledStep } from "../chat/Harness.tsx";
 import { KeepEnd } from "../chat/KeepEnd.tsx";
 import { ProviderMark } from "../chat/ProviderMark.tsx";
+import { ScriptCalls } from "../chat/ScriptCalls.tsx";
 import { SkillToolPreview } from "../chat/Skill.tsx";
 import { Step, type StepStatus, StepWords, WorkingIcon } from "../chat/Steps.tsx";
 import { shortPreview, ToolIcon, toolIcon, toolPreviewEnds } from "../chat/tool-presentation.tsx";
@@ -465,7 +466,17 @@ function callDetail(
 				isStreaming={result === undefined && running !== undefined}
 			/>,
 		);
-	else if (output !== "" && !result?.patch)
+	else if (call.name === "codemode") {
+		// the calls it made, in words, and what it printed; the script itself is the transcript's
+		if (result !== undefined)
+			parts.push(<ScriptCalls key="calls" calls={result.calls ?? []} outside={result.outside === "read"} />);
+		if (output !== "")
+			parts.push(
+				<RawValue key="out" label={result?.error ? "Error" : result ? "Result" : "Output"}>
+					{output}
+				</RawValue>,
+			);
+	} else if (output !== "" && !result?.patch)
 		parts.push(
 			<RawValue key="out" label={result?.error ? "Error" : result ? "Result" : "Output"}>
 				{output}
@@ -523,7 +534,7 @@ function ActivityTimeline({
 	const callRow = (key: string, call: ToolCall, result: Extract<Item, { role: "tool" }> | undefined): Row => {
 		const session = callSession(harnesses, chat, call, result);
 		const service = typeof session === "object" ? session.service : toolService(harnesses, call.name);
-		const head = toolHead(call, result !== undefined, service);
+		const head = toolHead(call, result !== undefined, service, result);
 		const state: Pick<Row, "status" | "meta"> =
 			result === undefined
 				? live
@@ -765,6 +776,15 @@ function ToolCard({
 					/>
 				) : call.name === "bash" && command !== undefined ? (
 					<Terminal command={command} output={output} isStreaming={state === "running"} />
+				) : call.name === "codemode" ? (
+					<>
+						{result === undefined ? null : (
+							<ScriptCalls calls={result.calls ?? []} outside={result.outside === "read"} />
+						)}
+						{output === "" ? null : (
+							<RawValue label={result?.error ? "Error" : result ? "Result" : "Output"}>{output}</RawValue>
+						)}
+					</>
 				) : (
 					<>
 						<RawValue label="Arguments">{JSON.stringify(call.args)}</RawValue>
