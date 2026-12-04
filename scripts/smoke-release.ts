@@ -5,9 +5,10 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const windows = process.platform === "win32";
 const root = join(import.meta.dirname, "..", "release", "banda");
@@ -26,14 +27,24 @@ const absent = named.filter((path) => !existsSync(join(root, path)));
 if (named.length < 4 || absent.length > 0) throw new Error(`the notices' index names missing files: ${absent}`);
 console.log(`third-party notices: ${named.length} files named by app/licenses/README.txt`);
 
-// scripts: the QuickJS binary and the worker a script runs in, which pi-codemode loads from node_modules at the first
-// script (the daemon is not bundled, so its defaults hold); a release without them fails every script
-for (const file of [
-	"app/node_modules/quickjs-wasi/quickjs.wasm",
-	"app/node_modules/@earendil-works/pi-codemode/dist/runtime/worker.js",
-])
-	if (!existsSync(join(root, file))) throw new Error(`the release lacks ${file}, which every script needs`);
-console.log("scripts: QuickJS and its worker are in the tree");
+// scripts: the bundled node runs one in the release's own sandbox, so QuickJS and the worker pi-codemode loads at the
+// first script are found the way the daemon finds them, wherever npm placed them. From a file: a worker thread
+// inherits its process's flags, and refuses `--eval`'s
+const sandbox = pathToFileURL(join(root, "app", "dist", "core", "codemode.js")).href;
+const script = join(home, "script.mjs");
+await writeFile(
+	script,
+	[
+		`const { openScripts } = await import(${JSON.stringify(sandbox)});`,
+		"const scripts = openScripts();",
+		'const result = await scripts.sandbox.execute("return 1 + 1;");',
+		"await scripts.close();",
+		"if (!result.ok || result.value !== 2) throw new Error(JSON.stringify(result));",
+	].join("\n"),
+);
+execFileSync(node, [script], { env, stdio: ["ignore", "inherit", "inherit"] });
+await rm(script);
+console.log("scripts: one ran in the release's sandbox");
 
 // the launcher itself: the same tree a person runs from PATH
 const launcher = join(root, "bin", windows ? "banda.cmd" : "banda");
