@@ -36,6 +36,7 @@ describe("tool identity and literal previews", () => {
 			"weekly-events · Events nearby",
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
+		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
 		// a script's code is never its preview: its line and its card say what it did in words
 		expect(toolPreview("codemode", { code: 'const a = await tools.read({ path: "x" });\nreturn a;' })).toBeUndefined();
 	});
