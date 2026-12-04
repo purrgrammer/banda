@@ -14,6 +14,7 @@ import { AgentChats, LEAD } from "../src/core/agents.ts";
 import { agentMainThread, OWNER } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
 import { RoutineRuns, Routines } from "../src/core/routines.ts";
+import { hostZone } from "../src/core/schedule.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { SystemUsage } from "../src/core/system-usage.ts";
 import { READ_USAGE } from "../src/core/toolsets.ts";
@@ -250,7 +251,9 @@ it("by day cuts days in the zone asked, and reads the last days only unless told
 	withBand(async (harness) => {
 		const now = D3 + DAY;
 		const days = await usageBreakdown(harness, context, { agent: LEAD, by: "day", now, zone: "UTC" });
-		expect(days.since).toBe(now - USAGE_DAYS * DAY);
+		// from midnight, so the first day is whole
+		expect(days.since).toBe(now - USAGE_DAYS * DAY - 12 * 3_600_000);
+		expect(days.zone).toBe("UTC");
 		expect(days.rows.map(({ id, estimatedUsd, requests }) => [id, estimatedUsd, requests])).toEqual([
 			["2026-11-03", 4 + 32 + 512, 4],
 			["2026-11-01", 1 + 128, 2],
@@ -258,6 +261,8 @@ it("by day cuts days in the zone asked, and reads the last days only unless told
 		]);
 		// noon UTC is the next day already in Kiritimati
 		const far = await usageBreakdown(harness, context, { agent: "mara", by: "day", now, zone: "Pacific/Kiritimati" });
+		expect(far.zone).toBe("Pacific/Kiritimati");
+		expect(far.since).toBe(now - USAGE_DAYS * DAY - 2 * 3_600_000);
 		expect(costs(far)).toEqual([
 			["2026-11-04", 64],
 			["2026-11-03", 16],
@@ -309,10 +314,12 @@ it("the tool answers an agent its own, the lead the band when asked, and refuses
 		});
 		const whole = JSON.parse((await ask(main, { scope: "band" })).text);
 		expect(whole).toMatchObject({ scope: "band", by: "model", total: { estimatedUsd: 787 + 80 + 1024 } });
+		expect(whole.zone).toBeUndefined();
 		const week = JSON.parse((await ask(main, { since: "2026-11-02", until: "2026-11-03T12:00:00Z", by: "day" })).text);
 		expect(week).toMatchObject({
 			since: "2026-11-02T00:00:00.000Z",
 			until: "2026-11-03T12:00:00.000Z",
+			zone: hostZone(),
 			total: { estimatedUsd: 10, requests: 2 },
 		});
 		expect(await ask(main, { since: "last week" })).toEqual({ error: true, text: "`since` is not a date: last week" });

@@ -16,7 +16,7 @@ import { mainAgentOf } from "./gateway.ts";
 import { Groups } from "./groups.ts";
 import { backendOf } from "./provider-accounts.ts";
 import { type RoutineRun, RoutineRuns, Routines, routineOfPath } from "./routines.ts";
-import { hostZone, localTime } from "./schedule.ts";
+import { hostZone, localTime, parseAt } from "./schedule.ts";
 import { SystemUsage } from "./system-usage.ts";
 import { READ_USAGE } from "./toolsets.ts";
 import { Routes } from "./turn.ts";
@@ -59,6 +59,8 @@ export type UsageBreakdown = {
 	/** The window read, when there is one: requests at `since` or after, and before `until`. */
 	since?: number;
 	until?: number;
+	/** The time zone days are cut in, `by: day`. */
+	zone?: string;
 	total: UsageLine;
 	/** Most costly first; past the limit, the rest are summed in `others`. */
 	rows: UsageBreakdownRow[];
@@ -80,11 +82,16 @@ export type UsageQuery = {
 
 /** The rows a breakdown gives before it folds the rest. */
 export const USAGE_ROWS = 20;
-/** How far back `by: day` reads when no `since` says: a walk of every entry of every chat is not a default. */
+/** How far back `by: day` reads when no `since` says, from midnight: a walk of every entry of every chat is not a default. */
 export const USAGE_DAYS = 30;
 /** The row of what no routine spent, in `by: routine`; and of banda's own requests, in `by: chat`. */
 export const NO_ROUTINE = "not a routine";
 export const BANDA = "banda";
+
+const DAY = 86_400_000;
+
+/** Midnight in `zone` on the day of `at`; when the clock skips it, `at` itself. */
+const midnightBefore = (at: number, zone: string) => parseAt(`${localTime(at, zone).slice(0, 10)} 00:00`, zone) ?? at;
 
 /** What Settings > Usage shows: the report, and every connection's calls (the read_usage tool answers the report alone). */
 export type UsagePage = UsageReport & { connections: ConnectionCallRow[] };
@@ -271,7 +278,7 @@ async function routineNamer(reader: Reader, ctx: Context, runs: Runs) {
  * Usage as one total and one breakdown (`by`), most costly row first, for the `read_usage` tool and any page that
  * shows the same. All-time it reads the ledgers; over a window (`since`, `until`) or by day it reads each chat's
  * entries back to `since`, which with no `since` is every entry of every chat, so `by: day` then reads the last
- * `USAGE_DAYS` days.
+ * `USAGE_DAYS` days, from midnight in `zone` so its first day is a whole one.
  */
 export async function usageBreakdown(
 	store: Reader & Pick<Session, "commit">,
@@ -279,9 +286,11 @@ export async function usageBreakdown(
 	query: UsageQuery = {},
 ): Promise<UsageBreakdown> {
 	const by = query.by ?? "model";
+	const zone = query.zone ?? hostZone();
 	const until = query.until;
 	const since =
-		query.since ?? (by === "day" ? (until ?? query.now ?? Date.now()) - USAGE_DAYS * 86_400_000 : undefined);
+		query.since ??
+		(by === "day" ? midnightBefore((until ?? query.now ?? Date.now()) - USAGE_DAYS * DAY, zone) : undefined);
 	const windowed = since !== undefined || until !== undefined;
 	const runs = (await store.snapshot(RoutineRuns, ctx))?.runs ?? {};
 	const spends = windowed
@@ -294,7 +303,6 @@ export async function usageBreakdown(
 				until ?? Number.POSITIVE_INFINITY,
 			)
 		: await ledgerSpends(store, ctx, query.agent, runs);
-	const zone = query.zone ?? hostZone();
 	const named =
 		by === "chat"
 			? await chatNamer(store, ctx, runs, query.agent === undefined)
@@ -340,6 +348,7 @@ export async function usageBreakdown(
 		by,
 		...(since === undefined ? {} : { since }),
 		...(until === undefined ? {} : { until }),
+		...(by === "day" ? { zone } : {}),
 		total: line(total),
 		rows: rows.slice(0, limit).map(({ sum: _sum, ...shown }) => shown),
 		...(rows.length > limit ? { others: { rows: rows.length - limit, ...line(rest) } } : {}),
@@ -364,8 +373,8 @@ export const usageExtension = defineExtension({
 				`model rates, as a total and rows by cost, the rest summed in \`others\` past ${USAGE_ROWS}. \`by\` is what a row is: ` +
 				"`model` unless given, `chat`, `routine` or `day`. `since` and `until` take any date Date.parse reads and " +
 				"count only the requests between them, without what compaction spent; with neither it is all-time, but " +
-				`\`by: day\`, which then reads the last ${USAGE_DAYS} days. \`scope: band\` is the lead's alone: every agent's, and all-time ` +
-				"Banda's own requests too.",
+				`\`by: day\`, which then reads the last ${USAGE_DAYS} days. Days are cut in the daemon's time zone, \`zone\` in the ` +
+				"answer. `scope: band` is the lead's alone: every agent's, and all-time Banda's own requests too.",
 			parameters: Type.Object(
 				{
 					scope: Type.Optional(Type.Union([Type.Literal("self"), Type.Literal("band")])),
