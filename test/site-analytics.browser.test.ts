@@ -18,12 +18,16 @@ it.skipIf(!hasChrome())(
 	"reports a download event per install link clicked, with its platform and release",
 	async () => {
 		await withPage(`${server?.origin}/site/`, { width: 1440, height: 900 }, async (page) => {
-			await page.until(`document.querySelector('#download').href.includes('/releases/download/')`);
-			// the links stay on the page: the event is what is checked, and `va` is Vercel's queue, replaced to be read
+			// the page's modules, the listener's among them, run before the document is complete
+			await page.until("document.readyState === 'complete'");
+			// The links stay on the page: the event is what is checked, and `va` is Vercel's queue, replaced to be read.
+			// The hero's shortcut is given the Mac file by hand, as download-choice.js gives it on a Mac: which file the
+			// machine running this gets is that script's own test, and the event must not depend on the machine.
 			await page.run(`
 			window.sent = [];
 			window.va = (...args) => window.sent.push(args);
 			document.addEventListener('click', (event) => event.preventDefault(), true);
+			document.querySelector('#download').href = document.querySelector('a[data-file="desktop/mac/arm64/dmg"]').href;
 			document.querySelector('a[data-file="desktop/mac/arm64/dmg"]').click();
 			document.querySelector('#download').click();
 			document.querySelector('a[href="https://zapstore.dev/apps/app.banda"]').click();
