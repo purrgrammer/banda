@@ -92,7 +92,7 @@ The words the rules lean on:
 | **Queue** | a chat's inputs waiting for a run (pi-durable's inbox): the owner steers, everything else follows up |
 | **Turn** | a task per input: submits it, waits for the run to settle |
 | **Message** | what a speaking tool sends to the Turn's `replyTo`: parts, at-least-once, in order per origin |
-| **Wait** | a task a tool call blocks on, with an answer slot the owner fills: `ask`, `deadline` |
+| **Wait** | a task a tool call parks on, with an answer slot the owner fills: `ask`, `deadline` |
 | **Draft** | an effect leaving the box, stored whole and shown for approval; approved, it runs exactly as stored, once |
 | **Permission** | a stored approval with a scope; an effect within an open permission runs without asking |
 | **Routine** | `agents/<agent>/routines/<name>.md` (its agent's own) or `routines/<name>.md` (shared) in the workspace: when it runs (a timer) and what it asks; its task submits those inputs to its agent's chat |
@@ -963,13 +963,17 @@ or not the model remembers it.
   declined to answer, never a fabricated answer. The owner's own words typed in the chat are shown as their message
   as well as filling the question. Model text carrying an open Wait's id is not sent. Forwarded or quoted text never
   parses as an answer. An answer that cannot fill the Wait it names is refused, never taken as a message.
-- **Waits** are keyed by the tool task that opened them and created in the same commit as that key. The phases held
-  open (a Wait, a Turn waiting on its run) commit a fresh checkpoint on each invocation, so crashes never park them; a
-  send counts its attempts instead. On start, the daemon runs again a task parked while it owned an open Wait. The
-  deadline is decided in the transaction that reads the slot: an expired Wait answers the tool `expired`, and an
-  approval that expires is denied.
+- **Waits** are keyed by the tool task that opened them and created in the same commit as that key. A call that waits
+  for the owner (a question, an approval, a release, the browser in their hands) holds no process while it waits: it
+  parks on its Wait, so however often banda restarts meanwhile, nothing counts against it and nothing is lost. The
+  ask stays shown and answerable, and the chat reads `waiting`, not at work. When the Wait ends, answered, dismissed,
+  cancelled or expired, the call runs again from its start, finds the same Wait by its key and goes on with how it
+  ended, as if it had returned. The phases held open (a Wait, a Turn waiting on its run) commit a fresh checkpoint on
+  each invocation, so no restart counts against them either; a send counts its attempts instead. The deadline is
+  decided in the transaction that reads the slot: an expired Wait answers the tool `expired`, and an approval that
+  expires is denied.
 - **Status** is derived from the task graph and the tasks' own inputs: `waiting`, `running`, `idle`, with routines,
-  watches and parked tasks beside it.
+  watches and the tasks that cannot run beside it.
 
 ## Search
 Search finds what was said and made across the band: direct chats, shared group histories and artifacts' titles and
