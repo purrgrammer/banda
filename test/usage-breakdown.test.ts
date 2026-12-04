@@ -1,4 +1,4 @@
-/** `usageBreakdown`: what `read_usage` answers, over a window and by model, chat, routine and day. */
+/** `usageBreakdown`: what `read_usage` answers, over a window and by model, chat, routine, day and outcome. */
 import { randomUUID } from "node:crypto";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import {
@@ -14,6 +14,7 @@ import { AgentChats, LEAD } from "../src/core/agents.ts";
 import { agentMainThread, OWNER } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
 import { RoutineRuns, Routines } from "../src/core/routines.ts";
+import { type Outcome, type RunStat, RunStats } from "../src/core/run-stats.ts";
 import { hostZone } from "../src/core/schedule.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { SystemUsage } from "../src/core/system-usage.ts";
@@ -38,10 +39,38 @@ const usage = (input: number, cacheRead: number, cost: number) => ({
 
 type Request = readonly [at: number, model: string, cost: number];
 
+/** A run's stats as its Turn wrote them: `requests` requests begun at `at`, spending `cost`, ending as `outcome`. */
+const ran = (
+	agent: string,
+	chat: number,
+	at: number,
+	outcome: Outcome,
+	requests: number,
+	cost: number,
+	routine?: string,
+): RunStat => ({
+	agent,
+	chat,
+	...(routine === undefined ? {} : { routine }),
+	model: "openai/gpt",
+	outcome,
+	startedAt: at,
+	endedAt: at + 1000,
+	durationMs: 1000,
+	requests,
+	promptFirst: 10,
+	promptLast: 40,
+	coldStart: true,
+	toolCalls: requests - 1,
+	toolResultBytes: 100 * (requests - 1),
+	usage: { input: 10, output: 5, cacheRead: 30, cacheWrite: 0, estimatedUsd: cost },
+});
+
 /**
  * A band of two: the lead with its main chat (1 a day, on two models), a side chat, a seat in a group and two runs of
  * routine `rtea`, one ended; `mara` with her main chat and her seat in the same group. Each conversation's ledger is
- * the sum of its entries, plus one compaction in the lead's main chat that no entry records.
+ * the sum of its entries, plus one compaction in the lead's main chat that no entry records. The runs that ended wrote
+ * their stats: two in the lead's main chat (said, then silent), the ended routine run (failed), mara's one (asked).
  */
 async function band(harness: Harness) {
 	return harness.commit(async (tx) => {
@@ -109,6 +138,12 @@ async function band(harness: Harness) {
 		(await tx.doc(SystemUsage)).systems["inference.face"] = {
 			"openai/gpt": { requests: 1, unreported: 0, usage: usage(10, 0, 1024) },
 		};
+		(await tx.doc(RunStats, main as ConversationId)).runs = {
+			11: ran(LEAD, main, D1, "said", 2, 1),
+			12: ran(LEAD, main, D2, "silent", 1, 2),
+		};
+		(await tx.doc(RunStats, ended as ConversationId)).runs = { 13: ran(LEAD, main, D1, "failed", 1, 128, "rtea") };
+		(await tx.doc(RunStats, maras as ConversationId)).runs = { 14: ran("mara", maras, D2, "asked", 1, 16) };
 		return { main, side, maras, room };
 	}, context);
 }
@@ -135,6 +170,7 @@ it("all-time by model is the ledgers: one agent's alone, or the band's with band
 			["openai/gpt", 4 + 100 + 8 + 32 + 128 + 512],
 			["anthropic/claude", 3],
 		]);
+		// the requests are the runs' that recorded their stats: on the total alone, as a model's row sums ledgers
 		expect(lead.total).toEqual({
 			input: 80,
 			output: 40,
@@ -142,6 +178,7 @@ it("all-time by model is the ledgers: one agent's alone, or the band's with band
 			cacheWrite: 0,
 			estimatedUsd: 787,
 			cacheReadRate: 0.75,
+			requests: 4,
 		});
 		expect(lead.rows[0]?.requests).toBeUndefined();
 		expect((await usageBreakdown(harness, context, { agent: "mara" })).total.estimatedUsd).toBe(80);
@@ -208,13 +245,15 @@ it("by chat names the main chat and a group, numbers the rest, and counts a run 
 			[`chat ${maras}`, 16],
 		]);
 		const all = await usageBreakdown(harness, context, { by: "chat" });
-		expect(all.rows.map(({ id, agent, estimatedUsd }) => [id, agent, estimatedUsd])).toEqual([
-			[BANDA, undefined, 1024],
-			[`chat ${main}`, LEAD, 747],
-			[`group ${room}`, undefined, 96],
-			[`chat ${maras}`, "mara", 16],
-			[`chat ${side}`, LEAD, 8],
+		// a chat's row counts the requests of the runs that recorded their stats, a routine's run under the chat it speaks in
+		expect(all.rows.map(({ id, agent, estimatedUsd, requests }) => [id, agent, estimatedUsd, requests])).toEqual([
+			[BANDA, undefined, 1024, 0],
+			[`chat ${main}`, LEAD, 747, 4],
+			[`group ${room}`, undefined, 96, 0],
+			[`chat ${maras}`, "mara", 16, 1],
+			[`chat ${side}`, LEAD, 8, 0],
 		]);
+		expect(all.total.requests).toBe(5);
 		const windowed = await usageBreakdown(harness, context, { by: "chat", since: D3 });
 		expect(windowed.rows.map(({ id, estimatedUsd, requests }) => [id, estimatedUsd, requests])).toEqual([
 			[`chat ${main}`, 516, 3],
@@ -225,9 +264,11 @@ it("by chat names the main chat and a group, numbers the rest, and counts a run 
 it("by routine sums a routine's runs under its name, and the rest apart", () =>
 	withBand(async (harness) => {
 		const lead = await usageBreakdown(harness, context, { agent: LEAD, by: "routine" });
-		expect(lead.rows.map(({ id, name, runs, estimatedUsd }) => ({ id, name, runs, estimatedUsd }))).toEqual([
-			{ id: "rtea", name: "tea", runs: 2, estimatedUsd: 640 },
-			{ id: NO_ROUTINE, name: undefined, runs: undefined, estimatedUsd: 147 },
+		expect(
+			lead.rows.map(({ id, name, runs, estimatedUsd, requests }) => ({ id, name, runs, estimatedUsd, requests })),
+		).toEqual([
+			{ id: "rtea", name: "tea", runs: 2, estimatedUsd: 640, requests: 1 },
+			{ id: NO_ROUTINE, name: undefined, runs: undefined, estimatedUsd: 147, requests: 3 },
 		]);
 		// a run due at `until` or after is not read; one whose routine is gone has its id and no name
 		const first = await usageBreakdown(harness, context, { agent: LEAD, by: "routine", until: D2 });
@@ -284,12 +325,49 @@ it("folds the rows past the limit into others, which with the rows is the total"
 			cacheRead: 120,
 			cacheReadRate: 0.75,
 		});
-		expect(all.others?.requests).toBeUndefined();
+		expect(all.others?.requests).toBe(1);
 		const sum = all.rows.reduce((cost, row) => cost + row.estimatedUsd, all.others?.estimatedUsd ?? 0);
 		expect(sum).toBe(all.total.estimatedUsd);
 		const windowed = await usageBreakdown(harness, context, { by: "day", since: 0, zone: "UTC", limit: 1 });
 		expect(windowed.others).toMatchObject({ rows: 2, requests: 5 });
 		expect((await usageBreakdown(harness, context, { by: "chat" })).others).toBeUndefined();
+	}));
+
+it("by outcome sums the runs that recorded their stats by how each ended, each agent's own, begun in the window", () =>
+	withBand(async (harness) => {
+		const lead = await usageBreakdown(harness, context, { agent: LEAD, by: "outcome" });
+		expect(lead.by).toBe("outcome");
+		expect(lead.rows.map(({ id, runs, requests, estimatedUsd }) => [id, runs, requests, estimatedUsd])).toEqual([
+			["failed", 1, 1, 128],
+			["silent", 1, 1, 2],
+			["said", 1, 2, 1],
+		]);
+		// the runs' own numbers, not the ledgers': no compaction, no run still going
+		expect(lead.total).toEqual({
+			input: 30,
+			output: 15,
+			cacheRead: 90,
+			cacheWrite: 0,
+			estimatedUsd: 131,
+			cacheReadRate: 0.75,
+			requests: 4,
+		});
+		expect(costs(await usageBreakdown(harness, context, { agent: "mara", by: "outcome" }))).toEqual([["asked", 16]]);
+		const band = await usageBreakdown(harness, context, { by: "outcome" });
+		expect(costs(band)).toEqual([
+			["failed", 128],
+			["asked", 16],
+			["silent", 2],
+			["said", 1],
+		]);
+		// a window keeps the runs begun in it
+		const second = await usageBreakdown(harness, context, { by: "outcome", since: D2, until: D3 });
+		expect(second).toMatchObject({ since: D2, until: D3, total: { requests: 2 } });
+		expect(costs(second)).toEqual([
+			["asked", 16],
+			["silent", 2],
+		]);
+		expect((await usageBreakdown(harness, context, { by: "outcome", since: D3 })).rows).toEqual([]);
 	}));
 
 it("the tool answers an agent its own, the lead the band when asked, and refuses what is not a date", () =>
@@ -314,6 +392,9 @@ it("the tool answers an agent its own, the lead the band when asked, and refuses
 		});
 		const whole = JSON.parse((await ask(main, { scope: "band" })).text);
 		expect(whole).toMatchObject({ scope: "band", by: "model", total: { estimatedUsd: 787 + 80 + 1024 } });
+		const outcomes = JSON.parse((await ask(main, { scope: "band", by: "outcome" })).text);
+		expect(outcomes).toMatchObject({ by: "outcome", total: { requests: 5 } });
+		expect(outcomes.rows.map((row: { id: string }) => row.id)).toEqual(["failed", "asked", "silent", "said"]);
 		expect(whole.zone).toBeUndefined();
 		const week = JSON.parse((await ask(main, { since: "2026-11-02", until: "2026-11-03T12:00:00Z", by: "day" })).text);
 		expect(week).toMatchObject({
