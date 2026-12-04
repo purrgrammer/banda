@@ -6,6 +6,7 @@ import {
 	defineExtension,
 	type Harness,
 	type JsonObject,
+	type TaskId,
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
@@ -637,6 +638,93 @@ describe("Wait", () => {
 		await harness.waitForTask(other.turn as never, context);
 		expect(s.gateway.sent.filter((sent) => sent.out.ask === undefined)).toEqual([]);
 		expect(await toolResults(harness, other.chat)).toEqual(["Not sent: it carries the id of an open ask."]);
+		await harness.close(context);
+	});
+});
+
+/** The open Waits, each with the state of the call that opened it: `waiting` on it while the call is parked. */
+async function parkedOn(harness: Harness) {
+	const graph = await harness.watchTaskGraph(context);
+	try {
+		const waits = Object.values(graph.value.tasks).filter((node) => node.kind === WAIT);
+		return await Promise.all(
+			waits.map(async (node) => ({
+				wait: Number(node.id),
+				call: (await harness.getTask(node.owner as TaskId, context))?.state,
+			})),
+		);
+	} finally {
+		await graph.stop();
+	}
+}
+
+/** The one open Wait, once the call that opened it is parked on it. */
+const parked = (harness: Harness) =>
+	until(async () => {
+		const open = await parkedOn(harness);
+		return open.length === 1 && open[0]!.call?.status === "waiting" ? open[0]! : undefined;
+	});
+
+describe("a call parked on its Wait", () => {
+	it("holds no process while the owner decides, and goes on as if it had returned once they answer", async () => {
+		const s = setup();
+		const harness = await s.open(await tempHome());
+		s.script(s.call("deploy", { target: "prod" }), fauxAssistantMessage("Deployed."));
+		const { turn: id, chat } = turn(await s.core.receive(harness, msg("m1", "ship it")));
+		const { wait, call } = await parked(harness);
+		expect(call).toMatchObject({ status: "waiting", on: [wait], policy: "allSettled" });
+		// shown and answerable as ever; the chat waits on the owner, it is not at work
+		const [ask] = await openWaits(harness);
+		expect(ask?.ask.type).toBe("approval");
+		expect((await status(harness)).chats.find((c) => c.chat === chat)?.state).toBe("waiting");
+		expect(s.runs).toEqual([]);
+		await answer(harness, ask!.key, "approve", { gateway: "web", peer: OWNER }, "bearer");
+		await harness.waitForTask(id as never, context);
+		expect(s.runs.map((r) => r.target)).toEqual(["prod"]);
+		expect(await toolResults(harness, chat)).toEqual(["deployed prod"]);
+		expect((await ended(harness, chat)).map((e) => e.outcome)).toEqual(["answered"]);
+		await harness.close(context);
+	});
+
+	it("comes back when its deadline passes, with the approval expired", async () => {
+		const s = setup();
+		const home = await tempHome();
+		let harness = await s.open(home);
+		s.script(s.call("deploy", { target: "prod" }), fauxAssistantMessage("It expired."));
+		const { turn: id, chat } = turn(await s.core.receive(harness, msg("m1", "ship it")));
+		await parked(harness);
+		await harness.close(context);
+		s.clock.skew = 2 * 24 * 60 * 60_000;
+		harness = await s.open(home);
+		await harness.waitForTask(id as never, context);
+		expect(s.runs).toEqual([]);
+		expect(await toolResults(harness, chat)).toEqual(["deploy did not run: the approval expired."]);
+		expect((await ended(harness, chat)).map((e) => e.outcome)).toEqual(["expired"]);
+		expect(await openWaits(harness)).toEqual([]);
+		await harness.close(context);
+	});
+
+	it("stays parked on the same one Wait through a restart, and the answer after it still runs it once", async () => {
+		const s = setup();
+		const home = await tempHome();
+		let harness = await s.open(home);
+		s.script(s.call("ask_user", { question: "Colour?", options: ["blue", "red"] }), fauxAssistantMessage("Blue."));
+		const { turn: id, chat } = turn(await s.core.receive(harness, msg("m1", "pick")));
+		const before = await parked(harness);
+		const [ask] = await openWaits(harness);
+		for (let restart = 0; restart < 3; restart++) {
+			await harness.close(context);
+			harness = await s.open(home);
+			const after = await parked(harness);
+			expect(after).toEqual(before);
+			expect((await openWaits(harness)).map((w) => w.key)).toEqual([ask!.key]);
+		}
+		await answer(harness, ask!.key, "blue", { gateway: "web", peer: OWNER }, "bearer");
+		await harness.waitForTask(id as never, context);
+		expect(await toolResults(harness, chat)).toEqual(["The owner answered:\nblue"]);
+		expect((await ended(harness, chat)).map((e) => e.outcome)).toEqual(["answered"]);
+		// the question was sent once, however often the call ran
+		expect(s.gateway.sent.filter((sent) => sent.out.ask !== undefined)).toHaveLength(1);
 		await harness.close(context);
 	});
 });
