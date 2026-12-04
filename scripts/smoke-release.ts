@@ -26,6 +26,15 @@ const absent = named.filter((path) => !existsSync(join(root, path)));
 if (named.length < 4 || absent.length > 0) throw new Error(`the notices' index names missing files: ${absent}`);
 console.log(`third-party notices: ${named.length} files named by app/licenses/README.txt`);
 
+// scripts: the QuickJS binary and the worker a script runs in, which pi-codemode loads from node_modules at the first
+// script (the daemon is not bundled, so its defaults hold); a release without them fails every script
+for (const file of [
+	"app/node_modules/quickjs-wasi/quickjs.wasm",
+	"app/node_modules/@earendil-works/pi-codemode/dist/runtime/worker.js",
+])
+	if (!existsSync(join(root, file))) throw new Error(`the release lacks ${file}, which every script needs`);
+console.log("scripts: QuickJS and its worker are in the tree");
+
 // the launcher itself: the same tree a person runs from PATH
 const launcher = join(root, "bin", windows ? "banda.cmd" : "banda");
 const help = execFileSync(launcher, ["--help"], { encoding: "utf8", env, shell: windows });
