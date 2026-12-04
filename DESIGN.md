@@ -340,8 +340,9 @@ What distinguishes agents is personality, connections, routines, watches and mem
 tools its file does not name. Enabled tools need not all be offered upfront: secondary tools are discovered on demand,
 within the same authority. Discovery never grants access, and a previously discovered tool loses access when its
 authority is revoked. A script an agent runs (a `codemode` call) reaches fewer tools still, by who may call each
-(`SCRIPTABLE` in toolsets.ts): what reads or acts inside the box, and a connection's reads; never a tool that speaks
-to the owner or asks them, an effect, a write, the browser, a harness or the band's own tools, so no ask ever waits
+(`SCRIPTABLE` in toolsets.ts): what reads or acts inside the box (its files and shell included), and a connection's
+reads. A script does nothing that asks the owner and nothing that leaves the box as the owner's account: no speaking
+tool, no effect, no connection's write, nor the browser, a harness or the band's own tools, so no ask ever waits
 inside a script. A tool that asks the owner to accept something is named `propose_<what>`; a tool that acts
 is a plain verb. The band is the agents' to shape: `create_agent` makes an agent, `update_agent` changes one and
 `create_group` makes a group, each in the call itself, with no review; the chat draws a row that says what was done

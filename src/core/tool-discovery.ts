@@ -8,9 +8,9 @@ import {
 } from "@earendil-works/pi-durable";
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
 import {
+	CAPABILITIES,
 	CONNECT,
 	EVERY_AGENT,
-	isConnectionTool,
 	MESSAGE_GROUP,
 	PROPOSE_AVATAR,
 	READ_USAGE,
@@ -41,9 +41,10 @@ const MODEL_ONLY: readonly Caller[] = ["model"];
 
 /**
  * Who may call each tool, as pi resolves nested calls by it (`agent.callable`): the model and scripts reach what
- * `SCRIPTABLE` names; a connection's tool says itself, as its extension registered it (a read: both; a write, or a tool
- * that may write: the model); every other tool is the model's alone, whatever it declared. Narrowing only: a tool
- * registered for the model alone stays so.
+ * `SCRIPTABLE` names; a tool of the connections' extension says itself, as that extension registered it (a read: both;
+ * a write, or a tool that may write: the model); every other tool is the model's alone, whatever it declared and
+ * whatever its name looks like (a harness's `harness__<name>` is no connection's). Narrowing only: a tool registered
+ * for the model alone stays so.
  */
 export function scriptCallers(extension: Extension): Extension {
 	if (extension.tools === undefined) return extension;
@@ -51,7 +52,7 @@ export function scriptCallers(extension: Extension): Extension {
 		...extension,
 		tools: extension.tools.map((tool) => {
 			if (SCRIPTABLE.has(tool.name)) return tool;
-			if (isConnectionTool(tool.name)) return tool.callers === undefined ? { ...tool, callers: MODEL_ONLY } : tool;
+			if (extension.name === CAPABILITIES) return tool.callers === undefined ? { ...tool, callers: MODEL_ONLY } : tool;
 			const callers = (tool.callers ?? MODEL_ONLY).filter((caller) => caller !== "tools");
 			return { ...tool, callers };
 		}),
