@@ -229,7 +229,7 @@ it("by routine sums a routine's runs under its name, and the rest apart", () =>
 			{ id: "rtea", name: "tea", runs: 2, estimatedUsd: 640 },
 			{ id: NO_ROUTINE, name: undefined, runs: undefined, estimatedUsd: 147 },
 		]);
-		// a run due at `until` or after is not read; one whose routine is gone keeps its wake's words
+		// a run due at `until` or after is not read; one whose routine is gone has its id and no name
 		const first = await usageBreakdown(harness, context, { agent: LEAD, by: "routine", until: D2 });
 		expect(first.rows.map(({ id, runs, requests, estimatedUsd }) => [id, runs, requests, estimatedUsd])).toEqual([
 			["rtea", 1, 1, 128],
@@ -238,10 +238,10 @@ it("by routine sums a routine's runs under its name, and the rest apart", () =>
 		await harness.commit(async (tx) => {
 			delete (await tx.doc(Routines)).routines.rtea;
 		}, context);
-		expect((await usageBreakdown(harness, context, { by: "routine" })).rows[1]).toMatchObject({
-			id: "rtea",
-			name: "Tea",
-		});
+		expect((await usageBreakdown(harness, context, { by: "routine" })).rows[1]).toEqual(
+			expect.not.objectContaining({ name: expect.anything() }),
+		);
+		expect((await usageBreakdown(harness, context, { by: "routine" })).rows[1]?.id).toBe("rtea");
 		expect(
 			(await usageBreakdown(harness, context, { agent: "mara", by: "routine" })).rows.map((row) => row.id),
 		).toEqual([NO_ROUTINE]);

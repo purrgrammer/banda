@@ -262,15 +262,18 @@ async function chatNamer(reader: Reader, ctx: Context, runs: Runs, band: boolean
 	};
 }
 
-/** A routine's row: its id, and the name its file gives it, or, once removed, what its last wake called it. */
+/**
+ * A routine's row: its id, and the name its file gives it; once the file is gone, the id alone, as a wake's description
+ * is prose.
+ */
 async function routineNamer(reader: Reader, ctx: Context, runs: Runs) {
 	const routines = (await reader.snapshot(Routines, ctx))?.routines ?? {};
 	return (spend: Spend): Named => {
 		const run = spend.conversation === undefined ? undefined : runs[spend.conversation];
 		if (run === undefined) return { key: "", id: NO_ROUTINE };
 		const record = routines[run.routine];
-		const name = (record === undefined ? undefined : routineOfPath(record.path)?.name) ?? run.wake.description;
-		return { key: `routine ${run.routine}`, id: run.routine, name };
+		const name = record === undefined ? undefined : routineOfPath(record.path)?.name;
+		return { key: `routine ${run.routine}`, id: run.routine, ...(name === undefined ? {} : { name }) };
 	};
 }
 
