@@ -77,21 +77,6 @@ export type ShellState = {
 	readonly link?: string;
 };
 
-/** The native shell's barcode scanner (`@capacitor/barcode-scanner`, registered as `CapacitorBarcodeScanner`). */
-export interface ScannerPlugin {
-	scanBarcode(options: {
-		/** 0: a QR code. */
-		readonly hint: number;
-		readonly scanInstructions: string;
-		readonly scanButton: boolean;
-		readonly scanText: string;
-		/** 1: the back camera. */
-		readonly cameraDirection: number;
-		/** 3: either way up. */
-		readonly scanOrientation: number;
-	}): Promise<{ readonly ScanResult: string }>;
-}
-
 /** Some of stream `id`'s body: base64 of its bytes, in order. */
 export type StreamChunk = { readonly id: string; readonly data: string };
 /** Stream `id` is over: the daemon ended it, or `error` says why it broke. */

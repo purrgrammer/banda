@@ -1,7 +1,7 @@
 /**
- * The phone's pairing screen (the native shell, before it is a device): scan the code Settings → Devices shows on the
- * owner's computer, under a name for this phone, then wait there for Approve. A link the phone was opened with pairs
- * without the camera. The owner's computer is the one place a phone becomes a device; this screen only asks.
+ * The phone's pairing screen (a shell, before it is a device): scan the code Settings → Devices shows on the owner's
+ * computer, under a name for this phone, then wait there for Approve. A link the phone was opened with, or one pasted
+ * here, pairs without the camera. The owner's computer is the one place a phone becomes a device; this screen only asks.
  */
 import { QrCodeIcon, SmartphoneIcon } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
@@ -13,7 +13,7 @@ import { fingerprint, type PairingStep } from "../lib/pairing.ts";
 export type PairPhoneActions = {
 	readonly onScan?: ((name: string) => void) | undefined;
 	readonly onPairLink?: ((name: string) => void) | undefined;
-	/** A link the owner copied on the computer: given where the page takes one (a browser, which may have no camera). */
+	/** A link the owner copied on the computer and pasted here: how a device with no camera to point pairs. */
 	readonly onPaste?: ((link: string, name: string) => void) | undefined;
 	readonly onConfirm?: (() => void) | undefined;
 	readonly onAgain?: (() => void) | undefined;

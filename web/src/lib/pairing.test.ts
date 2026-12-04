@@ -53,11 +53,9 @@ function rig({
 	} as unknown as BandaPlugin;
 	const flow = pairing({
 		shell,
-		scanner: {
-			scanBarcode: async () => {
-				if (scanned instanceof Error) throw scanned;
-				return { ScanResult: scanned };
-			},
+		camera: async () => {
+			if (scanned instanceof Error) throw scanned;
+			return scanned;
 		},
 		ask: async (invite, name) => {
 			asks.push([invite, name]);

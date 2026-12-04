@@ -1,7 +1,8 @@
 /**
- * Pairing, as the phone sees it (the native shell; the owner's side is Settings → Devices). The phone scans the code
- * the owner's computer shows, a `banda://pair` link: its ticket says which daemon to reach, its invite lets this
- * device ask once. The phone asks under a name, then waits for the owner to approve it there; once approved it is a
+ * Pairing, as the phone sees it (the native shell, or a browser on the app's own origin; the owner's side is Settings →
+ * Devices). The phone scans the code the owner's computer shows, with the page's own camera and decoder
+ * (`qr-reader.ts`), a `banda://pair` link: its ticket says which daemon to reach, its invite lets this device ask
+ * once. The phone asks under a name, then waits for the owner to approve it there; once approved it is a
  * device, and the app opens. A device the daemon says was revoked (`GET /api/devices/pair`) forgets its key and pairs
  * again as a new one; nothing else makes it forget, since a connection closed under it says nothing about this device.
  *
@@ -11,7 +12,7 @@
  * approves the phone whose fingerprint they read on it, not the name it asked under.
  */
 import type { PairingState } from "../../../src/server/api.ts";
-import type { BandaPlugin, ScannerPlugin } from "./device-shell.ts";
+import type { BandaPlugin } from "./device-shell.ts";
 
 /**
  * The name a pairing request is approved under, once the owner said the phone in their hand shows this request's code:
@@ -71,7 +72,11 @@ export type PairingStep =
 
 export type PairingDeps = {
 	readonly shell: BandaPlugin;
-	readonly scanner?: ScannerPlugin | undefined;
+	/**
+	 * The camera, opened to read a code: resolves with the code's text, rejects when closed without one. Absent where
+	 * this page has no camera to point at a screen.
+	 */
+	readonly camera?: (() => Promise<string>) | undefined;
 	/** `POST /api/devices/pair`: ask under `name` with `invite`. */
 	readonly ask: (invite: string, name: string) => Promise<PairingState>;
 	/** `GET /api/devices/pair`: where this device stands. */
@@ -97,7 +102,7 @@ const refusalOf = (error: unknown) =>
 		: undefined;
 
 /** Pairing's steps, driven by the screen: `start`, then `scan` or `pair`, and `retry` when the daemon was away. */
-export function pairing({ shell, scanner, ask, check, every = 2000 }: PairingDeps) {
+export function pairing({ shell, camera, ask, check, every = 2000 }: PairingDeps) {
 	let current: PairingStep = { step: "checking" };
 	let name = "";
 	let device = "";
@@ -273,19 +278,10 @@ export function pairing({ shell, scanner, ask, check, every = 2000 }: PairingDep
 		async scan(as: string) {
 			const at = ++attempt;
 			name = as.trim();
-			if (scanner === undefined) return toScan(NOTES.noCamera);
+			if (camera === undefined) return toScan(NOTES.noCamera);
 			let text: string;
 			try {
-				text = (
-					await scanner.scanBarcode({
-						hint: 0,
-						scanInstructions: "Point at the code on your computer",
-						scanButton: false,
-						scanText: " ",
-						cameraDirection: 1,
-						scanOrientation: 3,
-					})
-				).ScanResult;
+				text = await camera();
 			} catch {
 				// closed without a code
 				return;
