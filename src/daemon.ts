@@ -73,6 +73,7 @@ import { toolDiscoveryExtension, toolRegistry, toolSearchExtension } from "./cor
 import { isMessageTool } from "./core/toolsets.ts";
 import { defineCore, Routes, stop as stopChat, type TurnResult } from "./core/turn.ts";
 import { answer, dismissQuestion, revive } from "./core/wait.ts";
+import { webSearchTool } from "./core/web-search.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
@@ -358,11 +359,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				changed: () => workspaceChanged(),
 			}),
 		);
-		// reading the web: a GET from the box, through the proxy as the chat, acting as nobody; it asks no one
+		// reading the web: a GET from the box, through the proxy as the chat, acting as nobody; it asks no one. A search
+		// is a POST, so it is the daemon's own read, over its public fetch, as nobody too
 		registry.install(
 			defineExtension({
 				name: "banda.web",
-				tools: [webFetchTool(holding === undefined ? {} : { egress: holding })],
+				tools: [webFetchTool(holding === undefined ? {} : { egress: holding }), webSearchTool()],
 			}),
 		);
 		// the browsers, in the box, one per agent: whose each one's requests are is what the proxy is told, with the rest

@@ -301,8 +301,8 @@ export function SignInCard({ agent, site }: { agent: string; site: string }) {
 
 /**
  * What a stretch of browsing opened, where it happened: the page last, a link, and how many more. A page an agent
- * read with `web_fetch` draws no line (DESIGN.md "The chat"): the sources an answer rests on are in its words, and
- * every read is in its activity.
+ * read with `web_fetch`, or a search it made with `web_search`, draws no line (DESIGN.md "The chat"): the sources an
+ * answer rests on are in its words, and every read and search is in its activity.
  */
 export function Browsed({ pages }: { pages: readonly string[] }) {
 	const [first, ...rest] = pages;

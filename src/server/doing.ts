@@ -89,6 +89,8 @@ export function doing(tool: string, args: unknown): string | undefined {
 			const host = hostOf(given.url);
 			return host === undefined ? "reading a page" : `reading ${host}`;
 		}
+		case "web_search":
+			return "searching the web";
 		case "browser_navigate":
 		case "browser_snapshot":
 		case "browser_click":

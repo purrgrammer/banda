@@ -115,7 +115,7 @@ const literal = (hostname: string) => {
 export type PublicFetchInit = {
 	/** GET unless said; POST and HEAD are the others. */
 	readonly method?: "GET" | "HEAD" | "POST";
-	readonly headers?: HeadersInit;
+	readonly headers?: Readonly<Record<string, string>>;
 	/** Text, or a form (`application/x-www-form-urlencoded`, unless a content type is given). */
 	readonly body?: string | URLSearchParams;
 	readonly signal?: AbortSignal;
