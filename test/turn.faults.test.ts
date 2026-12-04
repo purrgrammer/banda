@@ -11,6 +11,8 @@ import { tempHome } from "./helpers.ts";
 import { pbtFaultRuns } from "./pbt.ts";
 
 const POINTS: readonly FaultPoint[] = ["commit:before", "commit:after", "send:before", "send:after", "model"];
+/** A run's end is banda's own step between two commits: nothing throws there, but the daemon can die there. */
+const KILL_POINTS: readonly FaultPoint[] = [...POINTS, "run:end"];
 const crashedWhileSending = (reason: string) => /the daemon stopped while sending/.test(reason);
 
 describe("Turn under faults", () => {
@@ -58,7 +60,7 @@ describe("Turn under faults", () => {
 		await fc.assert(
 			fc.asyncProperty(
 				messagesArb(4),
-				fc.array(faultsArb(POINTS, "kill", { maxHit: 30, maxFaults: 1 }), { minLength: 1, maxLength: 3 }),
+				fc.array(faultsArb(KILL_POINTS, "kill", { maxHit: 30, maxFaults: 1 }), { minLength: 1, maxLength: 3 }),
 				async (messages, schedules) => {
 					const home = await tempHome();
 					const { sent, summary } = await runKilled(home, messages, schedules);
@@ -69,7 +71,7 @@ describe("Turn under faults", () => {
 		);
 	}, 300_000);
 
-	it("sweep: one kill at every commit, send and model request of a run, before and after each", async () => {
+	it("sweep: one kill at every commit, send, model request and end of a run, before and after each", async () => {
 		// the third is refused, so the sweep reaches the notice to the owner too; the fourth is answered with a reaction,
 		// and the last, the owner's, in the final text alone
 		const messages: Inbound[] = [ORIGINS[0]!, ORIGINS[1]!, ORIGINS[3]!, ORIGINS[0]!, ORIGINS[4]!].map((origin, i) => ({
@@ -82,9 +84,10 @@ describe("Turn under faults", () => {
 		for (let hit = 1; hit <= clean.commits; hit++) {
 			faults.push({ point: "commit:before", hit, kind: "kill" }, { point: "commit:after", hit, kind: "kill" });
 		}
-		// one send per message, the notice, and a nudge's request and its answer
+		// one send per message, the notice, and a nudge's request and its answer; each message's run ends, and the nudge's
 		for (let hit = 1; hit <= messages.length + 3; hit++) {
-			for (const point of ["send:before", "send:after", "model"] as const) faults.push({ point, hit, kind: "kill" });
+			for (const point of ["send:before", "send:after", "model", "run:end"] as const)
+				faults.push({ point, hit, kind: "kill" });
 		}
 		await pool(
 			8,
