@@ -25,6 +25,7 @@ import { ProviderMark } from "../chat/ProviderMark.tsx";
 import { SkillToolPreview } from "../chat/Skill.tsx";
 import { Step, type StepStatus, StepWords, WorkingIcon } from "../chat/Steps.tsx";
 import { shortPreview, ToolIcon, toolIcon, toolPreviewEnds } from "../chat/tool-presentation.tsx";
+import { SearchResults, searchResultsOf, searchSummary } from "../chat/WebSearch.tsx";
 import { ChainOfThought, ChainOfThoughtContent } from "../components/ai-elements/chain-of-thought.tsx";
 import { CodeBlock } from "../components/ai-elements/code-block.tsx";
 import {
@@ -465,6 +466,8 @@ function callDetail(
 				isStreaming={result === undefined && running !== undefined}
 			/>,
 		);
+	else if (call.name === "web_search" && result !== undefined && !result.error && searchResultsOf(result.text))
+		parts.push(<SearchResults key="results" results={searchResultsOf(result.text) ?? []} />);
 	else if (output !== "" && !result?.patch)
 		parts.push(
 			<RawValue key="out" label={result?.error ? "Error" : result ? "Result" : "Output"}>
@@ -743,12 +746,22 @@ function ToolCard({
 	const preview = toolPreviewEnds(call.name, call.args);
 	const command = typeof call.args.command === "string" ? call.args.command : undefined;
 	const output = result?.text ?? running?.output ?? "";
+	// a search's results, read back from what the model got; its line says the query and how many
+	const results =
+		call.name === "web_search" && result !== undefined && !result.error ? searchResultsOf(result.text) : undefined;
+	const searched = call.name === "web_search" ? searchSummary(call.args, results) : undefined;
 	return (
 		<Tool defaultOpen={defaultOpen} data-entry={entry} className="scroll-mt-4">
 			<ToolHeader
 				icon={<ToolIcon name={call.name} />}
 				title={call.name}
-				summary={preview === undefined ? undefined : <KeepEnd ends={preview} />}
+				summary={
+					searched !== undefined ? (
+						<span className="truncate">{searched}</span>
+					) : preview === undefined ? undefined : (
+						<KeepEnd ends={preview} />
+					)
+				}
 				state={state}
 				status={state === "done" && result?.durationMs !== undefined ? took(result.durationMs) : undefined}
 			/>
@@ -765,6 +778,8 @@ function ToolCard({
 					/>
 				) : call.name === "bash" && command !== undefined ? (
 					<Terminal command={command} output={output} isStreaming={state === "running"} />
+				) : results !== undefined ? (
+					<SearchResults results={results} />
 				) : (
 					<>
 						<RawValue label="Arguments">{JSON.stringify(call.args)}</RawValue>

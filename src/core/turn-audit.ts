@@ -94,7 +94,7 @@ export type TurnAudit = {
 };
 
 const SPEAKING = new Set(["message_user", "message_group", "react"]);
-const RESEARCH = new Set(["web_fetch", "search", "read_search_result"]);
+const RESEARCH = new Set(["web_fetch", "web_search", "search", "read_search_result"]);
 const ORDER: readonly RunClass[] = [
 	"answer",
 	"research",

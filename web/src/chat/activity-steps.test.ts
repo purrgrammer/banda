@@ -49,6 +49,16 @@ it("names a coding agent's call by the coding agent, never by its tool", () => {
 	}
 });
 
+it("says a web search by its query, searching the web or having searched it", () => {
+	expect(toolHead(call("web_search", { query: "renfe  basic\nfare", count: 3 }), false)).toEqual({
+		verb: "Searching the web",
+		object: "“renfe basic fare”",
+		code: false,
+	});
+	expect(toolHead(call("web_search", { query: "x" }), true).verb).toBe("Searched the web");
+	expect(toolHead(call("web_search", {}), true)).toEqual({ verb: "Searched the web", object: "", code: false });
+});
+
 it("keeps a path's file name and an address's last part when the line runs out", () => {
 	expect(toolHead(call("read", { path: "web/src/app/Activity.tsx" }), true).ends).toEqual({
 		head: "web/src/app/",

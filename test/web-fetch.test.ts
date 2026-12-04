@@ -463,7 +463,7 @@ describe("web_fetch", () => {
 		const schema = tool.parameters as { properties: object; required: string[] };
 		expect(Object.keys(schema.properties)).toEqual(["url"]);
 		expect(schema.required).toEqual(["url"]);
-		expect(TOOLSETS.web).toEqual(["web_fetch"]);
+		expect(TOOLSETS.web).toEqual(["web_fetch", "web_search"]);
 		expect(doing("web_fetch", { url: "https://en.wikipedia.org/wiki/Lisbon" })).toBe("reading en.wikipedia.org");
 		expect(doing("web_fetch", { url: "nonsense" })).toBe("reading a page");
 	});

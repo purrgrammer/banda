@@ -35,6 +35,7 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	write: ["Writing", "Wrote"],
 	edit: ["Editing", "Edited"],
 	web_fetch: ["Reading", "Read"],
+	web_search: ["Searching the web", "Searched the web"],
 	browser_navigate: ["Opening", "Opened"],
 	browser_snapshot: ["Reading the page", "Read the page"],
 	browser_click: ["Clicking", "Clicked"],
@@ -108,7 +109,7 @@ export function toolHead(call: ToolCall, done: boolean, service?: string): StepH
 		return { verb, object: ends.head + ends.end, code: false, ends };
 	}
 	if (name === "skill" && typeof args.name === "string") return { verb, object: `/${args.name}`, code: true };
-	if (name === "search" && typeof args.query === "string")
+	if ((name === "search" || name === "web_search") && typeof args.query === "string")
 		return { verb, object: `“${args.query.replace(/\s+/g, " ").trim()}”`, code: false };
 	const preview = toolPreviewEnds(name, args);
 	if (preview === undefined) return { verb, object: "", code: false };

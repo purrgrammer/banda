@@ -12,7 +12,7 @@ export const TOOLSETS: { readonly [name: string]: readonly string[] } = {
 	routines: ["schedule"],
 	watches: ["watch"],
 	memory: ["remember", "recall", "forget"],
-	web: ["web_fetch"],
+	web: ["web_fetch", "web_search"],
 	browser: [
 		"browser_snapshot",
 		"browser_navigate",

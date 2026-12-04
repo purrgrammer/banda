@@ -5,6 +5,7 @@ import {
 	FileTextIcon,
 	GlobeIcon,
 	MessageCircleIcon,
+	SearchIcon,
 	TerminalIcon,
 	WrenchIcon,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { shortPreview, toolIcon, toolPreview, toolPreviewEnds } from "./tool-pre
 describe("tool identity and literal previews", () => {
 	it("distinguishes tools, with a generic icon for unknown tools", () => {
 		expect(toolIcon("web_fetch")).toBe(GlobeIcon);
+		expect(toolIcon("web_search")).toBe(SearchIcon);
 		expect(toolIcon("bash")).toBe(TerminalIcon);
 		expect(toolIcon("read")).toBe(FileTextIcon);
 		expect(toolIcon("message_user")).toBe(MessageCircleIcon);
@@ -25,6 +27,8 @@ describe("tool identity and literal previews", () => {
 	});
 	it("uses each tool's subject rather than dumping its arguments", () => {
 		expect(toolPreview("web_fetch", { url: "https://example.test/events" })).toBe("https://example.test/events");
+		expect(toolPreview("web_search", { query: "renfe  basic fare", count: 3 })).toBe("“renfe basic fare”");
+		expect(toolPreview("web_search", { count: 3 })).toBeUndefined();
 		expect(toolPreview("bash", { command: "python3 - <<'PY'\nprint(1)\nPY" })).toBe("python3 - <<'PY' print(1) PY");
 		expect(toolPreview("read", { path: "/workspace/notes.md", offset: 20 })).toBe("/workspace/notes.md · from line 20");
 		expect(toolPreview("write", { path: "report.md", content: "long report" })).toBe("report.md");

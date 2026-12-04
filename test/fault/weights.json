@@ -44,5 +44,6 @@
 	"test/turn.faults.test.ts": 266,
 	"test/wait.faults.test.ts": 64,
 	"test/watch.faults.test.ts": 1237,
-	"test/web-fetch.faults.test.ts": 40
+	"test/web-fetch.faults.test.ts": 40,
+	"test/web-search.faults.test.ts": 40
 }

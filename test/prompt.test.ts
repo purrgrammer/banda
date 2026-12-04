@@ -106,6 +106,7 @@ describe("a chat's prompt", () => {
 				"update_agent",
 				"watch",
 				"web_fetch",
+				"web_search",
 				"write",
 			]);
 			const discovery = body.tools.find((tool) => tool.name === "tool_search")!;

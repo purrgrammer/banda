@@ -11,6 +11,7 @@ import { memoryExtension } from "../src/core/memory.ts";
 import { searchExtension } from "../src/core/search-tools.ts";
 import { skillsExtension } from "../src/core/skills.ts";
 import { defineCore } from "../src/core/turn.ts";
+import { webSearchTool } from "../src/core/web-search.ts";
 
 const unused = () => {
 	throw new Error("Schema generation never executes tools");
@@ -21,6 +22,7 @@ const tools = [
 	...(boxTools().tools ?? []),
 	...browserTools({ browser: unused, effect: core.effect, ask: unused, keep: unused, giveBack: unused }),
 	webFetchTool(),
+	webSearchTool(),
 	core.effect(askHostsTool()),
 	...(skillsExtension.tools ?? []),
 	...(memoryExtension({} as never).tools ?? []),

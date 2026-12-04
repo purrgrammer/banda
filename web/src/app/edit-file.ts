@@ -44,6 +44,7 @@ const TOOLS = [
 	"edit",
 	"bash",
 	"web_fetch",
+	"web_search",
 	"browser_snapshot",
 	"browser_navigate",
 	"browser_click",
