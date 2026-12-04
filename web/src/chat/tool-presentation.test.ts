@@ -1,6 +1,7 @@
 import {
 	BookOpenIcon,
 	CalendarClockIcon,
+	ChartColumnIcon,
 	CodeXmlIcon,
 	FileTextIcon,
 	GlobeIcon,
@@ -20,6 +21,7 @@ describe("tool identity and literal previews", () => {
 		expect(toolIcon("message_user")).toBe(MessageCircleIcon);
 		expect(toolIcon("schedule")).toBe(CalendarClockIcon);
 		expect(toolIcon("skill")).toBe(BookOpenIcon);
+		expect(toolIcon("read_usage")).toBe(ChartColumnIcon);
 		expect(toolIcon("new_tool")).toBe(WrenchIcon);
 		expect(toolIcon("constructor")).toBe(WrenchIcon);
 	});
@@ -35,6 +37,13 @@ describe("tool identity and literal previews", () => {
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
 		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
+		expect(toolPreview("read_usage", { by: "day", since: "2026-11-27", scope: "band" })).toBe(
+			"by day · since 2026-11-27 · band",
+		);
+		expect(toolPreview("read_usage", { since: "2026-11-01", until: "2026-12-01", scope: "self" })).toBe(
+			"by model · since 2026-11-01 · until 2026-12-01",
+		);
+		expect(toolPreview("read_usage", {})).toBe("by model");
 	});
 	it("keeps previews short without changing the full recorded arguments", () => {
 		const args = { text: "long message\n".repeat(100) };

@@ -4,6 +4,7 @@ import {
 	BookOpenIcon,
 	CalendarClockIcon,
 	CameraIcon,
+	ChartColumnIcon,
 	ClockIcon,
 	CodeXmlIcon,
 	FilePenLineIcon,
@@ -66,6 +67,7 @@ const ICONS: Record<string, LucideIcon> = {
 	search: SearchIcon,
 	read_search_result: BookOpenIcon,
 	forget: Trash2Icon,
+	read_usage: ChartColumnIcon,
 };
 
 export function toolIcon(name: string): LucideIcon {
@@ -181,6 +183,15 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 			break;
 		case "forget":
 			value = text("id");
+			break;
+		// the breakdown, the window as it was asked, and whose: the agent's own unless it says the band
+		case "read_usage":
+			value = [
+				`by ${text("by") || "model"}`,
+				...(text("since") ? [`since ${text("since")}`] : []),
+				...(text("until") ? [`until ${text("until")}`] : []),
+				...(args.scope === "band" ? ["band"] : []),
+			].join(" · ");
 			break;
 		default: {
 			// a coding agent's work is what it was asked; the two tools over sessions say which session

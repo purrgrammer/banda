@@ -50,6 +50,7 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	forget: ["Forgetting", "Forgot"],
 	search: ["Searching for", "Searched for"],
 	read_search_result: ["Reading a result", "Read a result"],
+	read_usage: ["Reading usage", "Read usage"],
 };
 
 /** Tools whose object is code: a path, a command. */
