@@ -174,8 +174,9 @@ async function ledgerSpends(reader: Reader, ctx: Context, agent: string | undefi
 }
 
 /**
- * Over a window, from the entries: each request a conversation recorded at `since` or after and before `until`. What
- * has no entry has no date, so it is left out: a compaction's summary, and banda's own requests.
+ * Over a window, from the entries: each request a conversation recorded at `since` or after and before `until`, each
+ * chat read newest first and no further back than `since`. What has no entry has no date, so it is left out: a
+ * compaction's summary, and banda's own requests.
  */
 async function entrySpends(
 	store: Reader & Pick<Session, "commit">,
@@ -191,7 +192,7 @@ async function entrySpends(
 	for (const [id, owner] of await conversations(store, ctx, agent, runs)) {
 		// a run starts at its wake's due time at the earliest
 		if ((runs[id]?.wake.due ?? Number.NEGATIVE_INFINITY) >= until) continue;
-		for (const entry of await chatRows(store, Number(id) as ConversationId, itemOf, ctx)) {
+		for (const entry of await chatRows(store, Number(id) as ConversationId, itemOf, ctx, since)) {
 			if (entry.type !== "request" || entry.usage === undefined || entry.at < since || entry.at >= until) continue;
 			const { input, output, cacheRead, cacheWrite, cost } = entry.usage;
 			const numbers = { input, output, cacheRead, cacheWrite, estimatedUsd: cost };
@@ -269,7 +270,8 @@ async function routineNamer(reader: Reader, ctx: Context, runs: Runs) {
 /**
  * Usage as one total and one breakdown (`by`), most costly row first, for the `read_usage` tool and any page that
  * shows the same. All-time it reads the ledgers; over a window (`since`, `until`) or by day it reads each chat's
- * entries, which is as long as the chats are, so `by: day` with no `since` reads the last `USAGE_DAYS` days.
+ * entries back to `since`, which with no `since` is every entry of every chat, so `by: day` then reads the last
+ * `USAGE_DAYS` days.
  */
 export async function usageBreakdown(
 	store: Reader & Pick<Session, "commit">,

@@ -1,9 +1,10 @@
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ConversationId, EntryRecord, Session, Tx } from "@earendil-works/pi-durable";
 import { describe, expect, it, vi } from "vitest";
 import { auditHome } from "../scripts/cache-audit.ts";
-import { type AuditRow, type AuditUsage, auditCache, CACHE_WINDOW } from "../src/core/cache-audit.ts";
+import { type AuditRow, type AuditUsage, auditCache, CACHE_WINDOW, chatRows } from "../src/core/cache-audit.ts";
 import { context } from "../src/core/store.ts";
 import type { SystemUsageValue } from "../src/core/system-usage.ts";
 import { fauxChat } from "./fixtures/cache-prefix.ts";
@@ -113,6 +114,41 @@ describe("auditing the prompt cache", () => {
 			{ provider: "anthropic", input: 20, output: 0, read: 5, written: 0, cost: 1.5 },
 			{ provider: "openai", input: 7, output: 1, read: 0, written: 0, cost: 1 },
 		]);
+	});
+});
+
+describe("reading a chat's rows", () => {
+	it("with since, reads newest first and stops at the first request before it, pages unread", async () => {
+		// 300 requests a second apart: two pages of 200, the window inside the first
+		const entries = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, conversationId: 1, at: i * 1000 }));
+		const scans: (string | undefined)[] = [];
+		const visited: number[] = [];
+		const tx = {
+			scanEntries: async (query: { order?: string }, limit: number, cursor: number | undefined) => {
+				scans.push(query.order);
+				const ordered = query.order === "descending" ? [...entries].reverse() : entries;
+				const start = cursor ?? 0;
+				const next = start + limit;
+				return { items: ordered.slice(start, next), next: next < ordered.length ? next : undefined };
+			},
+		};
+		const store = { commit: async (fn: (tx: Tx) => Promise<unknown>) => fn(tx as never) } as Pick<Session, "commit">;
+		const read = (entry: EntryRecord) => {
+			const { at } = entry as unknown as { at: number };
+			visited.push(at);
+			return { id: entry.id, role: "assistant" as const, text: "", at, model: MODEL, usage: usage(1, 0, 0) };
+		};
+		const since = 250_000;
+		const rows = await chatRows(store, 1 as ConversationId, read, context, since);
+		expect(rows.map((row) => (row.type === "request" ? row.at : -1))).toEqual(
+			entries.map((entry) => entry.at).filter((at) => at >= since),
+		);
+		expect(visited).toEqual([...entries.map((entry) => entry.at).filter((at) => at >= since - 1000)].reverse());
+		expect(scans).toEqual(["descending"]);
+		visited.length = 0;
+		expect(await chatRows(store, 1 as ConversationId, read, context)).toHaveLength(300);
+		expect(visited).toHaveLength(300);
+		expect(scans).toEqual(["descending", "ascending", "ascending"]);
 	});
 });
 

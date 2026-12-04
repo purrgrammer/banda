@@ -35,39 +35,47 @@ export type AuditRow =
 
 /**
  * Chat `chat`'s own rows, oldest first, read a page a commit so a long chat never holds the store's line. `read` says
- * what an entry is, as the app draws it (`itemOf`).
+ * what an entry is, as the app draws it (`itemOf`). With `since`, only the requests made at it or after, and what came
+ * between them: entries are appended as they are made, so the read goes newest first and ends at the first request
+ * before `since`, and a long chat costs its window, not its length.
  */
 export async function chatRows(
 	store: Pick<Session, "commit">,
 	chat: ConversationId,
 	read: (entry: EntryRecord) => Item | undefined,
 	ctx: Context,
+	since?: number,
 ): Promise<AuditRow[]> {
 	const rows: AuditRow[] = [];
+	const order = since === undefined ? "ascending" : "descending";
 	let cursor: Parameters<Tx["scanEntries"]>[2];
+	let done = false;
 	do {
-		const page = await store.commit(
-			(tx) => tx.scanEntries({ conversationId: chat, order: "ascending" }, 200, cursor),
-			ctx,
-		);
+		const page = await store.commit((tx) => tx.scanEntries({ conversationId: chat, order }, 200, cursor), ctx);
 		for (const entry of page.items) {
 			// a fork's scan includes what it inherited, and each conversation's ledger holds only its own spend
 			if (entry.conversationId !== chat) continue;
 			const item = read(entry);
 			if (item === undefined) continue;
 			if (startsRun(item)) rows.push({ type: "input", chat: Number(chat) });
-			else if (item.role === "assistant")
+			else if (item.role === "assistant") {
+				const at = item.at ?? 0;
+				if (since !== undefined && at < since) {
+					done = true;
+					break;
+				}
 				rows.push({
 					type: "request",
 					chat: Number(chat),
-					at: item.at ?? 0,
+					at,
 					model: item.model ?? "unknown/unknown",
 					usage: item.usage,
 				});
+			}
 		}
 		cursor = page.next;
-	} while (cursor !== undefined);
-	return rows;
+	} while (!done && cursor !== undefined);
+	return order === "ascending" ? rows : rows.reverse();
 }
 
 /** `first` should have read the cache; `first-cold` came too late to, or was the chat's first; `later` is mid-turn. */
