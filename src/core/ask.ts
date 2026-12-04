@@ -868,26 +868,41 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 		// an attempt that started may have reached the outside world: a refusal now must not say it never ran
 		const notAgain = (why: string) =>
 			text(`${spoken} was interrupted and may have partly run; not run again: ${why}.`, true);
-		const before = await api.commit(async (tx): Promise<Run | { refused: string; started: boolean }> => {
-			const stored = await tx.doc(EffectRun, api.taskId);
-			const started = Object.keys(stored.started).length > 0;
-			if (!(await validToolAuthority(tx, tool.name, tool.authority)))
-				return { refused: "the connection tool changed", started };
-			if (stored.authority === undefined && tool.authority !== undefined) {
-				if (started || Object.keys((await tx.doc(TasksOf, api.taskId)).tasks).length > 0)
-					return { refused: "the original connection tool authority is missing", started };
-				stored.authority = { ...tool.authority };
-			}
-			if (!sameToolAuthority(stored.authority, tool.authority))
-				return { refused: "the connection tool changed", started };
-			return JSON.parse(JSON.stringify(stored)) as Run;
-		}, ctx);
+		const before = await api.commit(
+			async (tx): Promise<(Run & { shown?: JsonObject }) | { refused: string; started: boolean }> => {
+				// read before any write: the draft the approval showed, once the owner was asked
+				const asked = (await tx.doc(TasksOf, api.taskId)).tasks.approval;
+				const wait = asked === undefined ? undefined : await tx.task(asked as TaskId);
+				const ask = (wait?.input as { readonly ask?: Ask } | undefined)?.ask;
+				const shown = ask?.type === "approval" ? ask.args : undefined;
+				const stored = await tx.doc(EffectRun, api.taskId);
+				const started = Object.keys(stored.started).length > 0;
+				if (!(await validToolAuthority(tx, tool.name, tool.authority)))
+					return { refused: "the connection tool changed", started };
+				if (stored.authority === undefined && tool.authority !== undefined) {
+					if (started || Object.keys((await tx.doc(TasksOf, api.taskId)).tasks).length > 0)
+						return { refused: "the original connection tool authority is missing", started };
+					stored.authority = { ...tool.authority };
+				}
+				if (!sameToolAuthority(stored.authority, tool.authority))
+					return { refused: "the connection tool changed", started };
+				return JSON.parse(JSON.stringify({ ...stored, ...(shown === undefined ? {} : { shown }) })) as Run & {
+					shown?: JsonObject;
+				};
+			},
+			ctx,
+		);
 		if ("refused" in before) return (before.started ? notAgain : notAllowed)(before.refused);
 		const run = (draft: JsonObject) => tool.run(draft as Static<P>, { key, api }, ctx);
-		const args = tool.expand === undefined ? (called as JsonObject) : await tool.expand(called as Static<P>, api, ctx);
-		if (typeof args === "string") return text(`${spoken} did not run: ${args}.`, true);
-		const draft = draftOf(tool, args);
 		const last = Math.max(0, ...Object.keys(before.started).map(Number));
+		// The call runs again from its top, once its approval ends or after a restart. What the owner saw decides from
+		// then on: the draft their approval showed, or the one an attempt started with; never a fresh expansion, made
+		// from state (a page, a proxy's credentials) that may have moved while they decided.
+		const known = last > 0 ? (before.draft ?? before.shown) : before.shown;
+		const args =
+			known ?? (tool.expand === undefined ? (called as JsonObject) : await tool.expand(called as Static<P>, api, ctx));
+		if (typeof args === "string") return text(`${spoken} did not run: ${args}.`, true);
+		const draft = draftOf(tool, last > 0 ? (before.shown ?? args) : args);
 		if (last === 0) {
 			await inTurn(api, ctx);
 			const permitted = await withinPermission(api, 1, draft, ctx);

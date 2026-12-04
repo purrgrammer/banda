@@ -666,6 +666,49 @@ const parked = (harness: Harness) =>
 	});
 
 describe("a call parked on its Wait", () => {
+	it("runs the draft its approval showed, not one expanded again from state that moved while the owner decided", async () => {
+		const gateway = new FakeGateway();
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		const core = defineCore({
+			blobs: blobStore(),
+			gateway: () => gateway,
+			model: () => FAUX_MODEL,
+			retryDelay: () => 5,
+		});
+		const runs: string[] = [];
+		let expansions = 0;
+		const deploy = core.effect({
+			name: "deploy",
+			description: "deploy a target",
+			parameters: Type.Object({ target: Type.String() }),
+			effect: "unsafe",
+			// the live state the draft names, as a page or a proxy's credentials: it moves on while the owner decides
+			expand: async (args) => ({ target: `${args.target}@v${++expansions}` }),
+			run: async (args) => {
+				runs.push(args.target);
+				return { output: [{ type: "text", text: `deployed ${args.target}` }] };
+			},
+		});
+		const registry = createRegistry();
+		registry.install(core.extension);
+		registry.install(defineExtension({ name: "test", tools: [deploy] }));
+		const harness = await openStore(await tempHome(), { models, registry });
+		harness.resume();
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("deploy", { target: "prod" }, { id: "c1" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Done."),
+		]);
+		const { turn: id } = turn(await core.receive(harness, msg("m1", "ship it")));
+		const [ask] = await asked(harness);
+		expect(ask!.ask).toMatchObject({ args: { target: "prod@v1" } });
+		await answer(harness, ask!.key, "approve", { gateway: "web", peer: OWNER }, "bearer");
+		await harness.waitForTask(id as never, context);
+		expect(runs).toEqual(["prod@v1"]);
+		await harness.close(context);
+	});
+
 	it("holds no process while the owner decides, and goes on as if it had returned once they answer", async () => {
 		const s = setup();
 		const harness = await s.open(await tempHome());
