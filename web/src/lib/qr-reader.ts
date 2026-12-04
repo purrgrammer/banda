@@ -1,14 +1,16 @@
 /**
  * Reading a QR code off the camera's picture, in a page: the browser's own detector where it has one that reads QR
- * codes (Chrome on a phone), and a decoder the page carries where it has none (Safari, on every iPhone). The decoder
- * is loaded only when it is needed.
+ * codes (Chrome on a phone), and a decoder the page carries, which reads every picture the browser's detector reads
+ * nothing of (Safari, on every iPhone, has none; Android's WebView names one that is Google's service, which a phone
+ * without Google services, or without the service's download, answers with nothing or an error). The decoder is loaded
+ * only when it is needed.
  */
 
 /** The text of a QR code in the picture `video` shows now, if there is one. */
 export type ReadCode = (video: HTMLVideoElement) => Promise<string | undefined>;
 
 /** The browser's barcode detector, as far as this file uses it: not every browser has one, and TypeScript names none. */
-type Detector = { detect(source: HTMLVideoElement): Promise<readonly { readonly rawValue: string }[]> };
+export type Detector = { detect(source: HTMLVideoElement): Promise<readonly { readonly rawValue: string }[]> };
 type DetectorClass = {
 	new (options: { formats: string[] }): Detector;
 	getSupportedFormats(): Promise<readonly string[]>;
@@ -17,20 +19,27 @@ type DetectorClass = {
 /** The longest side a picture is read at by the page's own decoder: enough for a dense code, small enough to be quick. */
 const SIDE = 1024;
 
-export async function qrReader(): Promise<ReadCode> {
-	const detector = await browsers();
-	if (detector === undefined) return carried();
+export const qrReader = async (): Promise<ReadCode> => readWith(await browsers(), carried);
+
+/**
+ * How a picture is read: by the browser's detector first, where there is one, and by the page's own decoder (`own`,
+ * loaded the first time it is needed) for every picture the detector reads nothing of. A detector that cannot read at
+ * all (it throws) is not asked again. So a code in the picture is read whatever the detector does: never reading is
+ * what a detector whose service is not on the phone does, and it says nothing.
+ */
+export function readWith(detector: Detector | undefined, own: () => Promise<ReadCode>): ReadCode {
 	let instead: Promise<ReadCode> | undefined;
+	let asked = detector;
 	return async (video) => {
-		if (instead === undefined) {
+		if (asked !== undefined) {
 			try {
-				return (await detector.detect(video))[0]?.rawValue || undefined;
+				const read = (await asked.detect(video))[0]?.rawValue;
+				if (read) return read;
 			} catch {
-				// it said it reads QR codes and then could not (the service behind it is not on every phone that names
-				// it): the page's own decoder reads from here on, where asking it again would never read anything
-				instead = carried();
+				asked = undefined;
 			}
 		}
+		instead ??= own();
 		return (await instead)(video);
 	};
 }
