@@ -38,7 +38,9 @@ the next, whoever called; after a challenge, none for 2 minutes, doubling up to 
 in that while told so with what is left of it and nothing leaving; and the same `(query, count, recency)` within 10
 minutes answered from what was read, the same fenced text. All of it is the daemon process's memory: derived, never
 stored, gone at a restart, where the next search goes out as a first one would. A call the gate answers left
-nothing, so it logs no read.
+nothing, so it logs no read. Only a challenge counts toward the cooldown and only a page with results is kept: a 429,
+a 5xx or a timeout is the call's own failure, neither kept nor cooling the engine, since none of them says the engine
+took the daemon for a bot.
 
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").

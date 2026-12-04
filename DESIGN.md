@@ -1097,7 +1097,9 @@ long as it runs.
   provider the owner connected with a key. The owner's queries leave to the engine chosen, and Settings says so
   beside the choice. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
   answers with a challenge instead of results is said for what it is: the tool says the engine challenged it and
-  names what the owner can connect with a key; it never passes for a person to get past one.
+  when it will ask again, and leaves the engine alone until then, one request at a time with a pause between before
+  that; it never passes for a person to get past one. Once a provider with a key can be connected, that word names
+  it too.
 - **A write needs the owner.** A write (any method but GET, HEAD and OPTIONS, a WebSocket upgrade) is held as a ticket
   and answered 403. A git fetch is a read, but only to a forge the daemon names: git's own request to upload-pack,
   which only sends objects back. The proxy keeps tickets until the daemon stores their bytes and, in the same commit,

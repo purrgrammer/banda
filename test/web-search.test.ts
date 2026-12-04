@@ -362,6 +362,21 @@ describe("the gate between web_search and the engine", () => {
 		expect((await call({ query: "c" })).text).toContain("for about 2 minutes");
 	});
 
+	it("keeps no challenge: once the cooldown has passed, the same question reaches the engine again", async () => {
+		const time = fakeClock();
+		let challenge = true;
+		const { provider, spans } = engine((n) => (challenge ? { challenge: true } : found(n)), time.clock);
+		const { call, logged } = tool(never, provider, searchGate({ clock: time.clock }));
+		expect((await call({ query: "same" })).text).toContain("challenge");
+		time.pass(COOLDOWN_MS);
+		challenge = false;
+		const answered = await call({ query: "same" });
+		expect(answered.error).toBe(false);
+		expect(answered.text).toContain("<results>\n1. T2\n");
+		expect(spans.map((span) => span.query)).toEqual(["same", "same"]);
+		expect(logged).toHaveLength(2);
+	});
+
 	it("a challenge met by the first of a burst holds the rest of it back", async () => {
 		const time = fakeClock();
 		const { provider, spans } = engine(() => ({ challenge: true }), time.clock);
