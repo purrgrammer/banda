@@ -173,11 +173,16 @@ async function observe(current: Running) {
 	};
 }
 
+/** Whether the request of the attempt under way answered: what it committed was acknowledged. */
+let acknowledged = false;
+
 /** Accept the proposal with the schedule armed, then read what it left. */
 async function attempt(current: Running) {
+	acknowledged = false;
 	armed = true;
 	try {
 		await perform(current);
+		acknowledged = true;
 	} finally {
 		armed = false;
 	}
@@ -186,8 +191,10 @@ async function attempt(current: Running) {
 
 // The injected failure fails the whole Session, whichever commit it hit: pi-durable's group-commit writer stores the
 // commits of background tasks (the room's nudge turn, the admit task) with the acceptance's or after it, so a failure
-// can reach the observation as well as the request. Either way the owner's next step is the same: banda reopens and
-// they press Accept again. A failure that carries no injected fault, or one in the retried attempt, is real and throws.
+// can reach the observation as well as the request. A request that failed is the owner's to press again, after banda
+// reopens. One that answered was acknowledged: its acceptance must still be there once reopened, read before anything
+// is pressed again, so a commit the writer lost after acknowledging it fails the sweep instead of being redone. A
+// failure that carries no injected fault, or one in the retried attempt, is real and throws.
 let current = await setup();
 let summary: Awaited<ReturnType<typeof observe>>;
 try {
@@ -196,7 +203,11 @@ try {
 	if (!injected(error)) throw error;
 	await current.harness.close(context).catch(() => {});
 	current = await setup();
-	summary = await attempt(current);
+	if (acknowledged) {
+		summary = await observe(current);
+		if (summary.state !== "accepted" || summary.results !== 1 || summary.rooms !== 1)
+			throw new Error(`an acknowledged acceptance was lost on reopening: ${JSON.stringify(summary)}`);
+	} else summary = await attempt(current);
 }
 console.log(JSON.stringify({ ...summary, commits: faults.hits("commit:after") }));
 await current.harness.close(context);
