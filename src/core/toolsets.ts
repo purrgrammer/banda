@@ -111,3 +111,25 @@ export const EVERY_AGENT: readonly string[] = [
 	READ_USAGE,
 	...Object.values(TOOLSETS).flat(),
 ];
+
+/** Whether `name` is a connection's tool (`<connection>__<tool>`), which only the owner's account brings. */
+export const isConnectionTool = (name: string): boolean => name.includes("__");
+
+/**
+ * The tools a script may call (`tools.<name>()` in a `codemode` script), besides a connection's reads: those that read,
+ * or act inside the box, and ask no one. Everything else is the model's alone (`callers: ["model"]`, set by
+ * `toolRegistry`): what speaks to the owner or asks them, what proposes, schedules or watches, what reaches another
+ * agent or shapes the band, every effect that leaves the box, the browser, the harnesses, memory's writes and discovery.
+ * A script that needs one of those ends and leaves it to the model, so no ask ever waits inside a script.
+ */
+export const SCRIPTABLE: ReadonlySet<string> = new Set([
+	"read",
+	"write",
+	"edit",
+	"bash",
+	"skill",
+	"web_fetch",
+	"search",
+	"read_search_result",
+	"recall",
+]);

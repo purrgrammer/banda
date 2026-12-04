@@ -7,7 +7,16 @@ import {
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
 import { createToolSearchExtension, TOOL_SEARCH_TOOL_NAME } from "@earendil-works/pi-durable/tool-search";
-import { CONNECT, EVERY_AGENT, MESSAGE_GROUP, PROPOSE_AVATAR, READ_USAGE, TOOLSETS } from "./toolsets.ts";
+import {
+	CONNECT,
+	EVERY_AGENT,
+	isConnectionTool,
+	MESSAGE_GROUP,
+	PROPOSE_AVATAR,
+	READ_USAGE,
+	SCRIPTABLE,
+	TOOLSETS,
+} from "./toolsets.ts";
 
 /** Sent from the first step: banda's own base, but the rarer speaking tools. A connection's tools load on demand. */
 const CORE = new Set([
@@ -24,6 +33,28 @@ export function deferredTools(extension: Extension): Extension {
 	return {
 		...extension,
 		tools: extension.tools.map((tool) => (CORE.has(tool.name) ? tool : { ...tool, deferred: true })),
+	};
+}
+
+type Caller = NonNullable<ToolRegistration["callers"]>[number];
+const MODEL_ONLY: readonly Caller[] = ["model"];
+
+/**
+ * Who may call each tool, as pi resolves nested calls by it (`agent.callable`): the model and scripts reach what
+ * `SCRIPTABLE` names; a connection's tool says itself, as its extension registered it (a read: both; a write, or a tool
+ * that may write: the model); every other tool is the model's alone, whatever it declared. Narrowing only: a tool
+ * registered for the model alone stays so.
+ */
+export function scriptCallers(extension: Extension): Extension {
+	if (extension.tools === undefined) return extension;
+	return {
+		...extension,
+		tools: extension.tools.map((tool) => {
+			if (SCRIPTABLE.has(tool.name)) return tool;
+			if (isConnectionTool(tool.name)) return tool.callers === undefined ? { ...tool, callers: MODEL_ONLY } : tool;
+			const callers = (tool.callers ?? MODEL_ONLY).filter((caller) => caller !== "tools");
+			return { ...tool, callers };
+		}),
 	};
 }
 
@@ -70,7 +101,7 @@ export function toolRegistry(): Registry {
 	return {
 		snapshot: () => registry.snapshot(),
 		subscribe: (listener) => registry.subscribe(listener),
-		install: (extension) => registry.install(deferredTools(extension)),
+		install: (extension) => registry.install(scriptCallers(deferredTools(extension))),
 		uninstall: (extension) => registry.uninstall(extension),
 	};
 }
