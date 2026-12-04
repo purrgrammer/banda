@@ -16,7 +16,6 @@ import { readDefinition, type Shipped, shippedDefinitions } from "../../src/core
 import type { Gateway } from "../../src/core/gateway.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore } from "../../src/core/turn.ts";
-import { revive } from "../../src/core/wait.ts";
 import { recoverAgentPublications } from "../../src/server/agent-publication.ts";
 import type { Workspace } from "../../src/server/agents.ts";
 import { type Capabilities, openCapabilities } from "../../src/server/capabilities.ts";
@@ -120,7 +119,6 @@ export async function openConnected({
 		agentChanged: core.agentChanged,
 	});
 	// as the daemon does on start: what was in effect is installed before anything resumes
-	await revive(harness);
 	await capabilities.carryListings();
 	await capabilities.install();
 	await recoverAgentPublications(harness, workspace);

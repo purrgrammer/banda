@@ -77,7 +77,6 @@ it.each(["replayed before expansion", "admitted after expansion", "a generic dou
 				conversationId: owned.chat,
 				now: Date.now,
 				commit: (change, ctx) => harness.commit(change, ctx),
-				waitForTask: (id, ctx) => harness.waitForTask(id, ctx),
 			};
 			const turnover = () =>
 				harness.commit(async (tx) => {

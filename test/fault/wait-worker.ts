@@ -16,7 +16,7 @@ import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive, WAIT, type WaitEnded } from "../../src/core/wait.ts";
+import { WAIT, type WaitEnded } from "../../src/core/wait.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
 import { ownerAnswer } from "./owner.ts";
@@ -60,7 +60,6 @@ registry.install(core.extension);
 registry.install(defineExtension({ name: "test", tools: [deploy] }));
 const harness = await openStore(home, { models, registry, wrapStorage: (storage) => faults.storage(storage) });
 // as the daemon does on start
-await revive(harness);
 harness.resume();
 
 const received = await core.receive(harness, { id: "m1", origin: { gateway: "fake", peer: OWNER }, text: "ship it" });

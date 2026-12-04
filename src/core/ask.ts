@@ -1,9 +1,9 @@
 /**
  * The tools that reach the owner (DESIGN.md "Messages"): the speaking tools, `message_user` for an agent's words in its
- * own chats (`message_group` in a group's room), `ask_user`, which blocks until its question is answered, `react`,
+ * own chats (`message_group` in a group's room), `ask_user`, which parks until its question is answered, `react`,
  * `publish`, `connect` and `propose_avatar`; and `effect()`, which wraps a tool whose effect leaves the box so it runs only
- * once the owner approved it. They find their messages and Waits by the tool task, so a rerun after a restart waits on
- * the same ones instead of sending or asking again.
+ * once the owner approved it. They find their messages and Waits by the tool task, so a rerun, after a restart or once
+ * the Wait ends, waits on the same ones instead of sending or asking again.
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -13,6 +13,7 @@ import {
 	type TaskId,
 	type ToolExecutionApi,
 	type ToolExecutionResult,
+	type ToolPark,
 	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
@@ -45,9 +46,23 @@ import { type Answer, type Ask, TasksOf, type WaitResult } from "./wait.ts";
 export type Asking = (api: EffectApi, name: string, ask: Ask, deadline: number, ctx: Context) => Promise<number>;
 
 /** What an effect needs of the task it runs in: a tool call's, or a release's, which is no tool call. */
-export type EffectApi = Pick<ToolExecutionApi, "taskId" | "conversationId" | "now" | "commit" | "waitForTask"> & {
+export type EffectApi = Pick<ToolExecutionApi, "taskId" | "conversationId" | "now" | "commit"> & {
 	readonly callId?: string;
 };
+
+/**
+ * A call parked on its Wait (DESIGN.md "Flows", Waits): pi's park, which holds no process while the owner takes their
+ * time, so no restart counts against the call; pi runs it again from the top once the Wait ends, and the rerun finds the
+ * same Wait by name and reads how it ended.
+ */
+export type Park = Extract<ToolPark, { readonly kind: "wait" }>;
+
+/** Whether `value` is a park rather than a result or an end. */
+export const parked = (value: unknown): value is Park =>
+	typeof value === "object" && value !== null && (value as { readonly kind?: unknown }).kind === "wait";
+
+/** What waiting on a Wait gives: how it ended (undefined when cancelled), or the park while it is open. */
+export type Settled = { readonly ended: WaitResult | undefined } | Park;
 
 const HOUR = 60 * 60_000;
 /** What an option's label may hold: a button's one line on a phone, and a gateway's button. */
@@ -80,7 +95,7 @@ function malformed(ask: Extract<Ask, { type: "question" }>): string | undefined 
 	return undefined;
 }
 
-/** Open (or find) the calling tool task's Wait `name` and wait for it to end; undefined when it was cancelled. */
+/** Open (or find) the calling tool task's Wait `name`: how it ended, or the park while it is open. */
 export async function askOwner(
 	asking: Asking,
 	api: ToolExecutionApi,
@@ -88,14 +103,21 @@ export async function askOwner(
 	ask: Ask,
 	deadline: number,
 	ctx: Context,
-): Promise<WaitResult | undefined> {
+): Promise<Settled> {
 	return settle(api, await asking(api, name, ask, deadline, ctx), ctx);
 }
 
-/** Wait for Wait `id`; undefined when it was cancelled. */
-async function settle(api: EffectApi, id: number, ctx: Context): Promise<WaitResult | undefined> {
-	const outcome = (await api.waitForTask(id as TaskId<WaitResult>, ctx)).state.outcome;
-	return outcome.status === "completed" ? outcome.result : undefined;
+/**
+ * Wait `id` as it ended, read from its record; while it is open, the park that waits for it. The call runs no code
+ * while it is parked: pi wakes it when the Wait ends, however it ends, and `execute()` runs again from the top, finds
+ * the Wait by name and comes back here to read its end. A Wait whose record is gone counts as cancelled.
+ */
+export async function settle(api: EffectApi, id: number, ctx: Context): Promise<Settled> {
+	const record = await api.commit((tx) => tx.task(id as TaskId), ctx);
+	if (record === undefined) return { ended: undefined };
+	if (record.state.status !== "terminal") return { kind: "wait", on: [record.id], policy: "allSettled" };
+	const { outcome } = record.state;
+	return { ended: outcome.status === "completed" ? (outcome.result as WaitResult) : undefined };
 }
 
 /**
@@ -249,7 +271,7 @@ function speak(
 	venue: "owner" | "group" | Venue,
 	parts: readonly MessagePart[],
 ) {
-	return async (args: Said, api: ToolExecutionApi, ctx: Context): Promise<ToolExecutionResult> => {
+	return async (args: Said, api: ToolExecutionApi, ctx: Context): Promise<ToolExecutionResult | Park> => {
 		const raw = args as unknown as JsonObject;
 		const to = typeof venue === "function" ? await venue(api, ctx) : venue;
 		if (to === "group" && [args.multiple, args.fields, args.minutes].some((value) => value !== undefined))
@@ -335,7 +357,9 @@ function speak(
 		const deadline = api.now() + (args.minutes === undefined ? DEFAULT_DEADLINE : args.minutes * 60_000);
 		// the deadline is fixed by the first call: a rerun finds the Wait and ignores it
 		const id = await asking(api, "ask", ask, deadline, ctx);
-		const result = await settle(api, id, ctx);
+		const settled = await settle(api, id, ctx);
+		if (parked(settled)) return settled;
+		const result = settled.ended;
 		if (result === undefined) return text("The question was cancelled.", true);
 		if ("expired" in result) return text("No answer came before the deadline.", true);
 		if ("dismissed" in result)
@@ -530,7 +554,8 @@ export function publishTool({ asking, sending, blobs, limit, venue }: Speaking):
 		executionMode: "sequential",
 		execute: async (args, api, ctx) => {
 			const result = await send(messageArgs(PUBLISH, args) as Said, api, ctx);
-			if (result.isError === true) return result;
+			// a publish asks nothing, so it never parks; a park would go back as it is
+			if (parked(result) || result.isError === true) return result;
 			const chat = Number(api.conversationId);
 			const made = await api.commit(async (tx) => {
 				const found = await publishedBy(tx, chat, api.callId);
@@ -770,7 +795,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 	asking: Asking,
 	tool: EffectTool<P, A>,
 	inTurn: (api: A, ctx: Context) => Promise<void> = async () => {},
-): (called: Static<P>, key: string, api: A, ctx: Context) => Promise<ToolExecutionResult> {
+): (called: Static<P>, key: string, api: A, ctx: Context) => Promise<ToolExecutionResult | Park> {
 	const spoken = tool.spoken ?? tool.name;
 	const overlap = (tool.editable ?? []).filter(
 		(arg) => tool.permission?.args?.includes(arg) || tool.permission?.host?.arg === arg,
@@ -783,9 +808,11 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 		name: string,
 		ask: Ask,
 		ctx: Context,
-	): Promise<{ readonly wait: number; readonly draft?: JsonObject } | string> => {
+	): Promise<{ readonly wait: number; readonly draft?: JsonObject } | string | Park> => {
 		const id = await asking(api, name, ask, api.now() + DEFAULT_DEADLINE, ctx);
-		const result = await settle(api, id, ctx);
+		const settled = await settle(api, id, ctx);
+		if (parked(settled)) return settled;
+		const result = settled.ended;
 		if (result === undefined) return "the approval was cancelled";
 		if ("expired" in result) return "the approval expired";
 		if ("dismissed" in result) return "the approval was cancelled";
@@ -872,6 +899,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 				return offering(tx, Number(api.conversationId), floor === undefined ? draft : { ...draft, floor });
 			}, ctx);
 			const answer = await approved(api, "approval", asked, ctx);
+			if (parked(answer)) return answer;
 			if (typeof answer === "string") return text(`${spoken} did not run: ${answer}.`, true);
 			await inTurn(api, ctx);
 			const final = answer.draft ?? draft.args;
@@ -898,6 +926,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 		}
 		const { permission: _permission, host: _host, ...again } = shown;
 		const answer = await approved(api, `interrupted:${last}`, again, ctx);
+		if (parked(answer)) return answer;
 		if (typeof answer === "string") return notAgain(answer);
 		await inTurn(api, ctx);
 		const refused = await start(api, last + 1, { wait: answer.wait }, stored, ctx);

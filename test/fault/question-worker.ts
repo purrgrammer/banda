@@ -8,7 +8,7 @@ import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { dismissQuestion, revive, WAIT, type WaitEnded } from "../../src/core/wait.ts";
+import { dismissQuestion, WAIT, type WaitEnded } from "../../src/core/wait.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
 
@@ -50,7 +50,6 @@ faux.setResponses(Array.from({ length: 100 }, () => respond as never));
 const registry = createRegistry();
 registry.install(core.extension);
 const harness = await openStore(home, { models, registry, wrapStorage: (storage) => faults.storage(storage) });
-await revive(harness);
 harness.resume();
 const got = await core.receive(harness, {
 	id: "question-under-fault",

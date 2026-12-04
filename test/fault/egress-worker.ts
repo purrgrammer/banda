@@ -38,7 +38,7 @@ import { RELEASE, RELEASED } from "../../src/core/release.ts";
 import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive, WAIT, type WaitEnded } from "../../src/core/wait.ts";
+import { WAIT, type WaitEnded } from "../../src/core/wait.ts";
 import { hostBox } from "../fixtures/host-box.ts";
 import { answerNudge, FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, type FaultPoint, Faults } from "./faults.ts";
@@ -159,7 +159,6 @@ const harness = await openStore(home, {
 	env: boxEnv(box),
 	wrapStorage: (storage) => faults.storage(storage),
 });
-await revive(harness);
 harness.resume();
 
 const web = { gateway: "web", peer: OWNER };

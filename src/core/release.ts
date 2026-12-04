@@ -27,7 +27,16 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { log } from "./activity.ts";
-import { type Asking, DEFAULT_DEADLINE, draftOf, type EffectApi, EffectRun, effectRun } from "./ask.ts";
+import {
+	type Asking,
+	DEFAULT_DEADLINE,
+	draftOf,
+	type EffectApi,
+	EffectRun,
+	effectRun,
+	type Park,
+	parked,
+} from "./ask.ts";
 import {
 	addressOf,
 	draftArgs,
@@ -281,7 +290,6 @@ export function defineReleases<Target>(core: ReleaseCore<Target>) {
 					taskId: runtime.taskId,
 					conversationId: runtime.conversationId,
 					now: () => runtime.now(),
-					waitForTask: (id, c) => runtime.waitForTask(id, c),
 					commit: async <T>(change: (tx: Tx) => T | Promise<T>, c: Context) => {
 						let value: T | undefined;
 						await runtime.commit(async (tx) => {
@@ -306,16 +314,19 @@ export function defineReleases<Target>(core: ReleaseCore<Target>) {
 				/** How the send ended, if it ended before a restart: kept in the commit that logged it. */
 				const ended = () =>
 					api.commit(async (tx) => (await tx.doc(SendOutcome, runtime.taskId)).said, ctx).catch(() => undefined);
-				let said = await ended();
+				// how it ended, or, while the owner is asked, the park: the release then waits on its Wait as a tool call would
+				let said: string | Park | undefined = await ended();
 				if (said === undefined)
 					try {
 						fault("release:run");
 						// no proxy any more (a home moved to no box): nothing can be sent, and that is how it ended
-						said =
-							running === undefined
-								? "The request was not sent: there is no egress proxy here to send it through."
-								: wordsOf(await running({ ticket } as never, `release:${ticket}`, api, ctx));
-						fault("release:ran");
+						if (running === undefined)
+							said = "The request was not sent: there is no egress proxy here to send it through.";
+						else {
+							const got = await running({ ticket } as never, `release:${ticket}`, api, ctx);
+							said = parked(got) ? got : wordsOf(got);
+						}
+						if (!parked(said)) fault("release:ran");
 					} catch (error) {
 						// the process is going down, or this release was aborted: not an outcome, and a restart decides
 						if (runtime.signal.aborted) throw error;
@@ -338,7 +349,14 @@ export function defineReleases<Target>(core: ReleaseCore<Target>) {
 							said = `The request was not sent: ${why}. Nothing left, so you may run the command again.`;
 						}
 					}
-				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "tell", said } }), ctx);
+				if (parked(said)) {
+					// holding no process; woken when the Wait ends, this phase runs again from its top and reads how it ended
+					const { on, policy } = said;
+					await runtime.commit(() => ({ status: "waiting", checkpoint: task.state.checkpoint, on, policy }), ctx);
+					return;
+				}
+				const words = said;
+				await runtime.commit(() => ({ status: "running", checkpoint: { phase: "tell", said: words } }), ctx);
 			},
 			tell: async (task, runtime, ctx) => {
 				const checkpoint = task.state.checkpoint;

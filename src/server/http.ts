@@ -109,7 +109,6 @@ export type Routes = {
 	readonly shell: (write: (event: ShellEvent) => void, signal: AbortSignal, api: number) => Promise<void>;
 	/** Stop the chat's run and its queued inputs; false when there is no such chat. */
 	readonly stop: (chat: number) => Promise<boolean>;
-	readonly retry: (task: number) => Promise<boolean>;
 	/** A public icon reads accepted store data only, never pending box files. */
 	readonly iconFace?: () => Promise<import("../core/avatar-face.ts").AvatarFace | undefined>;
 	/** Every agent, with the change its file in the box holds. */
@@ -497,11 +496,6 @@ export function handler(
 				? reply(res, 200, { read: true })
 				: reply(res, 404, { error: "no such chat" });
 		}
-		const retrying = /^\/tasks\/(\d+)\/retry$/.exec(path);
-		if (retrying !== null && req.method === "POST")
-			return (await routes.retry(Number(retrying[1])))
-				? reply(res, 200, { retried: true })
-				: reply(res, 404, { error: "no parked task has that id" });
 		if (route === "GET /limits") return reply(res, 200, routes.limits());
 		if (route === "POST /blobs") {
 			const name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));

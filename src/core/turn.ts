@@ -1997,7 +1997,7 @@ export function defineCore(options: CoreOptions) {
 		effect: <P extends TSchema>(tool: EffectTool<P>): ToolRegistration => effect(asking, tool),
 		/** The box's proxy, able to open a release for each ticket taken from it. */
 		held: releases.held,
-		/** Ask the owner from a tool, as Wait `name` of its task, and wait for the answer; undefined when cancelled. */
+		/** Ask the owner from a tool, as Wait `name` of its task: how it ended, or the park while it is open (`ask.ts`). */
 		ask: (api: ToolExecutionApi, name: string, ask: Ask, deadline: number, ctx: Context) =>
 			askOwner(asking, api, name, ask, deadline, ctx),
 		/**

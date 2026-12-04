@@ -28,7 +28,6 @@ import { searchExtension } from "../../src/core/search-tools.ts";
 import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive } from "../../src/core/wait.ts";
 import type { Item } from "../../src/server/api.ts";
 import { boxMemory, memory } from "../../src/server/memory.ts";
 import { chats, items } from "../../src/server/transcript.ts";
@@ -132,7 +131,6 @@ const harness = await openStore(home, {
 	env: boxEnv(box),
 	wrapStorage: (storage) => faults.storage(storage),
 });
-await revive(harness);
 harness.resume();
 
 const said = [...FACTS.map((fact) => `remember ${fact}`), "correct", "recall", "search"];

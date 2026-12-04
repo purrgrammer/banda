@@ -71,7 +71,7 @@ import { timeThinking } from "./core/timing.ts";
 import { toolDiscoveryExtension, toolRegistry, toolSearchExtension } from "./core/tool-discovery.ts";
 import { isMessageTool } from "./core/toolsets.ts";
 import { defineCore, Routes, stop as stopChat, type TurnResult } from "./core/turn.ts";
-import { answer, dismissQuestion, revive } from "./core/wait.ts";
+import { answer, dismissQuestion } from "./core/wait.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
 import { daemonFile, egressCredentials, keepEgressCredential, maxFileBytes, ownerToken, readConfig } from "./home.ts";
@@ -646,8 +646,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					.sort((a, b) => b.at - a.at),
 			};
 		};
-		// a tool that waited on an ask through restarts is not stuck, whatever the restart limit counted
-		await revive(open);
 		// what this daemon installed is what every chat is sent, however old the chat
 		await core.reconcileTools(open);
 		open.resume();
@@ -1088,8 +1086,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									return capabilitiesView();
 								},
 							}),
-					// pi-durable 1.5 parks no task to run again (no `retryTask`): no task has a retry
-					retry: async () => false,
 				},
 				() => port,
 				token,
