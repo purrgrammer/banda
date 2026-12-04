@@ -16,13 +16,17 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
-import { Accepted, LEAD, shaOf } from "../src/core/agents.ts";
+import { Accepted, agentPath, LEAD, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { RoutineRuns, Routines, routinePath } from "../src/core/routines.ts";
-import { type RunStat, RunStats } from "../src/core/run-stats.ts";
+import { GROUP_INPUT, GROUP_NUDGE, Groups } from "../src/core/groups.ts";
+import { HARNESS_ENDED } from "../src/core/harness.ts";
+import { inputKindOf } from "../src/core/inputs.ts";
+import { RELEASED } from "../src/core/release.ts";
+import { ROUTINE_SAID, RoutineRuns, Routines, routinePath, WAKE } from "../src/core/routines.ts";
+import { placedInput, type RunStat, RunStats, tallyRun } from "../src/core/run-stats.ts";
 import { openWaits } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
-import { defineCore, type TurnResult } from "../src/core/turn.ts";
+import { AGENT_MESSAGE, defineCore, NUDGE, type TurnResult } from "../src/core/turn.ts";
 import { usageBreakdown } from "../src/core/usage.ts";
 import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
 
@@ -470,6 +474,172 @@ describe("a run's stats, written once when it ends", () => {
 			expect(chats.recorded).toEqual({ runs: 2, requests: 4 });
 			// another agent sees none of these
 			expect((await usageBreakdown(harness, context, { agent: "mara", by: "outcome" })).rows).toEqual([]);
+		} finally {
+			await harness.close(context);
+		}
+	});
+});
+
+describe("where a run's tally ends", () => {
+	const user = { role: "user" as const, content: "x", timestamp: 1 };
+	const usage = (input: number) => ({
+		input,
+		output: 1,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: input + 1,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	});
+	const request = { ...fauxAssistantMessage("ok"), provider: "faux", model: "one", usage: usage(10) };
+	type Line = readonly [id: number, kind: string, model?: readonly unknown[]];
+	/** A chat of these entries, scanned as the store scans one: from `minEntryId` to `maxEntryId`, a page at a time. */
+	const chatOf = (lines: readonly Line[]) => ({
+		scanEntries: async (query: { minEntryId?: number; maxEntryId?: number }, limit: number, cursor?: unknown) => {
+			const all = lines
+				.filter(([id]) => id >= (query.minEntryId ?? 0) && id <= (query.maxEntryId ?? Number.POSITIVE_INFINITY))
+				.map(([id, kind, model]) => ({ id, conversationId: 5, kind, ...(model === undefined ? {} : { model }) }));
+			const start = (cursor as number | undefined) ?? 0;
+			const next = start + limit < all.length ? start + limit : undefined;
+			return { items: all.slice(start, start + limit), ...(next === undefined ? {} : { next }) };
+		},
+	});
+	const tally = (lines: readonly Line[], from: number, to?: number) =>
+		tallyRun(chatOf(lines) as never, 5, from as never, to as never);
+
+	it("an input is an entry of an input's kind that the model reads as the user's, and nothing else is", () => {
+		for (const kind of ["banda.inbound", NUDGE, AGENT_MESSAGE, WAKE, HARNESS_ENDED, RELEASED, GROUP_INPUT, GROUP_NUDGE])
+			expect(placedInput({ kind, model: [user] }), kind).toBe(true);
+		// the line a routine's run draws in the chat it speaks in: a wake's kind, read by no model
+		expect(placedInput({ kind: WAKE })).toBe(false);
+		// the daemon's words the model reads as the user's, placed by no input: what a run sent, a summary
+		expect(placedInput({ kind: ROUTINE_SAID, model: [user] })).toBe(false);
+		expect(placedInput({ kind: "pi.compaction", model: [user] })).toBe(false);
+		expect(placedInput({ kind: "pi.assistant", model: [request] as never })).toBe(false);
+		// a kind nobody named cannot be submitted as an input: its runs' stats would not end at it
+		expect(() => inputKindOf("banda.made-up")).toThrow(/not an input's kind/);
+		expect(inputKindOf(NUDGE)).toBe(NUDGE);
+	});
+
+	it("a run that never answered ends at the first input placed after its own, not a later one, nor one before", async () => {
+		const lines: Line[] = [
+			// an input placed before the run's own: nothing of this run
+			[8, AGENT_MESSAGE, [user]],
+			[9, "pi.assistant", [request]],
+			[10, "banda.inbound", [user]],
+			[11, "pi.assistant", [request]],
+			[12, WAKE],
+			[13, ROUTINE_SAID, [user]],
+			[14, "pi.assistant", [request]],
+			// two inputs placed after it, neither drawn as starting a run, then a group's
+			[15, HARNESS_ENDED, [user]],
+			[16, "pi.assistant", [request]],
+			[17, NUDGE, [user]],
+			[18, "pi.assistant", [request]],
+			[19, GROUP_INPUT, [user]],
+			[20, "pi.assistant", [request]],
+			[21, "pi.assistant", [request]],
+		];
+		// no answer bounds it: the first input after its own does, and what the daemon drew or said between does not
+		expect(await tally(lines, 10)).toMatchObject({ requests: 2, startedAt: 1 });
+		expect(await tally(lines, 15)).toMatchObject({ requests: 1 });
+		expect(await tally(lines, 17)).toMatchObject({ requests: 1 });
+		expect(await tally(lines, 19)).toMatchObject({ requests: 2 });
+		expect(await tally(lines, 8)).toMatchObject({ requests: 1 });
+		// its answer bounds it sooner
+		expect(await tally(lines, 10, 11)).toMatchObject({ requests: 1 });
+		// two placed together share an answer: the first ends at the second, which has the requests
+		expect(await tally(lines, 15, 18)).toMatchObject({ requests: 1 });
+		const together: Line[] = [
+			[30, HARNESS_ENDED, [user]],
+			[31, RELEASED, [user]],
+			[32, "pi.assistant", [request]],
+		];
+		expect(await tally(together, 30, 32)).toMatchObject({ requests: 0 });
+		expect(await tally(together, 31, 32)).toMatchObject({ requests: 1 });
+		// every request of the chat is one run's
+		const counted = await Promise.all([8, 10, 15, 17, 19].map((from) => tally(lines, from)));
+		expect(counted.reduce((sum, run) => sum + run.requests, 0)).toBe(7);
+	});
+});
+
+describe("a group member's runs", () => {
+	it("record their stats when the member's turn ends, the nudged run apart, each request once", async () => {
+		const faux = fauxProvider({ provider: "faux", models: [{ id: "one" }] });
+		const models = createModels();
+		models.setProvider(faux.provider);
+		// alice answers in the room; bob ends the owner's message in notes alone, and answers once nudged
+		faux.setResponses(
+			Array.from({ length: 50 }, () => (ctx: Faux) => {
+				const last = ctx.messages.at(-1);
+				if (last?.role === "toolResult") return fauxAssistantMessage("done");
+				const alice = JSON.stringify(ctx.messages).includes("You are alice.");
+				if (!alice && textOf(last?.content).includes("both of you")) return fauxAssistantMessage("notes: later");
+				return fauxAssistantMessage([fauxToolCall("message_group", { text: alice ? "alice reply" : "bob reply" })], {
+					stopReason: "toolUse",
+				});
+			}) as never,
+		);
+		const registry = createRegistry();
+		const core = defineCore({
+			blobs: blobStore(),
+			gateway: () => new FakeGateway(),
+			model: () => ({ provider: "faux", modelId: "one" }),
+			retryDelay: () => 5,
+			registry,
+		});
+		registry.install(core.extension);
+		registry.install(core.groupExtension);
+		const harness = await openStore(await tempHome(), { models, registry });
+		try {
+			await harness.commit(async (tx) => {
+				for (const agent of ["alice", "bob"]) {
+					const text = `---\ndescription: ${agent}\ntools: [read]\n---\nYou are ${agent}.`;
+					(await tx.doc(Accepted)).files[agentPath(agent)] = { sha: shaOf(text), text, at: 0 };
+				}
+			}, context);
+			await core.reconcileTools(harness);
+			harness.resume();
+			const room = await core.groups.create(harness, { members: ["alice", "bob"], name: "pair" });
+			const posted = await core.groups.post(harness, {
+				key: "o1",
+				room,
+				text: "both of you",
+				mentions: ["alice", "bob"],
+			});
+			if ("refused" in posted) throw new Error(posted.refused);
+			const seats = await until(async () => {
+				const executions = (await harness.snapshot(Groups, context))?.groups[room]?.executions ?? {};
+				for (const seat of Object.values(executions)) {
+					const turn =
+						seat.lastTurn === undefined ? undefined : await harness.getTask(seat.lastTurn as TaskId, context);
+					if (turn?.state.status !== "terminal") return undefined;
+				}
+				return Object.keys(executions).length === 2 ? executions : undefined;
+			});
+			const requestsIn = async (chat: number) =>
+				(await messagesOf(harness, chat)).filter((message) => message.role === "assistant").length;
+			const alice = Object.values(await statsOf(harness, seats.alice?.chat ?? -1));
+			expect(alice).toMatchObject([
+				{ agent: "alice", chat: seats.alice?.chat, group: room, outcome: "said", requests: 2, toolCalls: 1 },
+			]);
+			expect(alice[0]?.routine).toBeUndefined();
+			// bob's turn ran twice: the owner's input, silent, then the nudge, which spoke
+			const bob = await statsOf(harness, seats.bob?.chat ?? -1);
+			const turn = String(seats.bob?.lastTurn);
+			expect(Object.keys(bob).sort()).toEqual([turn, `${turn}:1`]);
+			expect(bob[turn]).toMatchObject({ agent: "bob", group: room, outcome: "silent", requests: 1 });
+			expect(bob[`${turn}:1`]).toMatchObject({ agent: "bob", group: room, outcome: "said", requests: 2 });
+			for (const [seat, runs] of [
+				[seats.alice?.chat ?? -1, alice],
+				[seats.bob?.chat ?? -1, Object.values(bob)],
+			] as const)
+				expect(runs.reduce((sum, run) => sum + run.requests, 0)).toBe(await requestsIn(seat));
+			// and `read_usage` sees them: each member its own, the band all three
+			expect((await usageBreakdown(harness, context, { agent: "bob", by: "outcome" })).recorded).toEqual({
+				runs: 2,
+				requests: 3,
+			});
+			expect((await usageBreakdown(harness, context, { by: "outcome" })).recorded).toEqual({ runs: 3, requests: 5 });
 		} finally {
 			await harness.close(context);
 		}

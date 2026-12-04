@@ -1,11 +1,12 @@
 /**
  * A run's stats (DESIGN.md "Messages": a run is what a chat does since its last input), one small record written once,
- * in the commit that ends its Turn, so a read of them walks no entries. Numbers and names only: no message text. Why:
+ * in the commit that ends the task that ran it (a Turn, or a group member's turn), so a read of them walks no entries. Numbers and names only: no message text. Why:
  * the ledgers say where the spend goes; these say what it bought, so an agent asked to cut its cost can tell a routine
  * that runs all day and speaks once, a tool whose results fatten its context, or a first request that reads no cache.
  */
 import type { AssistantMessage } from "@earendil-works/pi-ai";
-import { type ConversationId, defineDoc, type EntryId, type Tx } from "@earendil-works/pi-durable";
+import { type ConversationId, defineDoc, type EntryId, type EntryRecord, type Tx } from "@earendil-works/pi-durable";
+import { isInputKind } from "./inputs.ts";
 import { ASK_USER, isMessageTool } from "./toolsets.ts";
 import type { UsageNumbers } from "./usage.ts";
 
@@ -47,6 +48,8 @@ export type RunStat = Omit<RunTally, "said" | "asked" | "model" | "startedAt"> &
 	/** The chat it speaks in: a routine's run's is its agent's chat, not the run's own conversation. */
 	readonly chat: number;
 	readonly routine?: string;
+	/** The group whose room it answers in, when the chat is a member's seat there. */
+	readonly group?: number;
 	readonly model: string;
 	readonly outcome: Outcome;
 	/** When its input entered the chat, and when its Turn ended. */
@@ -56,7 +59,10 @@ export type RunStat = Omit<RunTally, "said" | "asked" | "model" | "startedAt"> &
 	readonly durationMs: number;
 };
 
-/** A conversation's runs' stats, by the Turn that ran each. Written once per run, in the commit that ends it. */
+/**
+ * A conversation's runs' stats, by the task that ran each: a Turn's id, or a group member's turn's (its nudged run
+ * `<id>:1`). Written once per run, in the commit that ends that task.
+ */
 export const RunStats = defineDoc<{ runs: { [turn: string]: RunStat } }>({
 	kind: "banda.run-stats",
 	version: 1,
@@ -70,17 +76,24 @@ export const RunStats = defineDoc<{ runs: { [turn: string]: RunStat } }>({
 const prompt = (usage: AssistantMessage["usage"]) => usage.input + usage.cacheRead + usage.cacheWrite;
 
 /**
+ * Whether an input's submission placed `entry`: it is of a kind inputs place (`inputs.ts`) and the model reads it as
+ * the user's. The line of a routine's run that spoke in a chat has a wake's kind and no message; what a run sent, a
+ * summary and the daemon's other words are the user's and of no input's kind.
+ */
+export const placedInput = (entry: Pick<EntryRecord, "kind" | "model">): boolean =>
+	isInputKind(entry.kind) && (entry.model?.some((message) => message.role === "user") ?? false);
+
+/**
  * Tally chat `chat`'s run that began at entry `from`, read oldest first up to `to` (its answer) when given, else to
- * the chat's end, and never as far as `until`: the entry the next input placed in the chat, which the caller finds from
- * that input's own submission, so a request is counted in one run only and in one always, whatever the feed draws
- * between them. Reads only.
+ * the chat's end, and never as far as the next input placed in the chat (`placedInput`): the owner steering in, a
+ * follow-up placed beside this one, a group's input, whoever submitted it and whatever the feed draws it as. That
+ * entry begins another run, so a request is counted in one run only, and the same in every replay. Reads only.
  */
 export async function tallyRun(
 	tx: Pick<Tx, "scanEntries">,
 	chat: number,
 	from: EntryId,
 	to: EntryId | undefined,
-	until: EntryId | undefined,
 ): Promise<RunTally> {
 	const usage: UsageNumbers = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, estimatedUsd: 0 };
 	const models = new Map<string, number>();
@@ -107,7 +120,7 @@ export async function tallyRun(
 		for (const entry of page.items) {
 			// a fork's scan includes what it inherited
 			if (entry.conversationId !== (chat as ConversationId)) continue;
-			if (until !== undefined && Number(entry.id) >= Number(until)) {
+			if (entry.id !== from && placedInput(entry)) {
 				done = true;
 				break;
 			}
@@ -169,3 +182,37 @@ export async function tallyRun(
 /** The outcome of a run tallied as `tally`, which `failed` or not. */
 export const outcomeOf = (tally: Pick<RunTally, "said" | "asked">, failed: boolean): Outcome =>
 	failed ? "failed" : tally.asked ? "asked" : tally.said ? "said" : "silent";
+
+/**
+ * The stats of the run of `chat` that began at entry `from` and ended at `to` (unset when it never answered), as
+ * `key`'s in the chat's `RunStats`: tallied now and written to `stats`, the chat's draft, which the caller took before
+ * its transaction wrote. `model` is the one configured, said when the run made no request.
+ */
+export async function recordRun(
+	tx: Pick<Tx, "scanEntries">,
+	stats: { runs: { [key: string]: RunStat } },
+	run: Pick<RunStat, "agent" | "chat" | "routine" | "group"> & {
+		readonly key: string;
+		readonly conversation: number;
+		readonly from: EntryId;
+		readonly to: EntryId | undefined;
+		readonly failed: boolean;
+		readonly now: number;
+		readonly model: string;
+	},
+): Promise<void> {
+	const { said, asked, model, startedAt, ...tally } = await tallyRun(tx, run.conversation, run.from, run.to);
+	const began = startedAt ?? run.now;
+	stats.runs[run.key] = {
+		...tally,
+		agent: run.agent,
+		chat: run.chat,
+		...(run.routine === undefined ? {} : { routine: run.routine }),
+		...(run.group === undefined ? {} : { group: run.group }),
+		model: model ?? run.model,
+		outcome: outcomeOf({ said, asked }, run.failed),
+		startedAt: began,
+		endedAt: run.now,
+		durationMs: Math.max(0, run.now - began),
+	};
+}

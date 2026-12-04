@@ -15,6 +15,7 @@ import { LEAD } from "../src/core/agent-id.ts";
 import { Accepted, AgentChats, acceptedAgent, agentPath, agentText, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { connectHarness, defineHarnesses, HARNESS_ENDED, Harnesses } from "../src/core/harness.ts";
+import { inputKind } from "../src/core/inputs.ts";
 import { RoutineRuns, Routines, routinePath } from "../src/core/routines.ts";
 import { Search } from "../src/core/search.ts";
 import { searchService } from "../src/core/search-service.ts";
@@ -23,6 +24,9 @@ import { defineCore } from "../src/core/turn.ts";
 import { harnessesArea } from "../src/server/routes/harnesses.ts";
 import { FAUX_MODEL } from "./fixtures/models.ts";
 import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
+
+/** A wake of the test's own: named as an input's kind, as every kind a core submits is. */
+const NOTE = inputKind("test.note");
 
 const FAKE = join(import.meta.dirname, "fixtures/fake-acp-agent.ts");
 const ROUTINE = "---\ndescription: Tea\ncron: 0 16 * * *\n---\nSay tea.\n";
@@ -210,7 +214,7 @@ describe("a run woken after its agent's definition changed", () => {
 			system = words;
 		};
 		const turn = await harness.commit(
-			(tx) => core.followUp(tx, run, { key: "one", text: "note one", entry: { kind: "test.note", data: {} } }),
+			(tx) => core.followUp(tx, run, { key: "one", text: "note one", entry: { kind: NOTE, data: {} } }),
 			context,
 		);
 		await harness.waitForTask(turn as TaskId, context);
@@ -229,7 +233,7 @@ describe("a routine's run woken twice", () => {
 			const note = /note (one|two)/.exec(input)?.[1];
 			if (note !== undefined) seen[note] = await registered();
 		};
-		const entry = { kind: "test.note", data: {} };
+		const entry = { kind: NOTE, data: {} };
 		const turns = [
 			await harness.commit((tx) => core.followUp(tx, run, { key: "one", text: "note one", entry }), context),
 			await harness.commit((tx) => core.followUp(tx, run, { key: "two", text: "note two", entry }), context),

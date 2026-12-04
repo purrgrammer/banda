@@ -65,6 +65,7 @@ import {
 	walkOn,
 	withLastAnswers,
 } from "./follow.ts";
+import { inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
 import { type OffRead, objectAccess, objectStanding, offWords, unlistedReads } from "./object-access.ts";
 import {
@@ -584,7 +585,7 @@ export type WatchWakeData = {
 	 */
 	readonly burst?: number;
 };
-export const WAKE = "banda.watch-wake";
+export const WAKE = inputKind("banda.watch-wake");
 /** Changes that only tell: the line and the card in the chat, no run. */
 export const TELL = "banda.watch-tell";
 

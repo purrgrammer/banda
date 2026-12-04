@@ -845,10 +845,11 @@ it("reopens a conversation's runs' stats as stored, by the Turn that ran each, w
 			toolResultBytes: 2048,
 			usage: { input: 300, output: 90, cacheRead: 6600, cacheWrite: 1200, estimatedUsd: 0.02 },
 		},
-		// one that failed before any request reported usage
+		// a group member's, failed before any request reported usage
 		8: {
 			agent: "mara",
 			chat: 3,
+			group: 2,
 			model: "anthropic/claude",
 			outcome: "failed",
 			startedAt: 10,

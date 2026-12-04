@@ -34,6 +34,8 @@ import { type Attachment, blobLink, hold } from "./blobs.ts";
 import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
+import { inputKind } from "./inputs.ts";
+import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
@@ -43,12 +45,12 @@ import { type Row, unanswered } from "./unanswered.ts";
 
 export const GROUP_MESSAGE = "banda.group-message";
 /** A member's turn's input: the room's messages since it last worked there. */
-export const GROUP_INPUT = "banda.group-input";
+export const GROUP_INPUT = inputKind("banda.group-input");
 /**
  * The daemon's words to a member whose run the owner asked for ended without posting to the room (DESIGN.md
  * "Messages"): part of the same turn, once.
  */
-export const GROUP_NUDGE = "banda.group-nudge";
+export const GROUP_NUDGE = inputKind("banda.group-nudge");
 /** How many times a member's run that left the owner unanswered in its room is nudged before the room says so. */
 export const GROUP_NUDGES = 1;
 /** The nudge's words: fixed, the same whoever the member is. */
@@ -619,6 +621,8 @@ export function defineGroups(options: GroupOptions) {
 						ctx,
 					)
 				).wait(ctx);
+				// each submission is a run, whose stats are written when this turn ends: a rerun finds the same ones
+				const ran = [settled];
 				// the owner is always answered (DESIGN.md "Messages"): a run they asked for that ended without posting is
 				// nudged, its own submission so a rerun finds it; one that still did not leaves the room's notice
 				let silent: { nudged: number } | undefined;
@@ -643,12 +647,32 @@ export function defineGroups(options: GroupOptions) {
 							ctx,
 						)
 					).wait(ctx);
+					ran.push(settled);
 				}
 
 				await runtime.commit(async (tx) => {
 					// reads first: a transaction reads tables only until its first write
 					const execution = (await tx.doc(Groups)).groups[task.input.room]?.executions[task.input.agent];
 					const ended = await endOf(tx, task.input.execution, settled);
+					// its runs' stats (`run-stats.ts`): the input's under this turn's id, the nudged run's after it
+					const stats = await tx.doc(RunStats, task.input.execution as ConversationId);
+					const configured = options.model();
+					for (const [n, each] of ran.entries()) {
+						if (each.entry === undefined) continue;
+						const how = await endOf(tx, task.input.execution, each);
+						await recordRun(tx, stats, {
+							key: n === 0 ? String(task.id) : `${task.id}:${n}`,
+							conversation: task.input.execution,
+							from: each.entry,
+							to: each.status === "done" && each.type === "input" ? each.answer : undefined,
+							agent: task.input.agent,
+							chat: task.input.execution,
+							group: task.input.room,
+							failed: how !== undefined && "failed" in how,
+							now: runtime.now(),
+							model: `${configured.provider}/${configured.modelId}`,
+						});
+					}
 					if (execution !== undefined && execution.chat === task.input.execution)
 						execution.cursor = Math.max(execution.cursor ?? 0, task.input.through);
 					// a run that failed, was stopped, or left the owner unanswered says so in the room: nobody waits on an

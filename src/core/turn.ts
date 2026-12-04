@@ -86,6 +86,7 @@ import {
 	routeKey,
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
+import { INBOUND, inputKind, inputKindOf } from "./inputs.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -103,7 +104,7 @@ import {
 	WAKE,
 	type WakeData,
 } from "./routines.ts";
-import { outcomeOf, RunStats, tallyRun } from "./run-stats.ts";
+import { RunStats, recordRun } from "./run-stats.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
 import { context } from "./store.ts";
@@ -151,9 +152,9 @@ const TURN = "banda.turn";
  * The input that goes on with a task whose run left the owner unanswered (`unanswered.ts`): the daemon's words, asking
  * for an answer. It belongs to the task it nudges.
  */
-export const NUDGE = "banda.nudge";
+export const NUDGE = inputKind("banda.nudge");
 /** A message one agent sent to another agent's direct chat. */
-export const AGENT_MESSAGE = "banda.agent-message";
+export const AGENT_MESSAGE = inputKind("banda.agent-message");
 /** How many times a run that left the owner unanswered is nudged before the chat says so: once. */
 export const NUDGES = 1;
 
@@ -543,7 +544,7 @@ async function submit(
 				content: message.text,
 				requestId: requestIdOf({ origin, message, internal }),
 				whenBusy: "followUp",
-				entry: { kind: internal.kind, data: internal.data },
+				entry: { kind: inputKindOf(internal.kind), data: internal.data },
 			},
 			ctx,
 		);
@@ -561,7 +562,7 @@ async function submit(
 			// the owner steers the run at work; anyone else's input waits for it to answer
 			whenBusy: origin.peer === OWNER ? "steer" : "followUp",
 			entry: {
-				kind: "banda.inbound",
+				kind: INBOUND,
 				data: {
 					origin,
 					message: message.id,
@@ -1201,36 +1202,6 @@ export function defineCore(options: CoreOptions) {
 			runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted", reason: "aborted" } }), ctx),
 	});
 
-	/**
-	 * The entry the next input placed in `chat` after `from`: the earliest entry the submissions of the Turns made after
-	 * Turn `turn` placed there, whatever those inputs are (the owner steering in, another agent's message, a nudge, a
-	 * harness's end, a release) and whatever the feed draws them as. Inputs are admitted in the order their Turns were
-	 * made, so the Turns before this one placed nothing after it. Reads only.
-	 */
-	async function nextInputAfter(tx: Tx, chat: number, turn: number, from: EntryId): Promise<EntryId | undefined> {
-		let next: number | undefined;
-		let cursor: Parameters<Tx["scanTasks"]>[2];
-		do {
-			const page = await tx.scanTasks(
-				{ kind: TURN, conversationId: chat as ConversationId, order: "descending" },
-				50,
-				cursor,
-			);
-			for (const task of page.items) {
-				if (Number(task.id) <= turn) return next === undefined ? undefined : (next as EntryId);
-				const placed = await tx.submissionByRequest(
-					chat as ConversationId,
-					requestIdOf(task.input as unknown as TurnInput),
-				);
-				const entry = placed?.type === "input" ? placed.entry : undefined;
-				if (entry !== undefined && Number(entry) > Number(from) && (next === undefined || Number(entry) < next))
-					next = Number(entry);
-			}
-			cursor = page.next;
-		} while (cursor !== undefined);
-		return next === undefined ? undefined : (next as EntryId);
-	}
-
 	/** Whether `chat` has a turn other than `except` that has not ended: a run woken again while one still goes. Reads only. */
 	async function turnsLeft(tx: Tx, chat: number, except: number): Promise<boolean> {
 		for (const status of ["pending", "running", "waiting", "sleeping", "completing"] as const) {
@@ -1296,33 +1267,24 @@ export function defineCore(options: CoreOptions) {
 					const agents = (await tx.doc(AgentChats)).chats;
 					const { internal } = task.input;
 					const chat = ran?.chat ?? task.input.chat;
-					// the run's stats, read before this transaction writes: its entries, from its input to its answer, and
-					// never as far as the next input placed in the chat, whose own run they are
+					// the run's stats, read before this transaction writes: its entries, from its input to its answer
 					const agent = ran?.agent ?? agents[task.input.chat];
 					const stats =
 						settled?.entry === undefined ? undefined : await tx.doc(RunStats, task.input.chat as ConversationId);
 					if (stats !== undefined && settled?.entry !== undefined && agent !== undefined) {
-						const { said, asked, model, startedAt, ...tally } = await tallyRun(
-							tx,
-							task.input.chat,
-							settled.entry,
-							settled.answer,
-							await nextInputAfter(tx, task.input.chat, Number(task.id), settled.entry),
-						);
-						const endedAt = runtime.now();
-						const began = startedAt ?? endedAt;
 						const configured = options.model();
-						stats.runs[task.id] = {
-							...tally,
+						await recordRun(tx, stats, {
+							key: String(task.id),
+							conversation: task.input.chat,
+							from: settled.entry,
+							to: settled.answer,
 							agent,
 							chat,
 							...(ran === undefined ? {} : { routine: ran.routine }),
-							model: model ?? `${configured.provider}/${configured.modelId}`,
-							outcome: outcomeOf({ said, asked }, "failed" in result),
-							startedAt: began,
-							endedAt,
-							durationMs: Math.max(0, endedAt - began),
-						};
+							failed: "failed" in result,
+							now: runtime.now(),
+							model: `${configured.provider}/${configured.modelId}`,
+						});
 					}
 					if (answer !== undefined) await check(tx, task.input, answer);
 					// its run is over: it is no longer one of the agent's chats, which a definition's change reaches
