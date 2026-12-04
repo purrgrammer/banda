@@ -82,17 +82,6 @@ export function ToolIcon({ name }: { name: string }) {
 	return <Icon aria-hidden="true" data-tool-icon={name} className="size-4" />;
 }
 
-/** A script's first line that is code: its `// @options:` line and blank lines skipped; at most `max` characters. */
-export function scriptLine(code: unknown, max = 80): string {
-	if (typeof code !== "string") return "";
-	const line =
-		code
-			.split("\n")
-			.map((each) => each.trim())
-			.find((each, index) => each !== "" && !(index === 0 && each.startsWith("// @options:"))) ?? "";
-	return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-}
-
 export function shortPreview(text: string): string {
 	const one = text.replace(/\s+/g, " ").trim();
 	return one.length > 180 ? `${one.slice(0, 179)}…` : one;
@@ -138,9 +127,9 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 		case "skill":
 			value = text("name");
 			break;
+		// a script's code is no preview: its line says what it did, in words (activity-steps.ts)
 		case "codemode":
-			value = scriptLine(args.code);
-			break;
+			return undefined;
 		case "bash":
 			value = text("command");
 			ends = commandEnds;
