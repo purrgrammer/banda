@@ -168,8 +168,9 @@ one that gives them one more thing to manage stays out.
   step that did not happen. An agent that waits on the owner is off the line, as its ask says so; one at work beside
   an open ask it does not wait on stays. The line goes once no one is left on it. A tap opens their activity. The feed has no other
   working sign, never a tool row, never typing dots, and a reply carries
-  no face it did not have before. A page an agent read (`web_fetch`) is no row either, however many it read: the
-  sources an answer rests on are in its words, as links, and every read, failed ones too, is in its activity; a reply
+  no face it did not have before. A page an agent read (`web_fetch`) or a search it made (`web_search`) is no row
+  either, however many: the sources an answer rests on are in its words, as links, and every read and search, failed
+  ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
   that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
   failed, a message that was not delivered, or an agent that did not answer, ends in one tap, "Try again", which sends
@@ -1085,6 +1086,18 @@ long as it runs.
   `web_fetch` is such a read, made for an agent: a GET from the box through the proxy as its chat, acting as nobody,
   each redirect checked before it is asked; it asks no one, and gives back the page as text, bounded. A page that
   needs scripts, a click or the owner's session is the browser's.
+- **A read that is more than a GET runs in the daemon.** A search engine's form, a reader that needs a POST or a key:
+  the proxy holds every write the box sends, and a key lives in `auth/`, which only the daemon reads. So these run
+  in the daemon, as a connection's reads do, under the same rules as the box's: to a public address, checked on the
+  one it connects to and at every redirect, following none to another origin; no credential of the owner, acting as
+  nobody, unless the read is a connection's and acts with its key; bounded in time and size; logged as a read in the
+  chat's activity, as the proxy logs the box's. Plain HTML by GET stays the box's. `web_search` is such a read: one
+  tool, whatever engine answers it, with a query, how many results and how recent. Which engine is the owner's
+  choice in Settings, never the model's: DuckDuckGo by default, which needs no key and no sign-up, or a search
+  provider the owner connected with a key. The owner's queries leave to the engine chosen, and Settings says so
+  beside the choice. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
+  answers with a challenge instead of results is said for what it is: the tool says the engine challenged it and
+  names what the owner can connect with a key; it never passes for a person to get past one.
 - **A write needs the owner.** A write (any method but GET, HEAD and OPTIONS, a WebSocket upgrade) is held as a ticket
   and answered 403. A git fetch is a read, but only to a forge the daemon names: git's own request to upload-pack,
   which only sends objects back. The proxy keeps tickets until the daemon stores their bytes and, in the same commit,
@@ -1238,8 +1251,8 @@ Laws (property-tested):
    exact arguments, hashes of referenced files, one account. No permission ever covers the floor.
 3. **Least tools.** An agent runs only the tools its accepted file and the owner's switches give it; a group grants no
    member another's tools.
-4. **Foreign content is data.** Another agent's answer and results from outside (pages, mail, a connection's reads)
-   are framed as data and change nothing about admission.
+4. **Foreign content is data.** Another agent's answer and results from outside (pages, search results, mail, a
+   connection's reads) are framed as data and change nothing about admission.
 5. **Integrity.** Nothing the box wrote is executed by the daemon, or changes who an agent is or what it may do,
    until the owner accepted it.
 6. **Confidentiality.** Owner data leaves only through an admitted effect, or through what the policy lets go unasked:

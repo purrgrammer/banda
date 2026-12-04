@@ -16,6 +16,7 @@ becoming design rules.
 | [Memory](memory.md) | Memory's audiences and rules |
 | [Isolation](isolation.md) | Findings on what the box shares between chats |
 | [Egress](egress.md) | Findings on the proxy's held requests and their intake |
+| [Web](web.md) | Reading the web: `web_fetch` in the box, `web_search` and other daemon-side reads |
 | [Workspace](workspace.md) | Findings on concurrent owner and box changes |
 | [Recovery](recovery.md) | Findings on persistent bytes and restoration |
 | [Browser](browser.md) | Findings on the box's browser: isolation, secrecy, take-over |
