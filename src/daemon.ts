@@ -12,6 +12,7 @@ import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
 	type ConversationId,
 	defineExtension,
+	type Extension,
 	type Harness,
 	type HarnessSettings,
 	type ModelRef,
@@ -151,6 +152,8 @@ export type DaemonOptions = {
 	readonly shipped?: string;
 	/** How the daemon reaches the services its connections name; a test fakes one that is not on this machine. */
 	readonly fetch?: typeof fetch;
+	/** Extensions installed after banda's own, under the same exposure policy: a test measures what one adds to the prompt. */
+	readonly extensions?: readonly Extension[];
 };
 
 export type Daemon = {
@@ -457,6 +460,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// each area's extensions, before the store opens: what it installs is there when anything resumes
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
+		for (const extension of options.extensions ?? []) registry.install(extension);
 		const credentials = new FileCredentialStore(home);
 		const models = cacheLong(timeThinking(dropEmptyReplies(options.models ?? builtinModels({ credentials }))));
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
