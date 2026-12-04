@@ -1,5 +1,6 @@
 import {
 	BookOpenIcon,
+	BracesIcon,
 	CalendarClockIcon,
 	ChartColumnIcon,
 	CodeXmlIcon,
@@ -24,6 +25,7 @@ describe("tool identity and literal previews", () => {
 		expect(toolIcon("schedule")).toBe(CalendarClockIcon);
 		expect(toolIcon("skill")).toBe(BookOpenIcon);
 		expect(toolIcon("read_usage")).toBe(ChartColumnIcon);
+		expect(toolIcon("codemode")).toBe(BracesIcon);
 		expect(toolIcon("new_tool")).toBe(WrenchIcon);
 		expect(toolIcon("constructor")).toBe(WrenchIcon);
 	});
@@ -40,6 +42,16 @@ describe("tool identity and literal previews", () => {
 			"weekly-events · Events nearby",
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
+		// a script: its first line of code, the options line and blank lines skipped, at most 80 characters
+		expect(
+			toolPreview("codemode", {
+				code: '// @options: {"timeout_ms": 1000}\n\n  const a = await tools.read({ path: "x" });\nreturn a;',
+			}),
+		).toBe('const a = await tools.read({ path: "x" });');
+		expect(toolPreview("codemode", { code: `return "${"x".repeat(100)}";` })).toBe(
+			`${`return "${"x".repeat(100)}";`.slice(0, 79)}…`,
+		);
+		expect(toolPreview("codemode", { code: "// @options: {}\n" })).toBeUndefined();
 		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
 		expect(toolPreview("read_usage", { by: "day", since: "2026-11-27", scope: "band" })).toBe(
 			"by day · since 2026-11-27 · band",
