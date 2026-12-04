@@ -1,8 +1,8 @@
 /**
- * The camera, over the whole screen, until it reads a code: what "Scan the code" opens where the page itself scans (a
- * phone's browser; the phone's app has a scanner of its own). It reads any QR code and hands its text on: whether that
- * is a pairing code is pairing's to say (`lib/pairing.ts`). The camera is let go of when this closes. The camera and
- * what reads its picture are given (`app/PageScan.tsx` gives the browser's), so this view carries no decoder.
+ * The camera, over the whole screen, until it reads a code: what "Scan the code" opens, in the phone's app and in a
+ * phone's browser alike. It reads any QR code and hands its text on: whether that is a pairing code is pairing's to say
+ * (`lib/pairing.ts`). The camera is let go of when this closes. The camera and what reads its picture are given
+ * (`app/PageScan.tsx` gives the page's), so this view carries no decoder.
  */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,7 @@ export function ScanCode({
 			<div className="relative flex flex-1 flex-col items-center justify-between gap-4 px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
 				<p className="rounded-tile bg-black/60 px-3.5 py-2 text-center text-ui" aria-live="polite">
 					{state === "refused"
-						? "banda cannot use this phone’s camera. Allow it in your browser, or paste the pairing link instead."
+						? "banda cannot use this phone’s camera. Allow it in the phone’s settings, or paste the pairing link instead."
 						: "Point at the code on your computer"}
 				</p>
 				{state === "refused" ? null : (

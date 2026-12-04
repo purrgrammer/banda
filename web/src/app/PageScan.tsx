@@ -1,6 +1,7 @@
 /**
- * The camera's view as a page that scans shows it: the browser's camera, read by `lib/qr-reader.ts`. Only the build for
- * the app's own origin loads this, so only it carries the decoder (`App.tsx`).
+ * The camera's view as the page shows it while it scans a pairing code: the page's camera, read by `lib/qr-reader.ts`.
+ * The phone's app and a browser on the app's own origin scan with this alone; `PairDevice.tsx` loads it when the owner
+ * asks to scan, so the decoder is fetched then and not before.
  */
 import { ScanCode } from "../chat/ScanCode.tsx";
 import { openCamera, qrReader } from "../lib/qr-reader.ts";

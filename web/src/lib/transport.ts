@@ -7,10 +7,10 @@
  */
 
 import { fromBase64, toBase64 } from "./bytes.ts";
-import type { BandaPlugin, HeaderMap, ScannerPlugin } from "./device-shell.ts";
+import type { BandaPlugin, HeaderMap } from "./device-shell.ts";
 import { hostedShell } from "./hosted-shell.ts";
 
-export type { BandaPlugin, HeaderMap, ScannerPlugin, ShellState, StreamChunk, StreamEnd } from "./device-shell.ts";
+export type { BandaPlugin, HeaderMap, ShellState, StreamChunk, StreamEnd } from "./device-shell.ts";
 
 /** What `api.ts` sends its requests through. */
 export type Transport = {
@@ -134,19 +134,15 @@ export function nativeTransport(plugin: BandaPlugin, newId: () => string = () =>
 export type CapacitorGlobal = {
 	readonly Capacitor?: {
 		readonly isNativePlatform?: () => boolean;
-		readonly Plugins?: { readonly Banda?: BandaPlugin; readonly CapacitorBarcodeScanner?: ScannerPlugin };
+		readonly Plugins?: { readonly Banda?: BandaPlugin };
 	};
 };
 
-/** The native shell's plugins, when the page runs in it. */
-export function nativeShell(
-	global: CapacitorGlobal = globalThis as CapacitorGlobal,
-): { readonly banda: BandaPlugin; readonly scanner?: ScannerPlugin } | undefined {
+/** The native shell's plugin, when the page runs in it. */
+export function nativeShell(global: CapacitorGlobal = globalThis as CapacitorGlobal): BandaPlugin | undefined {
 	const capacitor = global.Capacitor;
 	const banda = capacitor?.Plugins?.Banda;
-	if (banda === undefined || capacitor?.isNativePlatform?.() !== true) return undefined;
-	const scanner = capacitor.Plugins?.CapacitorBarcodeScanner;
-	return scanner === undefined ? { banda } : { banda, scanner };
+	return banda !== undefined && capacitor?.isNativePlatform?.() === true ? banda : undefined;
 }
 
 /** Whether this is the build the app's own origin serves, set by web/vite.config.ts; no other build defines it true. */
@@ -156,16 +152,14 @@ declare const __BANDA_HOSTED__: boolean | undefined;
  * The shell the app is a device through: the phone's native one, or, in the build its own origin serves, the
  * browser's (`browser-shell.ts`). A build the daemon serves has neither, and is made without the browser's.
  */
-export function deviceShell(
-	global: CapacitorGlobal = globalThis as CapacitorGlobal,
-): { readonly banda: BandaPlugin; readonly scanner?: ScannerPlugin } | undefined {
+export function deviceShell(global: CapacitorGlobal = globalThis as CapacitorGlobal): BandaPlugin | undefined {
 	const native = nativeShell(global);
 	if (native !== undefined) return native;
-	return typeof __BANDA_HOSTED__ !== "undefined" && __BANDA_HOSTED__ ? { banda: hostedShell() } : undefined;
+	return typeof __BANDA_HOSTED__ !== "undefined" && __BANDA_HOSTED__ ? hostedShell() : undefined;
 }
 
 /** The shell's plugin when the app is a device through one; otherwise the page's own origin. */
 export function pickTransport(global: CapacitorGlobal = globalThis as CapacitorGlobal): Transport {
 	const shell = deviceShell(global);
-	return shell === undefined ? sameOrigin : nativeTransport(shell.banda);
+	return shell === undefined ? sameOrigin : nativeTransport(shell);
 }

@@ -387,6 +387,11 @@ const DECODERS = {
 		static getSupportedFormats = async () => ["qr_code"];
 		detect = async () => { throw new DOMException("Barcode detection service unavailable.", "NotSupportedError"); };
 	}`,
+	// Android's WebView, on a phone without Google's service or its download: a detector that reads nothing of any picture
+	"the decoder the page carries, when the browser's detector says it reads codes and reads nothing": `class {
+		static getSupportedFormats = async () => ["qr_code"];
+		detect = async () => [];
+	}`,
 };
 
 for (const [decoder, detector] of Object.entries(DECODERS))

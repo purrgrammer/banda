@@ -7,8 +7,3 @@
 -keep class * implements com.sun.jna.** { *; }
 -dontwarn java.awt.**
 
-# The barcode scanner (OutSystems, under @capacitor/barcode-scanner) annotates its models for Gson but never ships
-# Gson: the annotations are dead weight. Its models still keep their names, as the scanner hands them between
-# activities.
--dontwarn com.google.gson.annotations.SerializedName
--keep class com.outsystems.plugins.barcode.model.** { *; }

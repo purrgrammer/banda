@@ -48,6 +48,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- iroh follows the phone between networks -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- scanning the pairing code -->
+    <!-- scanning the pairing code: the page asks the web view for the camera, and Capacitor asks the owner for this -->
     <uses-permission android:name="android.permission.CAMERA" />
 </manifest>

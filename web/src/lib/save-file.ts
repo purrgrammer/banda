@@ -40,7 +40,7 @@ const fetchBytes = async (url: string) => {
 };
 
 /** The page's ways: the shell's plugin when it runs there, the page's anchor otherwise. */
-export const pageWays = (): SaveWays => ({ plugin: nativeShell()?.banda, anchor: clickAnchor, bytes: fetchBytes });
+export const pageWays = (): SaveWays => ({ plugin: nativeShell(), anchor: clickAnchor, bytes: fetchBytes });
 
 /** Whether the page runs in the native shell, where an anchor's download does nothing. */
 export const inNativeShell = () => nativeShell() !== undefined;
