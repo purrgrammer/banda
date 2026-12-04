@@ -1,7 +1,7 @@
 /**
  * Reading a QR code off the camera's picture, in a page: the browser's own detector where it has one that reads QR
- * codes (Chrome on a phone), and a decoder the page carries, which reads every picture the browser's detector reads
- * nothing of (Safari, on every iPhone, has none; Android's WebView names one that is Google's service, which a phone
+ * codes (Chrome on a phone), and a decoder the page carries, which reads where the browser's detector goes on reading
+ * nothing (Safari, on every iPhone, has none; Android's WebView names one that is Google's service, which a phone
  * without Google services, or without the service's download, answers with nothing or an error). The decoder is loaded
  * only when it is needed.
  */
@@ -19,28 +19,61 @@ type DetectorClass = {
 /** The longest side a picture is read at by the page's own decoder: enough for a dense code, small enough to be quick. */
 const SIDE = 1024;
 
+/**
+ * How long a detector that reads nothing is believed before the page's own decoder reads a picture too: this many
+ * empty answers in a row, or this long, whichever comes first. A working detector answers nothing for every picture
+ * with no code in it, which is most of them while the owner points, and the page's decoder costs a phone tens of
+ * milliseconds a picture: so it reads about one a second there, and a detector that never reads loses half a second.
+ */
+const EMPTY = 4;
+const QUIET_MS = 600;
+
 export const qrReader = async (): Promise<ReadCode> => readWith(await browsers(), carried);
 
 /**
  * How a picture is read: by the browser's detector first, where there is one, and by the page's own decoder (`own`,
- * loaded the first time it is needed) for every picture the detector reads nothing of. A detector that cannot read at
- * all (it throws) is not asked again. So a code in the picture is read whatever the detector does: never reading is
- * what a detector whose service is not on the phone does, and it says nothing.
+ * loaded the first time it is needed, and again if loading it failed) once the detector has read nothing for `EMPTY`
+ * pictures or `QUIET_MS`. Once the page's decoder has read a code where the detector read none, it reads every
+ * picture the detector reads nothing of; a detector that cannot read at all (it throws) is not asked again. So a code
+ * in the picture is read whatever the detector does: never reading is what a detector whose service is not on the
+ * phone does, and it says nothing.
  */
-export function readWith(detector: Detector | undefined, own: () => Promise<ReadCode>): ReadCode {
+export function readWith(
+	detector: Detector | undefined,
+	own: () => Promise<ReadCode>,
+	now: () => number = () => performance.now(),
+): ReadCode {
 	let instead: Promise<ReadCode> | undefined;
+	// a load that failed is not kept: the next picture asks for the decoder again
+	const decoder = () =>
+		(instead ??= own().catch((error: unknown) => {
+			instead = undefined;
+			throw error;
+		}));
 	let asked = detector;
+	/** The detector's empty answers since the page's decoder last read, and when the first of them came. */
+	let empty = 0;
+	let since: number | undefined;
+	/** The page's decoder read a code the detector did not: the detector is no longer waited on. */
+	let better = false;
 	return async (video) => {
 		if (asked !== undefined) {
 			try {
 				const read = (await asked.detect(video))[0]?.rawValue;
 				if (read) return read;
+				empty++;
+				since ??= now();
+				if (!better && empty < EMPTY && now() - since < QUIET_MS) return undefined;
 			} catch {
 				asked = undefined;
 			}
 		}
-		instead ??= own();
-		return (await instead)(video);
+		const read = await decoder();
+		empty = 0;
+		since = undefined;
+		const text = await read(video);
+		if (text !== undefined && asked !== undefined) better = true;
+		return text;
 	};
 }
 
