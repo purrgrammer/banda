@@ -20,7 +20,6 @@ import { Accepted, agentPath, LEAD, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { GROUP_INPUT, GROUP_NUDGE, Groups } from "../src/core/groups.ts";
 import { HARNESS_ENDED } from "../src/core/harness.ts";
-import { inputKindOf } from "../src/core/inputs.ts";
 import { RELEASED } from "../src/core/release.ts";
 import { ROUTINE_SAID, RoutineRuns, Routines, routinePath, WAKE } from "../src/core/routines.ts";
 import { placedInput, type RunStat, RunStats, tallyRun } from "../src/core/run-stats.ts";
@@ -394,12 +393,12 @@ describe("a run's stats, written once when it ends", () => {
 				const agents = await s.core.followUp(tx, working.chat, {
 					key: "agent:1",
 					text: "Another agent sent you a message.",
-					entry: { kind: "banda.agent-message", data: { from: "mara", text: "hi", at: 1 } },
+					entry: { kind: AGENT_MESSAGE, data: { from: "mara", text: "hi", at: 1 } },
 				});
 				const ended = await s.core.followUp(tx, working.chat, {
 					key: "harness:1",
 					text: "Your coding session ended.",
-					entry: { kind: "banda.harness-ended", data: { task: 1 } },
+					entry: { kind: HARNESS_ENDED, data: { task: 1 } },
 				});
 				return [agents, ended];
 			}, context);
@@ -515,9 +514,15 @@ describe("where a run's tally ends", () => {
 		expect(placedInput({ kind: ROUTINE_SAID, model: [user] })).toBe(false);
 		expect(placedInput({ kind: "pi.compaction", model: [user] })).toBe(false);
 		expect(placedInput({ kind: "pi.assistant", model: [request] as never })).toBe(false);
-		// a kind nobody named cannot be submitted as an input: its runs' stats would not end at it
-		expect(() => inputKindOf("banda.made-up")).toThrow(/not an input's kind/);
-		expect(inputKindOf(NUDGE)).toBe(NUDGE);
+	});
+
+	it("a kind nobody named is no input's: it does not compile, so no run is placed whose end the stats would miss", () => {
+		type FollowUp = Parameters<ReturnType<typeof defineCore>["followUp"]>[2];
+		const named: FollowUp = { key: "k", text: "t", entry: { kind: NUDGE, data: {} } };
+		// @ts-expect-error a kind named nowhere is not an InputKind: the Admit that would retry it forever is never made
+		const unnamed: FollowUp = { key: "k", text: "t", entry: { kind: "banda.retired-kind", data: {} } };
+		expect(placedInput({ kind: named.entry.kind, model: [user] })).toBe(true);
+		expect(placedInput({ kind: unnamed.entry.kind, model: [user] })).toBe(false);
 	});
 
 	it("a run that never answered ends at the first input placed after its own, not a later one, nor one before", async () => {

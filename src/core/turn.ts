@@ -86,7 +86,7 @@ import {
 	routeKey,
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
-import { INBOUND, inputKind, inputKindOf } from "./inputs.ts";
+import { INBOUND, type InputKind, inputKind } from "./inputs.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -232,7 +232,7 @@ type Input = {
 	 * An input nobody wrote (a routine's wake, a nudge): the entry it makes, in place of an inbound's. It follows up, and
 	 * the Turn tells its chat's home if the run on it fails.
 	 */
-	readonly internal?: { readonly kind: string; readonly data: JsonObject };
+	readonly internal?: { readonly kind: InputKind; readonly data: JsonObject };
 	/** Accepted bytes fixed at receipt, before any later change to the box or the catalogue. */
 	readonly skills?: readonly Skill[];
 };
@@ -544,7 +544,7 @@ async function submit(
 				content: message.text,
 				requestId: requestIdOf({ origin, message, internal }),
 				whenBusy: "followUp",
-				entry: { kind: inputKindOf(internal.kind), data: internal.data },
+				entry: { kind: internal.kind, data: internal.data },
 			},
 			ctx,
 		);
@@ -1539,7 +1539,7 @@ export function defineCore(options: CoreOptions) {
 	async function followUp(
 		tx: Tx,
 		chat: number,
-		{ key, text, entry }: { key: string; text: string; entry: { kind: string; data: JsonObject } },
+		{ key, text, entry }: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	): Promise<number> {
 		const followed = await followedAt(tx, chat);
 		if (followed === undefined) throw new Error(`chat ${chat} has no home origin`);

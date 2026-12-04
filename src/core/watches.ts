@@ -65,7 +65,7 @@ import {
 	walkOn,
 	withLastAnswers,
 } from "./follow.ts";
-import { inputKind } from "./inputs.ts";
+import { type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
 import { type OffRead, objectAccess, objectStanding, offWords, unlistedReads } from "./object-access.ts";
 import {
@@ -779,7 +779,7 @@ export type WatchesOptions = {
 	readonly followUp: (
 		tx: Tx,
 		chat: number,
-		input: { readonly key: string; readonly text: string; readonly entry: { kind: string; data: JsonObject } },
+		input: { readonly key: string; readonly text: string; readonly entry: { kind: InputKind; data: JsonObject } },
 	) => Promise<number>;
 	/** Agent `agent`'s one chat, made and routed if it has none yet; undefined when that agent is not active. */
 	readonly agentChat: (tx: Tx, agent: string) => Promise<number | undefined>;

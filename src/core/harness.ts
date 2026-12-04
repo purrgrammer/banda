@@ -39,7 +39,7 @@ import {
 	Lifecycle,
 	SETTLE_MS,
 } from "./harness-lifecycle.ts";
-import { inputKind } from "./inputs.ts";
+import { type InputKind, inputKind } from "./inputs.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
@@ -766,7 +766,7 @@ export type HarnessOptions = {
 	readonly followUp: (
 		tx: Tx,
 		chat: number,
-		input: { key: string; text: string; entry: { kind: string; data: JsonObject } },
+		input: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	) => Promise<number | undefined>;
 	readonly log: (line: string) => void;
 	readonly now?: () => number;
