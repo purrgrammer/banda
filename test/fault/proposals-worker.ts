@@ -151,38 +151,52 @@ async function perform(current: Running) {
 	});
 }
 
-let current = await setup();
-armed = true;
-try {
-	await perform(current);
-} catch (error) {
-	if (!injected(error)) throw error;
-	await current.harness.close(context).catch(() => {});
-	armed = false;
-	current = await setup();
-	armed = true;
-	await perform(current);
-}
-armed = false;
-const state = await current.harness.snapshot(Proposals, context);
-const groups = await current.harness.snapshot(Groups, context);
-const proposal = Object.values(state?.proposals ?? {})
-	.map((value) => value as unknown as Proposal)
-	.find((value) => value.kind === "group");
-if (proposal === undefined) throw new Error("missing proposal after acceptance");
-const entries = await current.harness.commit(
-	(tx) => tx.scanEntries({ conversationId: proposal.chat as ConversationId, order: "descending" }, 30),
-	context,
-);
-console.log(
-	JSON.stringify({
+/** What the acceptance left, read with no fault armed. */
+async function observe(current: Running) {
+	const state = await current.harness.snapshot(Proposals, context);
+	const groups = await current.harness.snapshot(Groups, context);
+	const proposal = Object.values(state?.proposals ?? {})
+		.map((value) => value as unknown as Proposal)
+		.find((value) => value.kind === "group");
+	if (proposal === undefined) throw new Error("missing proposal after acceptance");
+	const entries = await current.harness.commit(
+		(tx) => tx.scanEntries({ conversationId: proposal.chat as ConversationId, order: "descending" }, 30),
+		context,
+	);
+	return {
 		state: proposal.state,
 		rooms: Object.keys(groups?.groups ?? {}).length,
 		room: groups?.proposalRooms?.[proposal.id],
 		proposals: entries.items.filter((entry) => entry.kind === PROPOSAL_ENTRY).length,
 		results: entries.items.filter((entry) => entry.kind === PROPOSAL_RESULT).length,
 		decided: entries.items.filter((entry) => entry.kind === PROPOSAL_DECIDED).length,
-		commits: faults.hits("commit:after"),
-	}),
-);
+	};
+}
+
+/** Accept the proposal with the schedule armed, then read what it left. */
+async function attempt(current: Running) {
+	armed = true;
+	try {
+		await perform(current);
+	} finally {
+		armed = false;
+	}
+	return observe(current);
+}
+
+// The injected failure fails the whole Session, whichever commit it hit: pi-durable's group-commit writer stores the
+// commits of background tasks (the room's nudge turn, the admit task) with the acceptance's or after it, so a failure
+// can reach the observation as well as the request. Either way the owner's next step is the same: banda reopens and
+// they press Accept again. A failure that carries no injected fault, or one in the retried attempt, is real and throws.
+let current = await setup();
+let summary: Awaited<ReturnType<typeof observe>>;
+try {
+	summary = await attempt(current);
+} catch (error) {
+	if (!injected(error)) throw error;
+	await current.harness.close(context).catch(() => {});
+	current = await setup();
+	summary = await attempt(current);
+}
+console.log(JSON.stringify({ ...summary, commits: faults.hits("commit:after") }));
 await current.harness.close(context);
