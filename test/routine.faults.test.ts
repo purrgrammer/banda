@@ -35,7 +35,8 @@ const run = async (schedules: readonly (readonly Fault[])[]) => {
  * and once the owner's edit took the box holds exactly what the store accepted, with only the schedule line changed;
  * the routine's task sleeps until the accepted file's next due time, not the old one's; the click run now ran once,
  * whatever was killed and however often it was sent; its run ended and what it said reached the owner; its stats count
- * each of its requests once, and the line it drew in the chat it speaks in counts as nobody's; nothing is parked.
+ * each of its requests once (the chat it speaks in has no run at work here: a run at work when a routine's line lands in
+ * its chat is test/run-stats.test.ts's case); nothing is parked.
  */
 function check(summary: Summary) {
 	expect(summary.accepted, "the accepted file").toBe(NEW);
