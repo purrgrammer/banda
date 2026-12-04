@@ -17,7 +17,7 @@ import {
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { ModelContext, RawRow, RawValue } from "../chat/ActivityDetail.tsx";
-import { modelName, requestWords, span, took, toolHead, totalWords } from "../chat/activity-steps.ts";
+import { callsWords, modelName, requestWords, span, took, toolHead, totalWords } from "../chat/activity-steps.ts";
 import { Face } from "../chat/Face.tsx";
 import { toggledStep } from "../chat/Harness.tsx";
 import { KeepEnd } from "../chat/KeepEnd.tsx";
@@ -759,7 +759,14 @@ function ToolCard({
 			<ToolHeader
 				icon={<ToolIcon name={call.name} />}
 				title={call.name}
-				summary={preview === undefined ? undefined : <KeepEnd ends={preview} />}
+				summary={
+					call.name === "codemode" ? (
+						// words, never the script: how many calls it made, once it ran
+						["A script", callsWords(result?.calls)].filter((word) => word !== "").join(" · ")
+					) : preview === undefined ? undefined : (
+						<KeepEnd ends={preview} />
+					)
+				}
 				state={state}
 				status={state === "done" && result?.durationMs !== undefined ? took(result.durationMs) : undefined}
 			/>

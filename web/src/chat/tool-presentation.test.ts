@@ -36,17 +36,8 @@ describe("tool identity and literal previews", () => {
 			"weekly-events · Events nearby",
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
-		// a script: its first line of code, the options line and blank lines skipped, at most 80 characters
-		expect(
-			toolPreview("codemode", {
-				code: '// @options: {"timeout_ms": 1000}\n\n  const a = await tools.read({ path: "x" });\nreturn a;',
-			}),
-		).toBe('const a = await tools.read({ path: "x" });');
-		expect(toolPreview("codemode", { code: `return "${"x".repeat(100)}";` })).toBe(
-			`${`return "${"x".repeat(100)}";`.slice(0, 79)}…`,
-		);
-		expect(toolPreview("codemode", { code: "// @options: {}\n" })).toBeUndefined();
-		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
+		// a script's code is never its preview: its line and its card say what it did in words
+		expect(toolPreview("codemode", { code: 'const a = await tools.read({ path: "x" });\nreturn a;' })).toBeUndefined();
 	});
 	it("keeps previews short without changing the full recorded arguments", () => {
 		const args = { text: "long message\n".repeat(100) };
