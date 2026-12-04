@@ -14,6 +14,7 @@ import { Accepted, agentPath, shaOf } from "../../src/core/agents.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import type { Gateway } from "../../src/core/gateway.ts";
 import { GROUP_NUDGE, Groups } from "../../src/core/groups.ts";
+import { RunStats } from "../../src/core/run-stats.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore } from "../../src/core/turn.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
@@ -101,6 +102,23 @@ await harness.commit(async (tx) => {
 	const page = await tx.scanEntries({ conversationId: bob as ConversationId }, 500);
 	nudges = page.items.filter((entry) => entry.kind === GROUP_NUDGE).length;
 }, context);
+// each member's seat: the requests its entries record, and the requests its runs' stats count
+const requests: Record<string, { entries: number; stats: number }> = {};
+for (const [member, { chat }] of Object.entries(
+	(await harness.snapshot(Groups, context))?.groups[room]?.executions ?? {},
+)) {
+	const page = await (await harness.conversation(chat as ConversationId, context))!.entries(
+		{},
+		1000,
+		undefined,
+		context,
+	);
+	const stats = Object.values((await harness.snapshot(RunStats, chat as ConversationId, context))?.runs ?? {});
+	requests[member] = {
+		entries: page.items.filter((entry) => entry.model?.some((message) => message.role === "assistant")).length,
+		stats: stats.reduce((sum, run) => sum + run.requests, 0),
+	};
+}
 const turns = Object.values((await harness.snapshot(Groups, context))?.admissions ?? {}).map((admission) =>
 	Object.keys(admission.turns).sort(),
 );
@@ -111,6 +129,7 @@ console.log(
 		turns,
 		notices: lines.flatMap((line) => ("notice" in line ? [line.notice] : [])),
 		nudges,
+		requests,
 		commits: faults.hits("commit:after"),
 	}),
 );
