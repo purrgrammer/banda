@@ -26,8 +26,15 @@ import { defineCore, type TurnResult } from "../src/core/turn.ts";
 import { usageBreakdown } from "../src/core/usage.ts";
 import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
 
-type Mode = "tools" | "silent" | "ask" | "fail" | "hang";
-type Faux = { messages: readonly { role: string; toolName?: string }[] };
+type Mode = "tools" | "silent" | "ask" | "fail" | "hang" | "work";
+type Faux = { messages: readonly { role: string; toolName?: string; content?: unknown }[] };
+
+const textOf = (content: unknown): string =>
+	typeof content === "string"
+		? content
+		: Array.isArray(content)
+			? content.map((part) => (part?.type === "text" ? part.text : "")).join("")
+			: "";
 
 const COUNT = "count";
 /** Where the owner speaks to the lead: its one chat, where its routines wake too. */
@@ -39,14 +46,38 @@ function setup() {
 	const faux = fauxProvider({ provider: "faux", models: [{ id: "one" }] });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const state: { mode: Mode; hold: Promise<void>; held: () => void } = {
+	const state: { mode: Mode; hold: Promise<void>; held: () => void; hangs: number; after: "late" | "call" } = {
 		mode: "tools",
 		hold: Promise.resolve(),
 		held: () => {},
+		hangs: 0,
+		after: "late",
+	};
+	const held = async (signal: AbortSignal | undefined) => {
+		// held until released, or until the daemon dies under it
+		state.held();
+		await Promise.race([
+			state.hold,
+			new Promise<void>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true })),
+		]);
 	};
 	faux.setResponses(
 		Array.from({ length: 50 }, () => async (ctx: Faux, options?: { signal?: AbortSignal }) => {
 			const last = ctx.messages.at(-1);
+			if (state.mode === "work") {
+				// the owner's `work` is a run at work: it counts, its second request is held, then it ends in notes
+				// (`after: late`) or counts again (`call`); a routine's wake meanwhile tells the owner at once
+				const owners = /work/.test(textOf(ctx.messages.find((message) => message.role === "user")?.content));
+				if (last?.role !== "toolResult")
+					return owners
+						? fauxAssistantMessage([fauxToolCall(COUNT, {})], { stopReason: "toolUse" })
+						: fauxAssistantMessage([fauxToolCall("message_user", { text: "Tea time." })], { stopReason: "toolUse" });
+				if (last.toolName !== COUNT || !owners || state.hangs++ > 0) return fauxAssistantMessage("done");
+				await held(options?.signal);
+				return state.after === "call"
+					? fauxAssistantMessage([fauxToolCall(COUNT, {})], { stopReason: "toolUse" })
+					: fauxAssistantMessage("late");
+			}
 			if (last?.role === "toolResult") {
 				if (last.toolName === COUNT && state.mode === "tools")
 					return fauxAssistantMessage([fauxToolCall("message_user", { text: "Counted." })], { stopReason: "toolUse" });
@@ -62,15 +93,7 @@ function setup() {
 				case "fail":
 					return fauxAssistantMessage("", { stopReason: "error", errorMessage: "overloaded" });
 				case "hang": {
-					// held until released, or until the daemon dies under it
-					state.held();
-					const signal = options?.signal;
-					await Promise.race([
-						state.hold,
-						new Promise<void>((_, reject) =>
-							signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
-						),
-					]);
+					await held(options?.signal);
 					return fauxAssistantMessage("late");
 				}
 			}
@@ -280,6 +303,45 @@ describe("a run's stats, written once when it ends", () => {
 		}
 	});
 
+	const requestsIn = async (harness: Harness, chat: number) =>
+		(await messagesOf(harness, chat)).filter((message) => message.role === "assistant").length;
+	/** Hold the working run's second request; resolves once it is in flight, with what lets it go. */
+	const holding = (s: ReturnType<typeof setup>) => {
+		let release = () => {};
+		s.state.hold = new Promise((resolve) => {
+			release = resolve;
+		});
+		const inFlight = new Promise<void>((resolve) => {
+			s.state.held = resolve;
+		});
+		return { inFlight, release: () => release() };
+	};
+
+	it("the owner steers into a run at work: each request is one run's, the steered run's from its input on", async () => {
+		const s = setup();
+		s.state.mode = "work";
+		s.state.after = "call";
+		const harness = await s.open(await tempHome());
+		try {
+			const hold = holding(s);
+			const first = await s.say(harness, "work");
+			await hold.inFlight;
+			const second = await s.say(harness, "work more");
+			expect(second.chat).toBe(first.chat);
+			hold.release();
+			await harness.waitForTask(first.turn, context);
+			await harness.waitForTask(second.turn, context);
+			const runs = await statsOf(harness, first.chat);
+			// both Turns end at the one answer: the first run's tally stops where the second's input landed
+			expect(runs[first.turn]).toMatchObject({ requests: 2, toolCalls: 2 });
+			expect(runs[second.turn]).toMatchObject({ requests: 2, toolCalls: 1 });
+			expect(Object.keys(runs)).toHaveLength(2);
+			expect(await requestsIn(harness, first.chat)).toBe(4);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
 	it("a routine's run names its routine and the chat it speaks in, and `read_usage` sums runs by outcome", async () => {
 		const s = setup();
 		const harness = await s.open(await tempHome());
@@ -317,21 +379,12 @@ describe("a run's stats, written once when it ends", () => {
 			// the routine's run began a minute later: the window cuts by when a run began
 			const later = await usageBreakdown(harness, context, { agent: LEAD, by: "outcome", since: s.clock.now });
 			expect(later.rows.map(({ id, runs }) => [id, runs])).toEqual([["silent", 1]]);
-			// all-time, the requests are counted from the runs' stats: on the total, and on each chat's row
+			expect(outcomes.recorded).toEqual({ runs: 2, requests: 4 });
+			// all-time by anything else sums ledgers, which know no requests: what the runs recorded is said apart
 			const chats = await usageBreakdown(harness, context, { agent: LEAD, by: "chat" });
-			expect(chats.total.requests).toBe(4);
-			expect(chats.rows.map(({ id, requests }) => [id, requests])).toEqual([[`chat ${spoke.chat}`, 4]]);
-			const routines = await usageBreakdown(harness, context, { agent: LEAD, by: "routine" });
-			expect(routines.rows.map(({ id, runs, requests }) => [id, runs, requests])).toEqual(
-				expect.arrayContaining([
-					["tea", 1, 1],
-					["not a routine", undefined, 3],
-				]),
-			);
-			// a model's row sums ledgers, which say nothing of runs: the total alone counts requests
-			const models = await usageBreakdown(harness, context, { agent: LEAD });
-			expect(models.total.requests).toBe(4);
-			expect(models.rows[0]?.requests).toBeUndefined();
+			expect(chats.total).not.toHaveProperty("requests");
+			expect(chats.rows.map(({ id, requests }) => [id, requests])).toEqual([[`chat ${spoke.chat}`, undefined]]);
+			expect(chats.recorded).toEqual({ runs: 2, requests: 4 });
 			// another agent sees none of these
 			expect((await usageBreakdown(harness, context, { agent: "mara", by: "outcome" })).rows).toEqual([]);
 		} finally {

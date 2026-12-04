@@ -46,9 +46,9 @@ export const USAGE_BY = ["model", "chat", "routine", "day", "outcome"] as const;
 export type UsageBy = (typeof USAGE_BY)[number];
 
 /**
- * A row's numbers. `requests` when the read counted them: over a window or by day, from each chat's entries; all-time,
- * from the runs that recorded their stats (`RunStats`), on the total and on the rows a run belongs to whole (a chat's, a
- * routine's, an outcome's).
+ * A row's numbers. `requests` only when the read knows them whole: over a window or by day, counted from each chat's
+ * entries; by outcome, the runs' own. All-time by anything else a row sums ledgers, which know no requests, so it
+ * carries none: never a count of the few runs that recorded their stats beside tokens older than them.
  */
 export type UsageLine = UsageTotals & { requests?: number };
 
@@ -71,6 +71,12 @@ export type UsageBreakdown = {
 	/** Most costly first; past the limit, the rest are summed in `others`. */
 	rows: UsageBreakdownRow[];
 	others?: UsageLine & { rows: number };
+	/**
+	 * The runs that recorded their stats among what was read, and their requests: all-time, and by outcome (the runs
+	 * its rows sum). Partial beside all-time tokens: a run records when it ends, and only since runs record at all, so
+	 * `runs: 0` by outcome says no run has recorded yet, not that nothing was spent.
+	 */
+	recorded?: { runs: number; requests: number };
 };
 
 export type UsageQuery = {
@@ -367,11 +373,11 @@ export async function usageBreakdown(
 					};
 
 	type Sum = { numbers: UsageNumbers; requests: number };
-	/** Whether a row's requests are known: counted from the entries, or the whole of each run that recorded its stats. */
-	const rowRequests = windowed || by === "chat" || by === "routine" || by === "outcome";
-	/** Requests by run, all-time: a row is a chat's, a routine's or an outcome's, and a run belongs to one whole. */
-	const counted = by === "outcome" || windowed ? [] : await runSpends(store, ctx, query.agent, runs);
-	const line = ({ numbers, requests }: Sum, known: boolean): UsageLine => ({
+	/** Requests are known whole from the entries (a window) or from the runs themselves (by outcome). */
+	const known = windowed || by === "outcome";
+	/** The runs that recorded their stats: the ones summed by outcome, or all-time beside the ledgers. */
+	const counted = by === "outcome" ? spends : windowed ? undefined : await runSpends(store, ctx, query.agent, runs);
+	const line = ({ numbers, requests }: Sum): UsageLine => ({
 		...usageTotals(numbers),
 		...(known ? { requests } : {}),
 	});
@@ -394,16 +400,11 @@ export async function usageBreakdown(
 			spend.run !== undefined ? i : runs[spend.conversation ?? -1] !== undefined ? spend.conversation : undefined;
 		if (ran !== undefined) sum.runs.add(ran);
 	}
-	for (const spend of counted) {
-		total.requests += spend.requests;
-		if (rowRequests) sumOf(spend).requests += spend.requests;
-	}
-	const known = windowed || by === "outcome" || counted.length > 0;
 	const rows = [...found.values()]
 		.map(({ named: { key: _key, ...as }, runs: ran, ...sum }): UsageBreakdownRow & { sum: Sum } => ({
 			...as,
 			...((by === "routine" || by === "outcome") && ran.size > 0 ? { runs: ran.size } : {}),
-			...line(sum, known && rowRequests),
+			...line(sum),
 			sum,
 		}))
 		.sort((a, b) => b.estimatedUsd - a.estimatedUsd || a.id.localeCompare(b.id));
@@ -418,9 +419,12 @@ export async function usageBreakdown(
 		...(since === undefined ? {} : { since }),
 		...(until === undefined ? {} : { until }),
 		...(by === "day" ? { zone } : {}),
-		total: line(total, known),
+		total: line(total),
 		rows: rows.slice(0, limit).map(({ sum: _sum, ...shown }) => shown),
-		...(rows.length > limit ? { others: { rows: rows.length - limit, ...line(rest, known && rowRequests) } } : {}),
+		...(rows.length > limit ? { others: { rows: rows.length - limit, ...line(rest) } } : {}),
+		...(counted === undefined
+			? {}
+			: { recorded: { runs: counted.length, requests: counted.reduce((sum, spend) => sum + spend.requests, 0) } }),
 	};
 }
 
@@ -443,9 +447,13 @@ export const usageExtension = defineExtension({
 				"`model` unless given, `chat`, `routine`, `day` or `outcome`. `since` and `until` take any date Date.parse reads and " +
 				"count only the requests between them, without what compaction spent; with neither it is all-time, but " +
 				`\`by: day\`, which then reads the last ${USAGE_DAYS} days. Days are cut in the daemon's time zone, \`zone\` in the ` +
-				"answer. `by: outcome` is what the runs that ended cost by how they ended for the owner: `said`, `asked`, " +
-				"`silent` (notes alone, never shown) or `failed`, each row with its `runs`. `scope: band` is the lead's alone: " +
-				"every agent's, and all-time Banda's own requests too.",
+				"answer. `by: outcome` is what the runs that recorded their stats cost by how each ended, each row with its " +
+				"`runs`: `said` (it called `message_user`, `message_group`, `react`, `publish`, `connect` or " +
+				"`propose_avatar`), `asked` (`ask_user`), `silent` (notes alone, shown to nobody) or `failed`; without what " +
+				"compaction spent or runs still going. `recorded` counts those runs and their requests: a run records when it " +
+				"ends, and only since runs record at all, so it is partial beside all-time tokens, and `runs: 0` means none " +
+				"has recorded yet, not that nothing was spent. `scope: band` is the lead's alone: every agent's, and all-time " +
+				"Banda's own requests too.",
 			parameters: Type.Object(
 				{
 					scope: Type.Optional(Type.Union([Type.Literal("self"), Type.Literal("band")])),
