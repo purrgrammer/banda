@@ -291,10 +291,11 @@ export function WaitingPill({ ask, onClick }: { ask: string; onClick?: () => voi
 /** What an action without an object commits to, as plain facts: what, when, how much, paid how, and the way back. */
 export function Facts({ rows }: { rows: readonly (readonly [string, string])[] }) {
 	return (
-		<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-field bg-paper-2 px-3.5 py-3 text-ui">
+		// a term takes at most 45% of the width: a long one (an input's nested field) wraps, never crushing its value
+		<dl className="grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-field bg-paper-2 px-3.5 py-3 text-ui">
 			{rows.map(([term, value]) => (
 				<div key={term} className="contents">
-					<dt className="text-ink-2">{term}</dt>
+					<dt className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{term}</dt>
 					<dd className="min-w-0 text-ink tabular-nums [overflow-wrap:anywhere]">{value}</dd>
 				</div>
 			))}

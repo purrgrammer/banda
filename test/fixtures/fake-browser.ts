@@ -98,6 +98,11 @@ export function fakeBrowser(home: string, fault: (point: string) => void = () =>
 		input: async () => {
 			throw new Refused("Take the browser first.");
 		},
+		pageTools: async () => "This page offers no tools of its own.",
+		pageToolInfo: async () => "That tool is not in your latest list of the page's tools.",
+		callPageTool: async () => {
+			throw new Refused("That tool is not in your latest list of the page's tools.");
+		},
 		forget: async () => {},
 		close: () => {
 			open = false;

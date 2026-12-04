@@ -8,17 +8,14 @@ import {
 	ExternalLinkIcon,
 	FileTextIcon,
 	FileXIcon,
-	GlobeIcon,
 	MonitorIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
-import { pathEnds } from "@/lib/ends";
 import { Bubble } from "./Feed.tsx";
 import { ImageFile, MESSAGE_IMAGE_WIDTH } from "./Files.tsx";
 import { INLINE_LINK, INLINE_TEXT } from "./inline.ts";
-import { KeepEnd } from "./KeepEnd.tsx";
 
 /** The frame every card shares: a hairline, the tile radius, the measure. */
 export function Tile({
@@ -296,36 +293,5 @@ export function SignInCard({ agent, site }: { agent: string; site: string }) {
 				Open <ExternalLinkIcon />
 			</Button>
 		</Tile>
-	);
-}
-
-/**
- * What a stretch of browsing opened, where it happened: the page last, a link, and how many more. A page an agent
- * read with `web_fetch` draws no line (DESIGN.md "The chat"): the sources an answer rests on are in its words, and
- * every read is in its activity.
- */
-export function Browsed({ pages }: { pages: readonly string[] }) {
-	const [first, ...rest] = pages;
-	if (first === undefined) return null;
-	let shown = first;
-	try {
-		const url = new URL(first);
-		shown = `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
-	} catch {}
-	// short of room the path gives way in its middle: the host and the page itself stay
-	return (
-		<span className="flex max-w-full items-center gap-2 rounded-full border border-line-soft px-3 py-1.5 text-meta text-ink-2">
-			<GlobeIcon aria-hidden="true" className="size-3.5 shrink-0" />
-			<span className="shrink-0">Browsed</span>
-			<a
-				href={first}
-				target="_blank"
-				rel="noreferrer noopener"
-				className="flex min-w-0 text-ink underline decoration-line underline-offset-[3px] hover:decoration-ink"
-			>
-				<KeepEnd ends={pathEnds(shown)} whole={first} />
-			</a>
-			{rest.length === 0 ? null : <span className="shrink-0">+{rest.length} more</span>}
-		</span>
 	);
 }

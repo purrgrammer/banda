@@ -13,6 +13,16 @@ const PREFERENCES = JSON.stringify({
 	search: { suggest_enabled: false },
 });
 
+/**
+ * Whether the browser offers a page's own tools (WebMCP, DESIGN.md "The browser"): Chromium started with its
+ * `WebMCP` feature, the declarative (form) half kept off. On unless the daemon's environment turns it off with
+ * `BANDA_WEBMCP=0` (or `off`, `false`, `no`), the kill switch: then the browser starts without the feature and no
+ * agent gets the two tools.
+ */
+export function webmcpEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+	return !["0", "off", "false", "no"].includes((env.BANDA_WEBMCP ?? "").trim().toLowerCase());
+}
+
 const bandaVersion = (): string =>
 	(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
@@ -40,10 +50,12 @@ export function browserStart({
 	agent,
 	proxy,
 	trust,
+	webmcp = webmcpEnabled(),
 }: {
 	readonly agent: string;
 	readonly proxy: string;
 	readonly trust: string;
+	readonly webmcp?: boolean;
 }): string {
 	if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(agent)) throw new Error("Invalid browser agent id");
 	const root = `/browser/agents/${agent}`;
@@ -70,7 +82,8 @@ export function browserStart({
 			"exec chromium --headless=new --remote-debugging-pipe --no-sandbox --disable-dev-shm-usage",
 			`--user-data-dir=${profile} --proxy-server=${quote(`http://${proxy}`)} --no-first-run --no-default-browser-check`,
 			"--disable-background-networking --disable-component-update --disable-sync --disable-breakpad",
-			"--disable-features=IsolateOrigins,site-per-process,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AccountConsistency",
+			// one --disable-features only: Chromium keeps the last of a switch given twice
+			`--disable-features=IsolateOrigins,site-per-process,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,AccountConsistency${webmcp ? ",DeclarativeWebMCP --enable-features=WebMCP" : ""}`,
 			"--disable-site-isolation-trials --password-store=basic --use-mock-keychain --window-size=1280,800",
 			"--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows",
 			`--hide-scrollbars --mute-audio --user-agent="${userAgent("$major")}" about:blank`,

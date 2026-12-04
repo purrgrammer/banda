@@ -5,8 +5,11 @@
 /** The classes a connection's definition may put a tool under. */
 export type DefinedFloor = "money" | "credentials" | "account" | "private";
 
-/** A class of the floor: a definition's, or the owner's own (a read set to Ask, a write set to Always ask). */
-export type Floor = DefinedFloor | "owner";
+/**
+ * A class of the floor: a definition's, the owner's own (a read set to Ask, a write set to Always ask), or a page's
+ * (a tool the page offers that it says acts for the owner: DESIGN.md "The browser").
+ */
+export type Floor = DefinedFloor | "owner" | "page";
 
 export const FLOORS: readonly DefinedFloor[] = ["money", "credentials", "account", "private"];
 
@@ -17,4 +20,5 @@ export const FLOOR_WORDS: { readonly [floor in Floor]: string } = {
 	account: "it changes an account",
 	private: "it sends private data to someone you have not approved",
 	owner: "you asked to be asked every time",
+	page: "the page says this tool acts for you",
 };
