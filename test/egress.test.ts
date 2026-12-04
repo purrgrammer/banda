@@ -1724,6 +1724,35 @@ describe("a held write's release", () => {
 		}
 	});
 
+	it("parked on its approval, it sends what the card showed: the proxy is not asked again once the owner answers", async () => {
+		const s = setup();
+		const { harness, close } = await s.open(await tempHome());
+		try {
+			// whether the proxy sets the owner's credential for the host is live state the draft reads; it moves while
+			// the owner decides
+			let swapping = false;
+			let asks = 0;
+			s.proxy.swaps = async () => {
+				asks += 1;
+				return swapping;
+			};
+			const first = await s.say(harness);
+			const request = held(first.chat, { path: "/own", headers: [["Cookie", "VISITOR=abc"]] });
+			s.proxy.pending.set(first.chat, [request]);
+			const { wait } = await nextAsk(harness, first.turn);
+			expect(wait!.ask).toMatchObject({ args: { _own: true } });
+			const before = asks;
+			swapping = true;
+			await approve(harness, wait!.key);
+			await until(() => s.proxy.sent.length === 1);
+			expect(asks - before).toBe(0);
+			expect(s.proxy.sent.map((one) => one.ticket)).toEqual([request.ticket]);
+			await until(() => done(harness, first.turn));
+		} finally {
+			await close();
+		}
+	});
+
 	it("a denied ticket retained after a lost ACK stays denied across restart and a new identical request", async () => {
 		const s = setup();
 		const home = await tempHome();
