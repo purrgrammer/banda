@@ -755,6 +755,8 @@ export function effect<P extends TSchema>(asking: Asking, tool: EffectTool<P>): 
 		description: tool.description,
 		parameters: tool.parameters,
 		replay: "safe",
+		// the model's alone: a script never waits on the owner, so no ask is ever opened from inside one
+		callers: ["model"],
 		// effects leave the box in the order the model wrote them, each checked against the permissions as it starts
 		executionMode: "sequential",
 		execute: async (called, api, ctx) =>
