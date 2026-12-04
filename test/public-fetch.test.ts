@@ -42,6 +42,11 @@ const routes: Record<string, (req: IncomingMessage, res: ServerResponse, body: s
 	"/slow": () => {
 		// never answers
 	},
+	"/drip": (_req, res) => {
+		res.writeHead(200, { "content-type": "text/plain" });
+		const timer = setInterval(() => res.write("x"), 50);
+		res.on("close", () => clearInterval(timer));
+	},
 	"/moved": (_req, res) => {
 		res.writeHead(302, { location: "/page" });
 		res.end();
@@ -170,8 +175,19 @@ describe("the daemon's public fetch", () => {
 		expect((await whole.text()).length).toBe(64 * 1024);
 	});
 
-	it("gives up on a server that does not answer in time", async () => {
-		await expect(over(at("/slow"), { timeoutMs: 150 })).rejects.toThrow(/did not answer in time|aborted/i);
+	it("gives up on a server that does not answer in time, in its own words, the body's time counted too", async () => {
+		const started = Date.now();
+		await expect(over(at("/slow"), { timeoutMs: 150 })).rejects.toThrow(/^public\.test:\d+ did not answer in time$/);
+		// headers at once, then a byte now and then: the bound is on the whole answer, not on its silence
+		const dripping = await over(at("/drip"), { timeoutMs: 300 });
+		expect(dripping.status).toBe(200);
+		await expect(dripping.text()).rejects.toThrow(/did not answer in time/);
+		expect(Date.now() - started).toBeLessThan(5_000);
+		// the caller's own signal still ends it, as the caller's
+		const stop = new AbortController();
+		const stopped = over(at("/slow"), { timeoutMs: 5_000, signal: stop.signal });
+		stop.abort();
+		await expect(stopped).rejects.not.toThrow(/did not answer in time/);
 	});
 
 	it("answers a redirect as it is unless asked to follow, then follows within the origin, as the status says", async () => {

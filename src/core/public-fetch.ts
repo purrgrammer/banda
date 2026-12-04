@@ -8,6 +8,7 @@
  * could ask it.
  */
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import type { IncomingMessage } from "node:http";
 import { Agent, request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Readable } from "node:stream";
@@ -151,6 +152,14 @@ function once(
 	const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const method = init.method ?? "GET";
 	return new Promise<Response>((resolve, reject) => {
+		// the bound on the whole of the request, headers and body, is this timer's own: when it ends the request it says
+		// so in its own words, where an abort signal's would only say "aborted"
+		const late = new Error(`${url.host} did not answer in time`);
+		let answering: IncomingMessage | undefined;
+		const timer = setTimeout(() => {
+			answering?.destroy(late);
+			sent.destroy(late);
+		}, timeoutMs);
 		const sent = wire.request(
 			url,
 			{
@@ -158,12 +167,11 @@ function once(
 				headers: Object.fromEntries(headers.entries()),
 				lookup: publicLookup(wire) as never,
 				agent: wire.agent(),
-				timeout: timeoutMs,
-				signal: init.signal
-					? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
-					: AbortSignal.timeout(timeoutMs),
+				...(init.signal === undefined ? {} : { signal: init.signal }),
 			},
 			(answer) => {
+				answering = answer;
+				answer.once("close", () => clearTimeout(timer));
 				let size = 0;
 				const bounded = answer.on("data", (chunk: Buffer) => {
 					size += chunk.length;
@@ -173,18 +181,21 @@ function once(
 				const out = new Headers();
 				for (const [key, value] of Object.entries(answer.headers))
 					if (value !== undefined) out.set(key, Array.isArray(value) ? value.join(", ") : value);
+				const bodiless = status === 204 || status === 304 || method === "HEAD";
+				// nothing reads a body that is not given back: let it drain, so the connection ends
+				if (bodiless) answer.resume();
 				resolve(
-					new Response(
-						status === 204 || status === 304 || method === "HEAD"
-							? null
-							: (Readable.toWeb(bounded) as ReadableStream<Uint8Array>),
-						{ status: status < 200 || status > 599 ? 502 : status, headers: out },
-					),
+					new Response(bodiless ? null : (Readable.toWeb(bounded) as ReadableStream<Uint8Array>), {
+						status: status < 200 || status > 599 ? 502 : status,
+						headers: out,
+					}),
 				);
 			},
 		);
-		sent.on("timeout", () => sent.destroy(new Error(`${url.host} did not answer in time`)));
-		sent.on("error", reject);
+		sent.on("error", (error) => {
+			clearTimeout(timer);
+			reject(error);
+		});
 		sent.end(body);
 	});
 }
