@@ -43,6 +43,7 @@ import { avatarInstructionsExtension } from "./core/avatar-instructions.ts";
 import { finishRestore } from "./core/backups.ts";
 import { BlobStore, Blobs, safeName } from "./core/blobs.ts";
 import { ChatReads, readChat } from "./core/chat-reads.ts";
+import { codemodeExtension, openScripts, type Scripts } from "./core/codemode.ts";
 import { compactionExtension, compactionSettings } from "./core/compaction.ts";
 import { Companion } from "./core/companion.ts";
 import { Connected } from "./core/connections.ts";
@@ -174,6 +175,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 	const lock = acquireLock(home);
 	let harness: Harness | undefined;
 	let search: Search | undefined;
+	let scripts: Scripts | undefined;
 	let box: Box | undefined;
 	let browsers: Browsers | undefined;
 	let server: Server | undefined;
@@ -254,6 +256,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			if (opened !== undefined) await step("box", () => opened.close());
 			const store = harness;
 			if (store !== undefined) await step("store", () => store.close(context));
+			// after the store: a script's call ends with the store, then its worker is told to stop
+			const running = scripts;
+			if (running !== undefined) await step("scripts", () => running.close());
 			const index = search;
 			if (index !== undefined) await step("search", () => index.close());
 			await step("daemon.json", () => rm(daemonFile(home), { force: true }));
@@ -455,6 +460,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// the date, the hour and how full memory is, for every agent, as a prompt section after the prompt's fixed start
 		registry.install(nowExtension(Date.now, memoryFiles));
 		registry.install(toolDiscoveryExtension);
+		// scripts: the sandbox in the daemon, its section after the words about discovery and before the agent's own
+		const sandbox = openScripts();
+		scripts = sandbox;
+		registry.install(codemodeExtension(sandbox));
 		// each area's extensions, before the store opens: what it installs is there when anything resumes
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);

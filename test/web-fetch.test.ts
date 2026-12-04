@@ -264,7 +264,8 @@ function fake(pages: { [url: string]: Fetched }, options: { egress?: HoldingEgre
 		const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("\n");
 		return { text, error: result.isError === true };
 	};
-	return { tool, asked, call, logged };
+	const details = async (url: string) => ((await tool.execute({ url }, api, context)) as ToolExecutionResult).details;
+	return { tool, asked, call, logged, details };
 }
 
 describe("web_fetch", () => {
@@ -280,6 +281,19 @@ describe("web_fetch", () => {
 		);
 		expect(asked).toEqual(["https://example.com/post"]);
 		expect(logged).toEqual([{ at: 1_000, what: "Read from example.com", chat: 7, outside: "read" }]);
+	});
+
+	it("says in its details that what it answered is from outside, wherever a page's words are in the result", async () => {
+		const { details } = fake({
+			"https://example.com/post": page(200, "<p>Hello.</p>"),
+			"https://example.com/gone": page(404, "<p>No such page</p>"),
+			"https://example.com/empty": page(404, ""),
+		});
+		// a script that prints either loses the frame, so its own result is framed by this mark (codemode.ts)
+		expect(await details("https://example.com/post")).toEqual({ outside: "read" });
+		expect(await details("https://example.com/gone")).toEqual({ outside: "read" });
+		// no words of the page in the result: nothing from outside to frame
+		expect(await details("https://example.com/empty")).toBeUndefined();
 	});
 
 	it("keeps a page's text inside its frame: a page cannot close it early", async () => {

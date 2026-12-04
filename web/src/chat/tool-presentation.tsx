@@ -2,6 +2,7 @@
 import {
 	ArrowDownUpIcon,
 	BookOpenIcon,
+	BracesIcon,
 	CalendarClockIcon,
 	CameraIcon,
 	ClockIcon,
@@ -39,6 +40,7 @@ const ICONS: Record<string, LucideIcon> = {
 	message_user: MessageCircleIcon,
 	message_group: MessagesSquareIcon,
 	ask_user: MessageCircleQuestionIcon,
+	codemode: BracesIcon,
 	react: SmileIcon,
 	publish: LibraryIcon,
 	connect: PlugIcon,
@@ -122,6 +124,9 @@ export function toolPreviewEnds(name: string, args: Readonly<Record<string, unkn
 		case "skill":
 			value = text("name");
 			break;
+		// a script's code is no preview: its line says what it did, in words (activity-steps.ts)
+		case "codemode":
+			return undefined;
 		case "bash":
 			value = text("command");
 			ends = commandEnds;

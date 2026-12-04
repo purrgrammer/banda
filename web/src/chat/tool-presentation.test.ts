@@ -1,5 +1,6 @@
 import {
 	BookOpenIcon,
+	BracesIcon,
 	CalendarClockIcon,
 	CodeXmlIcon,
 	FileTextIcon,
@@ -20,6 +21,7 @@ describe("tool identity and literal previews", () => {
 		expect(toolIcon("message_user")).toBe(MessageCircleIcon);
 		expect(toolIcon("schedule")).toBe(CalendarClockIcon);
 		expect(toolIcon("skill")).toBe(BookOpenIcon);
+		expect(toolIcon("codemode")).toBe(BracesIcon);
 		expect(toolIcon("new_tool")).toBe(WrenchIcon);
 		expect(toolIcon("constructor")).toBe(WrenchIcon);
 	});
@@ -35,6 +37,8 @@ describe("tool identity and literal previews", () => {
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
 		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
+		// a script's code is never its preview: its line and its card say what it did in words
+		expect(toolPreview("codemode", { code: 'const a = await tools.read({ path: "x" });\nreturn a;' })).toBeUndefined();
 	});
 	it("keeps previews short without changing the full recorded arguments", () => {
 		const args = { text: "long message\n".repeat(100) };
