@@ -155,6 +155,8 @@ export type Routes = {
 	readonly capabilities: () => Promise<CapabilitiesView>;
 	/** The owner acts on a connection or a tool; throws `BadRequest` with why not; the capabilities as they are after. */
 	readonly capability: (action: CapabilityAction) => Promise<CapabilitiesView>;
+	/** A wallet's balance and latest payments, read now. */
+	readonly wallet?: (name: string, account: string) => Promise<import("./api.ts").WalletView>;
 	/** The owner adds an MCP server; `onDevice` when a paired device asks, which may not add one run by its command. */
 	readonly addMcp?: (config: unknown, onDevice: boolean) => Promise<{ name: string; capabilities: CapabilitiesView }>;
 	/**
@@ -210,7 +212,14 @@ export type Routes = {
 export type CapabilityAction =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
-	| { readonly action: "key"; readonly name: string; readonly key: unknown; readonly agent?: string }
+	| {
+			readonly action: "key";
+			readonly name: string;
+			readonly key: unknown;
+			readonly agent?: string;
+			/** The owner's name for the account, when its service gives none. */
+			readonly label?: unknown;
+	  }
 	| {
 			readonly action: "account";
 			readonly name: string;
@@ -835,13 +844,19 @@ export function handler(
 			}
 			if (action === "remove") return reply(res, 200, await routes.capability({ action, name }));
 			if (action === "key") {
-				const { key, agent } = await json(req);
+				const { key, agent, label } = await json(req);
 				if (agent !== undefined && (typeof agent !== "string" || !/^[a-z0-9-]{1,64}$/.test(agent)))
 					throw new BadRequest("agent names an agent");
 				return reply(
 					res,
 					200,
-					await routes.capability({ action, name, key, ...(agent === undefined ? {} : { agent: agent as string }) }),
+					await routes.capability({
+						action,
+						name,
+						key,
+						...(agent === undefined ? {} : { agent: agent as string }),
+						...(label === undefined ? {} : { label }),
+					}),
 				);
 			}
 			if (action === "add") return reply(res, 200, await routes.capability({ action, name }));
@@ -877,6 +892,11 @@ export function handler(
 			if (action === "disconnect") return reply(res, 200, await routes.capability({ action, name }));
 			return reply(res, 404, { error: "not found" });
 		}
+		const wallet = /^\/capabilities\/connections\/([a-z0-9-]{1,64})\/accounts\/([a-z0-9._@+-]{1,100})\/wallet$/.exec(
+			path,
+		);
+		if (wallet !== null && req.method === "GET" && routes.wallet !== undefined)
+			return reply(res, 200, await routes.wallet(wallet[1] ?? "", wallet[2] ?? ""));
 		// an account of a connection: switched on or off for an agent, or signed out
 		const account =
 			/^\/capabilities\/connections\/([a-z0-9-]{1,64})\/accounts\/([^/]{1,300})\/(switch|signout|label)$/.exec(path);

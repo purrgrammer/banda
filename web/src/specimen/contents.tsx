@@ -23,6 +23,7 @@ import { ConnectionDetailsSection } from "./connections/details.tsx";
 import { DriveSection } from "./connections/drive.tsx";
 import { GithubSection } from "./connections/github.tsx";
 import { GmailSection } from "./connections/gmail.tsx";
+import { LightningSections } from "./connections/lightning.tsx";
 import { McpSection } from "./connections/mcp.tsx";
 import { SlackSection } from "./connections/slack.tsx";
 import { WalletSections } from "./connections/wallet.tsx";
@@ -78,6 +79,7 @@ export const CONTENTS: Readonly<Record<GroupId, readonly (readonly [string, Comp
 		["slack", SlackSection],
 		["mcp", McpSection],
 		["wallets", WalletSections],
+		["lightning", LightningSections],
 	],
 	harness: [["harness", HarnessSection]],
 	states: [["states", States]],

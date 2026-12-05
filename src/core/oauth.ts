@@ -181,7 +181,7 @@ export async function discover(resource: string, fetcher: typeof fetch = fetch):
 	// A built-in API is a first-party resource, not an RFC 9728 MCP server. Its consent and token endpoints are fixed by
 	// its client's row; tool access remains restricted to the scopes in the shipped connection file.
 	const builtIn = Object.values(REST_APIS).find((api) => api.url === resource);
-	if (builtIn !== undefined) return CLIENTS[builtIn.client].server;
+	if (builtIn !== undefined && "client" in builtIn) return CLIENTS[builtIn.client].server;
 	const metadata = await resourceMetadata(fetcher, resource);
 	const servers = Array.isArray(metadata?.authorization_servers) ? metadata.authorization_servers : [];
 	const issuer = typeof servers[0] === "string" ? servers[0] : new URL(resource).origin;
