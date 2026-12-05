@@ -16,6 +16,7 @@ import { mainAgentOf } from "./gateway.ts";
 import { Groups } from "./groups.ts";
 import { backendOf } from "./provider-accounts.ts";
 import { type RoutineRun, RoutineRuns, Routines, routineOfPath } from "./routines.ts";
+import { type RunStat, RunStats } from "./run-stats.ts";
 import { hostZone, localTime, parseAt } from "./schedule.ts";
 import { SystemUsage } from "./system-usage.ts";
 import { READ_USAGE } from "./toolsets.ts";
@@ -41,16 +42,21 @@ export type UsageReport = {
 };
 
 /** What usage is broken down by: one of them a read. */
-export const USAGE_BY = ["model", "chat", "routine", "day"] as const;
+export const USAGE_BY = ["model", "chat", "routine", "day", "outcome"] as const;
 export type UsageBy = (typeof USAGE_BY)[number];
 
-/** A row's numbers. `requests` only when the read counted them: over a window or by day, from each chat's entries. */
+/**
+ * A row's numbers. `requests` only when the read knows them whole: over a window or by day, counted from each chat's
+ * entries; by outcome, the runs' own. All-time by anything else a row sums ledgers, which know no requests, so it
+ * carries none: never a count of the few runs that recorded their stats beside tokens older than them.
+ */
 export type UsageLine = UsageTotals & { requests?: number };
 
 /**
- * One row of a breakdown. `id` is the model (`provider/model`), the day (`2026-12-03`), the routine's id, or the chat
- * (`chat 12`, `group 7`); `name` what a chat or a routine is called, when it has a name; `agent` whose chat it is, in
- * a band-wide read; `runs` how many of a routine's runs it sums.
+ * One row of a breakdown. `id` is the model (`provider/model`), the day (`2026-12-03`), the routine's id, the outcome
+ * (`said`, `asked`, `silent`, `failed`) or the chat (`chat 12`, `group 7`); `name` what a chat or a routine is called,
+ * when it has a name; `agent` whose chat it is, in a band-wide read; `runs` how many runs a routine's or an outcome's row
+ * sums.
  */
 export type UsageBreakdownRow = UsageLine & { id: string; name?: string; agent?: string; runs?: number };
 
@@ -65,6 +71,12 @@ export type UsageBreakdown = {
 	/** Most costly first; past the limit, the rest are summed in `others`. */
 	rows: UsageBreakdownRow[];
 	others?: UsageLine & { rows: number };
+	/**
+	 * The runs that recorded their stats among what was read, and their requests: all-time, and by outcome (the runs
+	 * its rows sum). Partial beside all-time tokens: a run records when it ends, and only since runs record at all, so
+	 * `runs: 0` by outcome says no run has recorded yet, not that nothing was spent.
+	 */
+	recorded?: { runs: number; requests: number };
 };
 
 export type UsageQuery = {
@@ -144,6 +156,10 @@ type Spend = {
 	readonly model: string;
 	readonly numbers: UsageNumbers;
 	readonly at?: number;
+	/** The requests it is: one from the entries, a run's from its stats, none known from a ledger's sum. */
+	readonly requests: number;
+	/** The run's stats, when the spend is a run's. */
+	readonly run?: RunStat;
 };
 
 type Reader = Pick<DocumentReader, "snapshot">;
@@ -170,12 +186,13 @@ async function ledgerSpends(reader: Reader, ctx: Context, agent: string | undefi
 	for (const [id, owner] of await conversations(reader, ctx, agent, runs)) {
 		const doc = await reader.snapshot(UsageDoc, Number(id) as ConversationId, ctx);
 		for (const [model, usage] of Object.entries(doc?.models ?? {}))
-			spends.push({ conversation: Number(id), agent: owner, model, numbers: numbers(usage) });
+			spends.push({ conversation: Number(id), agent: owner, model, numbers: numbers(usage), requests: 0 });
 	}
 	if (agent === undefined) {
 		const systems = (await reader.snapshot(SystemUsage, ctx))?.systems ?? {};
 		for (const models of Object.values(systems))
-			for (const [model, line] of Object.entries(models)) spends.push({ model, numbers: numbers(line.usage) });
+			for (const [model, line] of Object.entries(models))
+				spends.push({ model, numbers: numbers(line.usage), requests: 0 });
 	}
 	return spends.filter((spend) => hasUsage(spend.numbers));
 }
@@ -204,8 +221,38 @@ async function entrySpends(
 			const { input, output, cacheRead, cacheWrite, cost } = entry.usage;
 			const numbers = { input, output, cacheRead, cacheWrite, estimatedUsd: cost };
 			if (hasUsage(numbers))
-				spends.push({ conversation: Number(id), agent: owner, model: entry.model, numbers, at: entry.at });
+				spends.push({ conversation: Number(id), agent: owner, model: entry.model, numbers, at: entry.at, requests: 1 });
 		}
+	}
+	return spends;
+}
+
+/**
+ * Each run that recorded its stats in the conversations read, as one spend of its whole usage, begun at `since` or after
+ * and before `until`. A run still going has none yet; banda's own requests are no run's.
+ */
+async function runSpends(
+	reader: Reader,
+	ctx: Context,
+	agent: string | undefined,
+	runs: Runs,
+	since = Number.NEGATIVE_INFINITY,
+	until = Number.POSITIVE_INFINITY,
+): Promise<Spend[]> {
+	const spends: Spend[] = [];
+	for (const [id] of await conversations(reader, ctx, agent, runs)) {
+		const doc = await reader.snapshot(RunStats, Number(id) as ConversationId, ctx);
+		for (const run of Object.values(doc?.runs ?? {}))
+			if (run.startedAt >= since && run.startedAt < until)
+				spends.push({
+					conversation: Number(id),
+					agent: run.agent,
+					model: run.model,
+					numbers: run.usage,
+					at: run.startedAt,
+					requests: run.requests,
+					run,
+				});
 	}
 	return spends;
 }
@@ -281,7 +328,8 @@ async function routineNamer(reader: Reader, ctx: Context, runs: Runs) {
  * Usage as one total and one breakdown (`by`), most costly row first, for the `read_usage` tool and any page that
  * shows the same. All-time it reads the ledgers; over a window (`since`, `until`) or by day it reads each chat's
  * entries back to `since`, which with no `since` is every entry of every chat, so `by: day` then reads the last
- * `USAGE_DAYS` days, from midnight in `zone` so its first day is a whole one.
+ * `USAGE_DAYS` days, from midnight in `zone` so its first day is a whole one. `by: outcome` reads the runs' stats alone,
+ * all-time or the runs begun in the window: what the runs that said, asked, stayed silent or failed cost.
  */
 export async function usageBreakdown(
 	store: Reader & Pick<Session, "commit">,
@@ -296,47 +344,66 @@ export async function usageBreakdown(
 		(by === "day" ? midnightBefore((until ?? query.now ?? Date.now()) - USAGE_DAYS * DAY, zone) : undefined);
 	const windowed = since !== undefined || until !== undefined;
 	const runs = (await store.snapshot(RoutineRuns, ctx))?.runs ?? {};
-	const spends = windowed
-		? await entrySpends(
-				store,
-				ctx,
-				query.agent,
-				runs,
-				since ?? Number.NEGATIVE_INFINITY,
-				until ?? Number.POSITIVE_INFINITY,
-			)
-		: await ledgerSpends(store, ctx, query.agent, runs);
+	const spends =
+		by === "outcome"
+			? await runSpends(store, ctx, query.agent, runs, since, until)
+			: windowed
+				? await entrySpends(
+						store,
+						ctx,
+						query.agent,
+						runs,
+						since ?? Number.NEGATIVE_INFINITY,
+						until ?? Number.POSITIVE_INFINITY,
+					)
+				: await ledgerSpends(store, ctx, query.agent, runs);
 	const named =
 		by === "chat"
 			? await chatNamer(store, ctx, runs, query.agent === undefined)
 			: by === "routine"
 				? await routineNamer(store, ctx, runs)
 				: (spend: Spend): Named => {
-						const id = by === "day" ? localTime(spend.at ?? 0, zone).slice(0, 10) : modelOf(spend.model).model;
+						const id =
+							by === "day"
+								? localTime(spend.at ?? 0, zone).slice(0, 10)
+								: by === "outcome"
+									? (spend.run?.outcome ?? "silent")
+									: modelOf(spend.model).model;
 						return { key: id, id };
 					};
 
 	type Sum = { numbers: UsageNumbers; requests: number };
+	/** Requests are known whole from the entries (a window) or from the runs themselves (by outcome). */
+	const known = windowed || by === "outcome";
+	/** The runs that recorded their stats: the ones summed by outcome, or all-time beside the ledgers. */
+	const counted = by === "outcome" ? spends : windowed ? undefined : await runSpends(store, ctx, query.agent, runs);
 	const line = ({ numbers, requests }: Sum): UsageLine => ({
 		...usageTotals(numbers),
-		...(windowed ? { requests } : {}),
+		...(known ? { requests } : {}),
 	});
 	const total: Sum = { numbers: zero(), requests: 0 };
 	const found = new Map<string, Sum & { named: Named; runs: Set<number> }>();
-	for (const spend of spends) {
+	const sumOf = (spend: Spend) => {
 		const { key, ...as } = named(spend);
 		const sum = found.get(key) ?? { numbers: zero(), requests: 0, named: { key, ...as }, runs: new Set() };
 		found.set(key, sum);
+		return sum;
+	};
+	for (const [i, spend] of spends.entries()) {
+		const sum = sumOf(spend);
 		for (const target of [total, sum]) {
 			add(target.numbers, spend.numbers);
-			target.requests++;
+			target.requests += spend.requests;
 		}
-		if (spend.conversation !== undefined && runs[spend.conversation] !== undefined) sum.runs.add(spend.conversation);
+		// a routine's row counts the run conversations it sums; an outcome's, each run
+		const ran =
+			spend.run !== undefined ? i : runs[spend.conversation ?? -1] !== undefined ? spend.conversation : undefined;
+		if (ran !== undefined) sum.runs.add(ran);
 	}
 	const rows = [...found.values()]
 		.map(({ named: { key: _key, ...as }, runs: ran, ...sum }): UsageBreakdownRow & { sum: Sum } => ({
 			...as,
-			...(by === "routine" && ran.size > 0 ? { runs: ran.size } : {}),
+			...((by === "routine" || by === "outcome") && ran.size > 0 ? { runs: ran.size } : {}),
 			...line(sum),
 			sum,
 		}))
@@ -355,6 +422,9 @@ export async function usageBreakdown(
 		total: line(total),
 		rows: rows.slice(0, limit).map(({ sum: _sum, ...shown }) => shown),
 		...(rows.length > limit ? { others: { rows: rows.length - limit, ...line(rest) } } : {}),
+		...(counted === undefined
+			? {}
+			: { recorded: { runs: counted.length, requests: counted.reduce((sum, spend) => sum + spend.requests, 0) } }),
 	};
 }
 
@@ -374,10 +444,16 @@ export const usageExtension = defineExtension({
 			description:
 				"What your chats and your routines' runs cost: tokens, prompt cache read rate and estimated USD at recorded " +
 				`model rates, as a total and rows by cost, the rest summed in \`others\` past ${USAGE_ROWS}. \`by\` is what a row is: ` +
-				"`model` unless given, `chat`, `routine` or `day`. `since` and `until` take any date Date.parse reads and " +
+				"`model` unless given, `chat`, `routine`, `day` or `outcome`. `since` and `until` take any date Date.parse reads and " +
 				"count only the requests between them, without what compaction spent; with neither it is all-time, but " +
 				`\`by: day\`, which then reads the last ${USAGE_DAYS} days. Days are cut in the daemon's time zone, \`zone\` in the ` +
-				"answer. `scope: band` is the lead's alone: every agent's, and all-time Banda's own requests too.",
+				"answer. `by: outcome` is what the runs that recorded their stats cost by how each ended, each row with its " +
+				"`runs`: `said` (it called `message_user`, `message_group`, `react`, `publish`, `connect` or " +
+				"`propose_avatar`), `asked` (`ask_user`), `silent` (notes alone, shown to nobody) or `failed`; without what " +
+				"compaction spent or runs still going. `recorded` counts those runs and their requests: a run records when it " +
+				"ends, and only since runs record at all, so it is partial beside all-time tokens, and `runs: 0` means none " +
+				"has recorded yet, not that nothing was spent. `scope: band` is the lead's alone: every agent's, and all-time " +
+				"Banda's own requests too.",
 			parameters: Type.Object(
 				{
 					scope: Type.Optional(Type.Union([Type.Literal("self"), Type.Literal("band")])),

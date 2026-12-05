@@ -9,6 +9,7 @@ type Summary = {
 	turns: string[][];
 	notices: object[];
 	nudges: number;
+	requests: Record<string, { entries: number; stats: number }>;
 	commits: number;
 };
 
@@ -20,10 +21,15 @@ const run = async (schedules: readonly (readonly Fault[])[]) => {
 /**
  * Whatever restarts come between: one group; the owner's message posted once, asking both; alice's answer posted once,
  * asking bob; bob's two answers (to the owner, to alice) each once, the owner's after exactly one nudge; no notice; and
- * every message admitted its turns once.
+ * every message admitted its turns once; and each member's runs' stats count each request of its seat once.
  */
-function check({ rooms, log, turns, notices, nudges }: Summary) {
+function check({ rooms, log, turns, notices, nudges, requests }: Summary) {
 	expect(nudges).toBe(1);
+	expect(Object.keys(requests).sort()).toEqual(["alice", "bob"]);
+	for (const [member, { entries, stats }] of Object.entries(requests)) {
+		expect(stats, `the requests ${member}'s runs' stats count`).toBe(entries);
+		expect(stats).toBeGreaterThan(0);
+	}
 	expect(notices).toEqual([]);
 	expect(rooms).toBe(1);
 	const who = (message: Summary["log"][number]) => ("owner" in message.author ? "owner" : message.author.agent);

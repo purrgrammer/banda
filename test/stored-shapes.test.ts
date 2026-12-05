@@ -20,6 +20,7 @@ import { Permissions } from "../src/core/permissions.ts";
 import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Routines } from "../src/core/routines.ts";
+import { type RunStat, RunStats } from "../src/core/run-stats.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
 import { Followed, Watches } from "../src/core/watches.ts";
@@ -817,6 +818,61 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 	try {
 		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
 		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens a conversation's runs' stats as stored, by the Turn that ran each, without a migration", async () => {
+	const home = await tempHome();
+	const runs: { [turn: string]: RunStat } = {
+		// a routine's run that spoke, timed by its provider
+		7: {
+			agent: "mara",
+			chat: 3,
+			routine: "rabcdefghjk",
+			model: "anthropic/claude",
+			outcome: "said",
+			startedAt: 1,
+			endedAt: 9,
+			durationMs: 8,
+			requestMs: 6,
+			requests: 3,
+			promptFirst: 1200,
+			promptLast: 4800,
+			coldStart: false,
+			toolCalls: 2,
+			toolResultBytes: 2048,
+			usage: { input: 300, output: 90, cacheRead: 6600, cacheWrite: 1200, estimatedUsd: 0.02 },
+		},
+		// a group member's, failed before any request reported usage
+		8: {
+			agent: "mara",
+			chat: 3,
+			group: 2,
+			model: "anthropic/claude",
+			outcome: "failed",
+			startedAt: 10,
+			endedAt: 11,
+			durationMs: 1,
+			requests: 1,
+			promptFirst: 0,
+			promptLast: 0,
+			toolCalls: 0,
+			toolResultBytes: 0,
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, estimatedUsd: 0 },
+		},
+	};
+	const before = await open(home);
+	const chat = await before.commit(async (tx) => {
+		const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+		(await tx.doc(RunStats, id)).runs = structuredClone(runs);
+		return id;
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(RunStats, chat, context))?.runs).toEqual(runs);
 	} finally {
 		await after.close(context);
 	}

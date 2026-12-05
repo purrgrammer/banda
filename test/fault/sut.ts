@@ -16,10 +16,11 @@ import {
 	PermanentSendError,
 	routeKey,
 } from "../../src/core/gateway.ts";
+import { type RunStat, RunStats } from "../../src/core/run-stats.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, MessageRefs, NUDGE, Routes, type TurnInput, type TurnResult } from "../../src/core/turn.ts";
 import { echoModels, FAUX_MODEL } from "../fixtures/models.ts";
-import type { Faults } from "./faults.ts";
+import type { FaultPoint, Faults } from "./faults.ts";
 
 export type Sent = { readonly to: Origin; readonly out: Outbound };
 
@@ -47,6 +48,10 @@ export type Summary = {
 	readonly inbound: Record<string, string[]>;
 	/** Per route key, its chat's inputs and the daemon's nudges, in order. */
 	readonly inputs: Record<string, ("input" | "nudge")[]>;
+	/** Per message id, its run's stats, once the commit that ended its Turn wrote them. */
+	readonly stats: Record<string, RunStat | undefined>;
+	/** Per route key, the requests its chat's entries record, and the requests its runs' stats count. */
+	readonly requests: Record<string, { entries: number; stats: number }>;
 };
 
 /** Every `banda.message` task (or task of `kind`), in order. */
@@ -87,6 +92,7 @@ export function banda(home: string, faults: Faults) {
 		retryDelay: () => 5,
 		ownerOrigin: (except) =>
 			except !== undefined && routeKey(except) === routeKey(OWNER_ORIGIN) ? undefined : OWNER_ORIGIN,
+		fault: (point) => faults.hit(point as FaultPoint),
 	});
 	const { models } = echoModels(faults);
 	const open = async () => {
@@ -160,6 +166,7 @@ export async function summarize(harness: Harness, messages: readonly Inbound[]):
 	});
 	const inbound: Summary["inbound"] = {};
 	const inputs: Summary["inputs"] = {};
+	const requests: Summary["requests"] = {};
 	for (const [key, { chat }] of Object.entries((await harness.snapshot(Routes, context))?.routes ?? {})) {
 		const handle = await harness.conversation(chat as never, context);
 		const entries = [...(await handle!.entries({}, 10_000, undefined, context)).items].reverse();
@@ -169,8 +176,21 @@ export async function summarize(harness: Harness, messages: readonly Inbound[]):
 		inputs[key] = entries.flatMap((e) =>
 			e.kind === "banda.inbound" ? ["input"] : e.kind === NUDGE ? ["nudge"] : e.kind === "banda.notice" ? [] : [],
 		);
+		const runs = Object.values((await harness.snapshot(RunStats, chat as never, context))?.runs ?? {});
+		requests[key] = {
+			entries: entries.filter((e) => e.model?.some((message) => message.role === "assistant")).length,
+			stats: runs.reduce((sum, run) => sum + run.requests, 0),
+		};
 	}
-	return { outcomes, nudges, messages: sent, inbound, inputs };
+	const stats: Summary["stats"] = {};
+	for (const m of messages) {
+		const ref = refs[messageKey(m.origin.gateway, m.id)]!;
+		stats[m.id] =
+			ref.turn === undefined
+				? undefined
+				: (await harness.snapshot(RunStats, ref.chat as never, context))?.runs[ref.turn];
+	}
+	return { outcomes, nudges, messages: sent, inbound, inputs, stats, requests };
 }
 
 export function readSent(home: string): Sent[] {

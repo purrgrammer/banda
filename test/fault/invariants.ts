@@ -5,7 +5,8 @@
  * every input whose run answered was answered (the owner's, answered in notes alone, once nudged; nobody else's notes
  * are answered, and no notes are ever sent); a run is nudged at most once, and only the owner's; a run that failed told its sender; a message is given up only for a
  * reason `undeliverable` admits, or because the gateway refused it; and a message given up is told to the owner on
- * their own origin, unless that notice was given up too, for a reason `undeliverable` admits.
+ * their own origin, unless that notice was given up too, for a reason `undeliverable` admits. Every run that ended wrote
+ * its stats once, saying it failed exactly when its Turn did, and a chat's runs count each of its requests once.
  */
 import { expect } from "vitest";
 import { type DevicesValue, ENDPOINT_ID, pairingState } from "../../src/core/devices.ts";
@@ -19,7 +20,22 @@ export function checkTurnInvariants(
 	summary: Summary,
 	undeliverable: (reason: string) => boolean = () => false,
 ): void {
-	for (const m of inputs) expect(summary.outcomes[m.id]?.status, `the Turn of ${m.id}`).toBe("completed");
+	for (const m of inputs) {
+		const outcome = summary.outcomes[m.id];
+		expect(outcome?.status, `the Turn of ${m.id}`).toBe("completed");
+		if (outcome?.status !== "completed") continue;
+		// the run's stats, written in the commit that ended its Turn: there whenever its input reached the chat
+		const stats = summary.stats[m.id];
+		if ("failed" in outcome.result) {
+			if (!outcome.result.failed.startsWith("the input could not be admitted"))
+				expect(stats?.outcome, `the stats of ${m.id}'s run, which failed`).toBe("failed");
+		} else if (outcome.result.ended === "answered") {
+			expect(stats, `the stats of ${m.id}'s run`).toBeDefined();
+			expect(stats?.outcome, `the outcome of ${m.id}'s run, which answered`).not.toBe("failed");
+		}
+	}
+	for (const [key, { entries, stats }] of Object.entries(summary.requests))
+		expect(stats, `the requests ${key}'s runs' stats count, of ${entries} its entries record`).toBe(entries);
 	for (const message of summary.messages) {
 		const label = `the message ${JSON.stringify(message.text)} to ${routeKey(message.origin)}`;
 		expect(message.outcome?.status, label).toBe("completed");

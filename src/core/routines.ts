@@ -35,7 +35,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
-
+import { inputKind } from "./inputs.ts";
 import {
 	hostZone,
 	isZone,
@@ -404,7 +404,7 @@ export type WakeData = {
 	readonly description: string;
 	readonly owner?: true;
 };
-export const WAKE = "banda.routine-wake";
+export const WAKE = inputKind("banda.routine-wake");
 
 /**
  * Each run's conversation, apart from its agent's chat (DESIGN.md "Routines"): the agent it runs as, the routine, the

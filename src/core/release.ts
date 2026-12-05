@@ -44,13 +44,14 @@ import {
 	webSocket,
 	wordsOf,
 } from "./egress.ts";
+import { type InputKind, inputKind } from "./inputs.ts";
 import { covering, offering } from "./permissions.ts";
 import { addressWords } from "./request-words.ts";
 import { Answers, type Ask, liveWaits, TasksOf } from "./wait.ts";
 
 export const RELEASE = "banda.release";
 /** The entry that wakes an agent with how held requests ended: the Wait's card and the activity already show it. */
-export const RELEASED = "banda.released";
+export const RELEASED = inputKind("banda.released");
 
 type ReleaseInput = { readonly ticket: string; readonly label: string };
 /** How one held request ended, as the agent is told. */
@@ -115,7 +116,7 @@ export type ReleaseCore<Target> = {
 	followUp(
 		tx: Tx,
 		chat: number,
-		input: { key: string; text: string; entry: { kind: string; data: JsonObject } },
+		input: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	): Promise<number>;
 	/** How long before try `attempt` again. */
 	retryDelay(attempt: number): number;

@@ -39,6 +39,7 @@ import {
 	Lifecycle,
 	SETTLE_MS,
 } from "./harness-lifecycle.ts";
+import { type InputKind, inputKind } from "./inputs.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
@@ -245,7 +246,7 @@ export const Harnesses = defineDoc<{
 });
 
 /** The entry a session's end leaves in its agent's chat. */
-export const HARNESS_ENDED = "banda.harness-ended";
+export const HARNESS_ENDED = inputKind("banda.harness-ended");
 
 /** How many steps a session keeps; older ones are counted, not kept. */
 export const MAX_STEPS = 200;
@@ -765,7 +766,7 @@ export type HarnessOptions = {
 	readonly followUp: (
 		tx: Tx,
 		chat: number,
-		input: { key: string; text: string; entry: { kind: string; data: JsonObject } },
+		input: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	) => Promise<number | undefined>;
 	readonly log: (line: string) => void;
 	readonly now?: () => number;

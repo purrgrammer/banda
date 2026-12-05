@@ -65,6 +65,7 @@ import {
 	walkOn,
 	withLastAnswers,
 } from "./follow.ts";
+import { type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
 import { type OffRead, objectAccess, objectStanding, offWords, unlistedReads } from "./object-access.ts";
 import {
@@ -584,7 +585,7 @@ export type WatchWakeData = {
 	 */
 	readonly burst?: number;
 };
-export const WAKE = "banda.watch-wake";
+export const WAKE = inputKind("banda.watch-wake");
 /** Changes that only tell: the line and the card in the chat, no run. */
 export const TELL = "banda.watch-tell";
 
@@ -778,7 +779,7 @@ export type WatchesOptions = {
 	readonly followUp: (
 		tx: Tx,
 		chat: number,
-		input: { readonly key: string; readonly text: string; readonly entry: { kind: string; data: JsonObject } },
+		input: { readonly key: string; readonly text: string; readonly entry: { kind: InputKind; data: JsonObject } },
 	) => Promise<number>;
 	/** Agent `agent`'s one chat, made and routed if it has none yet; undefined when that agent is not active. */
 	readonly agentChat: (tx: Tx, agent: string) => Promise<number | undefined>;

@@ -86,6 +86,7 @@ import {
 	routeKey,
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
+import { INBOUND, type InputKind, inputKind } from "./inputs.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -103,6 +104,7 @@ import {
 	WAKE,
 	type WakeData,
 } from "./routines.ts";
+import { RunStats, recordRun } from "./run-stats.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
 import { context } from "./store.ts";
@@ -150,9 +152,9 @@ const TURN = "banda.turn";
  * The input that goes on with a task whose run left the owner unanswered (`unanswered.ts`): the daemon's words, asking
  * for an answer. It belongs to the task it nudges.
  */
-export const NUDGE = "banda.nudge";
+export const NUDGE = inputKind("banda.nudge");
 /** A message one agent sent to another agent's direct chat. */
-export const AGENT_MESSAGE = "banda.agent-message";
+export const AGENT_MESSAGE = inputKind("banda.agent-message");
 /** How many times a run that left the owner unanswered is nudged before the chat says so: once. */
 export const NUDGES = 1;
 
@@ -230,7 +232,7 @@ type Input = {
 	 * An input nobody wrote (a routine's wake, a nudge): the entry it makes, in place of an inbound's. It follows up, and
 	 * the Turn tells its chat's home if the run on it fails.
 	 */
-	readonly internal?: { readonly kind: string; readonly data: JsonObject };
+	readonly internal?: { readonly kind: InputKind; readonly data: JsonObject };
 	/** Accepted bytes fixed at receipt, before any later change to the box or the catalogue. */
 	readonly skills?: readonly Skill[];
 };
@@ -338,7 +340,7 @@ export type CoreOptions = {
 	readonly workspace?: () => string | undefined;
 	/** Read an object for the daemon's eyes, as its card is read: what a watch looks with; none, and no watch looks. */
 	readonly read?: WatchesOptions["read"];
-	/** A fault point a watch's look passes (`watch:read`), for the fault suites. */
+	/** A fault point a watch's look passes (`watch:read`) and a run's end (`run:end`), for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/**
 	 * The home origin of agent `agent`'s one chat, where a routine of its starts it when the owner has not yet: default
@@ -523,6 +525,10 @@ const yesNo = (text: string): Answer | undefined =>
 /** 1 s doubling to 10 min: 50 attempts cover a gateway that is down for about eight hours. */
 const defaultRetryDelay = (attempt: number) => Math.min(1000 * 2 ** (attempt - 1), 600_000);
 
+/** The request id an input is submitted under: one per message, so a redelivery finds it. */
+const requestIdOf = ({ origin, message, internal }: Pick<Input, "origin" | "message" | "internal">): string =>
+	internal === undefined ? messageKey(origin.gateway, message.id) : `${internal.kind}:${message.id}`;
+
 /** Submit an input (or find it, by its request id). */
 async function submit(
 	runtime: { conversation(id: ConversationId, ctx: Context): Promise<ConversationHandle | undefined> },
@@ -536,7 +542,7 @@ async function submit(
 			{
 				type: "input",
 				content: message.text,
-				requestId: `${internal.kind}:${message.id}`,
+				requestId: requestIdOf({ origin, message, internal }),
 				whenBusy: "followUp",
 				entry: { kind: internal.kind, data: internal.data },
 			},
@@ -552,11 +558,11 @@ async function submit(
 							...(message.text === "" ? [] : [{ type: "text" as const, text: message.text }]),
 							...message.images.map((image) => ({ type: "image" as const, ...image })),
 						],
-			requestId: messageKey(origin.gateway, message.id),
+			requestId: requestIdOf({ origin, message }),
 			// the owner steers the run at work; anyone else's input waits for it to answer
 			whenBusy: origin.peer === OWNER ? "steer" : "followUp",
 			entry: {
-				kind: "banda.inbound",
+				kind: INBOUND,
 				data: {
 					origin,
 					message: message.id,
@@ -1254,13 +1260,33 @@ export function defineCore(options: CoreOptions) {
 					const { reason, detail } = settled;
 					result = { failed: typeof detail === "string" && detail !== "" ? `${reason}: ${detail}` : reason };
 				}
+				options.fault?.("run:end");
 				await runtime.commit(async (tx) => {
 					// a routine's run apart from its chat: what it says of how it ended goes to that chat
 					const ran = (await tx.doc(RoutineRuns)).runs[task.input.chat];
 					const agents = (await tx.doc(AgentChats)).chats;
-					if (answer !== undefined) await check(tx, task.input, answer);
 					const { internal } = task.input;
 					const chat = ran?.chat ?? task.input.chat;
+					// the run's stats, read before this transaction writes: its entries, from its input to its answer
+					const agent = ran?.agent ?? agents[task.input.chat];
+					const stats =
+						settled?.entry === undefined ? undefined : await tx.doc(RunStats, task.input.chat as ConversationId);
+					if (stats !== undefined && settled?.entry !== undefined && agent !== undefined) {
+						const configured = options.model();
+						await recordRun(tx, stats, {
+							key: String(task.id),
+							conversation: task.input.chat,
+							from: settled.entry,
+							to: settled.answer,
+							agent,
+							chat,
+							...(ran === undefined ? {} : { routine: ran.routine }),
+							failed: "failed" in result,
+							now: runtime.now(),
+							model: `${configured.provider}/${configured.modelId}`,
+						});
+					}
+					if (answer !== undefined) await check(tx, task.input, answer);
 					// its run is over: it is no longer one of the agent's chats, which a definition's change reaches
 					if (ran !== undefined && !(await turnsLeft(tx, task.input.chat, Number(task.id))))
 						delete agents[task.input.chat];
@@ -1513,7 +1539,7 @@ export function defineCore(options: CoreOptions) {
 	async function followUp(
 		tx: Tx,
 		chat: number,
-		{ key, text, entry }: { key: string; text: string; entry: { kind: string; data: JsonObject } },
+		{ key, text, entry }: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	): Promise<number> {
 		const followed = await followedAt(tx, chat);
 		if (followed === undefined) throw new Error(`chat ${chat} has no home origin`);

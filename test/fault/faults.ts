@@ -40,6 +40,8 @@ export type FaultPoint =
 	| "move"
 	/** A watch's look: its reads made, before the commit that keeps the reading and the wake. */
 	| "watch:read"
+	/** A run's end: its answer settled, before the commit that ends its Turn and writes its stats. */
+	| "run:end"
 	/** A memory file written into the box: before its bytes go, and once they are there. */
 	| "memory:before"
 	| "memory:after"
