@@ -1,11 +1,13 @@
 /**
- * Wait (DESIGN.md "Core", "Flows"): a task a tool call blocks on, with an answer slot someone outside fills. The slot
+ * Wait (DESIGN.md "Core", "Flows"): a task a tool call parks on, with an answer slot someone outside fills. The slot
  * is a document of the Wait's own; whoever answers writes it in one commit, after the checks of law 1: the sender is
  * one the Wait's `who` admits, on a gateway strong enough to carry them, and nobody answered first. The deadline is
- * decided in the commit that reads the slot, so an answer and an expiry never both win.
+ * decided in the commit that reads the slot, so an answer and an expiry never both win. The call that opened it holds
+ * no process while it is open (`ask.ts`, `settle`): its end wakes the call, which reads it from the Wait's record.
  */
+
 import { randomInt } from "node:crypto";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
@@ -618,24 +620,6 @@ export async function answer(
 	}, ctx);
 }
 
-/**
- * Run again every task the restart limit parked while it waited on an open Wait. pi-durable counts a crash against a
- * task whose state has not changed since, and a tool blocked on a Wait changes nothing while it waits: so five
- * restarts during one ask would park the tool, though waiting is all it did. A parked task with no open Wait under it
- * stays parked.
- */
-export async function revive(harness: Harness, ctx: Context = context): Promise<number[]> {
-	const graph = await harness.taskGraph(ctx);
-	const nodes = Object.values(graph.value.tasks);
-	graph.dispose();
-	const waiting = new Set(nodes.filter((node) => node.kind === WAIT).map((node) => Number(node.owner)));
-	const revived = nodes
-		.filter((node) => node.blocked === "restart_limit" && waiting.has(Number(node.id)))
-		.map((node) => Number(node.id));
-	for (const id of revived) await harness.retryTask(id as TaskId, ctx);
-	return revived;
-}
-
 /** How an ask ended, in a few words for where it was shown: `✓ Approved`, `✓ blue`, `✗ Expired`. */
 export function outcomeLabel({ ask, outcome, answer }: WaitEnded): string {
 	if (outcome === "cancelled") return answer === undefined ? "✗ Cancelled" : "✗ Stopped before your answer was used";
@@ -791,7 +775,7 @@ export const defineWait = (
 					return undefined;
 				};
 				let done = false;
-				// A fresh checkpoint per invocation: waiting is never what crashed, so a Wait is never parked.
+				// A fresh checkpoint per invocation: waiting is never what crashed, so no restart counts against a Wait.
 				const invocation = task.state.checkpoint.invocation + 1;
 				await runtime.commit(async (tx) => {
 					await coveredAtStart(tx, task.input.ask, Number(chat), runtime.taskId, runtime.now());
@@ -834,8 +818,9 @@ export const defineWait = (
 						};
 						runtime.signal.addEventListener("abort", () => reject(runtime.signal.reason), { once: true });
 						timer = setTimeout(check, Math.max(task.input.deadline - runtime.now(), 0));
-						watch.start(async (value) => {
-							if (value?.answer !== undefined || value?.dismissed === true) check();
+						watch.start(async (call) => {
+							if (call.kind !== "value") return;
+							if (call.value?.answer !== undefined || call.value?.dismissed === true) check();
 						});
 						// A fill may commit between the first slot read and registration. Check once after watching.
 						check();

@@ -17,8 +17,7 @@
  * and the page theirs since). Taking the browser cuts a call at work short; Stop ends a call at once. Tools that do not
  * drive the browser go on as they would, so a run that never touches it is not held up.
  */
-import type { Context } from "@earendil-works/chord";
-import { type Static, type TSchema, Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import {
 	defineDoc,
@@ -29,15 +28,16 @@ import {
 	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { type Static, type TSchema, Type } from "typebox";
 import { log } from "../core/activity.ts";
 import { AgentChats } from "../core/agents.ts";
-import type { EffectTool } from "../core/ask.ts";
+import { type EffectTool, type Park, parked, type Settled } from "../core/ask.ts";
 import { type HoldingEgress, intake, ownCredential, withIntake } from "../core/egress.ts";
 import { OWNER } from "../core/gateway.ts";
 import { covering } from "../core/permissions.ts";
 import { addressWords, bodyFields, bodyWords, headersWords } from "../core/request-words.ts";
 import { context } from "../core/store.ts";
-import { type Ask, answer, liveWaits, type WaitResult } from "../core/wait.ts";
+import { type Ask, answer, liveWaits, TasksOf } from "../core/wait.ts";
 import { type Action, type Browser, type PageWrite, Refused, Taken } from "./browser.ts";
 
 /** Where a key a page showed is kept: as a connection's key, or as a credential the proxy sets for a host. */
@@ -50,13 +50,8 @@ export type BrowserToolOptions = {
 	readonly browser: (chat: number) => Promise<Browser>;
 	readonly egress?: HoldingEgress & { pass(chat: number, hash: string): Promise<void> };
 	readonly effect: <P extends TSchema>(tool: EffectTool<P>) => ToolRegistration;
-	readonly ask: (
-		api: ToolExecutionApi,
-		name: string,
-		ask: Ask,
-		deadline: number,
-		ctx: Context,
-	) => Promise<WaitResult | undefined>;
+	/** Ask the owner, as Wait `name` of the calling task: how it ended, or the park while it is open (`ask.ts`). */
+	readonly ask: (api: ToolExecutionApi, name: string, ask: Ask, deadline: number, ctx: Context) => Promise<Settled>;
 	/** Keep `key` where `place` says, in `auth/` alone; throws with why not. */
 	readonly keep: (key: string, place: KeyPlace) => Promise<void>;
 	/** The owner gave chat `chat`'s browser back (or answered the hand-over): it must be theirs no more. */
@@ -403,7 +398,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 	 * its own, shown in its chat as the browser in the owner's hands, which their Give back or its Done answers. Then
 	 * its result is the page as they left it.
 	 */
-	const paused = async (api: ToolExecutionApi, ctx: Context): Promise<ToolExecutionResult> => {
+	const paused = async (api: ToolExecutionApi, ctx: Context): Promise<ToolExecutionResult | Park> => {
 		const chat = Number(api.conversationId);
 		for (;;) {
 			const pause = await api.commit(async (tx) => {
@@ -417,7 +412,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			fault("browser:wait");
 			const own = await browser(chat);
 			const site = own.site(own.view().chat ?? chat) ?? "the browser";
-			const ended = await options.ask(
+			const settled = await options.ask(
 				api,
 				`taken:${pause}`,
 				{
@@ -429,6 +424,8 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 				api.now() + 24 * 60 * 60_000,
 				ctx,
 			);
+			if (parked(settled)) return settled;
+			const { ended } = settled;
 			if (ended === undefined) return text("The wait for the browser was cancelled.", true);
 			if ("expired" in ended)
 				return text("The owner kept the browser all day: it is still theirs. Try again later.", true);
@@ -769,9 +766,19 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 			const chat = Number(api.conversationId);
 			const site = args.site.trim();
 			const signIn = args.signIn !== false;
-			if ((await browser(chat)).site(chat) === undefined)
+			// a rerun (woken from its park, or after a restart) goes on from where the call was: taken from it after the
+			// hand-over, it waits for the browser back; asked already, it reads the answer whatever page is open now
+			const { pauses, asked } = await api.commit(
+				async (tx) => ({
+					pauses: (await tx.doc(BrowserCall, api.taskId)).pauses,
+					asked: (await tx.doc(TasksOf, api.taskId)).tasks["hand-over"] !== undefined,
+				}),
+				ctx,
+			);
+			if (pauses > 0) return paused(api, ctx);
+			if (!asked && (await browser(chat)).site(chat) === undefined)
 				return text("The browser has no page of yours open: open the page first (browser_navigate).", true);
-			const ended = await options.ask(
+			const settled = await options.ask(
 				api,
 				"hand-over",
 				{
@@ -785,6 +792,8 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 				api.now() + 24 * 60 * 60_000,
 				ctx,
 			);
+			if (parked(settled)) return settled;
+			const { ended } = settled;
 			// signed in: the site as the agent named it, and the page's, as the owner left it, whatever the name said;
 			// kept before the browser is the agent's again, so its session is never the agent's unknown
 			const page = (await browser(chat)).site(chat);

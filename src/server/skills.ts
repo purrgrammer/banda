@@ -3,7 +3,7 @@
  * daemon sees it (at a tool's end, and here at start), when it parses and hides no character; a file that does not is
  * shown to the owner with what is wrong.
  */
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { Accepted, shaOf } from "../core/agents.ts";
 import {

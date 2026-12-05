@@ -6,7 +6,7 @@
  * by its room (`group:3`): the file's form, which the API speaks typed (`Pin` in server/api). With no file, Sancho is
  * pinned; an empty list pins nothing.
  */
-import { type Static, Type } from "@earendil-works/pi-ai";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 
 export const BAND_FILE = "band.json";

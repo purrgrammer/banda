@@ -1,5 +1,5 @@
-import type { Context } from "@earendil-works/chord";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	createRegistry,
@@ -8,6 +8,7 @@ import {
 	type TaskId,
 } from "@earendil-works/pi-durable";
 import fc from "fast-check";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { ActivityLog } from "../src/core/activity.ts";
 import { AgentChats, LEAD } from "../src/core/agents.ts";
@@ -76,7 +77,6 @@ it.each(["replayed before expansion", "admitted after expansion", "a generic dou
 				conversationId: owned.chat,
 				now: Date.now,
 				commit: (change, ctx) => harness.commit(change, ctx),
-				waitForTask: (id, ctx) => harness.waitForTask(id, ctx),
 			};
 			const turnover = () =>
 				harness.commit(async (tx) => {
@@ -121,17 +121,21 @@ it.each(["replayed before expansion", "admitted after expansion", "a generic dou
 				).toMatchObject({
 					isError: true,
 				});
+			} else if (boundary === "admitted after expansion") {
+				// a first attempt expands, and the tool turns over meanwhile: the check after it refuses, before any ask
+				const result = await effectRun(asking, tool)({ body: "hello" }, "one", api, context);
+				expect(result.isError).toBe(true);
 			} else {
+				// an interrupted attempt runs again the draft it started with: not expanded again
 				await harness.commit(async (tx) => {
 					const run = await tx.doc(EffectRun, api.taskId);
-					if (boundary !== "a generic double-underscore name") run.authority = authority;
 					run.draft = { body: "hello" };
 					run.started[1] = { wait: 3 };
 				}, context);
 				const result = await effectRun(asking, tool)({ body: "hello" }, "one", api, context);
-				expect(result.isError).toBe(boundary === "a generic double-underscore name" ? undefined : true);
+				expect(result.isError).toBe(undefined);
 			}
-			expect(expanded).toBe(1);
+			expect(expanded).toBe(boundary === "a generic double-underscore name" ? 0 : 1);
 			expect(calls).toBe(boundary === "a generic double-underscore name" ? 1 : 0);
 			expect((await harness.snapshot(EffectRun, api.taskId, context))?.authority).toEqual(
 				boundary === "a generic double-underscore name" ? undefined : authority,

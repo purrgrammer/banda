@@ -7,20 +7,22 @@
  *
  * argv: home, fault schedule JSON (Fault[])
  */
+
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { ActivityLog } from "../../src/core/activity.ts";
 import { EFFECT } from "../../src/core/ask.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { openPermissions, Permissions, revoke } from "../../src/core/permissions.ts";
-import { openWaits, status } from "../../src/core/status.ts";
+import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { isMessageTool } from "../../src/core/toolsets.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive, WAIT, type WaitEnded } from "../../src/core/wait.ts";
+import { WAIT, type WaitEnded } from "../../src/core/wait.ts";
 import { answerNudge, FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
 import { ownerAnswer } from "./owner.ts";
@@ -73,7 +75,6 @@ registry.install(core.extension);
 registry.install(defineExtension({ name: "test", tools: [send] }));
 const harness = await openStore(home, { models, registry, wrapStorage: (storage) => faults.storage(storage) });
 // as the daemon does on start
-await revive(harness);
 harness.resume();
 
 const web = { gateway: "web", peer: OWNER };
@@ -150,7 +151,7 @@ const results = page.items.filter(
 	(e) =>
 		e.kind === "pi.tool-result" && !isMessageTool((e.model?.[0] as { toolName?: string } | undefined)?.toolName ?? ""),
 ).length;
-const { parked } = await status(harness);
+const parked = await stuck(harness);
 const activity = (await harness.snapshot(ActivityLog, context))?.events.map((event) => event.what) ?? [];
 const permissions = Object.keys((await harness.snapshot(Permissions, context))?.permissions ?? {});
 console.log(

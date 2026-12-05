@@ -56,7 +56,6 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
-import { withNewerModels } from "./core/model-catalog.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -72,7 +71,7 @@ import { timeThinking } from "./core/timing.ts";
 import { toolDiscoveryExtension, toolRegistry, toolSearchExtension } from "./core/tool-discovery.ts";
 import { isMessageTool } from "./core/toolsets.ts";
 import { defineCore, Routes, stop as stopChat, type TurnResult } from "./core/turn.ts";
-import { answer, dismissQuestion, revive } from "./core/wait.ts";
+import { answer, dismissQuestion } from "./core/wait.ts";
 import { webSearchTool } from "./core/web-search.ts";
 import { CliGateway } from "./gateways/cli.ts";
 import { WebGateway } from "./gateways/web.ts";
@@ -459,9 +458,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
 		const credentials = new FileCredentialStore(home);
-		const models = cacheLong(
-			timeThinking(dropEmptyReplies(options.models ?? withNewerModels(builtinModels({ credentials })))),
-		);
+		const models = cacheLong(timeThinking(dropEmptyReplies(options.models ?? builtinModels({ credentials }))));
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
 		const stored = await credentials.list().catch((error: unknown) => {
 			log(`provider accounts: ${error instanceof Error ? error.message : String(error)}`);
@@ -482,11 +479,12 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			registry,
 			env: boxEnv(agentBox),
 			settings: { compaction: compactionSettings(models), ...options.settings },
-			onReport: (error, info) => log(`${info.type}: ${error instanceof Error ? error.message : String(error)}`),
+			onReport: (report) =>
+				log(`${report.kind}: ${report.error instanceof Error ? report.error.message : String(report.error)}`),
 		});
 		const open = harness;
 		void open.closed.then((end) => {
-			if (end.reason !== "failed") return;
+			if (end.kind !== "failed") return;
 			failed = true;
 			log(`the store failed: ${end.error instanceof Error ? end.error.message : String(end.error)}`);
 			void close();
@@ -650,8 +648,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					.sort((a, b) => b.at - a.at),
 			};
 		};
-		// a tool that waited on an ask through restarts is not stuck, whatever the restart limit counted
-		await revive(open);
 		// what this daemon installed is what every chat is sent, however old the chat
 		await core.reconcileTools(open);
 		open.resume();
@@ -1092,11 +1088,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									return capabilitiesView();
 								},
 							}),
-					retry: async (task) => {
-						if (!(await status(open)).parked.some((parked) => parked.task === task)) return false;
-						await open.retryTask(task as TaskId, context);
-						return true;
-					},
 				},
 				() => port,
 				token,

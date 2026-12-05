@@ -46,6 +46,14 @@ export const MIGRATIONS: readonly Migration[] = [
 		what: "each routine and watch the owner removed is marked removed on its record",
 		run: (home) => markGone(home),
 	},
+	{
+		// nothing to convert here: pi-durable 1.8.0 brings the store's SQLite schema to its version 3 when the daemon
+		// opens it, and writes its tasks at `pi.tool` version 4 and `pi.generation` version 3, which pi-durable 1.4.0
+		// refuses. The format moves so that a build from before it refuses the home at its start instead of failing on
+		// the store's schema, and so the home is backed up before the store is rewritten.
+		what: "the store is pi-durable 1.8.0's",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */

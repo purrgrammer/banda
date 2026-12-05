@@ -12,14 +12,14 @@
  * for a while after a challenge, and the same question asked again soon answered from what was just read. A call the
  * gate answers left nothing, so it logs no read.
  */
-import type { Context } from "@earendil-works/chord";
-import { Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	defineTool,
 	type ToolExecutionApi,
 	type ToolExecutionResult,
 	type ToolRegistration,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { duckduckgo } from "./duckduckgo.ts";
 import { type PublicFetch, publicFetch } from "./public-fetch.ts";

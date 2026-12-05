@@ -1,4 +1,5 @@
 /** Build-time preparation only. Installed banda neither needs Docker nor downloads runtime artifacts. */
+
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,7 +7,7 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeF
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { imageSpecs } from "../src/box/container.ts";
 import {

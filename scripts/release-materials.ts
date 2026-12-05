@@ -4,8 +4,9 @@
  * SHA-256. Nothing here fetches or writes; scripts/release-sources.ts collects, and both it and the publish job verify
  * through `verifyReleaseMaterials`.
  */
+
 import { createHash } from "node:crypto";
-import { type Static, Type } from "@earendil-works/pi-ai";
+import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { MICROVM_SOURCE } from "../src/box/microvm-assets.ts";
 

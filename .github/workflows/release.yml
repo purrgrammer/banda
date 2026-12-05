@@ -658,13 +658,6 @@ jobs:
           persist-credentials: false
       - name: The tag names the version being released
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-      - name: Say when the release ships an older model catalog
-        run: |
-          shipped=$(node -p 'require("./src/core/model-catalog.json").from')
-          latest=$(npm view @earendil-works/pi-ai version) || { echo "::warning::npm did not answer pi-ai's version"; exit 0; }
-          if [ "$shipped" != "$latest" ]; then
-            echo "::warning::This release offers pi-ai $shipped's models; $latest is out. Run the refresh model catalog workflow and merge its pull request before the next tag."
-          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: banda-mac-arm64

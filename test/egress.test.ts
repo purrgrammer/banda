@@ -233,11 +233,11 @@ function setup(options: { gate?: () => Promise<void>; report?: boolean; afterFai
 /** Turn `turn` ended, and so did what it held: no release left, and no Turn waking the agent with one. */
 const done = async (harness: Harness, turn: number) => {
 	if ((await harness.getTask(turn as TaskId, context))?.state.status !== "terminal") return false;
-	const graph = await harness.taskGraph(context);
+	const graph = await harness.watchTaskGraph(context);
 	try {
 		return !Object.values(graph.value.tasks).some((node) => node.kind === RELEASE || node.kind === "banda.turn");
 	} finally {
-		graph.dispose();
+		await graph.stop();
 	}
 };
 
@@ -1724,6 +1724,35 @@ describe("a held write's release", () => {
 		}
 	});
 
+	it("parked on its approval, it sends what the card showed: the proxy is not asked again once the owner answers", async () => {
+		const s = setup();
+		const { harness, close } = await s.open(await tempHome());
+		try {
+			// whether the proxy sets the owner's credential for the host is live state the draft reads; it moves while
+			// the owner decides
+			let swapping = false;
+			let asks = 0;
+			s.proxy.swaps = async () => {
+				asks += 1;
+				return swapping;
+			};
+			const first = await s.say(harness);
+			const request = held(first.chat, { path: "/own", headers: [["Cookie", "VISITOR=abc"]] });
+			s.proxy.pending.set(first.chat, [request]);
+			const { wait } = await nextAsk(harness, first.turn);
+			expect(wait!.ask).toMatchObject({ args: { _own: true } });
+			const before = asks;
+			swapping = true;
+			await approve(harness, wait!.key);
+			await until(() => s.proxy.sent.length === 1);
+			expect(asks - before).toBe(0);
+			expect(s.proxy.sent.map((one) => one.ticket)).toEqual([request.ticket]);
+			await until(() => done(harness, first.turn));
+		} finally {
+			await close();
+		}
+	});
+
 	it("a denied ticket retained after a lost ACK stays denied across restart and a new identical request", async () => {
 		const s = setup();
 		const home = await tempHome();
@@ -1778,11 +1807,11 @@ describe("a held write's release", () => {
 	/** Nothing of the chat's is on its way: no Turn runs, and `ticket`, if given, was told. */
 	const quiet = (harness: Harness, chat: number, ticket?: string) =>
 		until(async () => {
-			const graph = await harness.taskGraph(context);
+			const graph = await harness.watchTaskGraph(context);
 			try {
 				if (Object.values(graph.value.tasks).some((node) => node.kind === "banda.turn")) return false;
 			} finally {
-				graph.dispose();
+				await graph.stop();
 			}
 			return ticket === undefined || (await wakeUps(harness, chat)).flat().includes(ticket);
 		});
@@ -1942,11 +1971,11 @@ describe("a held write's release", () => {
 					for (const ticket of asks) expect(stored[ticket]?.notSent).toBeUndefined();
 					for (const wait of await openWaits(harness)) await answer(harness, wait.key, "deny", web, "bearer");
 					await until(async () => {
-						const graph = await harness.taskGraph(context);
+						const graph = await harness.watchTaskGraph(context);
 						try {
 							return !Object.values(graph.value.tasks).some((n) => n.kind === RELEASE || n.kind === "banda.turn");
 						} finally {
-							graph.dispose();
+							await graph.stop();
 						}
 					});
 					// only what the owner approved left, once, from the ticket they saw; a repeat never leaves
@@ -2621,11 +2650,11 @@ describe("a held write's release", () => {
 						await answer(harness, wait.key, verdict.get(String(wait.ask.args._ticket))!, web, "bearer");
 					}
 					await until(async () => {
-						const graph = await harness.taskGraph(context);
+						const graph = await harness.watchTaskGraph(context);
 						try {
 							return !Object.values(graph.value.tasks).some((n) => n.kind === RELEASE || n.kind === "banda.turn");
 						} finally {
-							graph.dispose();
+							await graph.stop();
 						}
 					});
 					expect(s.proxy.sent.map((h) => h.ticket).sort()).toEqual(

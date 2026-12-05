@@ -66,7 +66,7 @@ export const compactionExtension = defineExtension({
 				const window = ref === undefined ? undefined : api.models.getModel(ref.provider, ref.modelId)?.contextWindow;
 				if (window === undefined || window <= 0) return undefined;
 				return summarizedTokens(compaction.entries) < budgetPolicy(window).backgroundTokens
-					? { decline: true }
+					? { kind: "decline" }
 					: undefined;
 			},
 		}),

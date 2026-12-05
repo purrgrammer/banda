@@ -6,9 +6,10 @@
  * that make them). A deletion is real: rows go with their file's next catch-up, and the index is merged and the file
  * vacuumed with secure delete on, so no page keeps the words.
  */
+
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, Tx } from "@earendil-works/pi-durable";
 import { allFactsByFile, type Fact, type MemoryFiles, parseFacts } from "./memory.ts";
 import { isMessageTool, messageArgs } from "./toolsets.ts";

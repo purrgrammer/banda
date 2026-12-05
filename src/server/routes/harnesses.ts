@@ -7,10 +7,11 @@
  * wakes it with what was done. What reaches the owner is the harness's own asks. The owner steers a session
  * (`POST /api/harnesses/sessions/:task/steer`), answers its asks (`/answer`) and stops it (`/stop`).
  */
+
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { Type } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { AgentChats } from "../../core/agents.ts";
 import {
 	addHarness,

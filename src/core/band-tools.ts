@@ -6,8 +6,7 @@
  * is the owner's to give is out of a call's reach by construction: a new agent has no tools list, connections or
  * permissions, a changed one keeps its own, and state is never an argument.
  */
-import type { Context } from "@earendil-works/chord";
-import { type TSchema, Type } from "@earendil-works/pi-ai";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	defineDoc,
 	defineTool,
@@ -17,6 +16,7 @@ import {
 	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { type TSchema, Type } from "typebox";
 import type { AcceptedFile, Agent } from "./agents.ts";
 import {
 	Accepted,

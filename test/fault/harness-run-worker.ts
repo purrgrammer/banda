@@ -121,9 +121,9 @@ await harness.commit(async (tx) => {
 
 // until every session ended and every turn its end woke is over: nothing but the routine's own task runs
 const idle = async () => {
-	const graph = await harness.taskGraph(context);
+	const graph = await harness.watchTaskGraph(context);
 	const busy = Object.values(graph.value.tasks).some((task) => task.kind !== "banda.routine");
-	graph.dispose();
+	await graph.stop();
 	return !busy;
 };
 while (!(await idle())) await new Promise((resolve) => setTimeout(resolve, 10));

@@ -8,9 +8,10 @@
  * A remote server is called by the daemon, outside the box, with credentials only the daemon reads (`auth/`): a read
  * runs and its answer comes back framed as foreign data; a write is a draft the owner approves, its floor respected.
  */
+
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { withAbortSignal } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
