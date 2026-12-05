@@ -2307,6 +2307,7 @@ describe("a held write's release", () => {
 				{ hosts: "api.example.com", why: "post" } as never,
 				{
 					key: "k",
+					again: false,
 					api: {
 						taskId: first.turn as TaskId,
 						conversationId: first.chat as ConversationId,

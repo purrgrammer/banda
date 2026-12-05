@@ -9,6 +9,7 @@ import { type Ask, answerWait } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { argList, draftParts, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
+import { useShell } from "../lib/shell.ts";
 import { CONTACT_DRAFT, ContactDraftPreview } from "./ContactDraftPreview.tsx";
 import { DRIVE_DRAFT, DriveDraftPreview } from "./DriveDraftPreview.tsx";
 import { approvalAnswer, CALENDAR_DRAFT, draftCard, draftWhat, fieldValue } from "./draft-card.ts";
@@ -16,6 +17,7 @@ import { EmailDraftPreview } from "./EmailDraftPreview.tsx";
 import { EventDraftPreview } from "./EventDraftPreview.tsx";
 import { ObjectPreviews } from "./Objects.tsx";
 import { SLACK_DRAFT, SLACK_REACTION, SlackDraftPreview, SlackReactionPreview } from "./SlackDraftPreview.tsx";
+import { walletDraft } from "./WalletPart.tsx";
 
 type Props = {
 	chat: number;
@@ -57,6 +59,7 @@ export function DraftApproval(props: Props) {
 function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) {
 	const [edits, setEdits] = useState<Record<string, string>>({});
 	const [busy, setBusy] = useState(false);
+	const { capabilities } = useShell();
 	const card = draftCard(ask, wait);
 	const { interrupted, readOnly, verb, scope } = card;
 	const { fields, rest, details } = draftParts(ask);
@@ -67,6 +70,7 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 	const contactDraft = CONTACT_DRAFT.test(ask.tool) && !interrupted;
 	const slackDraft = SLACK_DRAFT.test(ask.tool) && !interrupted;
 	const slackReaction = SLACK_REACTION.test(ask.tool) && !interrupted;
+	const spend = interrupted ? undefined : walletDraft(ask.tool, ask.args, capabilities);
 	const what = draftWhat(ask, edits, label);
 	const driveDraft = DRIVE_DRAFT.test(ask.tool) && !interrupted;
 	const preview = emailDraft || eventDraft || contactDraft || slackDraft;
@@ -127,6 +131,8 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 						<ContactDraftPreview tool={ask.tool} args={ask.args} />
 					) : driveDraft ? (
 						<DriveDraftPreview tool={ask.tool} args={ask.args} />
+					) : spend !== undefined ? (
+						spend
 					) : facts.length === 0 ? null : (
 						<Facts rows={facts} />
 					)}

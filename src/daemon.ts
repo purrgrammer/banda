@@ -1020,6 +1020,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						}),
 					item: (chat, entry) => item(open, chat, entry),
 					capabilities: () => capabilitiesView(),
+					wallet: (name, account) => capabilities.wallet(name, account),
 					addMcp: async (config, onDevice) => ({
 						name: await capabilities.addMcp(config, undefined, onDevice),
 						capabilities: await capabilitiesView(),
@@ -1027,7 +1028,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					capability: async (act) => {
 						if (act.action === "remove") await capabilities.remove(act.name);
 						else if (act.action === "disconnect") await capabilities.disconnect(act.name);
-						else if (act.action === "key") await capabilities.setKey(act.name, act.key, context, act.agent);
+						else if (act.action === "key") await capabilities.setKey(act.name, act.key, context, act.agent, act.label);
 						else if (act.action === "account")
 							await capabilities.switchAccount(act.agent, act.name, act.account, act.on, context, act.version);
 						else if (act.action === "signout") await capabilities.signOut(act.name, act.account);

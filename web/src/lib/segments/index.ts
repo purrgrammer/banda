@@ -12,6 +12,7 @@ import { refusals } from "./refusals.ts";
 import { routines } from "./routines.ts";
 import { skillChanges } from "./skill-changes.ts";
 import type { Segmenter } from "./types.ts";
+import { wallet } from "./wallet.ts";
 import { watches } from "./watches.ts";
 
 export const SEGMENTERS: readonly Segmenter[] = [
@@ -27,5 +28,6 @@ export const SEGMENTERS: readonly Segmenter[] = [
 	memory,
 	band,
 	skillChanges,
+	wallet,
 	changes,
 ];

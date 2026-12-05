@@ -1,0 +1,25 @@
+{
+	"service": "Lightning",
+	"about": "Wallets: balances and payments you approve",
+	"url": "https://nwc.dev/",
+	"api": "lightning",
+	"auth": "key",
+	"reads": [
+		"get_balance",
+		"list_payments",
+		"lookup_invoice",
+		"make_invoice"
+	],
+	"floors": {
+		"money": [
+			"pay_invoice"
+		]
+	},
+	"words": {
+		"get_balance": "Read the balance",
+		"list_payments": "Read the latest payments",
+		"lookup_invoice": "Check an invoice",
+		"make_invoice": "Make an invoice",
+		"pay_invoice": "Pay an invoice"
+	}
+}

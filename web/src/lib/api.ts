@@ -406,6 +406,11 @@ export const addMcp = (
 		method: "POST",
 		body: JSON.stringify(config),
 	});
+/** A wallet's balance and latest payments, read now. */
+export const readWallet = (name: string, account: string) =>
+	api<import("../../../src/server/api.ts").WalletView>(
+		`/capabilities/connections/${name}/accounts/${encodeURIComponent(account)}/wallet`,
+	);
 export const refreshConnection = (name: string) =>
 	api<CapabilitiesView>(`/capabilities/connections/${name}/refresh`, { method: "POST", body: "{}" });
 /** Set connection `name`'s tools, each as given, for the `version` the owner saw: a stale view changes nothing. */
@@ -443,7 +448,14 @@ export const chooseBring = (skills: readonly BringPick[], agents: readonly Bring
 export type CapabilityAct =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
-	| { readonly action: "key"; readonly name: string; readonly key: string }
+	| {
+			readonly action: "key";
+			readonly name: string;
+			readonly key: string;
+			/** The owner's name for the account, and the agent it is for. */
+			readonly label?: string;
+			readonly agent?: string;
+	  }
 	| { readonly action: "add"; readonly name: string }
 	| { readonly action: "address"; readonly url: string };
 
@@ -453,7 +465,7 @@ export const actOnCapability = (act: CapabilityAct) =>
 		? api<CapabilitiesView>("/capabilities/connections", { method: "POST", body: JSON.stringify({ url: act.url }) })
 		: api<CapabilitiesView>(`/capabilities/connections/${act.name}/${act.action}`, {
 				method: "POST",
-				body: JSON.stringify(act.action === "key" ? { key: act.key } : {}),
+				body: JSON.stringify(act.action === "key" ? { key: act.key, label: act.label, agent: act.agent } : {}),
 			});
 
 /**

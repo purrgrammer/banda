@@ -27,6 +27,7 @@ import {
 	driveWriteCall,
 } from "./drive-rest.ts";
 import { GMAIL_TOOLS, gmailCall, gmailWriteCall } from "./gmail-rest.ts";
+import { LIGHTNING_TOOLS, lightningDraft, lightningRead, lightningResolve, lightningWrite } from "./lightning.ts";
 import type { McpResult, McpTool } from "./mcp.ts";
 import type { ClientName } from "./oauth.ts";
 import {
@@ -51,8 +52,13 @@ export type ApprovedFile = {
 
 export type RestApi = {
 	readonly service: string;
-	/** The shipped OAuth client its connection file names, and the server that signs in to it. */
-	readonly client: ClientName;
+	/**
+	 * The shipped OAuth client its connection file names, and the server that signs in to it. Without one, the owner
+	 * gives a key (`auth: key`), which names no scopes.
+	 */
+	readonly client?: ClientName;
+	/** Its accounts hold money: the app shows them as wallets, and the owner names each. */
+	readonly wallet?: true;
 	/** The one address a connection file naming this API must give. */
 	readonly url: string;
 	/**
@@ -73,7 +79,7 @@ export type RestApi = {
 	) => Promise<McpResult>;
 	/**
 	 * Run an approved change. `key` is the approved effect's own, the same when a crash cut its run short and it runs
-	 * again: what an idempotent write uses to make a repeat change nothing.
+	 * again: what an idempotent write uses to make a repeat change nothing. `again`, an earlier run may have gone through.
 	 */
 	readonly write: (
 		token: string,
@@ -83,6 +89,7 @@ export type RestApi = {
 		fetcher?: typeof fetch,
 		files?: readonly ApprovedFile[],
 		key?: string,
+		again?: boolean,
 	) => Promise<McpResult>;
 	/** The writes that are the same change when run again with the same key, so a crash's repeat runs unasked. */
 	readonly idempotent?: readonly string[];
@@ -210,6 +217,24 @@ export const REST_APIS = {
 			binds: slackBinds,
 			expand: slackExpand,
 			resolve: (token, tool, args, signal, fetcher) => slackResolve(token, tool, args, signal, fetcher),
+		},
+	},
+	lightning: {
+		service: "Lightning",
+		wallet: true,
+		url: "https://nwc.dev/",
+		required: [],
+		scopes: [],
+		tools: LIGHTNING_TOOLS,
+		account: { tool: "identify", field: "id" },
+		read: (token, tool, args, signal) => lightningRead(token, tool, args, signal),
+		write: (token, tool, args, signal, _fetcher, _files, _key, again) =>
+			lightningWrite(token, tool, args, signal, { again: again === true }),
+		drafts: {
+			words: lightningDraft,
+			editable: () => [],
+			expand: (_tool, args) => args,
+			resolve: (token, tool, args, signal) => lightningResolve(token, tool, args, signal),
 		},
 	},
 } as const satisfies Record<string, RestApi>;
