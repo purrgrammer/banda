@@ -22,7 +22,6 @@ import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive } from "../../src/core/wait.ts";
 import { BOX_PIDS, hostBox } from "../fixtures/host-box.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
@@ -95,7 +94,6 @@ const harness = await openStore(home, {
 	env: boxEnv(box),
 	wrapStorage: (storage) => faults.storage(storage),
 });
-await revive(harness);
 harness.resume();
 
 const received = await core.receive(harness, { id: "m1", origin: { gateway: "fake", peer: OWNER }, text: "run it" });

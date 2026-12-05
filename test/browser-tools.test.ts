@@ -380,6 +380,25 @@ describe("the browser, as the owner", () => {
 		}
 	});
 
+	it("approved while its call is parked, it opens as the draft showed, whatever the sign-ins became meanwhile", async () => {
+		const s = await setup();
+		try {
+			await s.signIn("shop.example");
+			const run = await s.say([["browser_navigate", { url: `${SITE}/` }]]);
+			const { wait } = await s.nextAsk(run.turn);
+			expect(wait!.ask).toMatchObject({ tool: "browser_navigate", args: { site: "shop.example" } });
+			// the owner's sign-in goes while they decide: the call, woken by their answer, does not draft it again
+			await s.harness.commit(async (tx) => {
+				delete (await tx.doc(SignedIn)).agents[LEAD]!["shop.example"];
+			}, context);
+			await answer(s.harness, wait!.key, "approve", web, "bearer");
+			await until(() => s.done(run.turn));
+			expect(s.page.opened).toEqual([{ url: `${SITE}/`, as: "shop.example" }]);
+		} finally {
+			await s.close();
+		}
+	});
+
 	it("typing on a site the owner signed in to is a draft on the floor, asked every time, even with the visit allowed", async () => {
 		const s = await setup();
 		try {

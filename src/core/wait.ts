@@ -1,8 +1,9 @@
 /**
- * Wait (DESIGN.md "Core", "Flows"): a task a tool call blocks on, with an answer slot someone outside fills. The slot
+ * Wait (DESIGN.md "Core", "Flows"): a task a tool call parks on, with an answer slot someone outside fills. The slot
  * is a document of the Wait's own; whoever answers writes it in one commit, after the checks of law 1: the sender is
  * one the Wait's `who` admits, on a gateway strong enough to carry them, and nobody answered first. The deadline is
- * decided in the commit that reads the slot, so an answer and an expiry never both win.
+ * decided in the commit that reads the slot, so an answer and an expiry never both win. The call that opened it holds
+ * no process while it is open (`ask.ts`, `settle`): its end wakes the call, which reads it from the Wait's record.
  */
 
 import { randomInt } from "node:crypto";
@@ -619,15 +620,6 @@ export async function answer(
 	}, ctx);
 }
 
-/**
- * Run again every task the restart limit parked while it waited on an open Wait. pi-durable 1.5 parks nothing: it ends
- * a task cut off `settings.restartLimit` times in a row and has no way to run it again (`retryTask` is gone), so there
- * is nothing here to revive. Kept where it is called until it is decided what a Wait's tool does through restarts.
- */
-export async function revive(_harness: Harness, _ctx: Context = context): Promise<number[]> {
-	return [];
-}
-
 /** How an ask ended, in a few words for where it was shown: `✓ Approved`, `✓ blue`, `✗ Expired`. */
 export function outcomeLabel({ ask, outcome, answer }: WaitEnded): string {
 	if (outcome === "cancelled") return answer === undefined ? "✗ Cancelled" : "✗ Stopped before your answer was used";
@@ -783,7 +775,7 @@ export const defineWait = (
 					return undefined;
 				};
 				let done = false;
-				// A fresh checkpoint per invocation: waiting is never what crashed, so a Wait is never parked.
+				// A fresh checkpoint per invocation: waiting is never what crashed, so no restart counts against a Wait.
 				const invocation = task.state.checkpoint.invocation + 1;
 				await runtime.commit(async (tx) => {
 					await coveredAtStart(tx, task.input.ask, Number(chat), runtime.taskId, runtime.now());

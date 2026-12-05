@@ -28,7 +28,7 @@ import { RoutineRuns } from "../../src/core/routines.ts";
 import { cutOff, openWaits, status } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes } from "../../src/core/turn.ts";
-import { revive, WAIT } from "../../src/core/wait.ts";
+import { WAIT } from "../../src/core/wait.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type FaultPoint, Faults, InjectedFault } from "./faults.ts";
 import { ownerAnswer } from "./owner.ts";
@@ -329,7 +329,6 @@ async function main() {
 				}, context);
 				if (scenario.archive === "sent" && existsSync(archiveIntent)) await archive(opened);
 				await stopArchived(opened);
-				await revive(opened);
 				opened.resume();
 				const deadline = Date.now() + 30_000;
 				for (;;) {

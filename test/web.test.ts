@@ -1228,15 +1228,6 @@ describe("web", () => {
 		}
 	});
 
-	it("runs again only a task that is parked", async () => {
-		const { daemon, api } = await start();
-		try {
-			await expect(api("/tasks/999/retry", { method: "POST" })).rejects.toThrow("404 ");
-		} finally {
-			await daemon.close();
-		}
-	});
-
 	it("streams the shell and the chat on screen in one stream, the chat's events tagged with it", async () => {
 		const { daemon, token, url, post } = await start();
 		const stop = new AbortController();
