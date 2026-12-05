@@ -59,6 +59,7 @@ import { SettingsCustomProviders } from "./SettingsCustomProviders.tsx";
 import { SettingsDevices } from "./SettingsDevices.tsx";
 import { SettingsProviders } from "./SettingsProviders.tsx";
 import { SettingsUsage } from "./SettingsUsage.tsx";
+import { SettingsWallets } from "./SettingsWallets.tsx";
 import { ShortcutsDialog, typing as typingIn } from "./Shortcuts.tsx";
 import { SkillsPage, useSkills, waitsOnOwner } from "./Skills.tsx";
 import { routineTitle } from "./titles.ts";
@@ -772,6 +773,7 @@ function Main() {
 								deep: tiers?.models.deep.name ?? "",
 							},
 							connections: (shell.capabilities?.connections ?? [])
+								.filter((view) => view.accepted?.connection?.wallet !== true)
 								.filter((view) => view.accounts !== undefined || view.agents !== undefined)
 								.map((view) => ({
 									id: view.name,
@@ -852,6 +854,7 @@ function Main() {
 								}}
 							/>
 						}
+						wallets={<SettingsWallets />}
 						devices={<SettingsDevices />}
 						// a paired device is refused them: a backup is taken and restored on the computer banda runs on
 						backups={runsOnDevice ? undefined : <SettingsBackups />}
@@ -910,8 +913,9 @@ function Main() {
 			// what banda can connect: those it ships and those added, each with its accounts; then what is coming
 			const names = [
 				...new Set([
-					...(capabilities?.shipped ?? []).map((each) => each.name),
+					...(capabilities?.shipped ?? []).filter((each) => each.connection.wallet !== true).map((each) => each.name),
 					...(capabilities?.connections ?? [])
+						.filter((each) => each.accepted?.connection?.wallet !== true)
 						.filter((each) => each.accounts !== undefined || each.agents !== undefined)
 						.map((each) => each.name),
 				]),

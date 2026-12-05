@@ -12,9 +12,15 @@ their secret confidential, and the flow still uses PKCE. The first sign-in asks 
 choices and always use account-bound approval drafts. Email cards render sanitized plain text and retrieve attachments
 through the daemon into the chat's blob store.
 
+Lightning is a built-in too, reached over Nostr Wallet Connect (NIP-47): each wallet is an account, kept by its
+connection string and named by the owner. Balances and payments are cards drawn from the daemon's own tools' answers.
+Paying is on the money floor, so every payment asks, and its card reads the amount and the note from the invoice
+itself. A payment is sent once and ends as paid, not paid or unknown: when no answer comes, the wallet's own record is
+read, and what it cannot say stays unknown, never retried.
+
 Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-remote.ts, ../src/core/mcp-local.ts,
 ../src/core/mcp-command.ts, ../src/core/oauth.ts,
-../src/core/gmail-rest.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
+../src/core/gmail-rest.ts, ../src/core/lightning.ts, ../src/core/nwc.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
 ../scripts/shipped-github.ts. Harnesses:
 ../src/core/acp.ts, ../src/core/acp-v2.ts, ../src/core/harness.ts, ../src/core/harness-lifecycle.ts,
 ../src/core/harness-files.ts, ../src/server/routes/harnesses.ts,

@@ -561,6 +561,20 @@ export const SECTIONS: readonly Entry[] = [
 		status: "proposal",
 		sources: ["web/src/chat/PaymentCard.tsx", "web/src/chat/Line.tsx"],
 	},
+	{
+		id: "lightning-payments",
+		title: "Lightning payments",
+		group: "connections",
+		status: "app",
+		sources: ["web/src/chat/LightningCards.tsx", "web/src/chat/Approval.tsx"],
+	},
+	{
+		id: "lightning-balance",
+		title: "Lightning balance",
+		group: "connections",
+		status: "app",
+		sources: ["web/src/chat/LightningCards.tsx"],
+	},
 	// Harness
 	{
 		id: "harness",

@@ -22,6 +22,7 @@ import {
 } from "../lib/connect.ts";
 import { chatAgents } from "../lib/navigation.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
+import { AddWalletDialog } from "./SettingsWallets.tsx";
 
 export { freshAccounts };
 
@@ -254,7 +255,9 @@ export function ConnectFlowCard({
 	why?: string | undefined;
 	onDismiss?: (() => void) | undefined;
 }) {
-	const { view, service, connectionUrl, reason } = useConnection(connection, agent, why);
+	const { view, shipped, service, connectionUrl, reason } = useConnection(connection, agent, why);
+	// a wallet takes a connection string, not a sign-in; one the owner has already is only switched on
+	const wallet = shipped?.connection.wallet === true && freshAccounts(view).length === 0;
 	const [open, setOpen] = useState(false);
 	const state = connectState(view, { kind: "idle" }, agent?.id, reason);
 	return (
@@ -268,7 +271,9 @@ export function ConnectFlowCard({
 				onConnect={() => setOpen(true)}
 				{...(onDismiss === undefined ? {} : { onDismiss })}
 			/>
-			{open ? (
+			{open && wallet ? (
+				<AddWalletDialog agent={agent} onClose={() => setOpen(false)} />
+			) : open ? (
 				<ConnectFlow connection={connection} agent={agent} why={why} onClose={() => setOpen(false)} quiet />
 			) : null}
 		</>
