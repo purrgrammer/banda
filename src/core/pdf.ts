@@ -796,9 +796,9 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
  * reaches the thread that asked, whatever the parser did.
  */
 export function withinBounds(text: PdfText, maxChars: number): boolean {
-	let chars = text.title?.length ?? 0;
+	let chars = 0;
 	for (const page of text.read) chars += page.text.length;
-	return chars <= Math.max(0, maxChars) + LINE_CHARS;
+	return chars <= Math.max(0, maxChars) && (text.title?.length ?? 0) <= LINE_CHARS;
 }
 
 /**
@@ -1085,6 +1085,22 @@ type Shown = {
 };
 
 const LIGATURES: Record<string, string> = { ﬀ: "ff", ﬁ: "fi", ﬂ: "fl", ﬃ: "ffi", ﬄ: "ffl", ﬅ: "st", ﬆ: "st" };
+const SPELLED = /[ﬀ-ﬆ\u2e80-\u2ef3\u2f00-\u2fd5]/;
+/** Ligatures as their letters, and the radicals some producers write for the ideographs they look like. */
+const spelled = (text: string) =>
+	SPELLED.test(text)
+		? text
+				.replace(/[ﬀ-ﬆ]/g, (c) => LIGATURES[c] ?? c)
+				.replace(/[\u2e80-\u2ef3\u2f00-\u2fd5]/g, (c) => c.normalize("NFKC"))
+		: text;
+/** The first `n` UTF-16 units of `text` at most, never half a surrogate pair. */
+function upTo(text: string, n: number): string {
+	if (text.length <= n) return text;
+	let end = Math.max(0, n);
+	const last = text.charCodeAt(end - 1);
+	if (end > 0 && last >= 0xd800 && last <= 0xdbff) end--;
+	return text.slice(0, end);
+}
 
 /** More than three in ten of its characters are private-use or replacement ones: a map that names no real text. */
 function noise(text: string): boolean {
@@ -1193,11 +1209,7 @@ class TextReader {
 			this.pdf.work = file;
 		}
 		this.newLine(sink);
-		// ligatures as their letters, and the radicals some producers write for the ideographs they look like
-		const text = sink.lines
-			.join("\n")
-			.replace(/[ﬀ-ﬆ]/g, (c) => LIGATURES[c] ?? c)
-			.replace(/[\u2e80-\u2ef3\u2f00-\u2fd5]/g, (c) => c.normalize("NFKC"));
+		const text = sink.lines.join("\n");
 		const { glyphs, lost } = sink;
 		const state =
 			glyphs === 0 || (lost === 0 && text === "")
@@ -1222,8 +1234,14 @@ class TextReader {
 		return face;
 	}
 
+	/**
+	 * The line ends: put in reading order, which may lengthen it (an Arabic ligature in its letters), so it is held to
+	 * what the page has left after, and paid for.
+	 */
 	private newLine(sink: Sink): void {
-		const text = readingOrder(clean(sink.line).trimEnd());
+		const ordered = readingOrder(clean(sink.line).trimEnd());
+		this.pdf.work.spend(ordered.length);
+		const text = upTo(ordered, sink.room - sink.chars);
 		sink.line = "";
 		sink.spaced = false;
 		if (text.trim() === "") return;
@@ -1294,14 +1312,15 @@ class TextReader {
 			const room = Math.min(sink.room - sink.chars - sink.line.length, pdf.work.room());
 			face.each(codes.length > MAX_STRING ? codes.slice(0, MAX_STRING) : codes, (text, w, space) => {
 				sink.glyphs++;
+				// spelled out as it is made, so what is measured and paid for is what the page will hold
 				if (text === undefined) sink.lost++;
-				else piece += text;
+				else piece += spelled(text);
 				width += (w * size + tc + (space ? tw : 0)) * th;
 				return piece.length < room;
 			});
 			// what the string made is paid for, as what it is drawn from was, and no more of it is kept than room
 			pdf.work.spend(piece.length);
-			if (piece.length > room) piece = piece.slice(0, Math.max(0, room));
+			piece = upTo(piece, room);
 			const at = {
 				x: 0,
 				y: 0,

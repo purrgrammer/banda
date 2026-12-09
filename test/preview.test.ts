@@ -3,6 +3,7 @@ import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { FULL, GLIMPSE, type Preview, preview } from "../src/core/preview.ts";
+import { ligatures } from "./fixtures/pdf.ts";
 import { pbtRuns } from "./pbt.ts";
 
 const bin = (s: string) => new Uint8Array(Buffer.from(s, "latin1"));
@@ -279,6 +280,11 @@ describe("preview", () => {
 		expect(quick(spaces)).toEqual({ kind: "pdf", pages: 1, lines: [] });
 		const letters = mapped("0061".repeat(170_000), `BT /F1 1 Tf 0 0 Td (${"\x01".repeat(3_100)}) Tj ET`);
 		expect(quick(letters)).toEqual({ kind: "pdf", pages: 1, lines: ["a".repeat(400)] });
+		// a page of 60,000 ligatures: each line kept to its 400 characters
+		const shown = quick(ligatures(60_000));
+		expect(shown.kind === "pdf" && shown.lines.length > 0 && shown.lines.every((line) => line.length <= 400)).toBe(
+			true,
+		);
 	});
 
 	it("reads an xlsx's first sheet by the workbook's order, cells placed by column", () => {

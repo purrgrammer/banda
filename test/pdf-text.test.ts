@@ -9,7 +9,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pdfText, withinBounds } from "../src/core/pdf.ts";
 import { glyphText } from "../src/core/pdf-glyphs.ts";
-import { bin, HELVETICA, pages, pdf, stream } from "./fixtures/pdf.ts";
+import { bin, HELVETICA, ligatures, pages, pdf, stream } from "./fixtures/pdf.ts";
 import { pbtRuns } from "./pbt.ts";
 
 const texts = (file: Uint8Array, max = 50_000) => pdfText(file, max).read.map((page) => page.text);
@@ -453,6 +453,33 @@ describe("a PDF's text", () => {
 				Array.from({ length: 2_000 }, () => "BT /F1 1 Tf (\x01\x01) Tj ET"),
 			);
 			expect(quick(() => pdfText(spaces, 50_000)).read.every((page) => page.state === "empty")).toBe(true);
+		});
+
+		it("holds the bound on the text as spelled out, a ligature's letters counted, never half a pair", () => {
+			// 60,000 codes of U+FB03 once gave 149,755 characters for a bound of 50,000: spelled out after the bound
+			const read = pdfText(ligatures(60_000), 50_000);
+			expect(read.read[0]?.text.length).toBeLessThanOrEqual(50_000);
+			expect(read.read[0]?.text.startsWith("ffiffi")).toBe(true);
+			expect(withinBounds(read, 50_000)).toBe(true);
+			fc.assert(
+				fc.property(fc.integer({ min: 1, max: 3_000 }), fc.integer({ min: 0, max: 2_000 }), (codes, max) => {
+					const text = pdfText(ligatures(codes), max);
+					expect(text.read.reduce((chars, page) => chars + page.text.length, 0)).toBeLessThanOrEqual(max);
+					expect(withinBounds(text, max)).toBe(true);
+				}),
+				{ numRuns: pbtRuns(30) },
+			);
+			// a pair a font's map names is kept whole or left out where the bound falls
+			const pairs = pages(["BT /F1 1 Tf (\x01\x01\x01) Tj ET"], {
+				font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+				extra: [
+					stream(
+						"",
+						"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <D835DC00> endbfchar endcmap",
+					),
+				],
+			});
+			expect(pdfText(pairs, 5).read[0]?.text).toBe("\u{1d400}\u{1d400}");
 		});
 
 		it("stops a shown array at the bound, and builds a line without reading it back", () => {

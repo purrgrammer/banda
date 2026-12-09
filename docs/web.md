@@ -55,10 +55,10 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
 - *The parser's budget*, the same for the file preview: 64 MB of input, 4 MB a stream, 16 MB inflated in all, and a
   budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each character a
   string shows, each dictionary or array made, each entry a CMap or a font's widths add, each font set up and each
-  form drawn again. A ToUnicode map gives one code 32 characters at most, a string is cut where it reaches the
-  50,000-character bound, a font reads only its 256 codes' widths and no name longer than 127 bytes, and what many
-  fonts share (a ToUnicode CMap, widths, an encoding, a font program's encoding) is read once. A file that spends it
-  all is read as far as it got, and the answer says where it stopped. The most a real file has used is 11 million (a
+  form drawn again. A ToUnicode map gives one code 32 characters at most, a string is cut where its text, spelled
+  out (a ligature's letters counted, never half a surrogate pair), reaches the 50,000-character bound, a font reads
+  only its 256 codes' widths and no name longer than 127 bytes, and what many fonts share (a ToUnicode CMap,
+  widths, an encoding, a font program's encoding) is read once. A file that spends it all is read as far as it got, and the answer says where it stopped. The most a real file has used is 11 million (a
   142-page IRS publication, to the 50,000-character bound). That is a bound measured, not proven: against the files
   two reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.76 s to read whole and 0.3 s to
   preview on a Mac, and at most 480 MB of the process; a way to spend work the budget does not price would pass it.

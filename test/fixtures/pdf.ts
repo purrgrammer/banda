@@ -44,3 +44,20 @@ export function pages(
 		options.trailer,
 	);
 }
+
+/**
+ * A page of `codes` codes in rows of 400, each code mapped by its font's ToUnicode to U+FB03 (`ffi`): three letters a
+ * code once spelled out, after the bound had been measured on one.
+ */
+export function ligatures(codes: number): Uint8Array {
+	const row = `(${"\x01".repeat(400)}) Tj 0 -2 Td\n`;
+	return pages([`BT /F1 1 Tf 0 700 Td\n${row.repeat(Math.ceil(codes / 400))}ET`], {
+		font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+		extra: [
+			stream(
+				"",
+				"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <FB03> endbfchar endcmap",
+			),
+		],
+	});
+}

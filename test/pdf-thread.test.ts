@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { pdfText } from "../src/core/pdf.ts";
 import { PDF_QUEUE, PDF_READERS, readPdf } from "../src/core/pdf-thread.ts";
-import { pages, pdf, stream } from "./fixtures/pdf.ts";
+import { ligatures, pages, pdf, stream } from "./fixtures/pdf.ts";
 
 /** Forty pages, each drawing a form of a million `q Q` four times: the parser's whole budget, most of a second. */
 const slow = pdf([
@@ -66,6 +66,12 @@ describe("a PDF read on a thread of its own", () => {
 		expect(await readPdf(slow, 50_000, { timeoutMs: 300, waitMs: 300 })).toEqual({ unread: "busy" });
 		expect(performance.now() - start).toBeLessThan(900);
 		await Promise.all(holding);
+	});
+
+	it("reads a page of ligatures to its bound, spelled out, and hands it back", async () => {
+		// spelled out after the bound was measured, 60,000 of U+FB03 once read past it, and the reading was refused
+		const reading = await readPdf(ligatures(60_000), 50_000);
+		expect("read" in reading && reading.read.read[0]?.text.length).toBe(50_000);
 	});
 
 	it("hands back no reading larger than its bounds, whatever the parser gave", async () => {
