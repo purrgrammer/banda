@@ -16,6 +16,8 @@ const MB = 1024 * 1024;
 const PDF_BYTES = 64 * MB;
 const STREAM_BYTES = 4 * MB;
 const INFLATE_BUDGET = 16 * MB;
+/** The most deflate can inflate a byte to (258 bytes from each 2-bit code at best, about 1,032 to 1). */
+const MAX_FLATE_RATIO = 1_032;
 const MAX_OBJECTS = 500_000;
 const LINE_CHARS = 400;
 /** The work one file may cost, in characters lexed (other work priced as what it costs beside lexing one), and a page's share. */
@@ -283,9 +285,11 @@ function streamData(pdf: Pdf, obj: PdfObject | undefined): string | undefined {
 		const out = inflateSync(Buffer.from(raw, "latin1"), { maxOutputLength: cap, finishFlush: constants.Z_SYNC_FLUSH });
 		pdf.budget.left -= out.length;
 		return out.toString("latin1");
-	} catch (error) {
-		// a stream that inflates past its ceiling was inflated that far before it was dropped: that is paid for too
-		if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") pdf.budget.left -= cap;
+	} catch {
+		// a stream that fails part way (past its ceiling, or on a broken block after megabytes) was inflated as far as
+		// it got before it was dropped, which is not said: it pays the most its bytes could have inflated to, at most
+		// its ceiling
+		pdf.budget.left -= Math.min(cap, raw.length * MAX_FLATE_RATIO);
 		return undefined;
 	}
 }

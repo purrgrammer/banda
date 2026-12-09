@@ -4,7 +4,7 @@
  * said for what it is (no text drawn, fonts that cannot be read, content that does not open) instead of noise. Bounded
  * in what it reads and in time, and it never throws.
  */
-import { deflateSync } from "node:zlib";
+import { constants, deflateSync } from "node:zlib";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pdfText, withinBounds } from "../src/core/pdf.ts";
@@ -405,6 +405,18 @@ describe("a PDF's text", () => {
 			const start = performance.now();
 			expect(pdfText(file, 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
 			expect(performance.now() - start).toBeLessThan(400);
+			// the same with a stream that inflates almost 4 MB and then breaks on a block that is no block: 1 s here
+			const broken = `${deflateSync(Buffer.alloc(4 * 1024 * 1024 - 1024), { finishFlush: constants.Z_SYNC_FLUSH }).toString("latin1")}\x07\xff\xff`;
+			const corrupt = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+				`[${"5 0 R ".repeat(4_096)}]`,
+				`<< /Filter /FlateDecode /Length ${broken.length} >>\nstream\n${broken}\nendstream`,
+			]);
+			const again = performance.now();
+			expect(pdfText(corrupt, 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
+			expect(performance.now() - again).toBeLessThan(400);
 		});
 
 		it("reads widths many composite fonts share once", () => {
