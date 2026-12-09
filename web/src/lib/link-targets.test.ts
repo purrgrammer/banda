@@ -5,6 +5,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
+import { isSourceHref } from "../app/where.ts";
 import { linkedArtifact, linkedBlob, linkKind, OWN_SCHEMES, ownUrl } from "./link-targets.ts";
 
 const hex = (length: number) =>
@@ -126,9 +127,15 @@ describe("how a message's link is drawn", () => {
 				const path = `${start}${parts.join("/")}`;
 				fc.pre(!/^[a-z][a-z0-9+.-]*:/i.test(path));
 				expect(linkKind(path)).toEqual({ kind: "words" });
-				expect(linkKind(`#/${parts.join("/")}`).kind).toBe("external");
+				// a fragment is the app's own route: a source when it names one (`#/a/<slug>`, `#/g/<n>`, `#/artifact/<id>`), else a link
+				const fragment = `#/${parts.join("/")}`;
+				expect(linkKind(fragment)).toEqual(
+					isSourceHref(fragment) ? { kind: "source", href: fragment } : { kind: "external", href: fragment },
+				);
 			}),
 			{ numRuns: pbtRuns(200) },
 		);
+		for (const fragment of ["#/a/ada", "#/g/3", "#/artifact/0123456789abcdef"])
+			expect(linkKind(fragment)).toEqual({ kind: "source", href: fragment });
 	});
 });
