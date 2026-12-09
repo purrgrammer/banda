@@ -66,8 +66,9 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
   file that spends it all is read as far as it got, and the answer says where it stopped. The most a real file has
   used is 11 million (a 142-page IRS publication, to the 50,000-character bound). That is a bound measured, not
   proven: against the files four reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.78 s
-  to read whole and 0.3 s to preview on a Mac, and about 500 MB of the process (400 to 523 MB across runs of the
-  same file); a way to spend work the budget does not price would pass it.
+  to read whole and 0.3 s to preview on a Mac (on a shared GitHub CI runner the slowest test files took 1.7 to
+  2.0 s), and about 500 MB of the process (400 to 523 MB across runs of the same file); a way to spend work the
+  budget does not price would pass it.
 - *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
   daemon's event loop. It is stopped 10 seconds after it starts, or when its heap passes 512 MB (a ceiling on many
   small objects, not on one large string: what bounds those is the parser's), and says so; a reading larger than

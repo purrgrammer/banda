@@ -228,7 +228,9 @@ describe("preview", () => {
 		const quick = (file: Uint8Array) => {
 			const start = performance.now();
 			const shown = preview("slow.pdf", "application/pdf", file, FULL);
-			expect(performance.now() - start).toBeLessThan(1_000);
+			// a guard against catastrophe only (under a second on a Mac, twice that on a shared CI runner): what each
+			// file shows, the work it was paid, is what the assertions hold
+			expect(performance.now() - start).toBeLessThan(10_000);
 			return shown;
 		};
 		const page = (resources: string, content: string, ...extra: string[]) =>
@@ -242,9 +244,9 @@ describe("preview", () => {
 				],
 				"<< /Root 1 0 R >>",
 			);
-		// a run of digits ending in a letter took the number pattern quadratic time: 12 s for this one
+		// a run of digits ending in a letter took the number pattern quadratic time: 26 s for this one
 		const helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
-		const digits = page("/Font << /F1 5 0 R >>", `BT /F1 12 Tf (hello) Tj ET ${"1".repeat(200_000)}x`, helvetica);
+		const digits = page("/Font << /F1 5 0 R >>", `BT /F1 12 Tf (hello) Tj ET ${"1".repeat(300_000)}x`, helvetica);
 		expect(quick(digits)).toEqual({ kind: "pdf", pages: 1, lines: ["hello"] });
 		expect(quick(bin(`%PDF-1.7\n${"trailer<</A ".repeat(20)}${"1".repeat(30_000)}x>>\n`))).toMatchObject({
 			kind: "pdf",

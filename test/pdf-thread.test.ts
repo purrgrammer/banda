@@ -34,10 +34,11 @@ describe("a PDF read on a thread of its own", () => {
 		const reading = await readPdf(slow, 50_000, { timeoutMs: 100 });
 		const took = performance.now() - start;
 		clearInterval(ticks);
+		// the deadline is what stopped it (the file takes most of a second); the clock only guards against catastrophe
 		expect(reading).toEqual({ unread: "slow" });
-		expect(took).toBeLessThan(1_000);
-		// read on this thread, the same file holds it for most of a second
-		expect(longest).toBeLessThan(100);
+		expect(took).toBeLessThan(10_000);
+		// read on this thread, the same file holds it for most of a second; a thread's start and a busy runner, less
+		expect(longest).toBeLessThan(500);
 	});
 
 	it("is stopped when it needs more memory than the thread is given", async () => {
@@ -64,7 +65,7 @@ describe("a PDF read on a thread of its own", () => {
 		const holding = Array.from({ length: PDF_READERS }, () => readPdf(slow, 50_000, { timeoutMs: 1_000 }));
 		const start = performance.now();
 		expect(await readPdf(slow, 50_000, { timeoutMs: 300, waitMs: 300 })).toEqual({ unread: "busy" });
-		expect(performance.now() - start).toBeLessThan(900);
+		expect(performance.now() - start).toBeLessThan(10_000);
 		await Promise.all(holding);
 	});
 

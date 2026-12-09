@@ -240,6 +240,10 @@ through the worker (`unit-do-4`), the worst preview 304 ms (`obj-noend`), the mo
 (`unit-lost-4`: 482 MB in this run, 400 to 523 MB across runs), the event loop never waited more than 12 ms,
 no reading was refused and none passed 50,000 characters. The 28 real PDFs and 192 of pdf.js read as on `0825122f`.
 
+Every time here is a Mac's. On a shared GitHub CI runner the slowest of these files in the tests (a form drawn the
+whole budget's worth of times, and `q Q` the same) took 1.7 to 2.0 s, about twice; so the tests hold the reading
+by what its work reached, with a wall clock only against catastrophe (10 s).
+
 ## 16 MB through the box
 
 `fetchIn` against a local server answering the 17.7 MB datasheet, through pi-env's daemon in a host-mode box (the
