@@ -152,20 +152,20 @@ export function parseAnswer(bytes: Uint8Array, cut: boolean, maxBytes = MAX_BODY
 
 /**
  * One GET in `env`: curl in the box, through the egress proxy as the chat whose environment it is, its body read up
- * to `maxBytes` (a bound past a page's is given more time).
+ * to `maxBytes` (a bound past a page's is given more time, `seconds` unless a test gives fewer).
  */
 export async function fetchIn(
 	env: ExecutionEnv,
 	url: string,
 	ctx: Context,
 	maxBytes = MAX_BODY_BYTES,
+	seconds = maxBytes > MAX_BODY_BYTES ? PDF_REQUEST_SECONDS : REQUEST_SECONDS,
 ): Promise<Fetched> {
 	// the box sends base64 in pieces: kept as they come and joined once, never a string grown piece by piece
 	const out: string[] = [];
 	let held = 0;
 	let err = "";
 	const limit = maxBytes + HEAD_ROOM;
-	const seconds = maxBytes > MAX_BODY_BYTES ? PDF_REQUEST_SECONDS : REQUEST_SECONDS;
 	const ran = await env.exec(
 		["bash", "-c", CURL],
 		{
@@ -185,7 +185,10 @@ export async function fetchIn(
 	);
 	if (!ran.ok) return { failed: ran.error.message };
 	const bytes = Buffer.from(out.join(""), "base64");
-	const answer = parseAnswer(bytes.subarray(0, limit), bytes.length > limit, maxBytes);
+	// the pipe's status is base64's: curl stopping part way (out of time, the connection dropped) shows only in what
+	// it says, and the body it left is cut short; its own write error is the bound being reached, which is said anyway
+	const stopped = [...err.matchAll(/curl: \((\d+)\)/g)].some(([, code]) => code !== "23");
+	const answer = parseAnswer(bytes.subarray(0, limit), bytes.length > limit || stopped, maxBytes);
 	if (answer !== undefined) return answer;
 	const why = err
 		.split("\n")
@@ -381,8 +384,14 @@ export function webFetchTool(options: WebFetchOptions = {}): ToolRegistration {
 					const whole = await fetchOne(url.href, api, ctx, MAX_PDF_BYTES);
 					fault("fetch:answered");
 					hosts.push(url.host);
-					// what could not be had whole is read as far as it came
-					if ("status" in whole && whole.status === answer.status && isPdf(whole)) answer = whole;
+					// what could not be had whole is read as far as it came: the second answer only when it brought more
+					if (
+						"status" in whole &&
+						whole.status === answer.status &&
+						isPdf(whole) &&
+						whole.body.length > answer.body.length
+					)
+						answer = whole;
 				}
 				return answered(asked, url, answer);
 			});
@@ -459,8 +468,15 @@ function answered(asked: string, url: URL, answer: Extract<Fetched, { status: nu
 
 /** The note under an answer whose body went on past the bound it was read to. */
 const notDownloaded = (answer: Extract<Fetched, { status: number }>) =>
-	`(Only its first ${(answer.body.length > MAX_BODY_BYTES ? MAX_PDF_BYTES : MAX_BODY_BYTES) / 1024 / 1024} MB were ` +
-	"read; the rest was not downloaded.)";
+	`(Only its first ${sizeOf(answer.body.length)} were read; the rest was not downloaded.)`;
+
+/** A size as a person says it: "2 MB", "5.3 MB", "640 KB", "900 bytes". */
+const sizeOf = (bytes: number) =>
+	bytes >= 1024 * 1024
+		? `${Math.round((bytes / 1024 / 1024) * 10) / 10} MB`
+		: bytes >= 1024
+			? `${Math.round(bytes / 1024)} KB`
+			: `${bytes} bytes`;
 
 /** Page numbers as a phrase: "page 3", "pages 3, 5 to 9 and 12", the first few runs and how many more. */
 function pagesNamed(pages: readonly number[]): string {

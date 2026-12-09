@@ -397,8 +397,9 @@ describe("web_fetch", () => {
 		expect(read.text).toContain(
 			`(The page goes on: ${(long.trim().length - MAX_TEXT_CHARS).toLocaleString("en")} more characters not shown.)`,
 		);
+		// what was read, as much as it was: here a body the fake cut short of the bound
 		expect(read.text).toContain(
-			`(Only its first ${MAX_BODY_BYTES / 1024 / 1024} MB were read; the rest was not downloaded.)`,
+			`(Only its first ${Math.round(long.length / 1024)} KB were read; the rest was not downloaded.)`,
 		);
 	});
 
@@ -498,6 +499,31 @@ describe("web_fetch", () => {
 		const result = (await tool.execute({ url: "https://example.com/paper.pdf" }, api, context)) as ToolExecutionResult;
 		const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("\n");
 		expect(requests).toBe(2);
+		expect(result.isError).not.toBe(true);
+		expect(text).toContain(
+			"[page 1]\nFirst page\n</page>\n(Only its first 2 MB were read; the rest was not downloaded.)",
+		);
+	});
+
+	it("keeps the first read when asking again brought less, and says that one was cut", async () => {
+		const paper = heavy([words("First page")], MAX_BODY_BYTES + 100_000);
+		const tool = webFetchTool({
+			fetchOne: async (_url, _api, _ctx, maxBytes = MAX_BODY_BYTES) => ({
+				status: 200,
+				headers: [["content-type", "application/pdf"]],
+				// asked whole, the server stalled after its first bytes and the request ran out of time
+				body: paper.subarray(0, maxBytes > MAX_BODY_BYTES ? 100 : maxBytes),
+				truncated: true,
+			}),
+		});
+		const api = {
+			conversationId: "7",
+			now: () => 1,
+			env: undefined,
+			commit: async () => undefined,
+		} as unknown as ToolExecutionApi;
+		const result = (await tool.execute({ url: "https://example.com/paper.pdf" }, api, context)) as ToolExecutionResult;
+		const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("\n");
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain(
 			"[page 1]\nFirst page\n</page>\n(Only its first 2 MB were read; the rest was not downloaded.)",
@@ -706,6 +732,12 @@ describe.skipIf(!curl)("the request, with the real curl", () => {
 				response.writeHead(200, { "content-type": "application/pdf" });
 				return response.end(paper);
 			}
+			if (request.url === "/stalls.pdf") {
+				// a part of the body, then nothing: the request runs out of time half way
+				response.writeHead(200, { "content-type": "application/pdf", "content-length": String(paper.length) });
+				response.write(paper.subarray(0, 1_000));
+				return;
+			}
 			if (request.url === "/huge") {
 				response.writeHead(200, { "content-type": "text/plain" });
 				const chunk = "z".repeat(64 * 1024);
@@ -728,6 +760,7 @@ describe.skipIf(!curl)("the request, with the real curl", () => {
 
 	afterAll(async () => {
 		await box?.close();
+		server?.closeAllConnections();
 		await new Promise((resolve) => server?.close(resolve));
 		rmSync(home, { recursive: true, force: true });
 	});
@@ -792,6 +825,13 @@ describe.skipIf(!curl)("the request, with the real curl", () => {
 			"GET /paper.pdf",
 			"GET /paper.pdf",
 		]);
+	});
+
+	it("says a body is cut short when the request runs out of time part way, though curl's pipe ends well", async () => {
+		const stalled = await fetchIn(box.env(), `${base}/stalls.pdf`, context, MAX_PDF_BYTES, 1);
+		if (!("status" in stalled)) throw new Error(stalled.failed);
+		expect(stalled.body.length).toBe(1_000);
+		expect(stalled.truncated).toBe(true);
 	});
 
 	it("says why when nothing answered", async () => {
