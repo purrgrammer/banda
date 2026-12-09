@@ -90,6 +90,8 @@ export const MAX_LINES = 16;
 export const QUIET_MS = 15_000;
 /** How long that cheap question has to be answered, at most. */
 export const PROBE_MS = 3_000;
+/** How long a subscription has to get what is stored; one that never does is on a socket that only looks open. */
+export const CONNECT_MS = 10_000;
 /** The least wait before subscribing again after a relay dropped, on top of the pool's own. */
 const RESUBSCRIBE_MS = 1_000;
 /** How far a wallet's clock may be behind the daemon's, in seconds. */
@@ -176,6 +178,7 @@ class Route {
 	#held: ReturnType<Relays["hold"]>;
 	#subscription: Subscription | undefined;
 	#retry: ReturnType<typeof setTimeout> | undefined;
+	#connecting: ReturnType<typeof setTimeout> | undefined;
 	#probe: Promise<boolean> | undefined;
 	/** The requests sent by this relay and not yet answered, by id. */
 	readonly #sent = new Map<string, Sent>();
@@ -224,10 +227,18 @@ class Route {
 			filters.push({ kinds: [WALLET_RESPONSE_KIND], authors: [wallet], "#e": [...this.#sent.keys()], since });
 		}
 		let info: Scheme | undefined;
+		clearTimeout(this.#connecting);
+		this.#connecting = setTimeout(() => {
+			if (this.#state !== "connecting" || this.#held !== held) return;
+			this.#subscription?.unsubscribe();
+			this.#line.relays.stale(held.relay);
+			this.#dropped();
+		}, CONNECT_MS);
 		this.#subscription = held.relay.subscription(filters as never, { reconnect: false, resubscribe: false }).subscribe({
 			next: (message: unknown) => {
 				if (message === "EOSE") {
 					if (this.#state !== "connecting") return;
+					clearTimeout(this.#connecting);
 					this.#scheme = info ?? "nip04";
 					return this.#set("ready");
 				}
@@ -372,6 +383,7 @@ class Route {
 		this.#set("closed");
 		this.#state = "closed";
 		clearTimeout(this.#retry);
+		clearTimeout(this.#connecting);
 		this.#subscription?.unsubscribe();
 		this.#subscription = undefined;
 		this.#held?.free();
