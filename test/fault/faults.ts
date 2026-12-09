@@ -113,6 +113,8 @@ export type FaultPoint =
 	/** Each request to a connection's server counted, before it is sent. */
 	| "connection:counted"
 	| "connection:answered"
+	/** A wallet's line about to send a request by a relay it is ready on: nothing has gone out yet. */
+	| "wallet:send"
 	/** The listings carried to the build's versions at start: before the commit, and once it is kept. */
 	| "connection:carry"
 	| "connection:carried"

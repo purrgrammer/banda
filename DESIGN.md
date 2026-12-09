@@ -554,12 +554,22 @@ The daemon holds one pool of relays for the process: one socket for each relay, 
 through it, closed after a minute with nothing asked, tried again after a drop only once a wait that grows with each
 failure has passed, and nothing asked of it meanwhile; the pool holds addresses and sockets, never a key. The relays
 are those the owner's connection string names, never those a wallet's own events name, and only `wss://`, or `ws://` on
-this computer, without credentials, four for a wallet and sixteen for the pool. A call is its own client, holding the
-key for as long as it asks; a wallet has four calls under way at once and the next waits its turn. A request says when
-it expires, no later than the owner is told it went unanswered, and is not sent with less than a whole second left; that
-narrows when a wallet can act on it unseen, but only a wallet that honours it, by its own clock. What keeps a payment
-from being told unpaid when it was paid is the wallet's record: after any silence it is asked what became of the
-payment before anything is said or sent again, and a payment it cannot account for is unknown, never sent twice.
+this computer, without credentials, four for a wallet and sixteen for the pool. Each wallet the daemon asks has one
+line: on each of its relays one subscription to the wallet's answers, shared by every call, and how the wallet reads a
+request, learned from its info event or from its having none. A line is ready on a relay once the socket is open, the
+subscription has had everything stored and that is known; a request goes out only by a relay the line is ready on at
+that moment, and a socket quiet for a while answers a cheap question first, so a call that found none ready failed
+having sent nothing. After a drop the line subscribes again and asks for the answers to what it sent and still waits
+on, by their ids. An answer of another method than the one asked is passed over, and the call waits on. A call has
+one clock: when it ends the owner is told the wallet did not answer, and the request says it expires then, and is not
+sent with less than a whole second left; that narrows when a wallet can act on it unseen, but only a wallet that
+honours it, by its own clock. What keeps a payment from being told unpaid when it was paid is the wallet's record:
+after any silence it is asked what became of the payment before anything is said or sent again, and a payment it
+cannot account for is unknown, never sent twice. A wallet has four calls under way at once and the next waits its turn.
+**A line holds the key.** It keeps a copy of the key's bytes, and the conversation key derived from them, in the
+daemon's memory while it lives, never in the store, a log or anything outside the daemon; it closes, zeroing both,
+after a minute with nothing asked, when the owner removes the wallet or gives it another connection string, when the
+daemon stops, and to make room past sixteen lines.
 
 **Objects.** An object is a thing in a connection the owner recognises. In the owner's words, a recognised link is a
 compact inline reference: the service's icon, the object's type icon and its linked title, aligned with the owner's

@@ -2,8 +2,8 @@
  * The relays the daemon speaks to for the owner's wallets (`nwc.ts`): one socket for each relay, shared by every wallet
  * behind it and by every call, and closed once nothing used it for a while. The sockets are applesauce's
  * (`applesauce-relay`); a relay that dropped is opened again only after a wait that grows with each failure, and is
- * not asked while it waits. The pool holds addresses and sockets and never a key: what a wallet's key signs and reads
- * belongs to one call and ends with it.
+ * not asked while it waits. The pool holds addresses and sockets and never a key: a wallet's key is its line's
+ * (`nwc.ts`), and the lines over a pool close with it.
  */
 import { normalizeURL } from "applesauce-core/helpers/url";
 import { type Relay, type RelayOptions, RelayPool } from "applesauce-relay";
@@ -79,8 +79,13 @@ export class Relays {
 	readonly #calls = new Map<Relay, number>();
 	/** For each wallet, by its connection's public key: the calls under way, and those waiting. */
 	readonly #turns = new Map<string, { busy: number; readonly waiting: (() => void)[] }>();
+	/** What closes with the pool: the wallets' lines over it. */
+	readonly #closing: (() => void)[] = [];
+	/** How long a socket stays open with nothing asked through it. */
+	readonly idle: number;
 
 	constructor({ WebSocket, idle = IDLE_MS }: RelaysOptions = {}) {
+		this.idle = idle;
 		// the process's WebSocket as it is when a socket opens, so one put in place after this is the one used
 		this.#pool = new RelayPool({ keepAlive: idle, WebSocket: sifted(() => WebSocket ?? globalThis.WebSocket) });
 	}
@@ -155,6 +160,26 @@ export class Relays {
 		});
 	}
 
+	/** Whether `relay` is still the pool's: one it let go of is never asked again. */
+	holds(relay: Relay): boolean {
+		return [...this.#pool.relays.values()].includes(relay);
+	}
+
+	/**
+	 * `relay`'s socket looks open but does not answer: the pool lets it go, closing it, so whoever asks next opens a
+	 * new one.
+	 */
+	stale(relay: Relay): void {
+		if (!this.holds(relay)) return;
+		this.#pool.remove(relay);
+		this.#calls.delete(relay);
+	}
+
+	/** Run `step` as the pool closes. */
+	closing(step: () => void): void {
+		this.#closing.push(step);
+	}
+
 	/** The addresses of the relays held, for a test. */
 	get held(): string[] {
 		return [...this.#pool.relays.keys()];
@@ -162,6 +187,7 @@ export class Relays {
 
 	/** Close every socket: the daemon is stopping. */
 	close(): void {
+		for (const step of this.#closing.splice(0)) step();
 		this.#pool.close();
 		this.#calls.clear();
 	}

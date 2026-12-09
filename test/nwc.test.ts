@@ -4,9 +4,8 @@ import { inspect } from "node:util";
 import { getPublicKey, getTagValue } from "applesauce-core/helpers";
 import { getCachedConversationKey, nip04, nip44 } from "applesauce-core/helpers/encryption";
 import fc from "fast-check";
-import { EMPTY } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askWallet, Client, type Nwc, nwcOf, Unanswered, Unreached, WalletError } from "../src/core/nwc.ts";
+import { askWallet, linesOf, type Nwc, nwcOf, Unanswered, Unreached, WalletError } from "../src/core/nwc.ts";
 import { Relays, relayUrl } from "../src/core/relays.ts";
 import { conversationKey, decrypt04, decrypt44, encrypt04, encrypt44 } from "./fixtures/cipher.ts";
 import { type Does, fakeRelay, hex, type Request, TOKEN } from "./fixtures/lightning.ts";
@@ -198,34 +197,32 @@ describe("the daemon's relays", () => {
 	});
 
 	it("wait longer before trying a relay again each time it drops, and ask nothing of it meanwhile", async () => {
-		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+		// Date too, from a whole second: a call of 2 s on the real clock may have less than a whole second left to ask in
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+		vi.setSystemTime(Math.ceil(Date.now() / 1_000) * 1_000);
 		const asked: Request[] = [];
 		const fake = fakeRelay(balance, asked);
 		const ask = () => askWallet(nwc, "get_balance", {}, { relays: fake.relays, ms: 2_000 });
-		const settle = async <T>(promise: Promise<T>) => {
+		const settle = async <T>(promise: Promise<T>, ms = 600) => {
 			const done = promise.then(
 				(value) => ({ value }),
 				(error: unknown) => ({ error }),
 			);
-			await vi.advanceTimersByTimeAsync(600);
+			await vi.advanceTimersByTimeAsync(ms);
 			return done;
 		};
 		expect(await settle(ask())).toEqual({ value: { balance: 21_000 } });
 		fake.down = true;
 		fake.drop();
-		// waiting: refused before a socket opens, and never sent
+		// waiting for the line to be ready again until the call's clock ends: refused, and never sent
 		const sockets = opened(fake);
-		expect(await settle(ask())).toMatchObject({ error: expect.any(Unreached) });
-		expect(opened(fake)).toBe(sockets);
-		// the first wait is a second; then it tries, fails, and waits half as long again
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect(await settle(ask())).toMatchObject({ error: expect.any(Unreached) });
-		expect(opened(fake)).toBe(sockets + 1);
-		await vi.advanceTimersByTimeAsync(1_000);
-		expect(await settle(ask())).toMatchObject({ error: expect.any(Unreached) });
-		expect(opened(fake)).toBe(sockets + 1);
+		expect(await settle(ask(), 2_100)).toMatchObject({ error: expect.any(Unreached) });
+		// the wallet's line tries again after the pool's wait, half as long again each time: three tries in nine seconds
+		await vi.advanceTimersByTimeAsync(9_000 - 2_100 + 600);
+		expect(opened(fake) - sockets).toBe(3);
+		expect(asked).toHaveLength(1);
 		fake.down = false;
-		await vi.advanceTimersByTimeAsync(1_000);
+		await vi.advanceTimersByTimeAsync(6_000);
 		expect(await settle(ask())).toEqual({ value: { balance: 21_000 } });
 		expect(asked).toHaveLength(2);
 		fake.relays.close();
@@ -272,20 +269,25 @@ describe("the daemon's relays", () => {
 	});
 });
 
-describe("a call's client", () => {
-	it("never prints the key it holds", () => {
-		const client = new Client({
-			secret: nwc.secret,
-			service: nwc.wallet,
-			relays: [...nwc.relays],
-			subscriptionMethod: () => EMPTY,
-			publishMethod: () => EMPTY,
-		});
+describe("a wallet's line", () => {
+	it("never prints the key it holds, nor what it derived from it", async () => {
+		const fake = fakeRelay(balance);
+		expect(await askWallet(nwc, "get_balance", {}, { relays: fake.relays, ms: 2_000 })).toEqual({ balance: 21_000 });
+		const line = linesOf(fake.relays).get(nwc.client);
+		expect(line?.holdsKey).toBe(true);
 		const secret = hex(nwc.secret);
-		for (const printed of [JSON.stringify(client), inspect(client), String(client), `${client}`]) {
+		const bytes = [...nwc.secret].slice(0, 4).join(", ");
+		for (const printed of [
+			JSON.stringify(line),
+			inspect(line, { depth: 8, showHidden: true }),
+			String(line),
+			`${line}`,
+			inspect(fake.relays, { depth: 8, showHidden: true }),
+		]) {
 			expect(printed).not.toContain(secret);
-			expect(printed).not.toContain([...nwc.secret].slice(0, 4).join(", "));
+			expect(printed).not.toContain(bytes);
 		}
-		expect(JSON.parse(JSON.stringify(client))).toEqual({ service: nwc.wallet });
+		fake.relays.close();
+		expect(line?.holdsKey).toBe(false);
 	});
 });

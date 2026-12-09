@@ -13,6 +13,8 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import type { TaskId } from "@earendil-works/pi-durable";
 import { LEAD } from "../../src/core/agents.ts";
 import { OWNER } from "../../src/core/gateway.ts";
+import { linesOf } from "../../src/core/nwc.ts";
+import { relays } from "../../src/core/relays.ts";
 import { openWaits, stuck } from "../../src/core/status.ts";
 import { context } from "../../src/core/store.ts";
 import type { TurnResult } from "../../src/core/turn.ts";
@@ -56,6 +58,8 @@ const wallet = fakeRelay(({ method, params }) => {
 });
 // the daemon's own relays open what the process calls a WebSocket
 globalThis.WebSocket = wallet.socket;
+// the moment between the line being ready and the request going out
+linesOf(relays()).onSend = () => faults.hit("wallet:send");
 
 const respond = (ctx: { messages: readonly { role: string; content: unknown }[] }) => {
 	faults.hit("model");
@@ -114,7 +118,7 @@ console.log(
 		said: kept("answer.txt", () => ""),
 		commits: faults.hits("commit:after"),
 		points: Object.fromEntries(
-			(["connection:call", "connection:answered", "answer", "model"] as const).map((point) => [
+			(["connection:call", "wallet:send", "connection:answered", "answer", "model"] as const).map((point) => [
 				point,
 				faults.hits(point),
 			]),

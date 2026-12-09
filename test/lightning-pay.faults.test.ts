@@ -9,7 +9,7 @@ import type { Fault, FaultPoint } from "./fault/faults.ts";
 import { pool, runWorker } from "./fault/kill.ts";
 import { tempHome } from "./helpers.ts";
 
-const effects = ["connection:call", "connection:answered", "answer", "model"] as const;
+const effects = ["connection:call", "wallet:send", "connection:answered", "answer", "model"] as const;
 type Summary = {
 	outcome: { status: string };
 	parked: unknown[];

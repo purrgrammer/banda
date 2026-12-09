@@ -21,6 +21,7 @@ import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
+import { endWallet } from "./nwc.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
@@ -988,15 +989,30 @@ export function withCredentials<T>(
 		step({
 			read: (account) => credentialsOf(home, name, account),
 			keep: async (account, credentials) => {
+				const before = await credentialsOf(home, name, account);
 				const kept = { ...credentials, revision: randomBytes(24).toString("hex") };
 				await writePrivate(join(accountDir(home, name, account), "credentials.json"), kept);
+				if (before !== undefined && "key" in before && !("key" in kept && kept.key === before.key))
+					endWallet(before.key);
 				return kept;
 			},
-			forget: (account) =>
-				rm(account === undefined ? join(credentialsDir(home), name) : accountDir(home, name, account), {
+			forget: async (account) => {
+				const accounts =
+					account === undefined
+						? await readdir(join(credentialsDir(home), name)).catch(() => [] as string[])
+						: [account];
+				const keys: string[] = [];
+				for (const each of accounts) {
+					const before = await credentialsOf(home, name, each);
+					if (before !== undefined && "key" in before) keys.push(before.key);
+				}
+				await rm(account === undefined ? join(credentialsDir(home), name) : accountDir(home, name, account), {
 					recursive: true,
 					force: true,
-				}),
+				});
+				// a wallet the owner removed is asked nothing more, and its line lets its key go
+				for (const key of keys) endWallet(key);
+			},
 		}),
 	);
 	const settled = run.catch(() => undefined);
