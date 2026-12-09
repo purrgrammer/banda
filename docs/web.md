@@ -45,7 +45,7 @@ results, or a restart; Settings says "rejected the key" with a new key and DuckD
 told to tell the owner. Any other refusal (a 403 from a CDN or a proxy) fails that search by its status alone and
 blames no key. Only a `config.json` that is not there, or says nothing of web search, chooses DuckDuckGo; one there
 that cannot be read (a permission, too many open files, not JSON, a `web` that does not fit), or a chosen provider's
-key file there that cannot be read, is not "nothing chosen" or "no key": searches fail with "banda could not read its
+key file there that cannot be read or is not in the shape banda writes, is not "nothing chosen" or "no key": searches fail with "banda could not read its
 settings", the log says why, Settings says it could not read them, and nothing rewrites the file. `duckduckgo` is the default engine's name and no connection's. The engine that answered is
 named in the search's line in Activity.
 

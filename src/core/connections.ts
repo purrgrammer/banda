@@ -16,6 +16,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { defineDoc, type JsonObject, type Tx } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from "./agents.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
@@ -999,12 +1001,29 @@ export async function credentialsKnown(home: string, name: string, account: stri
 		if (code === "ENOENT") return undefined;
 		throw new CredentialsUnreadable(`${name}'s credentials could not be read (${code ?? "unknown error"})`);
 	}
+	let parsed: unknown;
 	try {
-		return JSON.parse(text) as Credentials;
+		parsed = JSON.parse(text);
 	} catch {
 		throw new CredentialsUnreadable(`${name}'s credentials are not JSON`);
 	}
+	// a file there that is not credentials is not "no key": what it holds is not known
+	if (!Value.Check(CredentialsShape, parsed))
+		throw new CredentialsUnreadable(`${name}'s credentials are not in the shape banda writes`);
+	return parsed as Credentials;
 }
+
+/**
+ * The shape of an account's credentials, as far as reading them for a search needs: a URL and a key, or a URL and a
+ * sign-in's server, client and tokens. Other fields are let be.
+ */
+const CredentialsShape = Type.Union([
+	Type.Object({ url: Type.String(), key: Type.String() }),
+	Type.Object({
+		url: Type.String(),
+		oauth: Type.Object({ server: Type.Object({}), client: Type.Object({}), tokens: Type.Object({}) }),
+	}),
+]);
 
 // One FIFO per connection, shared by every capabilities instance and every credential writer/remover.
 // As with BlobStore.exclusive, hold it across both filesystem effects and their store admission.

@@ -846,6 +846,35 @@ describe("Brave Search as a connection", () => {
 		});
 	});
 
+	it.each(["{}", '{"key":5}', '"x"', "[]", "null", '{"url":"https://x","key":null}'])(
+		"a key file that is JSON of another shape (%s) is not taken for no key, nor throws: searches fail, never go to DuckDuckGo",
+		async (text) => {
+			const s = await world();
+			await s.capabilities.addShipped("brave");
+			await s.capabilities.setKey("brave", KEY);
+			await s.settings.choose("brave");
+			const accounts = join(s.home, "auth", "connections", "brave");
+			const [account] = readdirSync(accounts);
+			const path = join(accounts, account ?? "", "credentials.json");
+			const kept = readFileSync(path, "utf8");
+			const asked = s.fake.requests.length;
+			writeFileSync(path, text);
+			// the search first: it fails, asking no engine
+			expect(await s.search("shape")).toEqual(unavailable("shape"));
+			expect(await s.capabilities.searchWith("brave", { query: "x", count: 1 })).toEqual({
+				failed: "is not available: banda could not read its settings: tell the owner",
+			});
+			// the view, never a TypeError, says banda could not read it, with Brave still the engine
+			expect(await s.settings.view()).toEqual({ provider: "brave", options: both, keyUnreadable: "Brave Search" });
+			expect(s.settingLogs.at(-1)).toContain("not in the shape banda writes");
+			expect(s.duck.asked).toEqual([]);
+			expect(s.fake.requests.length).toBe(asked);
+			expect(await s.searches()).toEqual([]);
+			writeFileSync(path, kept);
+			expect((await s.search("again")).text).toMatch(/\(Brave Search\): 2 results/);
+		},
+	);
+
 	it("a 403 that does not name the key fails the search by its status, and Settings blames no key", async () => {
 		const s = await world();
 		await s.capabilities.addShipped("brave");
