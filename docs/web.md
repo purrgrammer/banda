@@ -49,12 +49,24 @@ took the daemon for a bot.
 
 An answer whose type is `application/pdf`, or whose body starts `%PDF-`, comes back as the text its pages draw, each
 page under a `[page N]` line, inside the same `<page>` frame, with its title and page count. The box downloads, the
-daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothing of them, under the limits the
-file preview has (64 MB of input, 4 MB a stream, 16 MB inflated in all, a count on objects, tokens and nesting).
+daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothing of them.
+
+**What reading may cost.** Two bounds, each for what the other cannot see:
+- *The parser's budget*, the same for the file preview: 64 MB of input, 4 MB a stream, 16 MB inflated in all, and a
+  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each dictionary or
+  array made, each entry a CMap or a font's widths add, each font set up and each form drawn again. What many fonts
+  share (a ToUnicode CMap, widths, a font program's encoding) is read once. A file that spends it all is read as far
+  as it got, and the answer says where it stopped. The most a real file has used is 11 million (a 142-page IRS
+  publication, to the 50,000-character bound); files built to spend all of it each way take at most 0.8 s on a Mac.
+- *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
+  daemon's event loop. It is stopped after 10 seconds or 512 MB of heap, and says so; two PDFs are read at once and
+  eight wait, and past that the answer is to try again shortly. The file preview reads the first page on the
+  daemon's thread, within the budget alone.
 
 **The bound.** A page is read up to 2 MB. A PDF that bound cut short is asked for again, once, up to 16 MB and with
-90 seconds instead of 30: a second GET of the same address, logged as the first is. Past 16 MB it is read as far as
-it came, and says so. The text is cut at 50,000 characters like any page's, and the note says which page it reached
+90 seconds instead of 30: a second GET of the same address, logged as the first is. Its answer is taken only when it
+brought more than the first; a request that ran out of time part way counts as cut short. Past 16 MB it is read as
+far as it came, and says so. The text is cut at 50,000 characters like any page's, and the note says which page it reached
 ("as far as page 12 of 75").
 
 **What it reads.** Text drawn with fonts that say what their codes mean: a ToUnicode map, a named encoding with its
