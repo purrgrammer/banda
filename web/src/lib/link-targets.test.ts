@@ -110,4 +110,18 @@ describe("how a message's link is drawn", () => {
 			{ numRuns: pbtRuns(100) },
 		);
 	});
+
+	it("draws a path with no scheme as its words, and keeps a fragment as the app's own route", () => {
+		const segment = fc.stringMatching(/^[A-Za-z0-9_.-]{1,12}$/);
+		const lead = fc.constantFrom("", "/", "./", "../", "//");
+		fc.assert(
+			fc.property(lead, fc.array(segment, { minLength: 1, maxLength: 4 }), (start, parts) => {
+				const path = `${start}${parts.join("/")}`;
+				fc.pre(!/^[a-z][a-z0-9+.-]*:/i.test(path));
+				expect(linkKind(path)).toEqual({ kind: "words" });
+				expect(linkKind(`#/${parts.join("/")}`).kind).toBe("external");
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
 });
