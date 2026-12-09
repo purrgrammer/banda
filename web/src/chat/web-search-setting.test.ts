@@ -1,0 +1,50 @@
+import { expect, it } from "vitest";
+import type { WebSearchView } from "../lib/api.ts";
+import { searchSetting, shownChoice } from "./web-search-setting.ts";
+
+const duck = { id: "duckduckgo", name: "DuckDuckGo" };
+const brave = { id: "brave", name: "Brave Search" };
+
+it("with no provider connected, shows DuckDuckGo alone, who sees the searches, and what there is to connect", () => {
+	const view: WebSearchView = { provider: "duckduckgo", options: [duck], connect: [brave] };
+	expect(searchSetting(view)).toEqual({
+		value: "duckduckgo",
+		options: [duck],
+		seen: "Your searches are seen by DuckDuckGo.",
+		fellBack: false,
+		connect: [brave],
+	});
+});
+
+it("lists a connected provider beside DuckDuckGo, and says it sees the searches once it is chosen", () => {
+	const offered = searchSetting({ provider: "duckduckgo", options: [duck, brave] });
+	expect(offered.options).toEqual([duck, brave]);
+	expect(offered.seen).toBe("Your searches are seen by DuckDuckGo.");
+	expect(offered.connect).toEqual([]);
+	const chosen = searchSetting({ provider: "brave", options: [duck, brave] });
+	expect(chosen.value).toBe("brave");
+	expect(chosen.seen).toBe("Your searches are seen by Brave Search.");
+	expect(chosen.fellBack).toBe(false);
+});
+
+it("a provider chosen that lost its key is never shown as chosen: DuckDuckGo is, and the line says why", () => {
+	const lapsed = searchSetting({ provider: "duckduckgo", options: [duck], connect: [brave], lapsed: "Brave Search" });
+	expect(lapsed.value).toBe("duckduckgo");
+	expect(lapsed.options).toEqual([duck]);
+	expect(lapsed.seen).toBe("Brave Search has no key now, so your searches are seen by DuckDuckGo.");
+	expect(lapsed.fellBack).toBe(true);
+	expect(lapsed.connect).toEqual([brave]);
+});
+
+it("a view that names an engine it does not offer still shows one that is offered", () => {
+	expect(searchSetting({ provider: "gone", options: [duck] }).value).toBe("duckduckgo");
+});
+
+it("a pick shows at once, and only while it is one of the choices", () => {
+	const setting = searchSetting({ provider: "duckduckgo", options: [duck, brave] });
+	expect(shownChoice(setting, undefined)).toBe("duckduckgo");
+	expect(shownChoice(setting, "brave")).toBe("brave");
+	// the provider lost its key while the pick was on its way: the choice is no longer there to show
+	const without = searchSetting({ provider: "duckduckgo", options: [duck], lapsed: "Brave Search" });
+	expect(shownChoice(without, "brave")).toBe("duckduckgo");
+});

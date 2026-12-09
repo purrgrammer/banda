@@ -2124,7 +2124,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				const refused = await counted(connection, undefined, "check", "sign-in", () =>
 					builtIn.check(bearer, ctx.abortSignal, fetcher),
 				)(undefined);
-				if (refused !== undefined) throw new Error(`it ${refused}`);
+				if (refused !== undefined) throw new Error(refused);
 				return { id: builtIn.account };
 			}
 			const { tool, field } = read ?? builtIn.account;
@@ -2194,6 +2194,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	): Promise<Finished> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 		if (connection?.url !== credentials.url) throw new Error("that connection changed while you signed in");
+		// a search provider has no tools for an agent to use: its key is web_search's, whoever the owner gave it for
+		const searchOnly = searchApiNamed(connection.api) !== undefined;
 		const { id, account, known } = await withCredentials(home, name, async (locked) => {
 			// Allocate unidentified sign-ins under the same connection lock as publication: concurrent callbacks must not share a number.
 			const { id, numbered } = await readAccount(connection, credentials, ctx);
@@ -2251,7 +2253,7 @@ export function openCapabilities(options: CapabilityOptions) {
 					}
 				}
 				// on for the agent it was for, in this commit when its file names the connection already
-				const file = agent === undefined ? undefined : await acceptedAgent(tx, agent);
+				const file = agent === undefined || searchOnly ? undefined : await acceptedAgent(tx, agent);
 				if (agent !== undefined && file !== undefined && mayUse(file, name)) await turn(tx, agent, name, account, true);
 				return { known: was };
 			}, ctx);
@@ -2276,7 +2278,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		// An agent's file may need the connection added. A refusal leaves the account signed in, but must not say the
 		// agent can use it; the connect card will offer the account switch and show why it was refused.
 		let accessProblem: string | undefined;
-		if (agent !== undefined)
+		if (searchOnly) {
+			// nothing to switch on
+		} else if (agent !== undefined)
 			await switchAccount(agent, name, account, true, ctx, connection.version).catch((error: unknown) => {
 				if (!(error instanceof BadRequest)) throw error;
 				accessProblem = error.message;

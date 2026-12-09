@@ -84,7 +84,7 @@ export type KeyRestApi = RestApiBase & {
 	readonly host: string;
 	/** The pause it wants between two searches. */
 	readonly gapMs: number;
-	/** Whether it takes `key`: undefined when it does, else why not, in words after its name. */
+	/** Whether it takes `key`: undefined when it does, else why not, as a clause for the owner ("it does not know that key"). */
 	readonly check: (key: string, signal?: AbortSignal, fetcher?: typeof fetch) => Promise<string | undefined>;
 	readonly search: (key: string, asked: SearchQuery, signal?: AbortSignal, fetcher?: typeof fetch) => Promise<Searched>;
 };

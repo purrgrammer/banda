@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { AccountView } from "../../../src/server/api.ts";
 import { type AgentsFor, ConnectionDetailsView } from "../chat/ConnectionDetails.tsx";
+import { SearchProviderDetails } from "../chat/SearchProviderDetails.tsx";
 import {
 	actOnCapability,
 	setConnectionTools,
@@ -59,6 +60,45 @@ export function ConnectionPage({
 	if (setup || (shipped === undefined && view.state !== "connected"))
 		return <McpSetup connection={connection} onClose={setup ? () => setSetup(false) : onClose} />;
 	const service = summary.service;
+	// a search provider keeps a key and has no tools: its page says that, and nothing of tools, accounts or agents
+	const search = shell.capabilities.search;
+	const searches = [...(search?.options ?? []), ...(search?.connect ?? [])].some((each) => each.id === connection);
+	if (searches) {
+		const act = async (work: () => Promise<void>) => {
+			setBusy(true);
+			try {
+				await work();
+			} catch (failed) {
+				toast.error(wordsOf(failed));
+			} finally {
+				setBusy(false);
+			}
+		};
+		return (
+			<>
+				<SearchProviderDetails
+					view={view}
+					service={service}
+					about={shipped?.about}
+					inUse={search?.provider === connection}
+					engine={search?.options.find((each) => each.id === search.provider)?.name ?? "DuckDuckGo"}
+					busy={busy}
+					onKey={() => setAdding(true)}
+					onForget={(account) =>
+						void act(async () => showCapabilities(await signOutAccount(connection, account.account)))
+					}
+					onRemove={() =>
+						void act(async () => {
+							const next = await actOnCapability({ action: "remove", name: connection });
+							onRemoved();
+							showCapabilities(next);
+						})
+					}
+				/>
+				{adding ? <ConnectFlow connection={connection} onClose={() => setAdding(false)} quiet /> : null}
+			</>
+		);
+	}
 	const anonymous = summary.auth === "none";
 	const agents = shell.companion === undefined ? [] : chatAgents(shell.agents, shell.companion);
 	const access = scopeChoicesOf(shipped?.access, shipped?.connection.required);

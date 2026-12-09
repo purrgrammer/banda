@@ -6,6 +6,7 @@ import { CustomProviders } from "../../chat/CustomProviders.tsx";
 import { ServerSetup } from "../../chat/ServerSetup.tsx";
 import { AppSettings, Builds, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
 import { UsagePanel } from "../../chat/Usage.tsx";
+import { WebSearchSetting } from "../../chat/WebSearchSetting.tsx";
 import type { Tier, TiersView } from "../../lib/api.ts";
 import {
 	ADD_PROVIDERS,
@@ -158,6 +159,21 @@ function SettingsExample({ tab }: { tab?: "model" | "usage" | "connections" | "a
 	);
 }
 
+const DUCK = { id: "duckduckgo", name: "DuckDuckGo" };
+const BRAVE = { id: "brave", name: "Brave Search" };
+
+/** A provider connected: choosing changes who sees the searches, as the daemon's answer would. */
+function WebSearchExample() {
+	const [provider, setProvider] = useState("brave");
+	return (
+		<WebSearchSetting
+			search={{ provider, options: [DUCK, BRAVE] }}
+			onChoose={async (next) => setProvider(next)}
+			onConnect={() => undefined}
+		/>
+	);
+}
+
 export function SettingsSections() {
 	const { width } = useContext(StageContext);
 	const phone = width === "phone";
@@ -177,6 +193,24 @@ export function SettingsSections() {
 						</SettingsPage>
 					</div>
 				))}
+			</Section>
+			<Section
+				id="settings-web-search"
+				note="Where the band searches the web, in each state: DuckDuckGo with a provider still to connect; a provider connected and chosen; one chosen that lost its key, back with DuckDuckGo."
+			>
+				<div className="flex max-w-2xl flex-col gap-8">
+					<WebSearchSetting
+						search={{ provider: "duckduckgo", options: [DUCK], connect: [BRAVE] }}
+						onChoose={async () => undefined}
+						onConnect={() => undefined}
+					/>
+					<WebSearchExample />
+					<WebSearchSetting
+						search={{ provider: "duckduckgo", options: [DUCK], connect: [BRAVE], lapsed: "Brave Search" }}
+						onChoose={async () => undefined}
+						onConnect={() => undefined}
+					/>
+				</div>
 			</Section>
 			<Section id="settings-usage" note="Usage in full: model spend, and the calls made to each connection's server.">
 				<div className="max-w-2xl">{usage}</div>

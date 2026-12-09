@@ -155,7 +155,7 @@ export async function braveSearch(
 
 /**
  * Whether Brave takes `key`, asked the only way it can be: one search for one result. Undefined when it does; else
- * why not, in words that go after the provider's name.
+ * why not, as a clause for the owner who gave it ("it does not know that key (HTTP 422, …)").
  */
 export async function braveCheck(
 	key: string,
@@ -163,5 +163,9 @@ export async function braveCheck(
 	fetcher: typeof fetch = fetch,
 ): Promise<string | undefined> {
 	const searched = await braveSearch(key, { query: "banda", count: 1 }, signal, fetcher);
-	return "failed" in searched ? searched.failed : undefined;
+	if (!("failed" in searched)) return undefined;
+	// said to the owner, who is the one giving the key
+	return searched.failed.startsWith(BRAVE_KEY_REFUSED)
+		? `it does not know that key${searched.failed.slice(BRAVE_KEY_REFUSED.length)}`
+		: `it ${searched.failed}`;
 }

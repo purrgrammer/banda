@@ -182,7 +182,14 @@ describe("Brave Search's API", () => {
 		const fake = await brave();
 		expect(await braveCheck(KEY, undefined, fake.fetch)).toBeUndefined();
 		expect(fake.requests[0]?.query.count).toBe("1");
-		expect(await braveCheck("BSA-wrong-key-0123456789", undefined, fake.fetch)).toMatch(/^did not take its key/);
+		// said to the owner, who gave it
+		expect(await braveCheck("BSA-wrong-key-0123456789", undefined, fake.fetch)).toBe(
+			"it does not know that key (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
+		);
+		fake.refuse({ status: 503 });
+		expect(await braveCheck(KEY, undefined, fake.fetch)).toBe(
+			"it is not answering (HTTP 503, REFUSED): try again later",
+		);
 	});
 
 	it("ships as a connection that takes a key and names no tool", () => {
@@ -474,13 +481,18 @@ describe("Brave Search as a connection", () => {
 		const wrong = "BSA-wrong-key-0123456789";
 		const refused = await s.capabilities.setKey("brave", wrong).catch((error: Error) => error.message);
 		expect(refused).toBe(
-			"Brave Search did not take it: it did not take its key: the owner gives it a new one in Connections (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
+			"Brave Search did not take it: it does not know that key (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
 		);
 		expect((await shown())?.state).toBe("key");
 		expect((await s.settings.view()).connect).toEqual([{ id: "brave", name: "Brave Search" }]);
 		// the right one is kept, as its one account, after one search for one result proved it
-		await s.capabilities.setKey("brave", KEY);
-		expect(await shown()).toMatchObject({ state: "connected", tools: [], accounts: [{ label: "API key" }] });
+		// given for an agent or for none, it is switched on for no agent: it has no tool one could use
+		await s.capabilities.setKey("brave", KEY, context, "sancho");
+		expect(await shown()).toMatchObject({
+			state: "connected",
+			tools: [],
+			accounts: [{ label: "API key", agents: [] }],
+		});
 		expect(s.offered()).toEqual([]);
 		expect(s.fake.requests.at(-1)?.query).toMatchObject({ q: "banda", count: "1" });
 		// connecting it chooses nothing: searches still go to DuckDuckGo until the owner says otherwise
