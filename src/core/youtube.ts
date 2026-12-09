@@ -89,7 +89,11 @@ export type Transcript =
 			readonly tracks: readonly Track[];
 			readonly cues: readonly Cue[];
 	  }
-	| { readonly failed: string };
+	| {
+			readonly failed: string;
+			/** YouTube's own words for why, when it gave some: foreign text, which the caller frames as data. */
+			readonly quoted?: string;
+	  };
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const record = (value: unknown): Record<string, unknown> =>
@@ -140,28 +144,32 @@ function tracksOf(player: Record<string, unknown>): Track[] {
 	});
 }
 
-/** Why a player's answer plays no video, in banda's words; undefined when it plays. */
-function unplayable(player: Record<string, unknown>): string | undefined {
+/** Why a player's answer plays no video, in banda's words (with YouTube's, to be framed); undefined when it plays. */
+function unplayable(player: Record<string, unknown>): { failed: string; quoted?: string } | undefined {
 	const playability = record(player.playabilityStatus);
 	const status = string(playability.status);
 	if (status === "OK") return undefined;
-	if (status === undefined)
-		return unserved("its player answered something unexpected; its API may have changed").failed;
+	if (status === undefined) return unserved("its player answered something unexpected; its API may have changed");
 	const reason = oneLine(string(playability.reason) ?? "").slice(0, 200);
 	if (/not a bot|unusual traffic/i.test(reason))
 		return unserved(
 			"it asked for a sign-in to confirm this is not a bot, as it does to an address it takes for automated. " +
 				"Try again later, or tell the owner you could not read it",
-		).failed;
-	if (/private/i.test(reason)) return "the video is private";
+		);
+	if (/private/i.test(reason)) return { failed: "the video is private" };
 	if (
 		status === "LOGIN_REQUIRED" &&
 		(playability.desktopLegacyAgeGateReason !== undefined || /\bage\b|inappropriate/i.test(reason))
 	)
-		return "the video is age-restricted: YouTube serves it only to a signed-in account, and web_fetch never signs in";
+		return {
+			failed:
+				"the video is age-restricted: YouTube serves it only to a signed-in account, and web_fetch never signs in",
+		};
 	if (status === "LOGIN_REQUIRED")
-		return "YouTube serves this video only to a signed-in account, and web_fetch never signs in";
-	return `the video is not available${reason === "" ? "" : ` (YouTube says: "${reason}")`}`;
+		return { failed: "YouTube serves this video only to a signed-in account, and web_fetch never signs in" };
+	return reason === ""
+		? { failed: "the video is not available" }
+		: { failed: "the video is not available", quoted: reason };
 }
 
 /**
@@ -338,7 +346,7 @@ export async function readTranscript(id: string, options: ReadOptions): Promise<
 	if (answered !== undefined && answered !== id)
 		return unserved("its player answered for another video than the one asked; its API may have changed");
 	const why = unplayable(player);
-	if (why !== undefined) return { failed: why };
+	if (why !== undefined) return why;
 	const tracks = tracksOf(player);
 	const track = pickTrack(tracks, [...(options.languages ?? []), DEFAULT_LANGUAGE]);
 	if (track === undefined) return { failed: "the video has no captions, so there is no transcript to read" };
