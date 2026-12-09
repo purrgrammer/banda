@@ -3,7 +3,8 @@
  * and `chatRows` reads one chat's from the store, for `scripts/cache-audit.ts` and for usage over a window
  * (`usage.ts`). Aggregates only; message text never reaches it.
  */
-import type { Context, JsonRepresentation } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
+import type { JsonRepresentation } from "@earendil-works/chord/json";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { ConversationId, EntryRecord, Session, Tx } from "@earendil-works/pi-durable";
 import type { Item } from "../server/api.ts";

@@ -18,10 +18,9 @@ import { boxEnv } from "../../src/box/tools.ts";
 import { ARTIFACT_EDIT, Artifacts, defineArtifacts } from "../../src/core/artifacts.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
-import { status } from "../../src/core/status.ts";
+import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive } from "../../src/core/wait.ts";
 import { hostBox } from "../fixtures/host-box.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
@@ -82,7 +81,6 @@ const open = await openStore(home, {
 	wrapStorage: (storage) => faults.storage(storage),
 });
 harness = open;
-await revive(open);
 open.resume();
 
 const path = join(box.workspace, "plan.md");
@@ -120,7 +118,7 @@ for (;;) {
 }
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const stored = await versions();
-const { parked } = await status(open);
+const parked = await stuck(open);
 console.log(
 	JSON.stringify({
 		versions: stored.map(({ n, by, sha, box, restored }) => ({ n, by, sha, box, restored })),

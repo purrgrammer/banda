@@ -5,8 +5,9 @@
  * never be removed, and gets every tool. Any agent may be archived (`state: archived`) but the last active one, since
  * the app opens in a chat.
  */
+
 import { createHash } from "node:crypto";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import {
 	AgentDoc,
 	type ConversationId,

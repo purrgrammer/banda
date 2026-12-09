@@ -3,7 +3,7 @@
  * a run that called tools and spoke, one that stayed silent, one that asked, one that failed, one restarted in the
  * middle, and a routine's run, which `read_usage` then sums by outcome.
  */
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import {
 	type ConversationId,
 	createRegistry,
@@ -15,6 +15,7 @@ import {
 	type Tx,
 	UsageDoc,
 } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { Accepted, agentPath, LEAD, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
@@ -461,7 +462,8 @@ describe("a run's stats, written once when it ends", () => {
 				["silent", 1, 1],
 			]);
 			expect(outcomes.total.requests).toBe(4);
-			expect(outcomes.total.input).toBeGreaterThan(0);
+			// pi-ai's faux provider simulates the prompt cache: every prompt token is read from it or written to it
+			expect(outcomes.total.input + outcomes.total.cacheRead + outcomes.total.cacheWrite).toBeGreaterThan(0);
 			// the routine's run began a minute later: the window cuts by when a run began
 			const later = await usageBreakdown(harness, context, { agent: LEAD, by: "outcome", since: s.clock.now });
 			expect(later.rows.map(({ id, runs }) => [id, runs])).toEqual([["silent", 1]]);

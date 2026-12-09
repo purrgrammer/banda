@@ -28,17 +28,25 @@ import {
 	type WakeData,
 } from "../../src/core/routines.ts";
 import { RunStats } from "../../src/core/run-stats.ts";
-import { status } from "../../src/core/status.ts";
+import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
 import type { Workspace } from "../../src/server/agents.ts";
 import { changeWhen, createRoutine, finishEdits } from "../../src/server/routines.ts";
 import { hostBox } from "../fixtures/host-box.ts";
 import { echoModels, FAUX_MODEL } from "../fixtures/models.ts";
+import { diagnoseOnTimeout } from "./diagnose.ts";
 import { type Fault, Faults } from "./faults.ts";
 
 const [home, scheduleJson] = process.argv.slice(2) as [string, string];
 const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
+// a hung run says what it waited on when the sweep's timeout ends it
+diagnoseOnTimeout(
+	home,
+	() => harness,
+	faults,
+	() => NOW,
+);
 
 /** Monday 2 November 2026, 09:00: the routine's next 16:00 is today, the edited one's 08:00 tomorrow. */
 const NOW = new Date(2026, 10, 2, 9, 0).getTime();
@@ -110,6 +118,9 @@ const harness = await openStore(home, {
 	env: boxEnv(box),
 	now: () => NOW,
 	setTimer,
+	// pi-durable 1.5 retries a request the host died during after `retry.baseDelayMs` on the Harness clock, which this
+	// worker never moves: retried at once, so a kill there resumes as a retry (test/backoff.faults.test.ts times the delay)
+	settings: { retry: { baseDelayMs: 0 } },
 	wrapStorage: (storage) => faults.storage(storage),
 });
 harness.resume();
@@ -144,9 +155,9 @@ if ((await harness.snapshot(Accepted, context))?.files[BRIEF] === undefined)
 	);
 
 const idle = async () => {
-	const graph = await harness.taskGraph(context);
+	const graph = await harness.watchTaskGraph(context);
 	const busy = Object.values(graph.value.tasks).some((task) => task.kind !== "banda.routine");
-	graph.dispose();
+	await graph.stop();
 	return !busy;
 };
 while (!(await idle())) await new Promise((r) => setTimeout(r, 5));
@@ -208,7 +219,7 @@ console.log(
 		turns,
 		requests,
 		sent: readFileSync(join(home, "sent.jsonl"), { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean),
-		parked: (await status(harness)).parked,
+		parked: await stuck(harness),
 		commits: faults.hits("commit:after"),
 		models: faults.hits("model"),
 	}),

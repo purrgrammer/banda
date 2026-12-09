@@ -2,7 +2,7 @@
  * The provider ids the home still names, whether or not a provider has the id now: what a new account or custom
  * provider must not be given, or it would take over what is kept under it.
  */
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { type ConversationId, type DocumentReader, UsageDoc } from "@earendil-works/pi-durable";
 import { Accepted, AgentChats, parseAgent } from "./agents.ts";
 import { Companion } from "./companion.ts";

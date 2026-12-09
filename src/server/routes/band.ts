@@ -6,7 +6,7 @@
  * following a link, and one the daemon does not read is never written over. The file writes each pin as a string; the
  * API speaks it typed from API 2 (`Pin`), and as the file's string below it.
  */
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { AGENT_NAME } from "../../core/agents.ts";
 import {
 	BAND_FILE,

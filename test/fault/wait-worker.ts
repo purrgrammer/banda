@@ -5,16 +5,18 @@
  *
  * argv: home, fault schedule JSON (Fault[])
  */
+
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, Type } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
-import { openWaits, status } from "../../src/core/status.ts";
+import { openWaits, stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive, WAIT, type WaitEnded } from "../../src/core/wait.ts";
+import { WAIT, type WaitEnded } from "../../src/core/wait.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
 import { type Fault, Faults } from "./faults.ts";
 import { ownerAnswer } from "./owner.ts";
@@ -58,7 +60,6 @@ registry.install(core.extension);
 registry.install(defineExtension({ name: "test", tools: [deploy] }));
 const harness = await openStore(home, { models, registry, wrapStorage: (storage) => faults.storage(storage) });
 // as the daemon does on start
-await revive(harness);
 harness.resume();
 
 const received = await core.receive(harness, { id: "m1", origin: { gateway: "fake", peer: OWNER }, text: "ship it" });
@@ -81,7 +82,7 @@ const page = await (await harness.conversation(received.chat as ConversationId, 
 const results = page.items.filter((e) => e.kind === "pi.tool-result").map((e) => JSON.stringify(e.model?.[0] ?? null));
 const waits = page.items.filter((e) => e.kind === WAIT).map((e) => e.data as unknown as WaitEnded);
 const runs = readFileSync(join(home, "runs.jsonl"), { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean);
-const { parked } = await status(harness);
+const parked = await stuck(harness);
 console.log(
 	JSON.stringify({
 		outcome,

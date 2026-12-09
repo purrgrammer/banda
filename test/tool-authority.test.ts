@@ -3,6 +3,7 @@
  * "always" grant is gone, the old draft's approval is refused with the owner's tick and all, and a fresh request goes to
  * its own approval and runs with the new sign-in. Through the daemon's API as the app answers: no browser.
  */
+
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -14,10 +15,8 @@ import {
 	fauxProvider,
 	fauxToolCall,
 	getCurrentTools,
-	type Static,
-	type TSchema,
-	Type,
 } from "@earendil-works/pi-ai";
+import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import { expect, it } from "vitest";
 import type { ScopeKind } from "../src/core/permissions.ts";

@@ -5,10 +5,11 @@
  * carry it and by the artifacts whose versions it is. Writes and the sweep take one lock: a sweep never deletes a file
  * a commit is about to refer to.
  */
+
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { Context } from "@earendil-works/chord";
+import type { Context } from "@earendil-works/chord/context";
 import { defineDoc, type Harness, type Tx } from "@earendil-works/pi-durable";
 import { context } from "./store.ts";
 

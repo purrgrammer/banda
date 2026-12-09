@@ -25,10 +25,9 @@ import {
 import { Search } from "../../src/core/search.ts";
 import { searchService } from "../../src/core/search-service.ts";
 import { searchExtension } from "../../src/core/search-tools.ts";
-import { status } from "../../src/core/status.ts";
+import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
-import { revive } from "../../src/core/wait.ts";
 import type { Item } from "../../src/server/api.ts";
 import { boxMemory, memory } from "../../src/server/memory.ts";
 import { chats, items } from "../../src/server/transcript.ts";
@@ -132,7 +131,6 @@ const harness = await openStore(home, {
 	env: boxEnv(box),
 	wrapStorage: (storage) => faults.storage(storage),
 });
-await revive(harness);
 harness.resume();
 
 const said = [...FACTS.map((fact) => `remember ${fact}`), "correct", "recall", "search"];
@@ -154,7 +152,7 @@ const rows = search.rows();
 const fresh = new Search(join(home, `rebuilt-${process.pid}.db`));
 await fresh.memory(boxed, context);
 await fresh.messages(harness, context);
-const { parked } = await status(harness);
+const parked = await stuck(harness);
 // what the app would show: every chat's items, whole, and memory as the daemon reports it
 const transcripts: Item[][] = [];
 for (const row of await chats(harness)) {

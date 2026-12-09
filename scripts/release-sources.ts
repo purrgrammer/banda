@@ -15,6 +15,7 @@
  * `--verify` is what the publish job runs over the files it is about to attach: scripts/release-materials.ts decides.
  * `--deep` also reads every shard and checks each member.
  */
+
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -25,7 +26,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { parseArgs } from "node:util";
 import { createGunzip } from "node:zlib";
-import { type Static, type TSchema, Type } from "@earendil-works/pi-ai";
+import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
 import {
 	fileSha256,
