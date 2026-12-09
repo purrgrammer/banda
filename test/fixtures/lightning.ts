@@ -90,6 +90,8 @@ export type FakeRelay = {
 	mute: boolean;
 	/** The wallet answers `request` now, as it does in `does`: stored, and given to whoever listens for it. */
 	answer(request: NostrEvent, answer: { result?: unknown; error?: { code: string; message: string } }): void;
+	/** The relay sends `frame(id)` on every subscription it holds, whatever it is. */
+	junk(frame: (id: string) => unknown): void;
 	/** The wallet says anew how it reads a request. */
 	inform(scheme: Scheme): void;
 	/** Called with every frame a socket sends, as it is sent. */
@@ -265,6 +267,9 @@ export function fakeRelay(
 		},
 		mute: false,
 		answer: (request, answer) => publish(answerOf(request, answer)),
+		junk: (frame) => {
+			for (const socket of sockets) for (const id of socket.subscribed.keys()) socket.say(frame(id));
+		},
 		inform: (scheme) => publish(infoOf(scheme, Math.floor(Date.now() / 1000) + 1)),
 		onFrame: undefined,
 	};

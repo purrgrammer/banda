@@ -252,6 +252,37 @@ describe("a wallet's line", () => {
 		fake.relays.close();
 	});
 
+	it("passes over what a relay sends malformed, on the same socket, and the call under way still hears its answer", async () => {
+		const { settle } = clock();
+		const fake = fakeRelay(() => "silent");
+		const asking = askWallet(nwc(), "pay_invoice", {}, { relays: fake.relays, ms: 8_000 });
+		await vi.advanceTimersByTimeAsync(10);
+		const states: string[] = [];
+		const watch = setInterval(() => states.push(...(lineOf(fake)?.states ?? [])), 1);
+		for (const frame of [
+			(id: string) => ["EVENT", id, null],
+			(id: string) => ["EVENT", id, "text"],
+			(id: string) => ["EVENT", id, [1, 2]],
+			(id: string) => ["EVENT", id, { kind: 23195, pubkey: 7 }],
+			(id: string) => ["EVENT", id],
+			(id: string) => [7, id],
+			() => "not json",
+			() => "{}",
+		])
+			fake.junk(frame);
+		await vi.advanceTimersByTimeAsync(10);
+		fake.answer(fake.requests[0] as NostrEvent, { result: { preimage: "ab" } });
+		expect((await settle(asking, 5_000)).value).toEqual({ preimage: "ab" });
+		clearInterval(watch);
+		expect(sent(fake, "EVENT")).toBe(1);
+		// the pool's sockets drop what is malformed before applesauce reads it: the line never left ready, nor its socket
+		expect(new Set(states)).toEqual(new Set(["ready"]));
+		expect(sent(fake, "REQ")).toBe(1);
+		expect(fake.sockets).toHaveLength(1);
+		expect(lineOf(fake)?.state).toBe("ready");
+		fake.relays.close();
+	});
+
 	it("is left as it was by a call that was stopped", async () => {
 		const { settle } = clock();
 		const fake = fakeRelay(() => "silent");
