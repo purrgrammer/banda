@@ -419,6 +419,36 @@ describe("a PDF's text", () => {
 			expect(performance.now() - again).toBeLessThan(400);
 		});
 
+		it("holds what ToUnicode maps keep in memory to a bound a file, past which a map keeps no more codes", () => {
+			// nine fonts, each its own map of every two-byte code: 590,000 entries, and 40 fonts of such maps once held
+			// 476 MB through the file preview. The first seven fit what maps may hold; the eighth keeps the codes below
+			// half its range; the ninth none
+			const fonts = 9;
+			const cmap = (i: number) =>
+				stream(
+					"",
+					`begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <FFFF> <4E00> endbfrange endcmap${" ".repeat(i)}`,
+				);
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				`<< /Type /Page /Parent 2 0 R /Resources << /Font << ${Array.from(
+					{ length: fonts },
+					(_, i) => `/F${i} ${5 + i} 0 R`,
+				).join(" ")} >> >> /Contents 4 0 R >>`,
+				stream("", `BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf <F000> Tj`).join(" ")} ET`),
+				...Array.from(
+					{ length: fonts },
+					(_, i) =>
+						`<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode ${5 + fonts + i} 0 R /DescendantFonts [] >>`,
+				),
+				...Array.from({ length: fonts }, (_, i) => cmap(i)),
+			]);
+			const read = pdfText(file, 50_000);
+			expect(read.read[0]?.text).toBe("\u3e00".repeat(7));
+			expect(read.lost).toBe(2);
+		});
+
 		it("reads widths many composite fonts share once", () => {
 			const fonts = 2_000;
 			const file = pdf([

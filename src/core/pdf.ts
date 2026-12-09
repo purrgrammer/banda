@@ -37,6 +37,13 @@ const NUMBER_CHARS = 64;
  * that names more is cut, so what a string of codes shows is at most this many times as long as the string.
  */
 const CODE_UNITS = 32;
+/**
+ * The memory ToUnicode maps may hold, a file: each entry priced at what it takes (a map's slot and a string's header,
+ * about ENTRY_BYTES, and two bytes a unit of its text). Past it, a map keeps no more codes, so what maps hold stays
+ * bounded however many there are: the work budget prices the time an entry costs, not the memory it keeps.
+ */
+const CMAP_BYTES = 64 * MB;
+const ENTRY_BYTES = 128;
 /** A trailer's dictionary is read from this much text at most. */
 const TRAILER_CHARS = 4_096;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -94,6 +101,8 @@ type Pdf = {
 	readonly cmaps: Map<PdfObject, Cmap | undefined>;
 	readonly programs: Map<PdfObject, Encoding | undefined>;
 	readonly widths: Map<Value[], Map<number, number>>;
+	/** What ToUnicode maps may still hold, in bytes (CMAP_BYTES a file). */
+	cmapRoom: number;
 	/** Each encoding dictionary's table, by the base it was laid over. */
 	readonly encodings: Map<Dict, Map<Encoding, Encoding>>;
 };
@@ -412,6 +421,7 @@ function open(bytes: Uint8Array): Opened {
 		programs: new Map(),
 		widths: new Map(),
 		encodings: new Map(),
+		cmapRoom: CMAP_BYTES,
 	};
 	const trailers: { at: number; dict: Dict }[] = [];
 	for (let at = pdf.s.indexOf("trailer"), n = 0; at >= 0 && n < 1000; at = pdf.s.indexOf("trailer", at + 7), n++) {
@@ -568,8 +578,10 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 			)
 				spaces.push({ width: a.length, lo: codeAt(a, 0, a.length), hi: codeAt(b, 0, a.length) });
 		} else if (section === "bfchar" && operands.length === 2) {
-			if (a !== undefined && b !== undefined && (a.length === 1 || a.length === 2))
-				map.set(a.length * 0x10000 + codeAt(a, 0, a.length), destination(b));
+			if (a !== undefined && b !== undefined && (a.length === 1 || a.length === 2)) {
+				const text = destination(b);
+				if (kept(pdf, text)) map.set(a.length * 0x10000 + codeAt(a, 0, a.length), text);
+			}
 		} else if (section === "bfrange" && operands.length === 3) {
 			const to = operands[2];
 			operands.length = 0;
@@ -588,12 +600,14 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 				const key = a.length * 0x10000 + code;
 				if (map.has(key)) continue;
 				// an array names each code's text; a string's last UTF-16 unit counts up across the range
-				if (Array.isArray(to)) map.set(key, destination(asStr(to[code - lo]) ?? ""));
-				else if (units !== "")
-					map.set(
-						key,
-						units.slice(0, -1) + String.fromCharCode((units.charCodeAt(units.length - 1) + code - lo) & 0xffff),
-					);
+				const text = Array.isArray(to)
+					? destination(asStr(to[code - lo]) ?? "")
+					: units === ""
+						? undefined
+						: units.slice(0, -1) + String.fromCharCode((units.charCodeAt(units.length - 1) + code - lo) & 0xffff);
+				if (text === undefined) continue;
+				if (!kept(pdf, text)) break;
+				map.set(key, text);
 			}
 			expanded += code - lo;
 			pdf.work.spend(owed());
@@ -604,6 +618,13 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 	return { map, spaces };
 }
 const SECTION = /^(?:begin|end)(?:codespacerange|bfchar|bfrange)$/;
+/** Whether the maps have room left to hold `text` for one more code, taking it if so. */
+function kept(pdf: Pdf, text: string): boolean {
+	const bytes = ENTRY_BYTES + 2 * text.length;
+	if (pdf.cmapRoom < bytes) return false;
+	pdf.cmapRoom -= bytes;
+	return true;
+}
 /** A map's text for a code, UTF-16BE, no longer than CODE_UNITS. */
 const destination = (raw: string) => utf16(raw.slice(0, 2 * CODE_UNITS));
 
