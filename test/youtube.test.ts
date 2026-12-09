@@ -221,7 +221,19 @@ describe("a caption track", () => {
 		expect(parseTimedText(nested)).toBeUndefined();
 		expect(performance.now() - start).toBeLessThan(2_000);
 	});
-});
+
+	it("strips a caption's markup in time linear in it, however many of its tags are never closed", () => {
+		// a megabyte of tags never closed: once over a minute of the daemon's one thread, now milliseconds
+		for (const unclosed of ["<pp", "<", "<a b="]) {
+			const hostile = `<timedtext format="3"><body><p t="1">${unclosed.repeat(Math.floor(1_000_000 / unclosed.length))}</p></body></timedtext>`;
+			const start = performance.now();
+			expect(parseTimedText(hostile)).toHaveLength(1);
+			expect(performance.now() - start).toBeLessThan(500);
+		}
+		expect(parseTimedText('<timedtext format="3"><body><p t="1">a <b <i>c</i> d</p></body></timedtext>')).toEqual([
+			{ at: 1, text: "a <b c d" },
+		]);
+	});});
 
 describe("a transcript as text", () => {
 	const every10s = (count: number): Cue[] =>

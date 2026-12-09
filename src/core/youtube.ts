@@ -197,8 +197,11 @@ function elements(xml: string, tag: string): { attrs: string; inner: string }[] 
 }
 
 const attribute = (attrs: string, name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs)?.[1];
-/** What a caption's markup says: tags gone, references decoded, one line. */
-const said = (inner: string) => oneLine(decodeEntities(inner.replace(/<[^>]*>/g, "")));
+/**
+ * What a caption's markup says: tags gone, references decoded, one line. A tag holds no `<`, so each is matched from
+ * its last `<` and the time stays linear in the caption, however many `<` are never closed.
+ */
+const said = (inner: string) => oneLine(decodeEntities(inner.replace(/<[^<>]*>/g, "")));
 
 /**
  * A caption track as cues, in any of the shapes YouTube serves one: `<timedtext format="3">` (`<p t d>`, in
