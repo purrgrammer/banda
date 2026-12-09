@@ -1094,7 +1094,7 @@ long as it runs.
   needs scripts, a click or the owner's session is the browser's. A PDF comes back as the text its pages draw, page
   by page, read by the daemon's own reader, which runs nothing of the file: on a thread of its own, stopped at a
   deadline and a ceiling on its heap, its work paid from a budget for every character it reads and every character
-  it makes, and what it hands back held to its bound before it crosses. The budget's worth is measured against
+  it makes, what its maps keep held to a bound, and what it hands back held to its bound before it crosses. The budget's worth is measured against
   files built to defeat it, not proven for every file. It does no OCR and decrypts nothing, and reads no font
   that carries no way to Unicode: a scan, an encrypted file or such a font is said for what it is, never given as
   noise.

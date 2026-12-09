@@ -172,6 +172,40 @@ The 28 real PDFs and the 192 of pdf.js give the same text and the same previews 
 at the 50,000-character bound, now cut inside the string that reaches it rather than after it (50,006 characters
 became 50,001, and so on).
 
+### What a third review found the bound still let through
+
+Ligatures spelled out after the bound was measured (U+FB03 is three letters: `lig-60000-1`, 1.2 KB, gave 149,755
+characters for a bound of 50,000, and the worker refused the reading); a stream that inflates almost 4 MB and then
+breaks on a bad block, charged only its compressed bytes (`zbad-4096-1`, 1.0 s); and ToUnicode maps whose memory
+was not priced, only their work (`cmapmem-40`, 12.6 KB, 488 MB held through the preview). The fixes: each glyph's
+text is spelled out as the string is made, so the bound and the charge measure the letters the page holds, and no
+cut splits a surrogate pair; any inflate that fails pays the most its bytes could have inflated to (about 1,032
+to 1), at most the stream's ceiling; and what maps keep is taken from 64 MB a file, 128 bytes an entry and two a
+unit of its text. Its files, measured as above after the fixes:
+
+| File | pdfText | preview | worker | text chars |
+|---|---|---|---|---|
+| `cmapmem-40` | 68 ms, 158 MB | 65 ms, 156 MB | 82 ms, 208 MB | 226 |
+| `encdiff-2900-1-127` | 158 ms, 154 MB | 55 ms, 115 MB | 181 ms, 175 MB | 0 |
+| `encdiff-7000-3-127` | 329 ms, 220 MB | 70 ms, 134 MB | 351 ms, 212 MB | 0 |
+| `lig-3000-40` | 37 ms, 100 MB | 33 ms, 98 MB | 55 ms, 123 MB | 49995 |
+| `lig-60000-1` | 36 ms, 100 MB | 32 ms, 96 MB | 55 ms, 124 MB | 50000 |
+| `ligtext-40` | 37 ms, 101 MB | 32 ms, 97 MB | 56 ms, 123 MB | 49988 |
+| `manypages-50000` | 131 ms, 209 MB | 104 ms, 166 MB | 168 ms, 194 MB | 0 |
+| `zbad-4096-1` | 35 ms, 111 MB | 34 ms, 98 MB | 55 ms, 133 MB | 0 |
+| `zbad-4096-4` | 37 ms, 112 MB | 33 ms, 98 MB | 57 ms, 134 MB | 0 |
+| `zbaddistinct-3900` | 50 ms, 149 MB | 51 ms, 137 MB | 71 ms, 185 MB | 0 |
+| `zbaddistinct-64` | 34 ms, 108 MB | 35 ms, 95 MB | 58 ms, 131 MB | 0 |
+
+Before the fixes: `lig-60000-1` 149,755 characters and refused by the worker, `lig-3000-40` 53,910 and refused,
+`ligtext-40` 50,245; `zbad-4096-1` 1,014 ms, `zbaddistinct-3900` 1,127 ms; `cmapmem-40` 175 ms and 488 MB
+previewed. The other files of all three reviews and five of mine, 61 in all, measured again after: the worst read
+whole 745 ms on the caller's thread and 771 ms through the worker (`unit-do-4`), the worst preview 301 ms
+(`obj-noend`), the most a process held 483 MB (`unit-lost-4`, through the worker), the event loop never waited
+more than 11 ms, and no reading was refused. The 28 real PDFs and 192 of pdf.js read as before but for six that
+end at the 50,000-character bound, now cut on the spelled-out text (`rfc9110` 50,004 characters became 49,999,
+`make` 50,005 became 50,004, and so on); every preview is the same.
+
 ## 16 MB through the box
 
 `fetchIn` against a local server answering the 17.7 MB datasheet, through pi-env's daemon in a host-mode box (the
