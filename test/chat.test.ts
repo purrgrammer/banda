@@ -61,6 +61,11 @@ describe("the chat, derived", () => {
 		expect(failureWords(google)).toBe(
 			"the model provider refused its key. Sign in again or change the key in Settings.",
 		);
+		expect(
+			failureWords(
+				'OAuth refresh failed for anthropic@personal: Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}; stack=Error: at postJson (file:///x/anthropic.js:81:15)',
+			),
+		).toBe("the sign-in to the model provider expired. Sign in again in Settings.");
 		expect(failureWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(
 			"model gpt-9 does not exist",
 		);

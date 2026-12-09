@@ -317,6 +317,8 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
  * model), taken out of the JSON a provider wraps it in, and cut to a sentence or two, never a raw body.
  */
 export function failureWords(error: string): string {
+	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
+		return "the sign-in to the model provider expired. Sign in again in Settings.";
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
 		return "the connection to the model dropped.";
 	if (
