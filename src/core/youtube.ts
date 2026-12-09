@@ -332,6 +332,11 @@ export async function readTranscript(id: string, options: ReadOptions): Promise<
 	}
 	if (asked.status !== 200 || Object.keys(player).length === 0)
 		return unserved(`its player answered something unexpected (HTTP ${asked.status}); its API may have changed`);
+	// an answer about another video is never read as this one's
+	const details = record(player.videoDetails);
+	const answered = string(details.videoId);
+	if (answered !== undefined && answered !== id)
+		return unserved("its player answered for another video than the one asked; its API may have changed");
 	const why = unplayable(player);
 	if (why !== undefined) return { failed: why };
 	const tracks = tracksOf(player);
@@ -344,7 +349,6 @@ export async function readTranscript(id: string, options: ReadOptions): Promise<
 	const cues = parseTimedText(read.body);
 	if (cues === undefined) return unserved("its answer was not captions banda can read; its format may have changed");
 	if (cues.length === 0) return { failed: "the video's captions are empty, so there is no transcript to read" };
-	const details = record(player.videoDetails);
 	const title = oneLine(string(details.title) ?? "").slice(0, 300);
 	const channel = oneLine(string(details.author) ?? "").slice(0, 200);
 	return {

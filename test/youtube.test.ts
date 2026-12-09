@@ -358,24 +358,24 @@ describe("web_fetch on a YouTube video", () => {
 	});
 
 	it("says a video has no captions, is unavailable, private or age-restricted, and reads nothing more", async () => {
-		const failing = async (player: string) => {
+		const failing = async (player: string, id = "jNQXAC9IVRw") => {
 			const { fetch, asked } = youtube(player);
 			const { call, logged } = tool(fetch);
-			const read = await call("https://www.youtube.com/watch?v=jNQXAC9IVRw");
+			const read = await call(`https://www.youtube.com/watch?v=${id}`);
 			expect(read.error).toBe(true);
 			expect(read.text).not.toContain("<page>");
 			expect(asked).toHaveLength(1);
 			expect(logged.map((event) => event.what)).toEqual(["Read from www.youtube.com"]);
-			return read.text;
+			return read.text.replace(id, "<id>");
 		};
-		const head = "Could not read the transcript of https://www.youtube.com/watch?v=jNQXAC9IVRw: ";
-		expect(await failing(fixture("player-none.json"))).toBe(
+		const head = "Could not read the transcript of https://www.youtube.com/watch?v=<id>: ";
+		expect(await failing(fixture("player-none.json"), "LXb3EKWsInQ")).toBe(
 			`${head}the video has no captions, so there is no transcript to read.`,
 		);
 		expect(await failing(fixture("player-unavailable.json"))).toBe(
 			`${head}the video is not available (YouTube says: "This video is unavailable").`,
 		);
-		expect(await failing(fixture("player-age.json"))).toBe(
+		expect(await failing(fixture("player-age.json"), "6kLq3WMV1nU")).toBe(
 			`${head}the video is age-restricted: YouTube serves it only to a signed-in account, and web_fetch never signs in.`,
 		);
 		expect(
@@ -391,6 +391,20 @@ describe("web_fetch on a YouTube video", () => {
 		);
 	});
 
+	it("reads nothing when the player answers for another video than the one asked", async () => {
+		const player = JSON.parse(fixture("player-manual.json")) as { videoDetails: { videoId: string } };
+		player.videoDetails.videoId = "AAAAAAAAAAA";
+		const { fetch, asked } = youtube(JSON.stringify(player));
+		const { call, logged } = tool(fetch);
+		expect(await call("https://www.youtube.com/watch?v=jNQXAC9IVRw")).toEqual({
+			error: true,
+			text:
+				"Could not read the transcript of https://www.youtube.com/watch?v=jNQXAC9IVRw: YouTube did not serve the " +
+				"transcript: its player answered for another video than the one asked; its API may have changed.",
+		});
+		expect(asked).toHaveLength(1);
+		expect(logged).toHaveLength(1);
+	});
 	it("says YouTube did not serve the transcript when it takes the address for automated, and never retries", async () => {
 		const head =
 			"Could not read the transcript of https://youtu.be/jNQXAC9IVRw: YouTube did not serve the transcript: ";
