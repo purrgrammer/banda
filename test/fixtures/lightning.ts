@@ -71,7 +71,18 @@ type Scheme = "nip44_v2" | "nip04" | "none";
 export function fakeRelay(
 	does: Does,
 	asked: Request[] = [],
-	{ down = false, scheme = "nip44_v2" as Scheme, idle }: { down?: boolean; scheme?: Scheme; idle?: number } = {},
+	{
+		down = false,
+		scheme = "nip44_v2" as Scheme,
+		idle,
+		lag = 0,
+	}: {
+		down?: boolean;
+		scheme?: Scheme;
+		idle?: number;
+		/** How long the relay takes to give what it stored: the wallet's info, and the end of it. */
+		lag?: number;
+	} = {},
 ): FakeRelay {
 	const sockets: (FakeSocket & { cut(): void })[] = [];
 	const requests: NostrEvent[] = [];
@@ -123,8 +134,10 @@ export function fakeRelay(
 			this.readyState = 3;
 			queueMicrotask(() => this.onclose?.({ type: "close", wasClean: true, code: 1000, reason: "" }));
 		}
-		#say(message: unknown) {
-			queueMicrotask(() => this.open && this.onmessage?.({ data: JSON.stringify(message) }));
+		#say(message: unknown, after = 0) {
+			const say = () => this.open && this.onmessage?.({ data: JSON.stringify(message) });
+			if (after > 0) setTimeout(say, after);
+			else queueMicrotask(say);
 		}
 		send(data: string) {
 			const frame = JSON.parse(data) as Frame;
@@ -133,8 +146,8 @@ export function fakeRelay(
 			if (type === "CLOSE") this.#subscribed.delete(String(about));
 			if (type === "REQ") {
 				this.#subscribed.add(String(about));
-				if (scheme !== "none") this.#say(["EVENT", about, info]);
-				this.#say(["EOSE", about]);
+				if (scheme !== "none") this.#say(["EVENT", about, info], lag);
+				this.#say(["EOSE", about], lag);
 			}
 			if (type !== "EVENT") return;
 			const event = about as NostrEvent;

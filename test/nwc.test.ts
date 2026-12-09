@@ -27,14 +27,24 @@ describe("a request", () => {
 	});
 
 	it("says when it expires: as long as the wallet has to answer, and no longer", async () => {
-		const fake = fakeRelay(balance);
-		const before = Math.floor(Date.now() / 1000);
-		await askWallet(nwc, "get_balance", {}, { relays: fake.relays, ms: 7_000 });
-		const request = fake.requests[0];
-		const expiration = Number(request && getTagValue(request, "expiration"));
-		expect(expiration - (request?.created_at ?? 0)).toBeGreaterThanOrEqual(7);
-		expect(expiration).toBeLessThanOrEqual(before + 8);
-		fake.relays.close();
+		const expirationOf = (fake: ReturnType<typeof fakeRelay>) => {
+			const request = fake.requests[0];
+			return Number(request && getTagValue(request, "expiration")) * 1000;
+		};
+		const answered = fakeRelay(balance);
+		const before = Date.now();
+		await askWallet(nwc, "get_balance", {}, { relays: answered.relays, ms: 7_000 });
+		expect(expirationOf(answered)).toBeGreaterThan(before + 6_000);
+		expect(expirationOf(answered)).toBeLessThanOrEqual(Date.now() + 7_000);
+		// never after the owner is told the wallet did not answer, however long the wallet took to say how it reads
+		const silent = fakeRelay(() => "silent", [], { lag: 700 });
+		const told = await askWallet(nwc, "pay_invoice", {}, { relays: silent.relays, ms: 1_500 }).catch((error) => {
+			expect(error).toBeInstanceOf(Unanswered);
+			return Date.now();
+		});
+		expect(expirationOf(silent)).toBeLessThanOrEqual(Number(told));
+		expect(expirationOf(silent)).toBeGreaterThan(Number(told) - 1_000 - 100);
+		for (const each of [answered, silent]) each.relays.close();
 	});
 
 	it("takes no answer another signed, nor one under the wallet's name it never signed", async () => {
@@ -137,19 +147,20 @@ describe("the daemon's relays", () => {
 	});
 
 	it("let a wallet ask four things at once, and the fifth waits its turn or is never sent", async () => {
-		const asked: Request[] = [];
-		const fake = fakeRelay(() => "silent", asked);
-		const all = Array.from({ length: 5 }, () => askWallet(nwc, "lookup_invoice", {}, { relays: fake.relays, ms: 60 }));
-		const results = await Promise.allSettled(all);
-		expect(results.map((each) => (each.status === "rejected" ? each.reason.constructor : undefined))).toEqual([
-			Unanswered,
-			Unanswered,
-			Unanswered,
-			Unanswered,
-			Unreached,
-		]);
-		expect(asked).toHaveLength(4);
-		fake.relays.close();
+		const reasons = (all: PromiseSettledResult<unknown>[]) =>
+			all.map((each) => (each.status === "rejected" ? each.reason.constructor : undefined));
+		for (const [fifth, sent] of [
+			[50, 4],
+			[2_000, 5],
+		] as const) {
+			const asked: Request[] = [];
+			const fake = fakeRelay(() => "silent", asked);
+			const ask = (ms: number) => askWallet(nwc, "lookup_invoice", {}, { relays: fake.relays, ms });
+			const all = await Promise.allSettled([...Array.from({ length: 4 }, () => ask(300)), ask(fifth)]);
+			expect(reasons(all)).toEqual([...Array(4).fill(Unanswered), sent === 4 ? Unreached : Unanswered]);
+			expect(asked).toHaveLength(sent);
+			fake.relays.close();
+		}
 	});
 
 	it("hold sixteen relays at most, letting one nothing uses go for a new one", () => {

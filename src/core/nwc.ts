@@ -112,6 +112,8 @@ class Client extends WalletConnect<TWalletMethod> {
 		if (wallet === undefined) throw new Error("WalletConnect is not connected to a service");
 		const ms = options.timeout ?? this.defaultTimeout;
 		let asked: string | undefined;
+		// one clock for the call: the owner is told it went unanswered at the deadline, and the request expires by then
+		let deadline = Date.now() + ms;
 		const heard = defer(() =>
 			from(
 				this.subscriptionMethod(this.relays, [
@@ -138,7 +140,7 @@ class Client extends WalletConnect<TWalletMethod> {
 			map((event) => (typeof event === "string" ? null : getWalletSupport(event))),
 			switchMap((support) =>
 				WalletRequestFactory.create(wallet, { method, params }, support ? getPreferredEncryption(support) : "nip04")
-					.expiration(Math.floor(Date.now() / 1000) + Math.ceil(ms / 1000))
+					.expiration(Math.floor(deadline / 1000))
 					.as(this.signer)
 					.sign(),
 			),
@@ -149,7 +151,10 @@ class Client extends WalletConnect<TWalletMethod> {
 			ignoreElements(),
 		);
 		// the answers first: the subscription is open before anything is asked
-		return merge(answers, ask).pipe(timeout({ first: ms }));
+		return defer(() => {
+			deadline = Date.now() + ms;
+			return merge(answers, ask).pipe(timeout({ first: new Date(deadline) }));
+		});
 	}
 }
 
