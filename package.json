@@ -21,6 +21,7 @@
 		"cache:audit": "node scripts/cache-audit.ts",
 		"cache:probe": "node scripts/cache-probe.ts",
 		"turn:audit": "node scripts/turn-audit.ts",
+		"citations:audit": "node scripts/citations-audit.ts",
 		"build": "tsc -p tsconfig.json && npm run build:web",
 		"build:web": "vite build web",
 		"build:site": "vite build --config site/vite.config.ts",

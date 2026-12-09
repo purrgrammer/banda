@@ -18,6 +18,7 @@ import {
 import fc from "fast-check";
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
+import { auditHome } from "../scripts/citations-audit.ts";
 import { type Fetched, WEB_FETCH, webFetchTool } from "../src/box/web-fetch.ts";
 import {
 	addressKey,
@@ -31,6 +32,7 @@ import {
 	readCitations,
 	readsOf,
 } from "../src/core/citations.ts";
+import { auditCitations } from "../src/core/citations-audit.ts";
 import { OWNER, type Received } from "../src/core/gateway.ts";
 import { markdownFootnotes } from "../src/core/markdown-links.ts";
 import { MAX_ENTRIES_READ } from "../src/core/parts/citations.ts";
@@ -500,7 +502,8 @@ async function chatting() {
 			],
 		}),
 	);
-	const harness: Harness = await openStore(await tempHome(), { models, registry });
+	const home = await tempHome();
+	const harness: Harness = await openStore(home, { models, registry });
 	harness.resume();
 	/** Say `text` in `thread`, wait for its run, and give back the chat. */
 	const say = async (thread: string, text: string): Promise<number> => {
@@ -518,7 +521,7 @@ async function chatting() {
 		((await items(harness, chat, { after: 0 }))?.items ?? []).filter(
 			(item): item is Extract<Item, { role: "tool" }> => item.role === "tool" && item.name === MESSAGE_USER,
 		);
-	return { harness, gateway, say, sent };
+	return { home, harness, gateway, say, sent };
 }
 
 describe("a chat that answers with notes", () => {
@@ -601,6 +604,55 @@ describe("a chat that answers with notes", () => {
 			await harness.close(context);
 		}
 	}, 120_000);
+});
+
+describe("how a home's messages cited what their chats read", () => {
+	it("counts the messages sent after a read: with notes, linking a read page with none, and the notes that hold", () => {
+		const note = (address: string) => `Claim.[^1]\n\n[^1]: ${address}\n`;
+		const audit = auditCitations(
+			[
+				[
+					// nothing read yet: not counted
+					{ type: "message", text: note("https://a.example/page") },
+					{ type: "reads", reads: [A] },
+					{ type: "other" },
+					{ type: "message", text: note("https://a.example/page#x") },
+					{ type: "message", text: note("https://unread.example/") },
+					{ type: "message", text: "See [A](https://a.example/page)." },
+					{ type: "message", text: "Claim.[^1] with no definition, and https://unread.example/." },
+					{ type: "message", text: "Nothing of it." },
+				],
+				// another chat read nothing
+				[{ type: "message", text: note("https://a.example/page") }],
+			],
+			10,
+		);
+		expect(audit).toEqual({ messages: 5, withNotes: 2, linkedOnly: 1, malformed: 1, notes: 2, verified: 1 });
+		// past the window a read no longer counts
+		expect(
+			auditCitations([[{ type: "reads", reads: [A] }, { type: "other" }, { type: "message", text: "x" }]], 1).messages,
+		).toBe(0);
+	});
+
+	it("reads them from a home's store, as the script does", async () => {
+		const { home, harness, say } = await chatting();
+		try {
+			await say("t", "research");
+			await say("t", "See https://earendil.com/posts/pi-durable/ for more.");
+			await say("t", "again");
+			await say("u", "again");
+		} finally {
+			await harness.close(context);
+		}
+		expect(await auditHome(home)).toEqual({
+			messages: 3,
+			withNotes: 2,
+			linkedOnly: 1,
+			malformed: 0,
+			notes: 4,
+			verified: 3,
+		});
+	});
 });
 
 describe("web_fetch says what it read", () => {

@@ -45,7 +45,26 @@ took the daemon for a bot.
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
 
+## Citations
+
+A message cites a page with a numbered note, `[^1]` and `[^1]: <address>`, and the daemon checks the address against
+what the chat read before the message is sent (DESIGN.md "Messages"; `src/core/citations.ts`, the part in
+`src/core/parts/citations.ts`). No record of the reads is kept for it: a search's results are read back from its
+stored result with `parseResultsText`, and a `web_fetch` that read a page says so in its result's details
+(`read: { url, asked?, title? }`); a failed call, an error page, a bot check and a page with no text are no read. The
+message call's result holds what passed (`details.citations`), and the transcript's item for that result carries it
+as `citations`, each `{ n, url, host, title?, snippet?, via }`, checked whole against its schema on every read.
+
+How often a model cites what it used is measured on real use, never assumed: `npm run citations:audit -- --home <fork>`
+counts, over a fork of a home, the messages sent after their chat read the web, those with numbered notes, those that
+only link a page they read, and the notes that name a page the chat read. It works the check out again from the
+store, so it reads history from before citations too, and prints no message text.
+
 ## Open
+
+- Citations where a message is drawn apart from its call: a group's room and a routine's line in its agent's chat
+  do not carry them yet (the member's and the run's own chats do).
+- Citations of what was read another way: a page in the browser, a connection's object.
 
 - Settings: the provider selector (DuckDuckGo · a connected search provider), with the line saying where queries go.
 - Keyed providers as connections (`auth: key`): Brave first, then Tavily, Exa, Firecrawl, Jina.
