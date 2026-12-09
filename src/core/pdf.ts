@@ -7,6 +7,7 @@
  * left out and said, never thrown.
  */
 import { constants, inflateSync } from "node:zlib";
+import { ENCODINGS, type Encoding, glyphText } from "./pdf-glyphs.ts";
 
 const MB = 1024 * 1024;
 const PDF_BYTES = 64 * MB;
@@ -292,10 +293,16 @@ function utf16(raw: string): string {
 	return out;
 }
 
-/** What a PDF shows before it is opened: its page count (0 when unknown), its title, and its first page's lines. */
-export type PdfGlimpse = { readonly pages: number; readonly title?: string; readonly lines: readonly string[] };
+/** A PDF as it opens: its objects, its page tree, its page count (0 when unknown) and its title. */
+type Opened = {
+	readonly pdf: Pdf;
+	readonly tree: Dict | undefined;
+	readonly pages: number;
+	readonly title: string;
+	readonly encrypted: boolean;
+};
 
-export function pdfGlimpse(bytes: Uint8Array, maxLines: number): PdfGlimpse {
+function open(bytes: Uint8Array): Opened {
 	const pdf: Pdf = { s: latin1(bytes.subarray(0, PDF_BYTES)), objects: new Map(), budget: { left: INFLATE_BUDGET } };
 	const trailers: { at: number; dict: Dict }[] = [];
 	for (let at = pdf.s.indexOf("trailer"), n = 0; at >= 0 && n < 1000; at = pdf.s.indexOf("trailer", at + 7), n++) {
@@ -319,9 +326,18 @@ export function pdfGlimpse(bytes: Uint8Array, maxLines: number): PdfGlimpse {
 		for (const o of pdf.objects.values()) if (isName(asDict(o.value)?.v.get("Type"), "Page")) pages++;
 	}
 	// strings and streams are ciphertext under /Encrypt: the page tree is all that reads
-	if (trailer.has("Encrypt")) return { pages, lines: [] };
+	if (trailer.has("Encrypt")) return { pdf, tree, pages, title: "", encrypted: true };
 	const raw = asStr(get(pdf, asDict(resolve(pdf, trailer.get("Info"))), "Title"));
 	const title = raw === undefined ? "" : clean(textString(raw)).trim().slice(0, LINE_CHARS);
+	return { pdf, tree, pages, title, encrypted: false };
+}
+
+/** What a PDF shows before it is opened: its page count (0 when unknown), its title, and its first page's lines. */
+export type PdfGlimpse = { readonly pages: number; readonly title?: string; readonly lines: readonly string[] };
+
+export function pdfGlimpse(bytes: Uint8Array, maxLines: number): PdfGlimpse {
+	const { pdf, tree, pages, title, encrypted } = open(bytes);
+	if (encrypted) return { pages, lines: [] };
 	const lines = tree && maxLines > 0 ? firstPageText(pdf, tree, maxLines) : [];
 	return title ? { pages, title, lines } : { pages, lines };
 }
@@ -392,7 +408,14 @@ const codeAt = (s: string, at: number, width: number) =>
  * A ToUnicode CMap's bfchar and bfrange mappings, codes 1 or 2 bytes wide as its codespace says. Ranges are expanded
  * into one map (codes of at most two bytes keep it small, and the expansion is counted), so each code costs a lookup.
  */
-function cmapDecoder(cmap: string, width: number): Decode {
+type Cmap = {
+	/** Each code's text, keyed by its width in bytes and its value (`width * 0x10000 + code`). */
+	readonly map: Map<number, string>;
+	/** How many bytes the code at `i` takes, by the codespace ranges. */
+	readonly widthAt: (codes: string, i: number) => number;
+};
+
+function parseCmap(cmap: string, width: number): Cmap {
 	const spaces: { width: number; lo: number; hi: number }[] = [];
 	const map = new Map<number, string>();
 	let expanded = 0;
@@ -450,6 +473,11 @@ function cmapDecoder(cmap: string, width: number): Decode {
 		}
 		return spaces[0]?.width ?? width;
 	};
+	return { map, widthAt };
+}
+
+function cmapDecoder(cmap: string, width: number): Decode {
+	const { map, widthAt } = parseCmap(cmap, width);
 	return (codes) => {
 		let out = "";
 		for (let i = 0; i < codes.length; ) {
@@ -555,4 +583,576 @@ function showText(content: string, font: (name: string) => Decode, limit: number
 	}
 	flush();
 	return lines.slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// PDF text, every page: each font's codes through its ToUnicode map or its encoding, and words and lines told apart by
+// where each string is drawn
+
+export type PdfPage = {
+	/** Its number, from 1. */
+	readonly page: number;
+	/**
+	 * `text`: it has text, here. `empty`: it draws no text (an image, a scan). `unreadable`: it draws text in fonts
+	 * whose codes say nothing readable, so the text is left out. `closed`: its content could not be opened (a filter
+	 * this reader does not read, or the budget spent).
+	 */
+	readonly state: "text" | "empty" | "unreadable" | "closed";
+	readonly text: string;
+};
+
+export type PdfText = {
+	/** The page count (0 when unknown). */
+	readonly pages: number;
+	readonly title?: string;
+	/** Strings and streams are ciphertext: nothing was read. */
+	readonly encrypted: boolean;
+	/** The pages read, in order from the first: all of them, or as many as it took to pass `maxChars`. */
+	readonly read: readonly PdfPage[];
+	/** Of the characters the pages read draw, how many, and how many no font could be read for. */
+	readonly glyphs: number;
+	readonly lost: number;
+};
+
+const MAX_TREE_NODES = 200_000;
+const MAX_TOKENS = 20_000_000;
+const MAX_FORM_DEPTH = 8;
+const MAX_STRING = 65_536;
+
+/** A PDF's text, page by page, until it passes `maxChars`. */
+export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
+	const { pdf, tree, pages, title, encrypted } = open(bytes);
+	const named = title ? { title } : {};
+	if (encrypted) return { pages, ...named, encrypted, read: [], glyphs: 0, lost: 0 };
+	const reader = new TextReader(pdf);
+	const read: PdfPage[] = [];
+	let chars = 0;
+	let glyphs = 0;
+	let lost = 0;
+	for (const [node, resources] of pagesOf(pdf, tree)) {
+		if (chars >= maxChars) break;
+		const page = read.length + 1;
+		const content = contentOf(pdf, node);
+		if (content === undefined) {
+			read.push({ page, state: "closed", text: "" });
+			continue;
+		}
+		const shown = reader.page(content, resources, maxChars - chars);
+		glyphs += shown.glyphs;
+		lost += shown.lost;
+		chars += shown.text.length;
+		read.push({ page, state: shown.state, text: shown.text });
+	}
+	return { pages: Math.max(pages, read.length), ...named, encrypted, read, glyphs, lost };
+}
+
+/**
+ * Every page down the tree, in order, with the resources it inherits; when the file has no tree to walk (cut short,
+ * or broken), every page object in file order.
+ */
+function* pagesOf(pdf: Pdf, tree: Dict | undefined): Generator<[Dict, Dict | undefined]> {
+	let found = false;
+	const stack: [Dict, Dict | undefined][] = tree ? [[tree, undefined]] : [];
+	const seen = new Set<Dict>();
+	for (let steps = 0; stack.length > 0 && steps < MAX_TREE_NODES; steps++) {
+		const [node, inherited] = stack.pop() as [Dict, Dict | undefined];
+		if (seen.has(node)) continue;
+		seen.add(node);
+		const resources = asDict(get(pdf, node, "Resources")) ?? inherited;
+		const kids = get(pdf, node, "Kids");
+		if (!Array.isArray(kids)) {
+			if (node === tree) continue;
+			found = true;
+			yield [node, resources];
+			continue;
+		}
+		for (let k = kids.length - 1; k >= 0 && stack.length < MAX_TREE_NODES; k--) {
+			const kid = asDict(resolve(pdf, kids[k]));
+			if (kid) stack.push([kid, resources]);
+		}
+	}
+	if (found) return;
+	for (const o of pdf.objects.values()) {
+		const node = asDict(o.value);
+		if (!node || !isName(node.v.get("Type"), "Page")) continue;
+		let resources: Dict | undefined;
+		for (let up: Dict | undefined = node, hops = 0; up && !resources && hops < 32; hops++) {
+			resources = asDict(get(pdf, up, "Resources"));
+			up = asDict(get(pdf, up, "Parent"));
+		}
+		yield [node, resources];
+	}
+}
+
+/** A page's content streams as one; empty for a page with none, undefined when none of them opens. */
+function contentOf(pdf: Pdf, node: Dict): string | undefined {
+	const contents = node.v.get("Contents");
+	if (contents === undefined) return "";
+	const resolved = resolve(pdf, contents);
+	const refs = Array.isArray(resolved) ? resolved.slice(0, 4096) : [contents];
+	const parts: string[] = [];
+	for (const ref of refs) {
+		const data = streamData(pdf, objectOf(pdf, ref));
+		if (data !== undefined) parts.push(data);
+	}
+	return parts.length === 0 && refs.length > 0 ? undefined : parts.join("\n");
+}
+
+type Face = {
+	/**
+	 * Each glyph of a shown string: its text (undefined when its code says nothing readable), its advance as a share
+	 * of the font size, and whether it is the one-byte space that word spacing widens.
+	 */
+	readonly each: (codes: string, glyph: (text: string | undefined, advance: number, space: boolean) => void) => void;
+	/** The font gives no widths, so where its strings end is a guess. */
+	readonly loose: boolean;
+};
+
+const asNumber = (v: Value | undefined, otherwise: number) =>
+	typeof v === "number" && Number.isFinite(v) ? v : otherwise;
+const nameOf = (v: Value | undefined) => (tagged(v, "name") ? (v as Name).v : undefined);
+
+/** A simple font: one byte a code, read through its ToUnicode map, else its encoding. */
+function simpleFace(pdf: Pdf, font: Dict): Face {
+	const texts = encodingOf(pdf, font);
+	const cmap = streamData(pdf, objectOf(pdf, font.v.get("ToUnicode")));
+	const unicode = cmap === undefined ? undefined : parseCmap(cmap, 1).map;
+	const matrix = get(pdf, font, "FontMatrix");
+	const type3 = isName(get(pdf, font, "Subtype"), "Type3");
+	const scale = type3 ? Math.abs(asNumber(Array.isArray(matrix) ? matrix[0] : undefined, 0.001)) : 0.001;
+	const given = get(pdf, font, "Widths");
+	const loose = !Array.isArray(given);
+	const fixed = /Courier|Mono/i.test(nameOf(get(pdf, font, "BaseFont")) ?? "");
+	const missing = asNumber(get(pdf, asDict(get(pdf, font, "FontDescriptor")), "MissingWidth"), 0);
+	const widths = new Float64Array(256).fill((loose ? (fixed ? 600 : 500) : missing) * scale);
+	const first = asNumber(get(pdf, font, "FirstChar"), 0);
+	if (Array.isArray(given))
+		for (let k = 0; k < given.length && first + k < 256; k++) {
+			const width = resolve(pdf, given[k]);
+			if (first + k >= 0 && typeof width === "number") widths[first + k] = width * scale;
+		}
+	return {
+		loose,
+		each: (codes, glyph) => {
+			for (let i = 0; i < codes.length; i++) {
+				const code = codes.charCodeAt(i) & 255;
+				// a ToUnicode map written for two-byte codes still names this font's one-byte ones
+				const mapped = unicode?.get(0x10000 + code) ?? unicode?.get(0x20000 + code);
+				glyph(mapped || texts[code], widths[code] as number, code === 32);
+			}
+		},
+	};
+}
+
+/** What each of a simple font's 256 codes draws: its base encoding, then the glyphs /Differences names. */
+function encodingOf(pdf: Pdf, font: Dict): Encoding {
+	const encoding = get(pdf, font, "Encoding");
+	const named = nameOf(encoding) ?? nameOf(get(pdf, asDict(encoding), "BaseEncoding")) ?? "";
+	const base = (ENCODINGS as Record<string, Encoding | undefined>)[named] ?? builtIn(pdf, font);
+	const differences = get(pdf, asDict(encoding), "Differences");
+	if (!Array.isArray(differences)) return base;
+	const table = [...base];
+	let code = 0;
+	for (const item of differences.slice(0, 2048)) {
+		const v = resolve(pdf, item);
+		if (typeof v === "number") code = v;
+		else if (tagged(v, "name")) {
+			if (code >= 0 && code < 256) table[code] = glyphText((v as Name).v);
+			code++;
+		}
+	}
+	return table;
+}
+
+const NOTHING: Encoding = Array.from({ length: 256 }, () => undefined);
+
+/** The encoding a font has of its own, when its dictionary names none. */
+function builtIn(pdf: Pdf, font: Dict): Encoding {
+	if (isName(get(pdf, font, "Subtype"), "Type3")) return NOTHING;
+	const descriptor = asDict(get(pdf, font, "FontDescriptor"));
+	// a Type 1 font program says it in clear text, before its encrypted part
+	const program = streamData(pdf, objectOf(pdf, descriptor?.v.get("FontFile")));
+	if (program !== undefined) {
+		const at = program.indexOf("/Encoding");
+		const head = at < 0 ? "" : program.slice(at, at + 32_768);
+		if (at >= 0 && !/^\/Encoding\s{1,8}StandardEncoding/.test(head)) {
+			const table: (string | undefined)[] = [...NOTHING];
+			const end = head.indexOf("eexec");
+			for (const put of (end < 0 ? head : head.slice(0, end)).matchAll(
+				/dup\s{1,8}(\d{1,3})\s{0,8}\/([^\s/()<>[\]{}%]{1,64})\s{1,8}put/g,
+			)) {
+				const code = Number(put[1]);
+				if (code < 256) table[code] = glyphText(put[2] as string);
+			}
+			return table;
+		}
+		return ENCODINGS.StandardEncoding;
+	}
+	const name = (nameOf(get(pdf, font, "BaseFont")) ?? "").replace(/^[A-Z]{6}\+/, "");
+	// the two standard fonts that are all symbols, each in an encoding of its own
+	if (/^(Symbol|ZapfDingbats)/.test(name)) return NOTHING;
+	return isName(get(pdf, font, "Subtype"), "TrueType") ? ENCODINGS.WinAnsiEncoding : ENCODINGS.StandardEncoding;
+}
+
+/**
+ * A composite font: codes of two bytes (or as its ToUnicode map's codespace says), read through that map, or as
+ * UTF-16 when its encoding says they are. Any other without a map says nothing readable.
+ */
+function compositeFace(pdf: Pdf, font: Dict): Face {
+	const descendants = get(pdf, font, "DescendantFonts");
+	const descendant = asDict(resolve(pdf, Array.isArray(descendants) ? descendants[0] : descendants));
+	const dw = asNumber(get(pdf, descendant, "DW"), 1000);
+	const widths = new Map<number, number>();
+	const w = get(pdf, descendant, "W");
+	for (let i = 0; Array.isArray(w) && i + 1 < w.length && widths.size < 70_000; ) {
+		const first = resolve(pdf, w[i]);
+		const next = resolve(pdf, w[i + 1]);
+		if (typeof first !== "number") break;
+		if (Array.isArray(next)) {
+			for (let k = 0; k < next.length && widths.size < 70_000; k++) {
+				const width = next[k];
+				if (typeof width === "number") widths.set(first + k, width);
+			}
+			i += 2;
+			continue;
+		}
+		const width = resolve(pdf, w[i + 2]);
+		if (typeof next !== "number" || typeof width !== "number") break;
+		for (let code = first; code <= next && widths.size < 70_000; code++) widths.set(code, width);
+		i += 3;
+	}
+	const encoding = nameOf(get(pdf, font, "Encoding")) ?? "";
+	const identity = /^Identity-[HV]$/.test(encoding);
+	// codes that are UTF-16 already: a predefined Unicode encoding, or a ToUnicode that is the identity by name
+	const utf16 =
+		/-(UCS2|UTF16)-[HV]$/.test(encoding) || /^Identity-[HV]$/.test(nameOf(get(pdf, font, "ToUnicode")) ?? "");
+	const cmap = streamData(pdf, objectOf(pdf, font.v.get("ToUnicode")));
+	const unicode = cmap === undefined ? undefined : parseCmap(cmap, 2);
+	return {
+		loose: false,
+		each: (codes, glyph) => {
+			for (let i = 0; i < codes.length; ) {
+				const wide = Math.min(identity || utf16 || !unicode ? 2 : unicode.widthAt(codes, i), codes.length - i);
+				const code = codeAt(codes, i, wide);
+				const text = unicode?.map.get(wide * 0x10000 + code) || (utf16 ? String.fromCharCode(code) : undefined);
+				glyph(text, (identity ? (widths.get(code) ?? dw) : dw) / 1000, wide === 1 && code === 32);
+				i += wide;
+			}
+		},
+	};
+}
+
+type Matrix = readonly [number, number, number, number, number, number];
+const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
+/** `m` then `n`, as PDF composes them: a point goes through `m` first. */
+const mul = (m: Matrix, n: Matrix): Matrix => [
+	m[0] * n[0] + m[1] * n[2],
+	m[0] * n[1] + m[1] * n[3],
+	m[2] * n[0] + m[3] * n[2],
+	m[2] * n[1] + m[3] * n[3],
+	m[4] * n[0] + m[5] * n[2] + n[4],
+	m[4] * n[1] + m[5] * n[3] + n[5],
+];
+const asMatrix = (v: readonly (Value | undefined)[]): Matrix => [
+	asNumber(v[0], 1),
+	asNumber(v[1], 0),
+	asNumber(v[2], 0),
+	asNumber(v[3], 1),
+	asNumber(v[4], 0),
+	asNumber(v[5], 0),
+];
+
+/** A page's text as it gathers, and where the last string drawn ended, on the page. */
+type Sink = {
+	readonly lines: string[];
+	line: string;
+	chars: number;
+	readonly room: number;
+	glyphs: number;
+	lost: number;
+	/** The last string's end, its direction (a unit vector), its font's size across and along the line, and whether that end is a guess. */
+	last?: { x: number; y: number; ux: number; uy: number; em: number; tall: number; loose: boolean };
+};
+
+type Shown = {
+	readonly state: PdfPage["state"];
+	readonly text: string;
+	readonly glyphs: number;
+	readonly lost: number;
+};
+
+const LIGATURES: Record<string, string> = { ﬀ: "ff", ﬁ: "fi", ﬂ: "fl", ﬃ: "ffi", ﬄ: "ffl", ﬅ: "st", ﬆ: "st" };
+
+/** More than three in ten of its characters are private-use or replacement ones: a map that names no real text. */
+function noise(text: string): boolean {
+	let bad = 0;
+	let all = 0;
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		if (c <= 0x20) continue;
+		all++;
+		if ((c >= 0xe000 && c <= 0xf8ff) || c === 0xfffd) bad++;
+	}
+	return all >= 8 && bad > all * 0.3;
+}
+
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+const RTL_ALL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g;
+const LETTERS = /\p{L}/gu;
+/** Left-to-right text inside a right-to-left line: Latin words and numbers, with what joins them. */
+const LTR_RUN = /[\p{Script=Latin}\p{N}](?:[\p{Script=Latin}\p{N} .,:;/%@+-]*[\p{Script=Latin}\p{N}])?/gu;
+const MIRRORED: Record<string, string> = {
+	"(": ")",
+	")": "(",
+	"[": "]",
+	"]": "[",
+	"{": "}",
+	"}": "{",
+	"«": "»",
+	"»": "«",
+};
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const reversed = (text: string) =>
+	Array.from(graphemes.segment(text), (part) => part.segment)
+		.reverse()
+		.join("");
+
+/**
+ * A line as it is read. A PDF draws Hebrew and Arabic left to right, last letter first, Arabic in the shapes each
+ * letter takes in its place; a line that is mostly such letters is turned round, the Latin words and numbers in it
+ * kept as they were, and its letters given back their plain form.
+ */
+function readingOrder(line: string): string {
+	if (!RTL.test(line)) return line;
+	const rtl = line.match(RTL_ALL)?.length ?? 0;
+	if (rtl * 2 <= (line.match(LETTERS)?.length ?? 0)) return line;
+	return reversed(line)
+		.replace(/[()[\]{}«»]/g, (c) => MIRRORED[c] ?? c)
+		.replace(LTR_RUN, reversed)
+		.replace(/[\ufb1d-\ufdff\ufe70-\ufefc]/g, (c) => c.normalize("NFKC"));
+}
+
+/** Reads pages' content streams, one PDF's: its fonts and forms are opened once, and its work is counted. */
+class TextReader {
+	readonly pdf: Pdf;
+	readonly faces = new Map<Dict, Face>();
+	readonly forms = new Map<PdfObject, string | undefined>();
+	tokens = MAX_TOKENS;
+
+	constructor(pdf: Pdf) {
+		this.pdf = pdf;
+	}
+
+	page(content: string, resources: Dict | undefined, room: number): Shown {
+		const sink: Sink = { lines: [], line: "", chars: 0, room, glyphs: 0, lost: 0 };
+		this.run(content, resources, IDENTITY, 0, sink);
+		this.newLine(sink);
+		// ligatures as their letters, and the radicals some producers write for the ideographs they look like
+		const text = sink.lines
+			.join("\n")
+			.replace(/[ﬀ-ﬆ]/g, (c) => LIGATURES[c] ?? c)
+			.replace(/[\u2e80-\u2ef3\u2f00-\u2fd5]/g, (c) => c.normalize("NFKC"));
+		const { glyphs, lost } = sink;
+		const state =
+			glyphs === 0 || (lost === 0 && text === "")
+				? "empty"
+				: lost > glyphs / 2 || text === "" || noise(text)
+					? "unreadable"
+					: "text";
+		return { state, text: state === "text" ? text : "", glyphs, lost };
+	}
+
+	private face(fonts: Dict | undefined, name: string): Face | undefined {
+		const font = asDict(get(this.pdf, fonts, name));
+		if (!font) return undefined;
+		let face = this.faces.get(font);
+		if (!face) {
+			face = isName(get(this.pdf, font, "Subtype"), "Type0")
+				? compositeFace(this.pdf, font)
+				: simpleFace(this.pdf, font);
+			this.faces.set(font, face);
+		}
+		return face;
+	}
+
+	private newLine(sink: Sink): void {
+		const text = readingOrder(clean(sink.line).trimEnd());
+		sink.line = "";
+		if (text.trim() === "") return;
+		sink.lines.push(text);
+		sink.chars += text.length + 1;
+	}
+
+	/** `piece` drawn from (x, y): a new line when it left the last string's baseline, a space when it left a gap. */
+	private place(sink: Sink, piece: string, x: number, y: number, at: NonNullable<Sink["last"]>, moved: boolean): void {
+		const last = sink.last;
+		if (last) {
+			const dx = x - last.x;
+			const dy = y - last.y;
+			const along = dx * last.ux + dy * last.uy;
+			const across = Math.abs(dy * last.ux - dx * last.uy);
+			const tall = Math.max(at.tall, last.tall);
+			const turned = at.ux * last.ux + at.uy * last.uy < 0.9;
+			if (turned || across > 0.45 * tall || along < -2 * tall) this.newLine(sink);
+			else {
+				const gap = last.loose ? moved : along > 0.18 * Math.max(at.em, last.em);
+				if ((gap || along < -0.5 * tall) && sink.line !== "" && !sink.line.endsWith(" ") && !piece.startsWith(" "))
+					sink.line += " ";
+			}
+		}
+		sink.line += piece;
+	}
+
+	private run(content: string, resources: Dict | undefined, base: Matrix, depth: number, sink: Sink): void {
+		const pdf = this.pdf;
+		const fonts = asDict(get(pdf, resources, "Font"));
+		const xobjects = asDict(get(pdf, resources, "XObject"));
+		let state = { ctm: base, face: undefined as Face | undefined, size: 0, tc: 0, tw: 0, th: 1, leading: 0 };
+		const saved: (typeof state)[] = [];
+		let tm = IDENTITY;
+		let tlm = IDENTITY;
+		// the pen was set down somewhere since the last string, not left where that string ended
+		let moved = true;
+		const num = (v: Value | undefined) => asNumber(v, 0);
+		const advance = (tx: number) => {
+			tm = [tm[0], tm[1], tm[2], tm[3], tm[4] + tx * tm[0], tm[5] + tx * tm[1]];
+		};
+		const lineTo = (tx: number, ty: number) => {
+			tlm = mul([1, 0, 0, 1, tx, ty], tlm);
+			tm = tlm;
+			moved = true;
+		};
+		const show = (v: Value | undefined) => {
+			const codes = asStr(v);
+			const { face, size, tc, tw, th, ctm } = state;
+			if (codes === undefined || face === undefined) return;
+			const m = mul(tm, ctm);
+			const across = Math.hypot(m[0], m[1]);
+			let piece = "";
+			let width = 0;
+			face.each(codes.length > MAX_STRING ? codes.slice(0, MAX_STRING) : codes, (text, w, space) => {
+				sink.glyphs++;
+				if (text === undefined) sink.lost++;
+				else piece += text;
+				width += (w * size + tc + (space ? tw : 0)) * th;
+			});
+			const at = {
+				x: 0,
+				y: 0,
+				ux: across > 0 ? m[0] / across : 1,
+				uy: across > 0 ? m[1] / across : 0,
+				em: Math.abs(size) * across,
+				tall: Math.abs(size) * Math.hypot(m[2], m[3]),
+				loose: face.loose,
+			};
+			if (piece !== "") this.place(sink, piece, m[4], m[5], at, moved);
+			advance(width);
+			if (piece === "") return;
+			const end = mul(tm, ctm);
+			sink.last = { ...at, x: end[4], y: end[5] };
+			moved = false;
+		};
+		const lexer = new Lexer(content, 0);
+		const operands: Value[] = [];
+		while (this.tokens-- > 0 && sink.chars + sink.line.length < sink.room) {
+			const t = lexer.value();
+			if (t === undefined) break;
+			if (!isOp(t)) {
+				if (operands.length < 32) operands.push(t);
+				continue;
+			}
+			const [a, b] = operands;
+			switch (t.v) {
+				case "q":
+					if (saved.length < 256) saved.push({ ...state });
+					break;
+				case "Q":
+					state = saved.pop() ?? state;
+					break;
+				case "cm":
+					state.ctm = mul(asMatrix(operands), state.ctm);
+					break;
+				case "BT":
+					tm = tlm = IDENTITY;
+					moved = true;
+					break;
+				case "Tf":
+					state.face = tagged(a, "name") ? this.face(fonts, (a as Name).v) : undefined;
+					state.size = num(b);
+					break;
+				case "Tc":
+					state.tc = num(a);
+					break;
+				case "Tw":
+					state.tw = num(a);
+					break;
+				case "Tz":
+					state.th = num(a) / 100;
+					break;
+				case "TL":
+					state.leading = num(a);
+					break;
+				case "TD":
+					state.leading = -num(b);
+					lineTo(num(a), num(b));
+					break;
+				case "Td":
+					lineTo(num(a), num(b));
+					break;
+				case "Tm":
+					tm = tlm = asMatrix(operands);
+					moved = true;
+					break;
+				case "T*":
+					lineTo(0, -state.leading);
+					break;
+				case "'":
+					lineTo(0, -state.leading);
+					show(a);
+					break;
+				case '"':
+					state.tw = num(a);
+					state.tc = num(b);
+					lineTo(0, -state.leading);
+					show(operands[2]);
+					break;
+				case "Tj":
+					show(a);
+					break;
+				case "TJ":
+					for (const part of Array.isArray(a) ? a : []) {
+						if (typeof part !== "number") show(part);
+						else {
+							advance((-part / 1000) * state.size * state.th);
+							if (part < -200) moved = true;
+						}
+					}
+					break;
+				case "Do": {
+					const object = objectOf(pdf, xobjects?.v.get(tagged(a, "name") ? (a as Name).v : ""));
+					const form = asDict(object?.value);
+					if (!object || !form || depth >= MAX_FORM_DEPTH || !isName(get(pdf, form, "Subtype"), "Form")) break;
+					if (!this.forms.has(object)) this.forms.set(object, streamData(pdf, object));
+					const data = this.forms.get(object);
+					if (data === undefined) break;
+					const matrix = get(pdf, form, "Matrix");
+					const within = mul(Array.isArray(matrix) ? asMatrix(matrix) : IDENTITY, state.ctm);
+					this.run(data, asDict(get(pdf, form, "Resources")) ?? resources, within, depth + 1, sink);
+					break;
+				}
+				case "ID": {
+					// an inline image's bytes run to the first EI that stands alone
+					let at = lexer.i;
+					for (;;) {
+						at = content.indexOf("EI", at);
+						if (at < 0 || (isWhite(content[at - 1]) && (at + 2 >= content.length || isWhite(content[at + 2])))) break;
+						at += 2;
+					}
+					lexer.i = at < 0 ? content.length : at + 2;
+					break;
+				}
+			}
+			operands.length = 0;
+		}
+	}
 }
