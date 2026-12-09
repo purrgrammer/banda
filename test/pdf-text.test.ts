@@ -4,6 +4,7 @@
  * said for what it is (no text drawn, fonts that cannot be read, content that does not open) instead of noise. Bounded
  * in what it reads and in time, and it never throws.
  */
+import { deflateSync } from "node:zlib";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pdfText, withinBounds } from "../src/core/pdf.ts";
@@ -388,6 +389,22 @@ describe("a PDF's text", () => {
 			// 5,000 fonts named by one name of 3.9 million letters, a pattern run over it for each: 1.4 s here
 			const named = shared(5_000, "<< /Type /Font /Subtype /Type1 /BaseFont 5 0 R >>", `/${"A".repeat(3_900_000)}`);
 			expect(quick(() => texts(named))).toEqual(["A"]);
+		});
+
+		it("pays for what a stream inflates past its ceiling, so one named many times is inflated a few times", () => {
+			// one stream that inflates past 4 MB, named 4,096 times in a page's contents: inflated each time, and paid
+			// only for its compressed bytes, it took 1.1 s here
+			const bomb = deflateSync(Buffer.alloc(4 * 1024 * 1024 + 4096)).toString("latin1");
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+				`[${"5 0 R ".repeat(4_096)}]`,
+				`<< /Filter /FlateDecode /Length ${bomb.length} >>\nstream\n${bomb}\nendstream`,
+			]);
+			const start = performance.now();
+			expect(pdfText(file, 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
+			expect(performance.now() - start).toBeLessThan(400);
 		});
 
 		it("reads widths many composite fonts share once", () => {

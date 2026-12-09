@@ -282,7 +282,9 @@ function streamData(pdf: Pdf, obj: PdfObject | undefined): string | undefined {
 		const out = inflateSync(Buffer.from(raw, "latin1"), { maxOutputLength: cap, finishFlush: constants.Z_SYNC_FLUSH });
 		pdf.budget.left -= out.length;
 		return out.toString("latin1");
-	} catch {
+	} catch (error) {
+		// a stream that inflates past its ceiling was inflated that far before it was dropped: that is paid for too
+		if ((error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE") pdf.budget.left -= cap;
 		return undefined;
 	}
 }
