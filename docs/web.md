@@ -46,7 +46,10 @@ told to tell the owner. Any other refusal (a 403 from a CDN or a proxy) fails th
 blames no key. Only a `config.json` that is not there, or says nothing of web search, chooses DuckDuckGo; one there
 that cannot be read (a permission, too many open files, not JSON, a `web` that does not fit), or a chosen provider's
 key file there that cannot be read or is not in the shape banda writes, is not "nothing chosen" or "no key": searches fail with "banda could not read its
-settings", the log says why, Settings says it could not read them, and nothing rewrites the file. `duckduckgo` is the default engine's name and no connection's. The engine that answered is
+settings", the log says why, and Settings says it could not read them. Banda never mends either file on its own.
+Only the owner's own choice in Settings writes `config.json`: a file that is JSON (an object) has its `web.search`
+replaced, a `web.search` that did not fit included, and every other key kept as it was; a `config.json` that is not
+JSON is never written over, and the choice is refused until the owner mends it. `duckduckgo` is the default engine's name and no connection's. The engine that answered is
 named in the search's line in Activity.
 
 **The gate** (`src/core/search-gate.ts`). A key-less engine serves people and answers a burst from one address with

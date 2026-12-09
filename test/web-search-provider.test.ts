@@ -327,7 +327,23 @@ describe("the owner's setting", () => {
 			model: { provider: "faux", modelId: "m" },
 			web: { other: 1 },
 		});
-		// a file the owner broke is theirs to mend: never written over
+		// a "web" that does not fit is replaced by the owner's own choice, and every other key is kept as it was
+		writeFileSync(
+			path,
+			JSON.stringify({
+				model: { provider: "faux", modelId: "m" },
+				web: { search: { provider: 5 }, other: true },
+				keep: 1,
+			}),
+		);
+		await expect(searchSetting(home)).rejects.toBeInstanceOf(SettingUnreadable);
+		await keepSearchSetting(home, "brave");
+		expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
+			model: { provider: "faux", modelId: "m" },
+			web: { search: { provider: "brave" }, other: true },
+			keep: 1,
+		});
+		// a file the owner broke that is not JSON is theirs to mend: never written over
 		writeFileSync(path, "{ not json");
 		await expect(keepSearchSetting(home, "brave")).rejects.toThrow(/not a JSON object/);
 		expect(readFileSync(path, "utf8")).toBe("{ not json");
