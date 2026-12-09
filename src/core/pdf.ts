@@ -87,10 +87,12 @@ type Pdf = {
 	readonly budget: { left: number };
 	/** The work being paid for: the file's, or while a page is read, that page's. */
 	work: Work;
-	/** What many fonts may share, read once: ToUnicode CMaps by their stream, built-in encodings by their font program, widths by their array. */
+	/** What many fonts may share, read once: ToUnicode CMaps by their stream, built-in encodings by their font program, widths by their array, encodings by their dictionary. */
 	readonly cmaps: Map<PdfObject, Cmap | undefined>;
 	readonly programs: Map<PdfObject, Encoding | undefined>;
 	readonly widths: Map<Value[], Map<number, number>>;
+	/** Each encoding dictionary's table, by the base it was laid over. */
+	readonly encodings: Map<Dict, Map<Encoding, Encoding>>;
 };
 
 const MAX_DEPTH = 64;
@@ -402,6 +404,7 @@ function open(bytes: Uint8Array): Opened {
 		cmaps: new Map(),
 		programs: new Map(),
 		widths: new Map(),
+		encodings: new Map(),
 	};
 	const trailers: { at: number; dict: Dict }[] = [];
 	for (let at = pdf.s.indexOf("trailer"), n = 0; at >= 0 && n < 1000; at = pdf.s.indexOf("trailer", at + 7), n++) {
@@ -860,7 +863,13 @@ type Face = {
 
 const asNumber = (v: Value | undefined, otherwise: number) =>
 	typeof v === "number" && Number.isFinite(v) ? v : otherwise;
-const nameOf = (v: Value | undefined) => (tagged(v, "name") ? (v as Name).v : undefined);
+/**
+ * A name, when it is one a PDF may write: no longer than the 127 bytes the format allows. A longer one names nothing
+ * this reader knows, and patterns never run over it, however many fonts share it.
+ */
+const nameOf = (v: Value | undefined) =>
+	tagged(v, "name") && (v as Name).v.length <= NAME_CHARS ? (v as Name).v : undefined;
+const NAME_CHARS = 127;
 
 /** A simple font: one byte a code, read through its ToUnicode map, else its encoding. */
 function simpleFace(pdf: Pdf, font: Dict): Face {
@@ -874,11 +883,12 @@ function simpleFace(pdf: Pdf, font: Dict): Face {
 	const fixed = /Courier|Mono/i.test(nameOf(get(pdf, font, "BaseFont")) ?? "");
 	const missing = asNumber(get(pdf, asDict(get(pdf, font, "FontDescriptor")), "MissingWidth"), 0);
 	const widths = new Float64Array(256).fill((loose ? (fixed ? 600 : 500) : missing) * scale);
-	const first = asNumber(get(pdf, font, "FirstChar"), 0);
+	const first = Math.trunc(asNumber(get(pdf, font, "FirstChar"), 0));
+	// only the widths of the 256 codes there are, however long the array many fonts may share
 	if (Array.isArray(given))
-		for (let k = 0; k < given.length && first + k < 256; k++) {
-			const width = resolve(pdf, given[k]);
-			if (first + k >= 0 && typeof width === "number") widths[first + k] = width * scale;
+		for (let code = Math.max(0, first); code < 256 && code - first < given.length; code++) {
+			const width = resolve(pdf, given[code - first]);
+			if (typeof width === "number") widths[code] = width * scale;
 		}
 	return {
 		loose,
@@ -893,20 +903,37 @@ function simpleFace(pdf: Pdf, font: Dict): Face {
 	};
 }
 
-/** What each of a simple font's 256 codes draws: its base encoding, then the glyphs /Differences names. */
+/**
+ * What each of a simple font's 256 codes draws: its base encoding, then the glyphs /Differences names. An encoding
+ * dictionary many fonts share is read once for each base it is laid over, each item it walks paid for.
+ */
 function encodingOf(pdf: Pdf, font: Dict): Encoding {
 	const encoding = get(pdf, font, "Encoding");
-	const named = nameOf(encoding) ?? nameOf(get(pdf, asDict(encoding), "BaseEncoding")) ?? "";
+	const dict = asDict(encoding);
+	const named = nameOf(encoding) ?? nameOf(get(pdf, dict, "BaseEncoding")) ?? "";
 	const base = (ENCODINGS as Record<string, Encoding | undefined>)[named] ?? builtIn(pdf, font);
-	const differences = get(pdf, asDict(encoding), "Differences");
+	if (dict === undefined) return base;
+	const laid = pdf.encodings.get(dict) ?? new Map<Encoding, Encoding>();
+	pdf.encodings.set(dict, laid);
+	const known = laid.get(base);
+	if (known !== undefined) return known;
+	const table = differencesOver(pdf, base, get(pdf, dict, "Differences"));
+	laid.set(base, table);
+	return table;
+}
+
+function differencesOver(pdf: Pdf, base: Encoding, differences: Value | undefined): Encoding {
 	if (!Array.isArray(differences)) return base;
 	const table = [...base];
 	let code = 0;
-	for (const item of differences.slice(0, 2048)) {
+	const items = differences.slice(0, 2048);
+	pdf.work.spend(items.length);
+	for (const item of items) {
 		const v = resolve(pdf, item);
 		if (typeof v === "number") code = v;
 		else if (tagged(v, "name")) {
-			if (code >= 0 && code < 256) table[code] = glyphText((v as Name).v);
+			const name = nameOf(v);
+			if (code >= 0 && code < 256) table[code] = name === undefined ? undefined : glyphText(name);
 			code++;
 		}
 	}

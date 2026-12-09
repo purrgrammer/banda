@@ -364,6 +364,32 @@ describe("a PDF's text", () => {
 			expect(quick(() => texts(file))).toEqual(["A".repeat(fonts)]);
 		});
 
+		it("reads only the widths of a font's 256 codes, and no name longer than a PDF writes, however many fonts share them", () => {
+			/** `fonts` simple fonts, each object 6 on, that share object 5, each set in turn, the last drawing "A". */
+			const shared = (fonts: number, font: string, sharedObject: string) =>
+				pdf([
+					"<< /Type /Catalog /Pages 2 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+					`<< /Type /Page /Parent 2 0 R /Resources << /Font << ${Array.from(
+						{ length: fonts },
+						(_, i) => `/F${i} ${6 + i} 0 R`,
+					).join(" ")} >> >> /Contents 4 0 R >>`,
+					stream("", `BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf`).join(" ")} (A) Tj ET`),
+					sharedObject,
+					...Array.from({ length: fonts }, () => font),
+				]);
+			// 3,000 fonts whose /Widths of a million entries starts a billion codes below 0, each walking all of it: 2 s here
+			const widths = shared(
+				3_000,
+				"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar -1000000000 /Widths 5 0 R >>",
+				`[${"0 ".repeat(1_000_000)}]`,
+			);
+			expect(quick(() => texts(widths))).toEqual(["A"]);
+			// 5,000 fonts named by one name of 3.9 million letters, a pattern run over it for each: 1.4 s here
+			const named = shared(5_000, "<< /Type /Font /Subtype /Type1 /BaseFont 5 0 R >>", `/${"A".repeat(3_900_000)}`);
+			expect(quick(() => texts(named))).toEqual(["A"]);
+		});
+
 		it("reads widths many composite fonts share once", () => {
 			const fonts = 2_000;
 			const file = pdf([
