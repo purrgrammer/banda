@@ -765,7 +765,8 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 			glyphs += shown.glyphs;
 			lost += shown.lost;
 		}
-		chars += shown.text.length;
+		// a page's text and the line that parts it from the next, so a page stopped at the bound ends the reading
+		if (shown.text !== "") chars += shown.text.length + 1;
 		read.push({ page, state: shown.state, text: shown.text });
 	}
 	return { pages: Math.max(pages, read.length), ...named, encrypted, read, glyphs, lost, spent };
