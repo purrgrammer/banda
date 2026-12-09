@@ -202,9 +202,42 @@ Before the fixes: `lig-60000-1` 149,755 characters and refused by the worker, `l
 previewed. The other files of all three reviews and five of mine, 61 in all, measured again after: the worst read
 whole 745 ms on the caller's thread and 771 ms through the worker (`unit-do-4`), the worst preview 301 ms
 (`obj-noend`), the most a process held 483 MB (`unit-lost-4`, through the worker), the event loop never waited
-more than 11 ms, and no reading was refused. The 28 real PDFs and 192 of pdf.js read as before but for six that
-end at the 50,000-character bound, now cut on the spelled-out text (`rfc9110` 50,004 characters became 49,999,
-`make` 50,005 became 50,004, and so on); every preview is the same.
+more than 11 ms, and no reading was refused. The 28 real PDFs and 192 of pdf.js, against `4c1917ba` (before
+this round): 216 give the same text, and four differ only where they end at the 50,000-character bound, now cut
+on the spelled-out text (`arxiv-2005.14165` and `pdfjs-tracemonkey` 50,001 characters became 50,000, `make`
+50,005 became 50,004, `rfc9110` 50,004 became 49,999). Against `d029f87b` (before the second review) it is 214 and
+six, `wiki-he` and `wiki-ru` being the two the second review's cut inside a string had already changed. Every
+preview is the same against both.
+
+### A checksum is not a bomb
+
+The fix for streams that break part way charged any failed inflate the most its bytes could inflate to, and Node's
+`inflateSync` fails a stream it inflated whole and right when only its Adler-32 is wrong. A fourth review damaged
+only the checksums of real PDFs' streams: four such streams spent the file's 16 MB, and the pages after came out
+closed with nothing said (`arxiv-1512.03385` with its font programs' checksums wrong read 1 page of 11, `make`
+about 200 pages closed). The zlib header is now read by hand and the data inflated raw, so a checksum is not
+looked at; and when what a file may inflate runs out, the reading stops and says it is spent, as when the work
+does. The 31 files the review damaged (checksums of font programs, or of the first one, two or four streams of
+16 KB or more, in eleven real PDFs) now read exactly as their undamaged originals, text and preview.
+
+The fourth review's files, after:
+
+| File | pdfText | preview | worker | pages read (states) |
+|---|---|---|---|---|
+| `cmapone-40` | 73 ms, 164 MB | 69 ms, 164 MB | 84 ms, 175 MB | {text:1} |
+| `fdfa-3000-40` | 34 ms, 99 MB | 32 ms, 95 MB | 56 ms, 121 MB | {text:1} |
+| `fdfa-60000-1` | 34 ms, 99 MB | 33 ms, 99 MB | 54 ms, 121 MB | {text:1} |
+| `ligtj-40` | 42 ms, 101 MB | 34 ms, 99 MB | 62 ms, 126 MB | {text:1} |
+| `surr32` | 33 ms, 98 MB | 32 ms, 97 MB | 52 ms, 120 MB | {text:1} |
+| `wmem-10-12` | 119 ms, 217 MB | 33 ms, 98 MB | 134 ms, 247 MB | {unreadable:3}, spent |
+| `wmem-4-12` | 120 ms, 217 MB | 32 ms, 95 MB | 136 ms, 245 MB | {unreadable:3}, spent |
+| `zadler-1-10` | 33 ms, 95 MB | 32 ms, 94 MB | 52 ms, 120 MB | {text:10} |
+| `zadler-4-10` | 32 ms, 95 MB | 32 ms, 95 MB | 52 ms, 121 MB | {text:10} |
+
+All 70 files of the four reviews and mine, after: the worst read whole 743 ms on the caller's thread and 780 ms
+through the worker (`unit-do-4`), the worst preview 304 ms (`obj-noend`), the most a process held 482 MB
+(`unit-lost-4`), the event loop never waited more than 12 ms, no reading was refused and none passed 50,000
+characters. The 28 real PDFs and 192 of pdf.js read as on `0825122f`.
 
 ## 16 MB through the box
 
