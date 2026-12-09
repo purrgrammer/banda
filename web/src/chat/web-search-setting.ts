@@ -5,7 +5,7 @@
 import type { WebSearchView } from "../lib/api.ts";
 
 export type SearchSetting = {
-	/** The option shown as chosen: the engine in effect, whatever the owner once chose. */
+	/** The option shown as chosen: the engine in effect, whatever the owner once chose; none ("") when it is not known. */
 	readonly value: string;
 	readonly options: WebSearchView["options"];
 	/**
@@ -25,6 +25,15 @@ export type SearchSetting = {
 };
 
 export function searchSetting(view: WebSearchView): SearchSetting {
+	// what the owner chose is not known: no engine is shown as chosen, and the line says why searches fail
+	if (view.settingUnreadable === true)
+		return {
+			value: "",
+			options: view.options,
+			seen: "banda could not read your settings (config.json), so your searches fail until it can.",
+			fellBack: true,
+			connect: view.connect ?? [],
+		};
 	const inEffect = view.options.find((option) => option.id === view.provider) ?? view.options[0];
 	const name = inEffect?.name ?? "DuckDuckGo";
 	const keyRefused =
@@ -33,12 +42,14 @@ export function searchSetting(view: WebSearchView): SearchSetting {
 		value: inEffect?.id ?? view.provider,
 		options: view.options,
 		seen:
-			keyRefused !== undefined
-				? `${keyRefused.name} rejected the key, so your searches fail. Give it a new key, or search with DuckDuckGo.`
-				: view.lapsed === undefined
-					? `Your searches are seen by ${name}.`
-					: `${view.lapsed} has no key now, so your searches are seen by ${name}.`,
-		fellBack: view.lapsed !== undefined || keyRefused !== undefined,
+			view.keyUnreadable !== undefined
+				? `banda could not read ${view.keyUnreadable}'s key, so your searches fail until it can. They go nowhere else.`
+				: keyRefused !== undefined
+					? `${keyRefused.name} rejected the key, so your searches fail. Give it a new key, or search with DuckDuckGo.`
+					: view.lapsed === undefined
+						? `Your searches are seen by ${name}.`
+						: `${view.lapsed} has no key now, so your searches are seen by ${name}.`,
+		fellBack: view.lapsed !== undefined || keyRefused !== undefined || view.keyUnreadable !== undefined,
 		connect: view.connect ?? [],
 		...(keyRefused === undefined ? {} : { keyRefused }),
 	};

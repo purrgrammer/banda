@@ -5,10 +5,10 @@
  * the next search, a provider without a key or with a bad one never leaves searching broken, and nothing Brave does
  * cools DuckDuckGo.
  */
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineExtension, type ToolExecutionApi, type ToolExecutionResult } from "@earendil-works/pi-durable";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityLog } from "../src/core/activity.ts";
 import { BRAVE_GAP_MS, BRAVE_HOST, BRAVE_URL, braveCheck, braveSearch, parseBrave } from "../src/core/brave-rest.ts";
 import { ConnectionCalls } from "../src/core/connection-calls.ts";
@@ -27,7 +27,7 @@ import {
 	webSearchTool,
 } from "../src/core/web-search.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { keepSearchSetting, readDaemonFile, searchSetting } from "../src/home.ts";
+import { keepSearchSetting, readDaemonFile, SettingUnreadable, searchSetting } from "../src/home.ts";
 import { SHIPPED } from "../src/server/capabilities.ts";
 import { searchSettings, searchView } from "../src/server/search-provider.ts";
 import { type FakeBrave, startFakeBrave } from "./fixtures/brave.ts";
@@ -36,6 +36,22 @@ import { scripted } from "./fixtures/connections-world.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { echoModels, tempHome } from "./helpers.ts";
 
+/** Files whose next reads fail as with too many open files, as a daemon under load can: by path, for the fs mock. */
+const fsFaults = vi.hoisted(() => ({ emfile: new Set<string>() }));
+vi.mock("node:fs/promises", async (original) => {
+	const fs = await original<typeof import("node:fs/promises")>();
+	const readFile = ((path: unknown, ...rest: unknown[]) => {
+		if (typeof path === "string" && fsFaults.emfile.has(path))
+			return Promise.reject(
+				Object.assign(new Error(`EMFILE: too many open files, open '${path}'`), { code: "EMFILE" }),
+			);
+		return (fs.readFile as (...args: unknown[]) => Promise<unknown>)(path, ...rest);
+	}) as typeof fs.readFile;
+	return { ...fs, default: { ...fs, readFile }, readFile };
+});
+/** Whether a file at mode 000 is unreadable here: not for root, who reads it anyway. */
+const permissionsHold = process.getuid?.() !== 0;
+
 const KEY = "BSA-fake-key-0123456789abcdef";
 const RESULTS = readFileSync(new URL("./fixtures/duckduckgo/results.html", import.meta.url), "utf8");
 const CHALLENGE = readFileSync(new URL("./fixtures/duckduckgo/challenge.html", import.meta.url), "utf8");
@@ -43,6 +59,7 @@ const CHALLENGE = readFileSync(new URL("./fixtures/duckduckgo/challenge.html", i
 const braves: FakeBrave[] = [];
 const closers: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
+	fsFaults.emfile.clear();
 	for (const close of closers.splice(0)) await close();
 	for (const fake of braves.splice(0)) await fake.close();
 });
@@ -256,7 +273,7 @@ describe("Brave Search's API", () => {
 });
 
 describe("the owner's setting", () => {
-	it("is DuckDuckGo unless config.json names a provider; what does not fit chooses nothing, and says so", async () => {
+	it("is DuckDuckGo only when config.json is not there or says nothing of it; what cannot be read is unknown", async () => {
 		const home = await tempHome();
 		expect(await searchSetting(home)).toBe(DEFAULT_SEARCH);
 		const write = (config: unknown) =>
@@ -273,12 +290,23 @@ describe("the owner's setting", () => {
 			{ web: "brave" },
 			{ web: { search: { provider: "../auth" } } },
 			"{ not json",
+			"[]",
+			"null",
 		]) {
 			write(wrong);
-			const said: string[] = [];
-			expect(await searchSetting(home, (line) => said.push(line))).toBe("duckduckgo");
-			expect(said).toHaveLength(1);
+			await expect(searchSetting(home)).rejects.toBeInstanceOf(SettingUnreadable);
 		}
+		const path = join(home, "config.json");
+		write({ web: { search: { provider: "brave" } } });
+		fsFaults.emfile.add(path);
+		await expect(searchSetting(home)).rejects.toThrow("config.json could not be read (EMFILE)");
+		fsFaults.emfile.clear();
+		if (permissionsHold) {
+			chmodSync(path, 0o000);
+			await expect(searchSetting(home)).rejects.toThrow("config.json could not be read (EACCES)");
+			chmodSync(path, 0o600);
+		}
+		expect(await searchSetting(home)).toBe("brave");
 	});
 
 	it("is written into config.json beside what the owner wrote there, and the default by saying nothing", async () => {
@@ -378,11 +406,11 @@ describe("a search as the daemon starts", () => {
 			searchWith: async () => ({ results: [] }),
 		} as never;
 		await choosing;
-		expect(settled?.provider.name).toBe("Brave Search");
+		expect(settled !== undefined && "provider" in settled && settled.provider.name).toBe("Brave Search");
 		// with nothing chosen, DuckDuckGo needs no connection: no wait
 		await keepSearchSetting(home, DEFAULT_SEARCH);
 		reader = undefined;
-		expect((await settings.choice(context)).provider).toBe(duckduckgo);
+		expect(await settings.choice(context)).toMatchObject({ provider: duckduckgo });
 	});
 });
 
@@ -654,6 +682,86 @@ describe("Brave Search as a connection", () => {
 		expect(s.duck.asked).toEqual(["three"]);
 	});
 
+	/** What the model is told when banda could not read what the owner chose: no engine was asked. */
+	const unavailable = (query: string) => ({
+		text: `Could not search the web for "${query}": search is not available: banda could not read its settings: tell the owner.`,
+		error: true,
+	});
+	const both = [
+		{ id: "duckduckgo", name: "DuckDuckGo" },
+		{ id: "brave", name: "Brave Search" },
+	];
+
+	it("a config.json that cannot be read sends no search anywhere, Settings says so, and the file is left as it is", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		await s.settings.choose("brave");
+		const path = join(s.home, "config.json");
+		const asked = s.fake.requests.length;
+		const breakings: [string, () => void, () => void][] = [
+			["EMFILE", () => fsFaults.emfile.add(path), () => fsFaults.emfile.clear()],
+			[
+				"not JSON",
+				() => writeFileSync(path, "{ not json"),
+				() => writeFileSync(path, JSON.stringify({ web: { search: { provider: "brave" } } })),
+			],
+		];
+		if (permissionsHold) breakings.push(["EACCES", () => chmodSync(path, 0o000), () => chmodSync(path, 0o600)]);
+		let n = 0;
+		for (const [why, broken, mended] of breakings) {
+			broken();
+			const query = `unread ${++n}`;
+			expect(await s.search(query)).toEqual(unavailable(query));
+			expect(await s.settings.view()).toEqual({ provider: "", options: both, settingUnreadable: true });
+			expect(s.settingLogs.at(-1)).toContain(why === "not JSON" ? "config.json is not JSON" : `(${why})`);
+			if (why === "not JSON") expect(readFileSync(path, "utf8")).toBe("{ not json");
+			mended();
+		}
+		// nothing left for any engine, and nothing logged as a read that left
+		expect(s.duck.asked).toEqual([]);
+		expect(s.fake.requests.length).toBe(asked);
+		expect(await s.searches()).toEqual([]);
+		// readable again: Brave, as the owner chose
+		expect((await s.search("again")).text).toMatch(/\(Brave Search\): 2 results/);
+		expect(await s.settings.view()).toEqual({ provider: "brave", options: both });
+	});
+
+	it("a key whose file cannot be read is not taken for no key: searches fail, never go to DuckDuckGo", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		await s.settings.choose("brave");
+		const accounts = join(s.home, "auth", "connections", "brave");
+		const [account] = readdirSync(accounts);
+		const path = join(accounts, account ?? "", "credentials.json");
+		const kept = readFileSync(path, "utf8");
+		const asked = s.fake.requests.length;
+		const breakings: [string, () => void, () => void][] = [
+			["EMFILE", () => fsFaults.emfile.add(path), () => fsFaults.emfile.clear()],
+			["are not JSON", () => writeFileSync(path, "{ not json"), () => writeFileSync(path, kept)],
+		];
+		if (permissionsHold) breakings.push(["EACCES", () => chmodSync(path, 0o000), () => chmodSync(path, 0o600)]);
+		let n = 0;
+		for (const [why, broken, mended] of breakings) {
+			broken();
+			const query = `unread ${++n}`;
+			expect(await s.search(query)).toEqual(unavailable(query));
+			// still the engine the owner chose, and why searches fail: never "has no key now"
+			expect(await s.settings.view()).toEqual({ provider: "brave", options: both, keyUnreadable: "Brave Search" });
+			expect(s.settingLogs.at(-1)).toContain(why);
+			// and the search provider's own path says the same, should the file go unreadable after the look
+			expect(await s.capabilities.searchWith("brave", { query: "x", count: 1 })).toEqual({
+				failed: "is not available: banda could not read its settings: tell the owner",
+			});
+			mended();
+		}
+		expect(s.duck.asked).toEqual([]);
+		expect(s.fake.requests.length).toBe(asked);
+		expect(await s.searches()).toEqual([]);
+		expect((await s.search("again")).text).toMatch(/\(Brave Search\): 2 results/);
+	});
+
 	it("a 403 that does not name the key fails the search by its status, and Settings blames no key", async () => {
 		const s = await world();
 		await s.capabilities.addShipped("brave");
@@ -763,15 +871,23 @@ describe("Brave Search as a connection", () => {
 		await s.capabilities.setKey("brave", KEY);
 		expect((await s.settings.view()).provider).toBe("brave");
 		expect((await s.search("three")).text).toMatch(/\(Brave Search\)/);
-		// removing the connection, or a setting that fits nothing: DuckDuckGo
+		// removing the connection, or a setting that names no provider banda has: DuckDuckGo
 		await s.capabilities.remove("brave");
 		expect((await s.settings.view()).provider).toBe("duckduckgo");
 		expect((await s.search("four")).text).toMatch(/\(DuckDuckGo\)/);
-		writeFileSync(join(s.home, "config.json"), JSON.stringify({ web: { search: { provider: 42 } } }));
+		writeFileSync(join(s.home, "config.json"), JSON.stringify({ web: { search: { provider: "tavily" } } }));
 		expect((await s.settings.view()).provider).toBe("duckduckgo");
 		expect((await s.search("five")).text).toMatch(/\(DuckDuckGo\)/);
-		// said once, however many searches read it
-		expect(s.settingLogs).toHaveLength(1);
+		// one that does not fit is not read as nothing chosen: no search goes anywhere, and it is said once, however
+		// many searches read it
+		writeFileSync(join(s.home, "config.json"), JSON.stringify({ web: { search: { provider: 42 } } }));
+		expect((await s.settings.view()).settingUnreadable).toBe(true);
+		expect((await s.search("six")).text).toMatch(/search is not available: banda could not read its settings/);
+		expect((await s.search("seven")).error).toBe(true);
+		expect(s.duck.asked).toEqual(["two", "four", "five"]);
+		expect(s.settingLogs).toEqual([
+			'web search: config.json: "web" does not say a search provider banda reads: searches fail until banda can read it',
+		]);
 	});
 
 	it("the key is in auth/ alone: never the store, config.json, the model's requests, a result or a log", async () => {

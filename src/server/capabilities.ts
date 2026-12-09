@@ -59,11 +59,13 @@ import {
 	Connected,
 	type Connection,
 	type Credentials,
+	CredentialsUnreadable,
 	ceilingOf,
 	connectionOf,
 	connectionTool,
 	connectionTools,
 	credentialed,
+	credentialsKnown,
 	credentialsOf,
 	defaultAccountLabel,
 	definitionVersion,
@@ -163,7 +165,7 @@ import {
 } from "../core/tool-kinds.ts";
 import { liveWaits, TasksOf } from "../core/wait.ts";
 import { endWatches } from "../core/watches.ts";
-import type { Searched, SearchQuery } from "../core/web-search.ts";
+import { SETTINGS_UNREADABLE, type Searched, type SearchQuery } from "../core/web-search.ts";
 import { finishAgentPublication, queueAgentPublication } from "./agent-publication.ts";
 import { type AgentChanged, boxFiles, type Workspace } from "./agents.ts";
 import type {
@@ -3013,29 +3015,65 @@ export function openCapabilities(options: CapabilityOptions) {
 			const api = searchApiNamed(definition.api);
 			if (api === undefined || name === DEFAULT_SEARCH) continue;
 			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
-			const account = connection === undefined ? undefined : await listingAccount(connection, ctx);
+			const held = connection === undefined ? { account: undefined } : await searchAccount(connection, ctx);
+			const account = "account" in held ? held.account : undefined;
 			found.push({
 				name,
 				service: definition.service,
 				host: api.host,
 				gapMs: api.gapMs,
-				connected: account !== undefined,
+				// a key that could not be read is not a key that is gone: it stays the provider it is
+				connected: account !== undefined || "unreadable" in held,
 				keyRefused: account !== undefined && keysRefused.has(name),
+				...("unreadable" in held ? { unreadable: held.unreadable } : {}),
 			});
 		}
 		return found;
 	}
 
 	/**
+	 * The account of search provider `connection` with a key that fits, as `listingAccount` finds it; but a key whose
+	 * file is there and could not be read is said so (`unreadable`, why), never taken for no key: a search the owner
+	 * sent to this provider must not go elsewhere for it.
+	 */
+	async function searchAccount(
+		connection: Connection,
+		ctx: Context,
+	): Promise<{ readonly account: string | undefined } | { readonly unreadable: string }> {
+		if (!signsIn(connection)) return { account: undefined };
+		const keys = await harness.commit(
+			async (tx) => Object.keys((await tx.doc(Connected)).accounts?.[connection.name] ?? {}).sort(),
+			ctx,
+		);
+		try {
+			for (const key of keys)
+				if (fits(await credentialsKnown(home, connection.name, key), connection)) return { account: key };
+		} catch (error) {
+			if (error instanceof CredentialsUnreadable) return { unreadable: error.message };
+			throw error;
+		}
+		return { account: undefined };
+	}
+
+	/** A search that cannot be made, its key's file there and unreadable: said in the log, and to the model in banda's words. */
+	function unreadableKey(why: string): Searched {
+		say(`web search: ${why}: searches with it fail until banda can read it`);
+		return { failed: `is not available: ${SETTINGS_UNREADABLE}` };
+	}
+
+	/**
 	 * Search with search provider `name`'s key, for `web_search`: counted as the chat's call of the connection. The key
 	 * goes to the provider and nowhere else: what comes back never holds it. Undefined when the provider is not one the
-	 * owner connected with a key that fits now, so the caller searches elsewhere.
+	 * owner connected with a key that fits now, so the caller searches elsewhere; a failure when its key could not be
+	 * read, so nothing searches elsewhere for it.
 	 */
 	async function searchWith(name: string, asked: SearchQuery, ctx: Context = context): Promise<Searched | undefined> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 		const api = searchApiNamed(connection?.api);
 		if (connection === undefined || api === undefined) return undefined;
-		const account = await listingAccount(connection, ctx);
+		const held = await searchAccount(connection, ctx);
+		if ("unreadable" in held) return unreadableKey(held.unreadable);
+		const { account } = held;
 		if (account === undefined) return undefined;
 		let searched: Searched;
 		try {
@@ -3049,8 +3087,10 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 		} catch (error) {
 			if (ctx.abortSignal?.aborted) throw error;
+			const now = await searchAccount(connection, ctx);
+			if ("unreadable" in now) return unreadableKey(now.unreadable);
 			// its key went between the look and the call: no search was made, and the caller searches elsewhere
-			if (error instanceof Unauthorized || (await listingAccount(connection, ctx)) === undefined) return undefined;
+			if (error instanceof Unauthorized || now.account === undefined) return undefined;
 			return { failed: await problemOf(error) };
 		}
 		// the provider rejected the key: remembered, so Settings says so, until a new key or a search that worked
@@ -3338,6 +3378,8 @@ export type SearchProviderState = {
 	readonly connected: boolean;
 	/** Connected, and the provider rejected its key at a search since it was given (this process's memory alone). */
 	readonly keyRefused: boolean;
+	/** Its key's file is there and could not be read, and why: connected as far as banda knows, and no search may use it. */
+	readonly unreadable?: string;
 };
 
 type ReadFor = Capabilities["readFor"];

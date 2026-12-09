@@ -196,7 +196,7 @@ export function SettingsSections() {
 			</Section>
 			<Section
 				id="settings-web-search"
-				note="Where the band searches the web, in each state: DuckDuckGo with a provider still to connect; a provider connected and chosen; one chosen that lost its key, back with DuckDuckGo; one chosen whose key it rejected, still chosen, with a new key and DuckDuckGo to turn to."
+				note="Where the band searches the web, in each state: DuckDuckGo with a provider still to connect; a provider connected and chosen; one chosen that lost its key, back with DuckDuckGo; one chosen whose key it rejected, still chosen, with a new key and DuckDuckGo to turn to; one chosen whose key banda could not read, still chosen; and settings banda could not read, no engine shown as chosen."
 			>
 				<div className="flex max-w-2xl flex-col gap-8">
 					<WebSearchSetting
@@ -215,6 +215,14 @@ export function SettingsSections() {
 						onChoose={async () => undefined}
 						onConnect={() => undefined}
 						onKey={() => undefined}
+					/>
+					<WebSearchSetting
+						search={{ provider: "brave", options: [DUCK, BRAVE], keyUnreadable: "Brave Search" }}
+						onChoose={async () => undefined}
+					/>
+					<WebSearchSetting
+						search={{ provider: "", options: [DUCK, BRAVE], settingUnreadable: true }}
+						onChoose={async () => undefined}
 					/>
 				</div>
 			</Section>

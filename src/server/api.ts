@@ -1048,7 +1048,9 @@ export type ShippedView = {
  * sees the owner's searches; what they may choose (DuckDuckGo, which needs no key, then each search provider connected
  * with one); the search providers still to connect; `lapsed`, the provider they chose when it holds no key any
  * more, so searches are back with DuckDuckGo; and `keyRefused`, the provider in effect when it rejected its key at a
- * search, so searches with it fail until the owner gives a new key or chooses another.
+ * search, so searches with it fail until the owner gives a new key or chooses another. `settingUnreadable` when
+ * config.json is there and could not be read (`provider` is then "": no engine is in effect, and searches fail), and
+ * `keyUnreadable`, the provider in effect whose key's file is there and could not be read, so searches with it fail.
  */
 export type WebSearchView = {
 	readonly provider: string;
@@ -1056,6 +1058,8 @@ export type WebSearchView = {
 	readonly connect?: readonly { readonly id: string; readonly name: string }[];
 	readonly lapsed?: string;
 	readonly keyRefused?: string;
+	readonly settingUnreadable?: true;
+	readonly keyUnreadable?: string;
 };
 
 export type CapabilitiesView = {

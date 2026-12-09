@@ -61,3 +61,25 @@ it("a provider whose key it rejected stays chosen, and the line says so, with wh
 	// nothing rejected: no line of it, nothing to do
 	expect(searchSetting({ provider: "brave", options: [duck, brave] }).keyRefused).toBeUndefined();
 });
+
+it("settings banda could not read show no engine as chosen, and say searches fail, never that DuckDuckGo sees them", () => {
+	const unread = searchSetting({ provider: "", options: [duck, brave], settingUnreadable: true });
+	expect(unread).toEqual({
+		value: "",
+		options: [duck, brave],
+		seen: "banda could not read your settings (config.json), so your searches fail until it can.",
+		fellBack: true,
+		connect: [],
+	});
+	expect(shownChoice(unread, undefined)).toBe("");
+});
+
+it("a chosen provider's key banda could not read stays chosen, and the line says so, not that the key is gone", () => {
+	const unread = searchSetting({ provider: "brave", options: [duck, brave], keyUnreadable: "Brave Search" });
+	expect(unread.value).toBe("brave");
+	expect(unread.seen).toBe(
+		"banda could not read Brave Search's key, so your searches fail until it can. They go nowhere else.",
+	);
+	expect(unread.fellBack).toBe(true);
+	expect(unread.keyRefused).toBeUndefined();
+});

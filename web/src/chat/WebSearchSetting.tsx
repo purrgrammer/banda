@@ -56,7 +56,7 @@ export function WebSearchSetting({
 					</span>
 					<Select value={shownChoice(setting, picked)} onValueChange={choose}>
 						<SelectTrigger aria-label="Search with" aria-describedby={seenId} className="w-40 shrink-0">
-							<SelectValue />
+							<SelectValue placeholder="Not known" />
 						</SelectTrigger>
 						<SelectContent>
 							{setting.options.map((option) => (

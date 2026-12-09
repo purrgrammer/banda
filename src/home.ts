@@ -126,29 +126,39 @@ export const WebSettings = Type.Object({
 });
 
 /**
- * Where the owner chose to search (`web.search.provider` in config.json): `duckduckgo`, or the name of a search
- * provider's connection. Read from the file each time, so a change is in effect at the next search. A file that is not
- * there, is not JSON, or says something that does not fit chooses nothing: DuckDuckGo, and `log` is told why.
+ * config.json is there but the owner's search setting could not be read from it (a permission, too many open files,
+ * not JSON, a `web` that does not fit): what they chose is not known, so no search may go anywhere for it. The message
+ * says why, in banda's words: never the file's text.
  */
-export async function searchSetting(home: string, log: (line: string) => void = () => {}): Promise<string> {
+export class SettingUnreadable extends Error {}
+
+/**
+ * Where the owner chose to search (`web.search.provider` in config.json): `duckduckgo`, or the name of a search
+ * provider's connection. Read from the file each time, so a change is in effect at the next search. Only a file that
+ * is not there, or says nothing of `web`, chooses nothing (DuckDuckGo); one that cannot be read throws
+ * `SettingUnreadable`, and is never written over for it.
+ */
+export async function searchSetting(home: string): Promise<string> {
 	let text: string;
 	try {
 		text = await readFile(join(home, "config.json"), "utf8");
-	} catch {
-		return DEFAULT_SEARCH;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return DEFAULT_SEARCH;
+		throw new SettingUnreadable(`config.json could not be read (${code ?? "unknown error"})`);
 	}
-	let web: unknown;
+	let config: unknown;
 	try {
-		web = (JSON.parse(text) as { web?: unknown } | null)?.web;
+		config = JSON.parse(text);
 	} catch {
-		log(`config.json is not JSON: web search goes to its default`);
-		return DEFAULT_SEARCH;
+		throw new SettingUnreadable("config.json is not JSON");
 	}
+	if (typeof config !== "object" || config === null || Array.isArray(config))
+		throw new SettingUnreadable("config.json is not a JSON object");
+	const web = (config as { web?: unknown }).web;
 	if (web === undefined) return DEFAULT_SEARCH;
-	if (!Value.Check(WebSettings, web)) {
-		log(`config.json: "web" does not say a search provider banda reads: web search goes to its default`);
-		return DEFAULT_SEARCH;
-	}
+	if (!Value.Check(WebSettings, web))
+		throw new SettingUnreadable(`config.json: "web" does not say a search provider banda reads`);
 	return web.search?.provider ?? DEFAULT_SEARCH;
 }
 

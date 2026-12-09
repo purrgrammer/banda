@@ -982,6 +982,30 @@ export function givenFor(credentials: Credentials, connection: Pick<Connection, 
 export const credentialsOf = (home: string, name: string, account: string) =>
 	readPrivate<Credentials>(join(accountDir(home, name, account), "credentials.json"));
 
+/** An account's credentials.json is there but could not be read: whether it holds a key is not known. */
+export class CredentialsUnreadable extends Error {}
+
+/**
+ * Account `account` of connection `name`: its credentials, undefined only when there is no file for them. A file that
+ * cannot be read (a permission, too many open files, not JSON) throws `CredentialsUnreadable`, saying why in banda's
+ * words, never the file's: what reads it must not take "unreadable" for "no key".
+ */
+export async function credentialsKnown(home: string, name: string, account: string): Promise<Credentials | undefined> {
+	let text: string;
+	try {
+		text = await readFile(join(accountDir(home, name, account), "credentials.json"), "utf8");
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return undefined;
+		throw new CredentialsUnreadable(`${name}'s credentials could not be read (${code ?? "unknown error"})`);
+	}
+	try {
+		return JSON.parse(text) as Credentials;
+	} catch {
+		throw new CredentialsUnreadable(`${name}'s credentials are not JSON`);
+	}
+}
+
 // One FIFO per connection, shared by every capabilities instance and every credential writer/remover.
 // As with BlobStore.exclusive, hold it across both filesystem effects and their store admission.
 const credentialLocks = new Map<string, Promise<unknown>>();

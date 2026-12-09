@@ -4,34 +4,46 @@
  * connection holds a key that fits: one that lost its key, or names nothing banda knows, searches with DuckDuckGo,
  * which needs none, and the app says so. One whose key the provider rejected stays the engine (the owner chose where
  * their searches go; banda never sends them elsewhere unasked): the app says so, and the owner gives a new key or
- * chooses another. Nothing here is stored: the setting is the file's, the key its connection's, the rejection the
- * daemon's memory.
+ * chooses another. A setting or a key whose file is there and could not be read is not "nothing chosen" or "no key":
+ * searches fail, and the app and the log say banda could not read it. Nothing here is stored: the setting is the
+ * file's, the key its connection's, the rejection the daemon's memory.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import { duckduckgo } from "../core/duckduckgo.ts";
 import { DEFAULT_SEARCH } from "../core/search-names.ts";
-import type { SearchChoice, SearchProvider } from "../core/web-search.ts";
-import { keepSearchSetting, searchSetting } from "../home.ts";
+import { SETTINGS_UNREADABLE, type SearchChoice, type SearchProvider } from "../core/web-search.ts";
+import { keepSearchSetting, SettingUnreadable, searchSetting } from "../home.ts";
 import type { WebSearchView } from "./api.ts";
 import type { Capabilities, SearchProviderState } from "./capabilities.ts";
 import { BadRequest } from "./http.ts";
 
-/** What the owner's `setting` comes to, given how each search provider stands. */
-export function searchView(setting: string, states: readonly SearchProviderState[]): WebSearchView {
-	const chosen = states.find((state) => state.name === setting);
+/**
+ * What the owner's `setting` comes to, given how each search provider stands; `undefined` when config.json is there
+ * and could not be read, so what they chose is not known.
+ */
+export function searchView(setting: string | undefined, states: readonly SearchProviderState[]): WebSearchView {
+	const chosen = setting === undefined ? undefined : states.find((state) => state.name === setting);
 	const connected = states.filter((state) => state.connected);
 	const connect = states.filter((state) => !state.connected);
+	const options = [
+		{ id: DEFAULT_SEARCH, name: duckduckgo.name },
+		...connected.map((state) => ({ id: state.name, name: state.service })),
+	];
+	const toConnect =
+		connect.length === 0 ? {} : { connect: connect.map((state) => ({ id: state.name, name: state.service })) };
+	// no engine is in effect: none is shown as chosen, DuckDuckGo least of all
+	if (setting === undefined) return { provider: "", options, ...toConnect, settingUnreadable: true };
 	return {
 		provider: chosen?.connected === true ? chosen.name : DEFAULT_SEARCH,
-		options: [
-			{ id: DEFAULT_SEARCH, name: duckduckgo.name },
-			...connected.map((state) => ({ id: state.name, name: state.service })),
-		],
-		...(connect.length === 0 ? {} : { connect: connect.map((state) => ({ id: state.name, name: state.service })) }),
+		options,
+		...toConnect,
 		...(chosen !== undefined && !chosen.connected ? { lapsed: chosen.service } : {}),
+		...(chosen?.unreadable !== undefined ? { keyUnreadable: chosen.service } : {}),
 		// never a quiet change of engine: searches still go to the one the owner chose, and the app says why they fail
-		...(chosen?.connected === true && chosen.keyRefused ? { keyRefused: chosen.service } : {}),
+		...(chosen?.connected === true && chosen.unreadable === undefined && chosen.keyRefused
+			? { keyRefused: chosen.service }
+			: {}),
 	};
 }
 
@@ -59,19 +71,32 @@ export function searchSettings(
 ) {
 	// said once while it stays so, not at every search
 	let told: string | undefined;
-	const setting = () =>
-		searchSetting(home, (line) => {
-			if (line !== told) log(line);
-			told = line;
-		});
+	const say = (line: string | undefined) => {
+		if (line !== undefined && line !== told) log(line);
+		told = line;
+	};
+	/** The owner's setting, or undefined when config.json is there and could not be read (said in the log). */
+	const setting = async (): Promise<string | undefined> => {
+		try {
+			return await searchSetting(home);
+		} catch (error) {
+			if (!(error instanceof SettingUnreadable)) throw error;
+			say(`web search: ${error.message}: searches fail until banda can read it`);
+			return undefined;
+		}
+	};
 	const states = async (ctx?: Context) => (await capabilities()?.searchProviders(ctx)) ?? [];
 
 	return {
 		view: async (): Promise<WebSearchView> => searchView(await setting(), await states()),
 
-		/** The engine this search goes to, and the providers with a key the owner could turn to instead. */
+		/**
+		 * The engine this search goes to, and the providers with a key the owner could turn to instead; nowhere when
+		 * what the owner chose, or the key of the provider they chose, could not be read.
+		 */
 		choice: async (ctx: Context): Promise<SearchChoice> => {
 			const chosen = await setting();
+			if (chosen === undefined) return { unavailable: SETTINGS_UNREADABLE };
 			// the connections are not open yet (a search resumed as the daemon starts): which providers hold a key is not
 			// known, and a search the owner sent to one never goes to DuckDuckGo for that, so it waits for them
 			while (chosen !== DEFAULT_SEARCH && capabilities() === undefined)
@@ -79,6 +104,11 @@ export function searchSettings(
 			const all = await states(ctx);
 			const { provider } = searchView(chosen, all);
 			const state = all.find((each) => each.name === provider);
+			if (state?.unreadable !== undefined) {
+				say(`web search: ${state.unreadable}: searches fail until banda can read it`);
+				return { unavailable: SETTINGS_UNREADABLE };
+			}
+			say(undefined);
 			const reader = capabilities();
 			const others = all.filter((each) => each.name !== provider);
 			return {

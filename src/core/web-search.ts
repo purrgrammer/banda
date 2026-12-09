@@ -75,8 +75,16 @@ export type Keyed = {
 	readonly connect: readonly string[];
 };
 
-/** Where one search goes: the engine the owner's setting comes to now, and what they could turn to instead. */
-export type SearchChoice = { readonly provider: SearchProvider; readonly keyed?: Keyed };
+/**
+ * Where one search goes: the engine the owner's setting comes to now, and what they could turn to instead; or, when
+ * banda could not read what the owner chose (`unavailable`, said to the model), nowhere.
+ */
+export type SearchChoice =
+	| { readonly provider: SearchProvider; readonly keyed?: Keyed }
+	| { readonly unavailable: string };
+
+/** Why a search goes nowhere when the owner's setting, or the chosen provider's key, is there and could not be read. */
+export const SETTINGS_UNREADABLE = "banda could not read its settings: tell the owner";
 
 export type WebSearchOptions = {
 	/**
@@ -189,7 +197,11 @@ export function webSearchTool(options: WebSearchOptions = {}): ToolRegistration 
 			const count = Math.min(MAX_COUNT, Math.max(1, Math.trunc(args.count ?? DEFAULT_COUNT)));
 			const asked: SearchQuery = { query, count, ...(args.recency === undefined ? {} : { recency: args.recency }) };
 			// where the owner's setting sends this search, read now: a change is in effect at once
-			const { provider, keyed }: SearchChoice = typeof chosen === "function" ? await chosen(ctx) : { provider: chosen };
+			const choice: SearchChoice = typeof chosen === "function" ? await chosen(ctx) : { provider: chosen };
+			// what the owner chose is not known: no search goes anywhere for it, and nothing left, so no read is logged
+			if ("unavailable" in choice)
+				return failure(`Could not search the web for "${query}": search is not available: ${choice.unavailable}.`);
+			const { provider, keyed } = choice;
 			// whether a request left for the engine: only then is there a read to log
 			let left = false;
 			let gated: Gated;
