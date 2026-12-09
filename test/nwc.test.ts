@@ -1,10 +1,12 @@
 /** One request to a wallet over the daemon's relays, against a relay and a wallet of the test's own: no network. */
 import { randomBytes } from "node:crypto";
+import { inspect } from "node:util";
 import { getPublicKey, getTagValue } from "applesauce-core/helpers";
 import { getCachedConversationKey, nip04, nip44 } from "applesauce-core/helpers/encryption";
 import fc from "fast-check";
+import { EMPTY } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { askWallet, type Nwc, nwcOf, Unanswered, Unreached, WalletError } from "../src/core/nwc.ts";
+import { askWallet, Client, type Nwc, nwcOf, Unanswered, Unreached, WalletError } from "../src/core/nwc.ts";
 import { Relays, relayUrl } from "../src/core/relays.ts";
 import { conversationKey, decrypt04, decrypt44, encrypt04, encrypt44 } from "./fixtures/cipher.ts";
 import { type Does, fakeRelay, hex, type Request, TOKEN } from "./fixtures/lightning.ts";
@@ -249,5 +251,23 @@ describe("the daemon's relays", () => {
 		expect(relays.held).not.toContain("wss://r3.example/");
 		expect(relays.held).toHaveLength(16);
 		relays.close();
+	});
+});
+
+describe("a call's client", () => {
+	it("never prints the key it holds", () => {
+		const client = new Client({
+			secret: nwc.secret,
+			service: nwc.wallet,
+			relays: [...nwc.relays],
+			subscriptionMethod: () => EMPTY,
+			publishMethod: () => EMPTY,
+		});
+		const secret = hex(nwc.secret);
+		for (const printed of [JSON.stringify(client), inspect(client), String(client), `${client}`]) {
+			expect(printed).not.toContain(secret);
+			expect(printed).not.toContain([...nwc.secret].slice(0, 4).join(", "));
+		}
+		expect(JSON.parse(JSON.stringify(client))).toEqual({ service: nwc.wallet });
 	});
 });

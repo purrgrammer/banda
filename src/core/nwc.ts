@@ -9,6 +9,7 @@
  * What a failure means is its class, since a payment may hang on it: `Unreached`, the wallet never got the request;
  * `WalletError`, it answered no; `Unanswered`, it may have acted and nobody knows.
  */
+import { inspect } from "node:util";
 import { getPublicKey } from "applesauce-core/helpers";
 import { normalizeURL } from "applesauce-core/helpers/url";
 import type { PublishResponse } from "applesauce-relay";
@@ -125,7 +126,18 @@ function signedBy(wallet: string, event: unknown, verify: (event: never) => bool
  * (another's signature, bytes its key cannot read) is passed over and the wait goes on; and the subscription is this
  * call's own, closed when it ends.
  */
-class Client extends WalletConnect<TWalletMethod> {
+export class Client extends WalletConnect<TWalletMethod> {
+	// the key stays out of every way of printing the client: applesauce's own `toJSON` gives it in hex
+	override toJSON() {
+		return { service: this.service } as unknown as ReturnType<WalletConnect["toJSON"]>;
+	}
+	override toString() {
+		return `WalletConnect(${this.service ?? ""})`;
+	}
+	[inspect.custom]() {
+		return this.toString();
+	}
+
 	override genericCall<Method extends TWalletMethod>(
 		method: Method["method"],
 		params: Method["request"]["params"],
