@@ -22,6 +22,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Type } from "typebox";
 import { log } from "../core/activity.ts";
+import { MAX_PAGE_TITLE, type PageRead } from "../core/citations.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { MAX_RESULT_CHARS } from "../core/mcp.ts";
@@ -407,7 +408,14 @@ function answered(asked: string, url: URL, answer: Extract<Fetched, { status: nu
 			? [`(Only its first ${MAX_BODY_BYTES / 1024 / 1024} MB were read; the rest was not downloaded.)`]
 			: []),
 	];
+	// what was read, for a message that cites it (`core/citations.ts`): facts of the read, apart from its words
+	const read: PageRead = {
+		url: url.href,
+		...(url.href === asked ? {} : { asked }),
+		...(page.title === undefined ? {} : { title: page.title.slice(0, MAX_PAGE_TITLE) }),
+	};
 	return {
+		details: { read },
 		output: [
 			{
 				type: "text",

@@ -303,6 +303,7 @@ function speak(
 		if (why !== undefined) return text(`Not sent: ${why}.`, true);
 		let attached: readonly Attachment[] = [];
 		let receipt: JsonObject | undefined;
+		let details: JsonObject = {};
 		const seen: string[] = [];
 		let posted: { readonly note?: string } | undefined;
 		if (said !== "" || paths.length > 0 || carried) {
@@ -314,6 +315,7 @@ function speak(
 					const prepared = await part.prepare?.(raw, api, ctx, { blobs, limit, to });
 					if (typeof prepared === "string") return { refused: prepared };
 					if (prepared?.receipt !== undefined) receipt = prepared.receipt;
+					if (prepared?.details !== undefined) details = { ...details, ...prepared.details };
 					if (prepared?.seen !== undefined) seen.push(prepared.seen);
 				}
 				attached = files;
@@ -353,7 +355,8 @@ function speak(
 				: attached.length === 0
 					? `Sent.${also}`
 					: `Sent, with:\n${attached.map((file) => `- ${attachmentLine(file)}`).join("\n")}${also === "" ? "" : `\n${also.trim()}`}`;
-		if (ask === undefined) return { ...text(sent), ...(receipt === undefined ? {} : { details: { receipt } }) };
+		if (receipt !== undefined) details = { ...details, receipt };
+		if (ask === undefined) return { ...text(sent), ...(Object.keys(details).length === 0 ? {} : { details }) };
 		const deadline = api.now() + (args.minutes === undefined ? DEFAULT_DEADLINE : args.minutes * 60_000);
 		// the deadline is fixed by the first call: a rerun finds the Wait and ignores it
 		const id = await asking(api, "ask", ask, deadline, ctx);

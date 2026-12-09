@@ -38,6 +38,7 @@ import { EFFECT, type EffectRan } from "../core/ask.ts";
 import { readBandReceipt } from "../core/band-tools.ts";
 import type { Attachment } from "../core/blobs.ts";
 import { ChatReads } from "../core/chat-reads.ts";
+import { readCitations } from "../core/citations.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
@@ -464,6 +465,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const patch = (message.details as { patch?: unknown } | undefined)?.patch;
 		const images = message.content.filter((p) => p.type === "image").length;
 		const receipt = receiptOf(message.toolName, message.isError, message.details);
+		// only a message that was sent carries citations: no other tool's result can pose as one
+		const citations = isMessageTool(message.toolName) && !message.isError ? readCitations(message.details) : undefined;
 		return {
 			id,
 			role: "tool",
@@ -477,6 +480,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(typeof patch === "string" ? { patch } : {}),
 			...(images === 0 ? {} : { images }),
 			...(receipt === undefined ? {} : { receipt }),
+			...(citations === undefined ? {} : { citations }),
 		};
 	}
 	return undefined;
