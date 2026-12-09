@@ -15,8 +15,10 @@ export function searchProviderWords(input: {
 	/** The engine the band searches with now, by name. */
 	readonly engine: string;
 	readonly account: Pick<AccountView, "stale"> | undefined;
+	/** It rejected the key kept, at a search. */
+	readonly keyRefused?: boolean | undefined;
 }): { readonly key: string; readonly use: string; readonly forget: string; readonly remove: string } {
-	const { service, inUse, engine, account } = input;
+	const { service, inUse, engine, account, keyRefused } = input;
 	const back = "Web search goes back to DuckDuckGo.";
 	return {
 		key:
@@ -24,7 +26,9 @@ export function searchProviderWords(input: {
 				? "No key yet."
 				: account.stale === true
 					? "Its key no longer fits. Give it a new one."
-					: "A key is kept on the computer banda runs on. No agent ever sees it.",
+					: keyRefused === true
+						? `${service} rejected the key. Give it a new one.`
+						: "A key is kept on the computer banda runs on. No agent ever sees it.",
 		use: inUse
 			? `The band searches the web with ${service}. To change that, choose another under Web search in Settings.`
 			: account === undefined || account.stale === true
@@ -43,6 +47,7 @@ export function SearchProviderDetails({
 	about,
 	inUse,
 	engine,
+	keyRefused,
 	busy = false,
 	onKey,
 	onForget,
@@ -53,6 +58,8 @@ export function SearchProviderDetails({
 	about?: string | undefined;
 	inUse: boolean;
 	engine: string;
+	/** It rejected the key kept, at a search. */
+	keyRefused?: boolean | undefined;
 	busy?: boolean | undefined;
 	/** Give it a key: its first, or another in place of the one kept. */
 	onKey?: (() => void) | undefined;
@@ -61,7 +68,7 @@ export function SearchProviderDetails({
 	onRemove?: (() => void) | undefined;
 }) {
 	const account = view.accounts?.[0];
-	const words = searchProviderWords({ service, inUse, engine, account });
+	const words = searchProviderWords({ service, inUse, engine, account, keyRefused });
 	return (
 		<div className="flex min-w-0 flex-col gap-6" data-search-provider={view.name}>
 			{about === undefined || about === "" ? null : <p className="text-ui text-ink-2">{about}</p>}

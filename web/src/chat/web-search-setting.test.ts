@@ -48,3 +48,16 @@ it("a pick shows at once, and only while it is one of the choices", () => {
 	const without = searchSetting({ provider: "duckduckgo", options: [duck], lapsed: "Brave Search" });
 	expect(shownChoice(without, "brave")).toBe("duckduckgo");
 });
+
+it("a provider whose key it rejected stays chosen, and the line says so, with what the owner can do", () => {
+	const view: WebSearchView = { provider: "brave", options: [duck, brave], keyRefused: "Brave Search" };
+	const refused = searchSetting(view);
+	expect(refused.value).toBe("brave");
+	expect(refused.seen).toBe(
+		"Brave Search rejected the key, so your searches fail. Give it a new key, or search with DuckDuckGo.",
+	);
+	expect(refused.fellBack).toBe(true);
+	expect(refused.keyRefused).toEqual({ id: "brave", name: "Brave Search" });
+	// nothing rejected: no line of it, nothing to do
+	expect(searchSetting({ provider: "brave", options: [duck, brave] }).keyRefused).toBeUndefined();
+});

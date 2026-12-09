@@ -37,7 +37,12 @@ result proves it, and no agent ever sees it or is switched on for it. Connecting
 Connections tab says which engine the band searches with (`web.search.provider` in `config.json`, DuckDuckGo
 unless the owner chose another) and who sees the searches, offers a provider still to connect, and only lists one
 that has a key. A chosen provider that loses its key is never shown as chosen: searches go to DuckDuckGo, and the
-line under the choice says why. The engine that answered is named in the search's line in Activity.
+line under the choice says why. A chosen provider that rejects its key at a search (HTTP 401, 403, or its own key
+code) stays chosen: the owner chose where their searches go, and banda never sends them elsewhere unasked. The daemon
+remembers the rejection in its own memory (never the store or `config.json`) until a new key, a search that finds
+results, or a restart; Settings says "rejected the key" with a new key and DuckDuckGo to turn to, and the model is
+told to tell the owner. `duckduckgo` is the default engine's name and no connection's. The engine that answered is
+named in the search's line in Activity.
 
 **The gate** (`src/core/search-gate.ts`). A key-less engine serves people and answers a burst from one address with
 that bot check (seen live: a first search answered, the next two, 20 and 10 seconds later, were challenged). So the

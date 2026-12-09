@@ -7,7 +7,7 @@
  * Without an agent (from Settings or the Connections page) it signs an account in for none.
  */
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -178,6 +178,7 @@ export function ConnectDialog({
 	const [copied, setCopied] = useState(false);
 	const [name, setName] = useState("");
 	const [key, setKey] = useState("");
+	const keyProblem = useId();
 	const close = () => onOpenChange(false);
 	const copy = (code: string) => {
 		void navigator.clipboard?.writeText(code).then(
@@ -280,6 +281,8 @@ export function ConnectDialog({
 					>
 						<Input
 							aria-label={`${connection} key`}
+							aria-invalid={step.problem === undefined ? undefined : true}
+							aria-describedby={step.problem === undefined ? undefined : keyProblem}
 							type="password"
 							autoComplete="off"
 							spellCheck={false}
@@ -289,7 +292,7 @@ export function ConnectDialog({
 							onChange={(event) => setKey(event.target.value)}
 						/>
 						{step.problem === undefined ? null : (
-							<p role="alert" className="break-words text-meta text-destructive">
+							<p id={keyProblem} role="alert" className="break-words text-meta text-destructive">
 								{step.problem}
 							</p>
 						)}

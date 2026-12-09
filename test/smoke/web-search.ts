@@ -1,8 +1,9 @@
 /**
  * Manual walkthrough of the owner's web search setting, on throwaway homes with a fake Brave on loopback: Settings
  * with DuckDuckGo alone and a provider to connect, the connect dialog taking a key (a wrong one, then the right one),
- * Brave Search chosen, a chat whose agent searches (to the fake, never the network), its activity, and the setting
- * after the key is gone. Screenshots at desktop and phone width go to BANDA_SHOTS (a folder under /tmp unless said).
+ * Brave Search chosen, a chat whose agent searches (to the fake, never the network), its activity, Brave rejecting the
+ * key (still the engine, said in Settings and on its page, the owner turning to DuckDuckGo, a new key), and the
+ * setting after the key is gone. Screenshots at desktop and phone width go to BANDA_SHOTS (a folder under /tmp unless said).
  * Build the app first: `npm run build:web`.
  */
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -62,7 +63,9 @@ for (const width of [1440, 390]) {
 				{ stopReason: "toolUse" },
 			);
 		}
-		return fauxAssistantMessage([fauxToolCall("web_search", { query: "night trains to Lisbon", count: 3 })], {
+		// what the owner asked for, so a second ask is a new search rather than one the gate answers from what it read
+		const asked = /night trains to \w+/.exec(textOf(last?.content))?.[0] ?? "night trains to Lisbon";
+		return fauxAssistantMessage([fauxToolCall("web_search", { query: asked, count: 3 })], {
 			stopReason: "toolUse",
 		});
 	};
@@ -163,7 +166,43 @@ for (const width of [1440, 390]) {
 			if (searched.length !== 1 || searched[0]?.headers["x-subscription-token"] !== KEY)
 				throw new Error(`the search did not reach the fake Brave once with the key: ${searched.length}`);
 			await shoot(page, "11-chat-answer");
-			// 8. the key goes: Settings is back on DuckDuckGo and says why
+			// 8. Brave rejects the key: the agent is told to tell the owner, and Brave stays the engine, said in Settings
+			fake.refuse({ status: 401 });
+			await fill(page, composer, "Find night trains to Porto", "HTMLTextAreaElement");
+			await click(page, "document.querySelector('button[aria-label=\"Send\"]')");
+			await page.until("document.body.textContent.includes('rejected its key')", 60_000);
+			await shoot(page, "12-chat-key-rejected");
+			await openSettings();
+			await page.until("document.body.textContent.includes('Brave Search rejected the key')", 30_000);
+			if (
+				(await page.run("document.querySelector('button[aria-label=\"Search with\"]').textContent")) !== "Brave Search"
+			)
+				throw new Error("the engine changed without the owner");
+			const described = await page.run(
+				"(() => { const id = document.querySelector('button[aria-label=\"Search with\"]').getAttribute('aria-describedby'); return document.getElementById(id)?.textContent ?? ''; })()",
+			);
+			if (!String(described).includes("rejected the key")) throw new Error(`the choice is not described: ${described}`);
+			await shoot(page, "13-settings-key-rejected");
+			// its page says so too, where a new key is given
+			await click(page, button("Give a new key"));
+			await page.until("document.querySelector('[data-search-provider=brave]')", 30_000);
+			await page.until(
+				"document.body.textContent.includes('Brave Search rejected the key. Give it a new one.')",
+				30_000,
+			);
+			await shoot(page, "14-connection-key-rejected");
+			// the owner turns to DuckDuckGo themself
+			await openSettings();
+			await click(page, button("Search with DuckDuckGo"));
+			await page.until("document.body.textContent.includes('Your searches are seen by DuckDuckGo.')", 30_000);
+			await shoot(page, "15-settings-owner-chose-duckduckgo");
+			// a new key forgets the rejection; Brave chosen again
+			fake.refuse(undefined);
+			await api("/capabilities/connections/brave/key", "POST", { key: KEY });
+			await api("/capabilities/search", "PUT", { provider: "brave" });
+			await openSettings();
+			await page.until("document.body.textContent.includes('Your searches are seen by Brave Search.')", 30_000);
+			// 9. the key goes: Settings is back on DuckDuckGo and says why
 			const view = (await api("/capabilities")) as {
 				connections: { name: string; accounts?: { account: string }[] }[];
 			};
@@ -171,7 +210,7 @@ for (const width of [1440, 390]) {
 			await api(`/capabilities/connections/brave/accounts/${encodeURIComponent(account)}/signout`, "POST", {});
 			await openSettings();
 			await page.until("document.body.textContent.includes('Brave Search has no key now')", 30_000);
-			await shoot(page, "12-settings-lapsed");
+			await shoot(page, "16-settings-lapsed");
 			if (page.errors().length) throw new Error(JSON.stringify(page.errors()));
 		});
 		console.log(

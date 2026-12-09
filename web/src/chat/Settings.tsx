@@ -1072,7 +1072,12 @@ export function AppSettings({
 			<TabsContent value="connections" className="flex flex-col gap-8">
 				<ConnectionRows connections={data.connections} act={act} />
 				{data.search === undefined ? null : (
-					<WebSearchSetting search={data.search} onChoose={act.onSearch} onConnect={act.onConnect} />
+					<WebSearchSetting
+						search={data.search}
+						onChoose={act.onSearch}
+						onConnect={act.onConnect}
+						onKey={act.onDetails}
+					/>
 				)}
 				<SignedIn sites={data.signedIn ?? []} onSignOut={act.onSignOut} />
 			</TabsContent>

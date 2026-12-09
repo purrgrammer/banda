@@ -81,6 +81,7 @@ export function ConnectionPage({
 					service={service}
 					about={shipped?.about}
 					inUse={search?.provider === connection}
+					keyRefused={search?.provider === connection && search.keyRefused !== undefined}
 					engine={search?.options.find((each) => each.id === search.provider)?.name ?? "DuckDuckGo"}
 					busy={busy}
 					onKey={() => setAdding(true)}
