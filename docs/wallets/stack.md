@@ -57,14 +57,21 @@ How each is used, as rules for the one module that imports them (nothing else in
 `nostr-tools` 2.26.1 (Unlicense), `@scure/*`, `@noble/ciphers`, `light-bolt11-decoder`, `hash-sum` and `nanoid` (19
 lockfile entries, about 23 MB on disk, `rxjs` 11 MB of it; every one MIT but `nostr-tools` and `rxjs`, Apache-2.0, each
 shipping its license text). The pool and what it shares are DESIGN.md's (Connections, "A wallet's relays are the
-daemon's"). A NWC key is a connection credential, not a wallet key of section 6: it is read for one call, passed to
-applesauce's client and dropped with it (applesauce caches conversation keys in a `WeakMap` keyed by the secret's bytes,
-so they go with it). `nostr-tools` and `@scure/bip32`/`bip39` pin `@noble/curves` and `@noble/hashes` 2.0.1 exactly, which
-would put a second line of each in the production tree beside 2.4.0 and break the single-curve check of section 5
-(H-308); `package.json` overrides both to 2.4.0, so the tree holds one of each. The override runs `nostr-tools` on a
-curve library it was not released against: the official NIP-44 vectors and the signatures checked in `test/nwc.test.ts`
-are what guard it, and an upgrade of applesauce or `nostr-tools` drops the override only once their own pins reach the
-same line. `@scure/base` still comes in three lines (2.4.0, 2.0.0, 1.1.1); it holds encodings, no curve or hash.
+daemon's"). A NWC key is a connection credential, not a wallet key of section 6. The daemon holds it for as long as the
+wallet's line lives (`nwc.ts`): a copy of its 32 bytes and the NIP-44 conversation key derived from them, in memory
+only, never in the store, a log or anything outside the daemon. The line signs and reads with its own small signer over
+those bytes rather than applesauce's `WalletConnect`, so nothing it holds can serialize or print the key, and no
+`WeakMap` of applesauce's caches a conversation key for it. Closing the line zeroes both copies (`fill(0)`): after
+`LINE_IDLE_MS` (60 s) with nothing asked, when the owner's credentials for it are forgotten or kept with another key,
+when the daemon stops (the pool's close), and to make room past `MAX_LINES` (16), the least used idle line first. What
+zeroing cannot reach: the NIP-04 shared secret `nostr-tools` derives inside each encrypt or decrypt, and the copy each
+call parses from the connection string, which the collector takes when the call ends. `nostr-tools` and
+`@scure/bip32`/`bip39` pin `@noble/curves` and `@noble/hashes` 2.0.1 exactly, which would put a second line of each in
+the production tree beside 2.4.0 and break the single-curve check of section 5 (H-308); `package.json` overrides both to
+2.4.0, so the tree holds one of each, the line's signer included. The override runs `nostr-tools` on a curve library it
+was not released against: the official NIP-44 vectors and the signatures checked in `test/nwc.test.ts` are what guard
+it, and an upgrade of applesauce or `nostr-tools` drops the override only once their own pins reach the same line.
+`@scure/base` still comes in three lines (2.4.0, 2.0.0, 1.1.1); it holds encodings, no curve or hash.
 
 ## 2. What banda writes itself, and why it is small
 
