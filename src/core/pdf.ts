@@ -609,7 +609,7 @@ export type PdfText = {
 	readonly encrypted: boolean;
 	/** The pages read, in order from the first: all of them, or as many as it took to pass `maxChars`. */
 	readonly read: readonly PdfPage[];
-	/** Of the characters the pages read draw, how many, and how many no font could be read for. */
+	/** Of the characters drawn on the pages that gave text, how many, and how many of them no font could be read for. */
 	readonly glyphs: number;
 	readonly lost: number;
 };
@@ -638,8 +638,10 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 			continue;
 		}
 		const shown = reader.page(content, resources, maxChars - chars);
-		glyphs += shown.glyphs;
-		lost += shown.lost;
+		if (shown.state === "text") {
+			glyphs += shown.glyphs;
+			lost += shown.lost;
+		}
 		chars += shown.text.length;
 		read.push({ page, state: shown.state, text: shown.text });
 	}

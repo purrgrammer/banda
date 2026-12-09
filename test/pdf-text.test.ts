@@ -211,8 +211,9 @@ describe("a PDF's text", () => {
 				{ page: 3, state: "unreadable", text: "" },
 				{ page: 4, state: "text", text: "Read: x" },
 			],
-			glyphs: 4 + 6 + 15 + 8,
-			lost: 4 + 6 + 1,
+			// of the page that gave text alone
+			glyphs: 8,
+			lost: 1,
 		});
 	});
 
