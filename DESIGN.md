@@ -1093,8 +1093,9 @@ long as it runs.
   each redirect checked before it is asked; it asks no one, and gives back the page as text, bounded. A page that
   needs scripts, a click or the owner's session is the browser's. A PDF comes back as the text its pages draw, page
   by page, read by the daemon's own reader, which runs nothing of the file: on a thread of its own, stopped at a
-  deadline and a ceiling on memory, its work paid from a budget for every character it reads, so no file holds the
-  daemon or costs more than the budget, however it is built. It does no OCR and decrypts nothing, and reads no font
+  deadline and a ceiling on its heap, its work paid from a budget for every character it reads and every character
+  it makes, and what it hands back held to its bound before it crosses. The budget's worth is measured against
+  files built to defeat it, not proven for every file. It does no OCR and decrypts nothing, and reads no font
   that carries no way to Unicode: a scan, an encrypted file or such a font is said for what it is, never given as
   noise.
 - **A read that is more than a GET runs in the daemon.** A search engine's form, a reader that needs a POST or a key:

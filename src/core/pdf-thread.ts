@@ -2,7 +2,8 @@
  * A PDF's text read on a thread of its own (src/core/pdf.ts on a worker), as src/server/avatar-validation.ts checks a
  * face: the parser's own budget bounds the work a file costs, and this bounds the rest whatever it is. A stranger's
  * file read here never holds the daemon's event loop, which every agent shares: the thread has a deadline it is
- * stopped at, a ceiling on its memory, and few run at once.
+ * stopped at, a ceiling on its heap (many small objects; one large string is the parser's to bound), and few run at
+ * once.
  */
 import { Worker } from "node:worker_threads";
 import type { PdfText } from "./pdf.ts";

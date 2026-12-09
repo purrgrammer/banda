@@ -4,7 +4,8 @@
  * Every byte here may be the box's or a stranger's, so nothing is executed and every reading is bounded: a capped share
  * of the file is read, every inflate has a ceiling and the whole a budget, and all other work (each character lexed,
  * each character a string shows, each code a CMap's range expands, each font set up, each form drawn again) is paid
- * from one budget a file and a share of it a page, so what a file can cost does not depend on how it is built. Parsers nest to a fixed depth, what
+ * from one budget a file and a share of it a page, and what a code or a string can make is capped, so a file cannot
+ * make more than it pays for. Parsers nest to a fixed depth, what
  * many fonts share is read once, and patterns run on bounded input with no backtracking that grows with it. What
  * cannot be read is left out and said, never thrown.
  */

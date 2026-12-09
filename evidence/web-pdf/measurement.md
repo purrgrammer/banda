@@ -74,17 +74,103 @@ work budget (32 million a file, 12 million a page; `src/core/pdf.ts`). Resident 
 | 800,000 `1 0 obj << /A [` with no `endobj` | 12.8 MB | 263 ms | 284 ms, +174 MB |
 | 150,000 page objects | 9.7 MB | 177 ms | 171 ms, +178 MB |
 
-Files built to spend the whole budget, forty pages drawing one form four times each, the form 4 MB of one thing:
+Files built to spend the whole budget on what is lexed, forty pages drawing one form four times each, the form 4 MB of one thing:
 `q Q` 742 ms, names with `#` escapes 676 ms, hex strings in a font with no map 626 ms, TJ arrays of those 527 ms
 (+236 MB), numbers 423 ms, nested arrays 392 ms (+115 MB), literal strings 319 ms, empty dictionaries 96 ms. One
 page of 20,000 distinct fonts 143 ms; 300 distinct full-range CMaps 43 ms; 16 MB of `1 0 obj` with nested
 dictionaries 202 ms. The most budget a real file above used was 11 million (IRS Publication 17), and the most one page
 used 4.5 million (the Pico datasheet), so the bound leaves room for what real files do.
 
-`web_fetch` reads on a thread of its own besides (`src/core/pdf-thread.ts`): stopped after 10 seconds or 512 MB of
-heap. `test/pdf-thread.test.ts` holds a file that spends the whole budget read with a 100 ms deadline: stopped, and the
-caller's event loop never waited 100 ms. `test/pdf-text.test.ts` and `test/preview.test.ts` hold the files above,
-each under a second on the thread that reads it.
+`web_fetch` reads on a thread of its own besides (`src/core/pdf-thread.ts`): stopped 10 seconds after its thread
+starts, or past 512 MB of heap. `test/pdf-thread.test.ts` holds a file that spends the whole budget read with a 100 ms
+deadline: stopped, and the caller's event loop never waited 100 ms. `test/pdf-text.test.ts` and `test/preview.test.ts`
+hold the files above, each under a second on the thread that reads it.
+
+### What the budget did not price
+
+A second review built files that cost work the budget above did not charge: text a font's ToUnicode map made (one
+code mapped to 170,000 characters, a string of 3,000 such codes), walks over what many fonts share (a `/Widths` of a
+million entries from `/FirstChar -1000000000`, a `/BaseFont` of 3.9 million letters, one `/Differences` of long
+names), and a stream inflated past its ceiling again for each of 4,096 names in `/Contents`. The fixes: a code gives
+32 UTF-16 units at most and every character a string shows is paid for; a string is cut where it reaches the
+character bound; a font walks only its 256 codes' widths, reads no name longer than 127 bytes and reads a shared
+encoding once; an inflate past the ceiling pays for the ceiling; the thread hands back no reading past its bounds.
+
+Each file below read in a child process (`node`, Node 26.3.1, an M-series Mac shared with other work, load 6 to 9)
+killed at 30 s: the time is the read alone, the memory the process's peak resident set (an idle one is about 95 MB).
+`pdfText(bytes, 50_000)` and the preview (`pdfGlimpse(bytes, 12)`) on the caller's thread; the worker is `readPdf`.
+Before is the head the review read (`d029f87b`); the files and their generator are the review's
+(`node gen/adv.mjs ampbig 170000 3100 1 a`, and so on).
+
+| File | Size | pdfText before | pdfText after | preview before | preview after | worker after |
+|---|---|---|---|---|---|---|
+| `amp-10-3-1` | 824 B | 40 ms, 95 MB | 33 ms, 97 MB | 33 ms, 95 MB | 33 ms, 94 MB | 51 ms, 119 MB |
+| `amp-500000-5000-1-sp` | 2.9 KB | 78 ms, 169 MB | 80 ms, 163 MB | 4,947 ms, 215 MB | 75 ms, 158 MB | 99 ms, 177 MB |
+| `amp-500000-50000-1-sp` | 4.2 KB | 86 ms, 171 MB | 116 ms, 188 MB | > 30 s (killed) | 95 ms, 177 MB | 137 ms, 178 MB |
+| `amp-500000-50000-1` | 4.2 KB | 87 ms, 170 MB | 121 ms, 188 MB | > 30 s (killed) | 110 ms, 178 MB | 135 ms, 178 MB |
+| `ampbig-170000-3000-20-fffd` | 1.5 KB | 2,736 ms, 1053 MB | 48 ms, 118 MB | > 30 s (killed) | 49 ms, 118 MB | 68 ms, 142 MB |
+| `ampbig-170000-3000-3-fffd` | 1.5 KB | 2,720 ms, 1092 MB | 48 ms, 118 MB | > 30 s (killed) | 46 ms, 118 MB | 66 ms, 137 MB |
+| `ampbig-170000-3100-1-61` | 1.4 KB | 1,932 ms, 621 MB | 47 ms, 117 MB | 4,336 ms, 638 MB | 44 ms, 117 MB | 64 ms, 138 MB |
+| `ampbig-170000-3100-1-fffd` | 1.4 KB | 2,806 ms, 1125 MB | 49 ms, 118 MB | 11,372 ms, 1177 MB | 45 ms, 117 MB | 66 ms, 137 MB |
+| `amppages-500000-100000` | 1.5 MB | > 30 s (killed) | 344 ms, 324 MB | 284 ms, 312 MB | 275 ms, 310 MB | 368 ms, 325 MB |
+| `amppages-500000-5000` | 73.7 KB | 7,030 ms, 219 MB | 95 ms, 170 MB | 84 ms, 170 MB | 81 ms, 161 MB | 122 ms, 186 MB |
+| `bomb-4096-1` | 28.5 KB | 1,079 ms, 177 MB | 37 ms, 111 MB | 35 ms, 97 MB | 34 ms, 98 MB | 60 ms, 131 MB |
+| `bomb-4096-4` | 28.6 KB | 1,097 ms, 177 MB | 39 ms, 113 MB | 34 ms, 97 MB | 33 ms, 97 MB | 61 ms, 132 MB |
+| `shared-diff-5000-1800` | 67.9 KB | 310 ms, 160 MB | 72 ms, 126 MB | 70 ms, 113 MB | 70 ms, 113 MB | 101 ms, 150 MB |
+| `shared-name-5000-3900000` | 60.5 KB | 1,382 ms, 124 MB | 92 ms, 124 MB | 87 ms, 113 MB | 88 ms, 113 MB | 115 ms, 149 MB |
+| `shared-widths-3-10` | 963 B | 31 ms, 95 MB | 34 ms, 95 MB | 33 ms, 95 MB | 32 ms, 95 MB | 55 ms, 119 MB |
+| `shared-widths-5000-1000000` | 62.3 KB | 3,456 ms, 161 MB | 136 ms, 161 MB | 132 ms, 147 MB | 140 ms, 147 MB | 171 ms, 185 MB |
+| `unit-do-4` | 6.7 KB | 737 ms, 117 MB | 758 ms, 117 MB | 130 ms, 109 MB | 135 ms, 107 MB | 786 ms, 144 MB |
+| `unit-lost-4` | 4.8 KB | 399 ms, 481 MB | 418 ms, 481 MB | 124 ms, 266 MB | 123 ms, 266 MB | 510 ms, 521 MB |
+| `unit-q-4` | 4.8 KB | 515 ms, 118 MB | 505 ms, 122 MB | 121 ms, 105 MB | 124 ms, 105 MB | 522 ms, 143 MB |
+| `unit-wstuck-4` | 27.7 KB | 58 ms, 110 MB | 53 ms, 111 MB | 44 ms, 108 MB | 44 ms, 107 MB | 70 ms, 132 MB |
+| `widthsmax-1-3-1900000` | 4.6 KB | 228 ms, 143 MB | 197 ms, 143 MB | 181 ms, 142 MB | 185 ms, 142 MB | 208 ms, 169 MB |
+| `widthsmax-3-5000-1900000` | 357.9 KB | 7,775 ms, 205 MB | 235 ms, 209 MB | 222 ms, 194 MB | 226 ms, 194 MB | 261 ms, 196 MB |
+
+The first review's files, and five more built against the fixes (each map's code at its 32 characters, contents
+at the 4 MB stream ceiling), after:
+
+| File | pdfText | preview | worker |
+|---|---|---|---|
+| `amp-32-250000-1-sp` | 130 ms, 106 MB | 141 ms, 107 MB | 145 ms, 127 MB |
+| `amp-32-250000-1` | 150 ms, 106 MB | 241 ms, 107 MB | 167 ms, 127 MB |
+| `ampbig-32-3000-1300-fffd` | 35 ms, 101 MB | 102 ms, 109 MB | 56 ms, 125 MB |
+| `ampbig-32-3100-1300-61` | 33 ms, 101 MB | 35 ms, 103 MB | 58 ms, 125 MB |
+| `amppages-32-100000` | 316 ms, 303 MB | 245 ms, 284 MB | 337 ms, 299 MB |
+| `bomb-refs-10` | 33 ms, 107 MB | 32 ms, 95 MB | 59 ms, 131 MB |
+| `bomb-refs-100` | 34 ms, 107 MB | 33 ms, 95 MB | 61 ms, 134 MB |
+| `cmap-fonts-10` | 54 ms, 103 MB | 53 ms, 103 MB | 81 ms, 123 MB |
+| `cmap-fonts-100` | 54 ms, 104 MB | 53 ms, 104 MB | 77 ms, 126 MB |
+| `cmap-fonts-1000` | 61 ms, 108 MB | 57 ms, 106 MB | 84 ms, 129 MB |
+| `cmap-fonts-400` | 58 ms, 105 MB | 56 ms, 104 MB | 84 ms, 124 MB |
+| `digits-20000` | 32 ms, 97 MB | 33 ms, 97 MB | 55 ms, 119 MB |
+| `digits-200000` | 37 ms, 99 MB | 33 ms, 97 MB | 56 ms, 119 MB |
+| `digits-80000` | 33 ms, 96 MB | 36 ms, 97 MB | 54 ms, 120 MB |
+| `form-reuse-10` | 185 ms, 143 MB | 32 ms, 97 MB | 199 ms, 169 MB |
+| `form-reuse-100` | 179 ms, 143 MB | 35 ms, 95 MB | 209 ms, 170 MB |
+| `hello` | 32 ms, 95 MB | 32 ms, 97 MB | 54 ms, 119 MB |
+| `kids-cycle` | 32 ms, 95 MB | 31 ms, 94 MB | 53 ms, 118 MB |
+| `kids-dag` | 76 ms, 166 MB | 63 ms, 121 MB | 104 ms, 169 MB |
+| `obj-flood` | 167 ms, 131 MB | 166 ms, 131 MB | 195 ms, 182 MB |
+| `obj-noend` | 309 ms, 271 MB | 303 ms, 272 MB | 328 ms, 276 MB |
+| `pages-150k` | 203 ms, 272 MB | 160 ms, 230 MB | 248 ms, 283 MB |
+| `pages-200k-shared` | 75 ms, 160 MB | 59 ms, 119 MB | 93 ms, 182 MB |
+| `tokens-20M` | 170 ms, 103 MB | 31 ms, 94 MB | 185 ms, 126 MB |
+| `trailers-1000` | 117 ms, 100 MB | 113 ms, 100 MB | 134 ms, 125 MB |
+| `trailers-digits-1` | 32 ms, 94 MB | 32 ms, 94 MB | 51 ms, 118 MB |
+| `trailers-digits-20` | 33 ms, 97 MB | 32 ms, 96 MB | 52 ms, 120 MB |
+| `type0-one` | 32 ms, 95 MB | 36 ms, 96 MB | 53 ms, 119 MB |
+
+So against every file both reviews built, the worst read whole took 0.76 s on the caller's thread (`unit-do-4`, a
+form drawn the whole budget's worth of times), the worst preview 0.3 s (`obj-noend`), and the most memory a
+process held 481 MB (`unit-lost-4`, one 4-million-character string lexed). Through the worker the event loop never
+waited more than 12 ms. Twelve readings asked at once of `unit-do-4`: two run at a time, eight wait and are read in
+turn (the last at 3.7 s), two are told banda is busy. That is a bound measured against these files, not a proof:
+work of a kind the budget does not price would pass it, as these did.
+
+The 28 real PDFs and the 192 of pdf.js give the same text and the same previews as before, but for four that end
+at the 50,000-character bound, now cut inside the string that reaches it rather than after it (50,006 characters
+became 50,001, and so on).
 
 ## 16 MB through the box
 

@@ -53,15 +53,21 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
 
 **What reading may cost.** Two bounds, each for what the other cannot see:
 - *The parser's budget*, the same for the file preview: 64 MB of input, 4 MB a stream, 16 MB inflated in all, and a
-  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each dictionary or
-  array made, each entry a CMap or a font's widths add, each font set up and each form drawn again. What many fonts
-  share (a ToUnicode CMap, widths, a font program's encoding) is read once. A file that spends it all is read as far
-  as it got, and the answer says where it stopped. The most a real file has used is 11 million (a 142-page IRS
-  publication, to the 50,000-character bound); files built to spend all of it each way take at most 0.8 s on a Mac.
+  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each character a
+  string shows, each dictionary or array made, each entry a CMap or a font's widths add, each font set up and each
+  form drawn again. A ToUnicode map gives one code 32 characters at most, a string is cut where it reaches the
+  50,000-character bound, a font reads only its 256 codes' widths and no name longer than 127 bytes, and what many
+  fonts share (a ToUnicode CMap, widths, an encoding, a font program's encoding) is read once. A file that spends it
+  all is read as far as it got, and the answer says where it stopped. The most a real file has used is 11 million (a
+  142-page IRS publication, to the 50,000-character bound). That is a bound measured, not proven: against the files
+  two reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.76 s to read whole and 0.3 s to
+  preview on a Mac, and at most 480 MB of the process; a way to spend work the budget does not price would pass it.
 - *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
-  daemon's event loop. It is stopped after 10 seconds or 512 MB of heap, and says so; two PDFs are read at once and
-  eight wait, and past that the answer is to try again shortly. The file preview reads the first page on the
-  daemon's thread, within the budget alone.
+  daemon's event loop. It is stopped 10 seconds after it starts, or when its heap passes 512 MB (a ceiling on many
+  small objects, not on one large string: what bounds those is the parser's), and says so; a reading larger than
+  its bounds is never handed back. Two PDFs are read at once and eight wait, each for 10 seconds at most, and past
+  that the answer is that banda is busy. The file preview reads the first page on the daemon's thread, within the
+  budget alone.
 
 **The bound.** A page is read up to 2 MB. A PDF that bound cut short is asked for again, once, up to 16 MB and with
 90 seconds instead of 30: a second GET of the same address, logged as the first is. Its answer is taken only when it

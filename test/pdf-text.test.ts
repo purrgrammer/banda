@@ -297,7 +297,7 @@ describe("a PDF's text", () => {
 		}
 	}, 60_000);
 
-	describe("costs what its budget allows, however the file is built", () => {
+	describe("costs what its budget allows, on files built to be slow", () => {
 		/** `read` of `file` takes under a second on the thread that runs it, and gives what it gives. */
 		const quick = <T>(read: () => T): T => {
 			const start = performance.now();
