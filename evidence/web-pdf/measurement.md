@@ -201,7 +201,8 @@ Before the fixes: `lig-60000-1` 149,755 characters and refused by the worker, `l
 `ligtext-40` 50,245; `zbad-4096-1` 1,014 ms, `zbaddistinct-3900` 1,127 ms; `cmapmem-40` 175 ms and 488 MB
 previewed. The other files of all three reviews and five of mine, 61 in all, measured again after: the worst read
 whole 745 ms on the caller's thread and 771 ms through the worker (`unit-do-4`), the worst preview 301 ms
-(`obj-noend`), the most a process held 483 MB (`unit-lost-4`, through the worker), the event loop never waited
+(`obj-noend`), the most a process held about 500 MB (`unit-lost-4`, through the worker; 400 to 523 MB across runs
+of the same file, on this head and before it), the event loop never waited
 more than 11 ms, and no reading was refused. The 28 real PDFs and 192 of pdf.js, against `4c1917ba` (before
 this round): 216 give the same text, and four differ only where they end at the 50,000-character bound, now cut
 on the spelled-out text (`arxiv-2005.14165` and `pdfjs-tracemonkey` 50,001 characters became 50,000, `make`
@@ -235,9 +236,9 @@ The fourth review's files, after:
 | `zadler-4-10` | 32 ms, 95 MB | 32 ms, 95 MB | 52 ms, 121 MB | {text:10} |
 
 All 70 files of the four reviews and mine, after: the worst read whole 743 ms on the caller's thread and 780 ms
-through the worker (`unit-do-4`), the worst preview 304 ms (`obj-noend`), the most a process held 482 MB
-(`unit-lost-4`), the event loop never waited more than 12 ms, no reading was refused and none passed 50,000
-characters. The 28 real PDFs and 192 of pdf.js read as on `0825122f`.
+through the worker (`unit-do-4`), the worst preview 304 ms (`obj-noend`), the most a process held about 500 MB
+(`unit-lost-4`: 482 MB in this run, 400 to 523 MB across runs), the event loop never waited more than 12 ms,
+no reading was refused and none passed 50,000 characters. The 28 real PDFs and 192 of pdf.js read as on `0825122f`.
 
 ## 16 MB through the box
 

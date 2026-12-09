@@ -451,8 +451,9 @@ describe("a PDF's text", () => {
 		});
 
 		it("reads a stream whose only fault is its checksum as the good one it is", () => {
-			// ten pages, each content stream deflated whole and right but for a wrong Adler-32 at its end: charged as
-			// a stream that broke part way, four of them spent what the file may inflate and the rest came out closed
+			// ten pages, each content stream deflated whole and right but for a wrong Adler-32 at its end. Before the
+			// checksum was left unread, each was charged as a stream that broke part way: four of them spent what the
+			// file may inflate, and the rest came out closed
 			const content = (n: number) =>
 				`BT /F1 12 Tf 72 700 Td (page ${n}) Tj ET\n% ${Array.from({ length: 3_000 }, (_, i) => ((i * 7919 + n * 104_729) % 1_000_003).toString(36)).join(" ")}`;
 			const deflated = (data: string, wrong: boolean) => {
@@ -477,6 +478,33 @@ describe("a PDF's text", () => {
 			const good = pdfText(file(false), 50_000);
 			expect(good.read.map((page) => page.text)).toEqual(Array.from({ length: 10 }, (_, i) => `page ${i + 1}`));
 			expect(pdfText(file(true), 50_000)).toEqual(good);
+		});
+
+		it("reads a stream with no zlib header as before: one with nothing in it is empty, one not zlib's is closed", () => {
+			const page = (data: string) =>
+				pdf([
+					"<< /Type /Catalog /Pages 2 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << /Font << /F1 5 0 R >> >> >>",
+					"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+					`<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n${data}\nendstream`,
+					HELVETICA,
+				]);
+			// nothing, or one byte: a page that draws nothing, as zlib read it
+			expect(pdfText(page(""), 50_000).read).toEqual([{ page: 1, state: "empty", text: "" }]);
+			expect(pdfText(page("x"), 50_000).read).toEqual([{ page: 1, state: "empty", text: "" }]);
+			// good deflate data behind a header that is not zlib's (another method, a wrong check, a preset dictionary
+			// it does not carry) is not read, as zlib would not read it: never inflated raw into text
+			const data = deflateSync(Buffer.from("BT /F1 12 Tf 72 700 Td (hidden) Tj ET", "latin1")).toString("latin1");
+			const headed = (cmf: number, flg: number) => String.fromCharCode(cmf, flg) + data.slice(2);
+			const check = (cmf: number, flg: number) => flg + ((31 - ((cmf * 256 + flg) % 31)) % 31);
+			expect(pdfText(page(headed(0x78, check(0x78, 0x80))), 50_000).read[0]?.text).toBe("hidden");
+			for (const [cmf, flg] of [
+				[0x77, check(0x77, 0x80)],
+				[0x78, check(0x78, 0x80) + 1],
+				[0x78, check(0x78, 0xa0)],
+				[0x88, check(0x88, 0x80)],
+			] as const)
+				expect(pdfText(page(headed(cmf, flg)), 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
 		});
 
 		it("says reading stopped when streams that break part way spent what a file may inflate", () => {

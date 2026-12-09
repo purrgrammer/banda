@@ -291,7 +291,9 @@ function streamData(pdf: Pdf, obj: PdfObject | undefined): string | undefined {
 	const predictor = get(pdf, asDict(Array.isArray(parms) ? resolve(pdf, parms[0]) : parms), "Predictor");
 	if (typeof predictor === "number" && predictor > 1) return undefined;
 	// a zlib header read here, and the deflate data after it inflated raw: its checksum is not looked at, so a stream
-	// whose only fault is a wrong Adler-32 (inflated whole and right) reads as the good one it is
+	// whose only fault is a wrong Adler-32 (inflated whole and right) reads as the good one it is. A stream too short to
+	// hold a header has nothing in it, and reads as empty, as zlib reads it
+	if (raw.length < 2) return "";
 	const cmf = raw.charCodeAt(0);
 	const flg = raw.charCodeAt(1);
 	if ((cmf & 0x0f) !== 8 || cmf >> 4 > 7 || (cmf * 256 + flg) % 31 !== 0 || (flg & 0x20) !== 0) return undefined;
