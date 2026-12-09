@@ -6,6 +6,7 @@
 			"src/**",
 			"test/**",
 			"!test/fixtures/duckduckgo",
+			"!test/fixtures/youtube",
 			"web/**",
 			"!web/dist",
 			"!web/iroh/pkg",
