@@ -146,7 +146,12 @@ class Client extends WalletConnect<TWalletMethod> {
 			filter((event): event is WalletResponseEvent => typeof event !== "string" && isValidWalletResponse(event)),
 			filter((event) => getWalletResponseRequestId(event) === asked),
 			mergeMap((event) => this.handleResponseEvent<Method>(event).catch(() => undefined)),
-			filter((answer) => answer !== undefined),
+			// an answer of another method says nothing of this one, neither done nor not: it is passed over like noise, and
+			// a silence it leaves is the wallet's silence, which a payment looks up
+			filter(
+				(answer): answer is Awaited<ReturnType<typeof this.handleResponseEvent<Method>>> =>
+					answer !== undefined && answer.result_type === method,
+			),
 		);
 		const ask = heard.pipe(
 			// how the wallet reads a request: its info event says, and one with none is an older wallet

@@ -38,12 +38,17 @@ export function invoice(madeAt = Math.floor(Date.now() / 1000)): string {
 
 export type Request = { method: string; params: Record<string, unknown> };
 /**
- * What the wallet does with a request: its answer, nothing at all, a stranger's answer in its place, an answer under
- * its name that it never signed, or the relay's lie.
+ * What the wallet does with a request: its answer (of the method asked, unless it names another), nothing at all, a
+ * stranger's answer in its place, an answer under its name that it never signed, or the relay's lie.
  */
 export type Does = (
 	request: Request,
-) => { result?: unknown; error?: { code: string; message: string } } | "silent" | "forged" | "posed" | "refused";
+) =>
+	| { result_type?: string; result?: unknown; error?: { code: string; message: string } }
+	| "silent"
+	| "forged"
+	| "posed"
+	| "refused";
 
 type Frame = [type: string, ...rest: unknown[]];
 /** A socket as the relay holds it: what the daemon sent through it, and whether it is still open. */
@@ -168,7 +173,10 @@ export function fakeRelay(
 			this.#say(["OK", event.id, true, ""]);
 			if (answer === "silent") return;
 			const forged = answer === "forged" || answer === "posed";
-			const text = JSON.stringify(forged ? { result: { preimage: "00" } } : answer);
+			const text = JSON.stringify({
+				result_type: request.method,
+				...(forged ? { result: { preimage: "00" } } : answer),
+			});
 			const signed = finalizeEvent(
 				{
 					kind: 23195,

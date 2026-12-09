@@ -104,6 +104,14 @@ describe("a request", () => {
 		fake.relays.close();
 	});
 
+	it("takes no answer of another method as the answer to this one", async () => {
+		const other = fakeRelay(() => ({ result_type: "get_balance", result: { preimage: "ab", balance: 1 } }));
+		await expect(
+			askWallet(nwc, "pay_invoice", { invoice: "lnbc1" }, { relays: other.relays, ms: 2_000 }),
+		).rejects.toBeInstanceOf(Unanswered);
+		other.relays.close();
+	});
+
 	it("takes no answer another signed, nor one under the wallet's name it never signed", async () => {
 		for (const lie of ["forged", "posed"] as const) {
 			const fake = fakeRelay(() => lie);
