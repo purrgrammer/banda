@@ -46,13 +46,26 @@ describe("a PDF read on a thread of its own", () => {
 	});
 
 	it("reads two at once, keeps a few waiting, and turns the rest away", async () => {
-		const many = Array.from({ length: PDF_READERS + PDF_QUEUE + 1 }, () => readPdf(slow, 50_000, { timeoutMs: 300 }));
+		const many = Array.from({ length: PDF_READERS + PDF_QUEUE + 1 }, () =>
+			readPdf(slow, 50_000, { timeoutMs: 300, waitMs: 2_000 }),
+		);
 		const readings = await Promise.all(many);
 		expect(readings.at(-1)).toEqual({ unread: "busy" });
+		// each that waited got its own deadline once it ran
 		expect(readings.slice(0, -1).every((reading) => "unread" in reading && reading.unread === "slow")).toBe(true);
 		// once they are gone, a file is read again
 		const file = pages(["BT /F1 12 Tf 72 720 Td (after) Tj ET"]);
 		expect(await readPdf(file, 50_000)).toMatchObject({ read: { read: [{ text: "after" }] } });
+	});
+
+	it("says a reading that waited past its time for a thread was not read for being busy, not slow", async () => {
+		// two readings hold both threads for most of a second; one waiting 300 ms for a thread never started, and was once
+		// told it took too long to read
+		const holding = Array.from({ length: PDF_READERS }, () => readPdf(slow, 50_000, { timeoutMs: 1_000 }));
+		const start = performance.now();
+		expect(await readPdf(slow, 50_000, { timeoutMs: 300, waitMs: 300 })).toEqual({ unread: "busy" });
+		expect(performance.now() - start).toBeLessThan(900);
+		await Promise.all(holding);
 	});
 
 	it("hands back no reading larger than its bounds, whatever the parser gave", async () => {

@@ -30,7 +30,10 @@ export type PdfReading = { readonly read: PdfText } | { readonly unread: PdfUnre
 /** Across all callers, at most two PDFs are read at once and at most eight wait. */
 export const PDF_READERS = 2;
 export const PDF_QUEUE = 8;
-/** How long a reading may take, waiting for a thread included. */
+/**
+ * How long a reading may run, from when its thread starts; and how long one may wait for a thread, after which it is
+ * turned away as busy, never said to be slow when it never ran.
+ */
 export const PDF_SECONDS = 10;
 const LIMITS = { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 };
 
@@ -43,21 +46,26 @@ function drain(): void {
 }
 
 export type ReadOptions = {
+	/** How long it may run once its thread starts. */
 	readonly timeoutMs?: number;
+	/** How long it may wait for a thread. */
+	readonly waitMs?: number;
 	readonly limits?: { readonly maxOldGenerationSizeMb: number };
 	/** The parser module the thread loads (a test's stand-in); this build's by default. */
 	readonly module?: string;
 };
 
-/** `pdfText(bytes, maxChars)` off the event loop, within `timeoutMs` and the thread's heap; never throws. */
+/** `pdfText(bytes, maxChars)` off the event loop, within `timeoutMs` of its start and the thread's heap; never throws. */
 export function readPdf(bytes: Uint8Array, maxChars: number, options: ReadOptions = {}): Promise<PdfReading> {
-	const { timeoutMs = PDF_SECONDS * 1000, limits = LIMITS, module = PDF_MODULE } = options;
+	const { timeoutMs = PDF_SECONDS * 1000, waitMs = PDF_SECONDS * 1000, limits = LIMITS, module = PDF_MODULE } = options;
 	if (running >= PDF_READERS && waiting.length >= PDF_QUEUE) return Promise.resolve({ unread: "busy" });
 	return new Promise((resolve) => {
 		let done = false;
 		let worker: Worker | undefined;
 		const entry: Waiting = {
 			start: () => {
+				clearTimeout(timer);
+				timer = setTimeout(() => finish({ unread: "slow" }), timeoutMs);
 				running++;
 				try {
 					worker = new Worker(READER, {
@@ -97,7 +105,7 @@ export function readPdf(bytes: Uint8Array, maxChars: number, options: ReadOption
 			} else drain();
 			resolve(result);
 		};
-		const timer = setTimeout(() => finish({ unread: "slow" }), timeoutMs);
+		let timer = setTimeout(() => finish({ unread: "busy" }), waitMs);
 		waiting.push(entry);
 		drain();
 	});
