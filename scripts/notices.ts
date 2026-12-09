@@ -56,6 +56,7 @@ export const NPM_WITHOUT_LICENSE_FILE: readonly (string | RegExp)[] = [
 	"@earendil-works/pi-durable",
 	"@earendil-works/pi-env",
 	"@earendil-works/pi-mcp",
+	"@earendil-works/pi-schema",
 	"@earendil-works/pi-telemetry",
 	"@number0/iroh",
 	// the native addons, one package per platform
