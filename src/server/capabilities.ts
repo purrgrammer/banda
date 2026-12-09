@@ -9,7 +9,7 @@
  * runs and its answer comes back framed as foreign data; a write is a draft the owner approves, its floor respected.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord/context";
 import { withAbortSignal } from "@earendil-works/chord/context";
@@ -375,10 +375,12 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
 	/**
-	 * The search providers whose key the provider rejected at a search, by connection: held in this process alone, never
-	 * stored. A key given again, a search that found results or a restart forgets it.
+	 * The search providers whose key the provider rejected at a search, by connection, each with the fingerprint of the
+	 * key it rejected (`keyPrint`): only that key is shown as rejected, so an answer to a search made with the key before
+	 * never accuses the one given since. Held in this process alone, never stored. A key given again, a search with that
+	 * key that found results or a restart forgets it.
 	 */
-	const keysRefused = new Set<string>();
+	const keysRefused = new Map<string, string>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */
 	const devices = new Map<
 		string,
@@ -3017,6 +3019,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 			const held = connection === undefined ? { account: undefined } : await searchAccount(connection, ctx);
 			const account = "account" in held ? held.account : undefined;
+			const print = "account" in held ? held.print : undefined;
 			found.push({
 				name,
 				service: definition.service,
@@ -3024,7 +3027,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				gapMs: api.gapMs,
 				// a key that could not be read is not a key that is gone: it stays the provider it is
 				connected: account !== undefined || "unreadable" in held,
-				keyRefused: account !== undefined && keysRefused.has(name),
+				// rejected only if it is the key held now that was rejected
+				keyRefused: account !== undefined && print !== undefined && keysRefused.get(name) === print,
 				...("unreadable" in held ? { unreadable: held.unreadable } : {}),
 			});
 		}
@@ -3039,21 +3043,27 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function searchAccount(
 		connection: Connection,
 		ctx: Context,
-	): Promise<{ readonly account: string | undefined } | { readonly unreadable: string }> {
+	): Promise<{ readonly account: string | undefined; readonly print?: string } | { readonly unreadable: string }> {
 		if (!signsIn(connection)) return { account: undefined };
 		const keys = await harness.commit(
 			async (tx) => Object.keys((await tx.doc(Connected)).accounts?.[connection.name] ?? {}).sort(),
 			ctx,
 		);
 		try {
-			for (const key of keys)
-				if (fits(await credentialsKnown(home, connection.name, key), connection)) return { account: key };
+			for (const key of keys) {
+				const credentials = await credentialsKnown(home, connection.name, key);
+				if (fits(credentials, connection))
+					return { account: key, ...("key" in credentials ? { print: keyPrint(credentials.key) } : {}) };
+			}
 		} catch (error) {
 			if (error instanceof CredentialsUnreadable) return { unreadable: error.message };
 			throw error;
 		}
 		return { account: undefined };
 	}
+
+	/** A key's fingerprint, to tell one key from another in this process's memory: never stored, never said. */
+	const keyPrint = (key: string) => createHash("sha256").update(key).digest("base64url");
 
 	/** A search that cannot be made, its key's file there and unreadable: said in the log, and to the model in banda's words. */
 	function unreadableKey(why: string): Searched {
@@ -3076,14 +3086,17 @@ export function openCapabilities(options: CapabilityOptions) {
 		const { account } = held;
 		if (account === undefined) return undefined;
 		let searched: Searched;
+		// the key this search was made with, as a fingerprint: what Brave says of it is said of that key alone
+		let used: string | undefined;
 		try {
 			searched = await withServer(
 				connection,
 				account,
 				ctx,
-				counted(connection, account, "search", "chat", (_client, key) =>
-					api.search(key ?? "", asked, ctx.abortSignal, fetcher),
-				),
+				counted(connection, account, "search", "chat", (_client, key) => {
+					used = key === undefined ? undefined : keyPrint(key);
+					return api.search(key ?? "", asked, ctx.abortSignal, fetcher);
+				}),
 			);
 		} catch (error) {
 			if (ctx.abortSignal?.aborted) throw error;
@@ -3095,10 +3108,10 @@ export function openCapabilities(options: CapabilityOptions) {
 		}
 		// the provider rejected the key: remembered, so Settings says so, until a new key or a search that worked
 		const refused = "failed" in searched && searched.keyRefused === true;
-		const was = keysRefused.has(name);
-		if (refused) keysRefused.add(name);
-		else if ("results" in searched) keysRefused.delete(name);
-		if (was !== keysRefused.has(name)) options.changed?.();
+		const was = keysRefused.get(name);
+		if (refused && used !== undefined) keysRefused.set(name, used);
+		else if ("results" in searched && was === used) keysRefused.delete(name);
+		if (was !== keysRefused.get(name)) options.changed?.();
 		return searched;
 	}
 

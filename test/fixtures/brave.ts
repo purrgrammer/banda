@@ -21,7 +21,8 @@ export type BraveRefusal = {
 	readonly body?: { readonly type: string; readonly text: string };
 };
 
-export async function startFakeBrave({ key }: { key: string }) {
+export async function startFakeBrave({ key: first }: { key: string }) {
+	let key = first;
 	const requests: { path: string; query: Record<string, string>; headers: IncomingHttpHeaders }[] = [];
 	let refusal: BraveRefusal | undefined;
 	const server = createServer((req, res) => {
@@ -77,6 +78,10 @@ export async function startFakeBrave({ key }: { key: string }) {
 		requests,
 		/** Reach it as the daemon reaches Brave. */
 		fetch: fetchVia,
+		/** Take `next` from now on, and no other: the owner made a new key at Brave. */
+		accept: (next: string) => {
+			key = next;
+		},
 		/** Refuse the searches from now on, or answer them again. */
 		refuse: (how: BraveRefusal | undefined) => {
 			refusal = how;

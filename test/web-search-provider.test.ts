@@ -762,6 +762,53 @@ describe("Brave Search as a connection", () => {
 		expect((await s.search("again")).text).toMatch(/\(Brave Search\): 2 results/);
 	});
 
+	it("a search with the old key that Brave rejects after the owner gave a new one never accuses the new key", async () => {
+		const fake = await brave();
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let arrived: () => void = () => {};
+		const inFlight = new Promise<void>((resolve) => {
+			arrived = resolve;
+		});
+		// "slow" is held until the test lets it go, then answered as Brave answers whatever key it was sent now
+		const fetcher: typeof fetch = async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.searchParams.get("q") === "slow") {
+				arrived();
+				await held;
+			}
+			return fake.fetch(input, init);
+		};
+		const home = await tempHome();
+		const s = await openConnected({ home, respond: scripted().respond as never, fetch: fetcher });
+		closers.push(() => s.close());
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		const settings = searchSettings(home, () => s.capabilities);
+		await settings.choose("brave");
+		const slow = s.capabilities.searchWith("brave", { query: "slow", count: 1 }, context);
+		await inFlight;
+		// the owner makes a new key at Brave, which stops taking the old one, and gives it to banda
+		const NEW = "BSA-new-key-0123456789abcdef";
+		fake.accept(NEW);
+		await s.capabilities.setKey("brave", NEW);
+		release();
+		const answered = await slow;
+		// the old key's search was rejected, and said so to the model
+		expect(answered !== undefined && "failed" in answered && answered.keyRefused).toBe(true);
+		// but the key held now is not the one Brave rejected: Settings accuses nothing
+		expect((await settings.view()).keyRefused).toBeUndefined();
+		expect(await s.capabilities.searchWith("brave", { query: "x", count: 1 }, context)).toMatchObject({
+			results: expect.any(Array),
+		});
+		// the new key rejected in its turn is said
+		fake.accept("BSA-another-0123456789abcdef");
+		await s.capabilities.searchWith("brave", { query: "y", count: 1 }, context);
+		expect((await settings.view()).keyRefused).toBe("Brave Search");
+	});
+
 	it("a 403 that does not name the key fails the search by its status, and Settings blames no key", async () => {
 		const s = await world();
 		await s.capabilities.addShipped("brave");
