@@ -467,6 +467,9 @@ function answered(asked: string, url: URL, answer: Extract<Fetched, { status: nu
 	};
 }
 
+/** How many of a video's other caption tracks are named; past them, how many more there are. */
+const MAX_TRACKS_NAMED = 20;
+
 /** A track as the model reads it: its language's code, and whether YouTube generated it. */
 const trackName = (track: Track) => `${track.language}${track.generated ? " (auto-generated)" : ""}`;
 
@@ -479,7 +482,11 @@ function watched(asked: string, transcript: Awaited<ReturnType<typeof readTransc
 		...(channel === undefined ? [] : [`Channel: ${channel}`]),
 	];
 	const shown = cut(`${head.length === 0 ? "" : `${head.join("\n")}\n\n`}${transcriptText(cues)}`, MAX_TEXT_CHARS);
-	const others = [...new Set(tracks.filter((each) => each !== track).map(trackName))];
+	const named = [...new Set(tracks.filter((each) => each !== track).map(trackName))];
+	const others =
+		named.length > MAX_TRACKS_NAMED
+			? [...named.slice(0, MAX_TRACKS_NAMED), `${named.length - MAX_TRACKS_NAMED} more`]
+			: named;
 	return {
 		output: [
 			{
