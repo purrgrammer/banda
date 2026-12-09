@@ -9,7 +9,7 @@
  * many fonts share is read once, and patterns run on bounded input with no backtracking that grows with it. What
  * cannot be read is left out and said, never thrown.
  */
-import { constants, inflateSync } from "node:zlib";
+import { constants, inflateRawSync } from "node:zlib";
 import { ENCODINGS, type Encoding, glyphText } from "./pdf-glyphs.ts";
 
 const MB = 1024 * 1024;
@@ -290,8 +290,16 @@ function streamData(pdf: Pdf, obj: PdfObject | undefined): string | undefined {
 	const parms = get(pdf, dict, "DecodeParms");
 	const predictor = get(pdf, asDict(Array.isArray(parms) ? resolve(pdf, parms[0]) : parms), "Predictor");
 	if (typeof predictor === "number" && predictor > 1) return undefined;
+	// a zlib header read here, and the deflate data after it inflated raw: its checksum is not looked at, so a stream
+	// whose only fault is a wrong Adler-32 (inflated whole and right) reads as the good one it is
+	const cmf = raw.charCodeAt(0);
+	const flg = raw.charCodeAt(1);
+	if ((cmf & 0x0f) !== 8 || cmf >> 4 > 7 || (cmf * 256 + flg) % 31 !== 0 || (flg & 0x20) !== 0) return undefined;
 	try {
-		const out = inflateSync(Buffer.from(raw, "latin1"), { maxOutputLength: cap, finishFlush: constants.Z_SYNC_FLUSH });
+		const out = inflateRawSync(Buffer.from(raw.slice(2), "latin1"), {
+			maxOutputLength: cap,
+			finishFlush: constants.Z_SYNC_FLUSH,
+		});
 		pdf.budget.left -= out.length;
 		return out.toString("latin1");
 	} catch {
@@ -768,7 +776,10 @@ export type PdfText = {
 	/** Of the characters drawn on the pages that gave text, how many, and how many of them no font could be read for. */
 	readonly glyphs: number;
 	readonly lost: number;
-	/** Reading stopped at the work a file may cost: the pages after the last one read were not read. */
+	/**
+	 * Reading stopped at the work a file may cost, or at what it may inflate: the pages after the last one read were
+	 * not read.
+	 */
 	readonly spent: boolean;
 };
 
@@ -793,13 +804,19 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 	let spent = false;
 	for (const [node, resources] of pagesOf(pdf, tree)) {
 		if (chars >= maxChars) break;
-		if (pdf.work.room() <= 0) {
+		// the work or the inflating a file may cost is spent: what is left is not read, and is said to be so
+		if (pdf.work.room() <= 0 || pdf.budget.left <= 0) {
 			spent = true;
 			break;
 		}
 		const page = read.length + 1;
 		const content = contentOf(pdf, node);
 		if (content === undefined) {
+			// a page that did not open because the inflating ran out is not read, not closed
+			if (pdf.budget.left <= 0) {
+				spent = true;
+				break;
+			}
 			read.push({ page, state: "closed", text: "" });
 			continue;
 		}

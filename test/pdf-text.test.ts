@@ -403,7 +403,8 @@ describe("a PDF's text", () => {
 				`<< /Filter /FlateDecode /Length ${bomb.length} >>\nstream\n${bomb}\nendstream`,
 			]);
 			const start = performance.now();
-			expect(pdfText(file, 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
+			// the bomb spends what the file may inflate before the page opens: the reading stops there and says so
+			expect(pdfText(file, 50_000)).toMatchObject({ read: [], spent: true });
 			expect(performance.now() - start).toBeLessThan(400);
 			// the same with a stream that inflates almost 4 MB and then breaks on a block that is no block: 1 s here
 			const broken = `${deflateSync(Buffer.alloc(4 * 1024 * 1024 - 1024), { finishFlush: constants.Z_SYNC_FLUSH }).toString("latin1")}\x07\xff\xff`;
@@ -415,7 +416,7 @@ describe("a PDF's text", () => {
 				`<< /Filter /FlateDecode /Length ${broken.length} >>\nstream\n${broken}\nendstream`,
 			]);
 			const again = performance.now();
-			expect(pdfText(corrupt, 50_000).read).toEqual([{ page: 1, state: "closed", text: "" }]);
+			expect(pdfText(corrupt, 50_000)).toMatchObject({ read: [], spent: true });
 			expect(performance.now() - again).toBeLessThan(400);
 		});
 
@@ -447,6 +448,63 @@ describe("a PDF's text", () => {
 			const read = pdfText(file, 50_000);
 			expect(read.read[0]?.text).toBe("\u3e00".repeat(7));
 			expect(read.lost).toBe(2);
+		});
+
+		it("reads a stream whose only fault is its checksum as the good one it is", () => {
+			// ten pages, each content stream deflated whole and right but for a wrong Adler-32 at its end: charged as
+			// a stream that broke part way, four of them spent what the file may inflate and the rest came out closed
+			const content = (n: number) =>
+				`BT /F1 12 Tf 72 700 Td (page ${n}) Tj ET\n% ${Array.from({ length: 3_000 }, (_, i) => ((i * 7919 + n * 104_729) % 1_000_003).toString(36)).join(" ")}`;
+			const deflated = (data: string, wrong: boolean) => {
+				const bytes = deflateSync(Buffer.from(data, "latin1"));
+				if (wrong) bytes[bytes.length - 1] ^= 0xff;
+				return bytes.toString("latin1");
+			};
+			const file = (wrong: boolean) =>
+				pdf([
+					"<< /Type /Catalog /Pages 2 0 R >>",
+					`<< /Type /Pages /Kids [${Array.from({ length: 10 }, (_, i) => `${4 + 2 * i} 0 R`).join(" ")}] /Count 10 /Resources << /Font << /F1 3 0 R >> >> >>`,
+					HELVETICA,
+					...Array.from({ length: 10 }, (_, i) => {
+						const data = deflated(content(i + 1), wrong);
+						return [
+							`<< /Type /Page /Parent 2 0 R /Contents ${5 + 2 * i} 0 R >>`,
+							`<< /Filter /FlateDecode /Length ${data.length} >>\nstream\n${data}\nendstream`,
+						];
+					}).flat(),
+				]);
+			expect(deflated(content(1), false).length).toBeGreaterThan(4_096);
+			const good = pdfText(file(false), 50_000);
+			expect(good.read.map((page) => page.text)).toEqual(Array.from({ length: 10 }, (_, i) => `page ${i + 1}`));
+			expect(pdfText(file(true), 50_000)).toEqual(good);
+		});
+
+		it("says reading stopped when streams that break part way spent what a file may inflate", () => {
+			// six pages: the first reads, the next four each a stream that inflates almost 4 MB and then breaks, each
+			// charged the most it could have inflated. The fourth spends the last of the 16 MB: the reading stops there
+			// and says so, not giving it and the page after as closed
+			const broken = `${deflateSync(Buffer.alloc(4 * 1024 * 1024 - 1024), { finishFlush: constants.Z_SYNC_FLUSH }).toString("latin1")}\x07\xff\xff`;
+			const good = stream("", "BT /F1 12 Tf 72 700 Td (fine) Tj ET");
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				`<< /Type /Pages /Kids [${Array.from({ length: 6 }, (_, i) => `${4 + 2 * i} 0 R`).join(" ")}] /Count 6 /Resources << /Font << /F1 3 0 R >> >> >>`,
+				HELVETICA,
+				...Array.from({ length: 6 }, (_, i) => [
+					`<< /Type /Page /Parent 2 0 R /Contents ${5 + 2 * i} 0 R >>`,
+					i === 0 || i === 5
+						? good
+						: `<< /Filter /FlateDecode /Length ${broken.length} >>\nstream\n${broken}\nendstream`,
+				]).flat(),
+			]);
+			const read = pdfText(file, 50_000);
+			expect(read.read).toEqual([
+				{ page: 1, state: "text", text: "fine" },
+				{ page: 2, state: "closed", text: "" },
+				{ page: 3, state: "closed", text: "" },
+				{ page: 4, state: "closed", text: "" },
+			]);
+			expect(read.spent).toBe(true);
+			expect(read.pages).toBe(6);
 		});
 
 		it("reads widths many composite fonts share once", () => {

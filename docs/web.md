@@ -59,12 +59,13 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
   out (a ligature's letters counted, never half a surrogate pair), reaches the 50,000-character bound, a font reads
   only its 256 codes' widths and no name longer than 127 bytes, and what many fonts share (a ToUnicode CMap,
   widths, an encoding, a font program's encoding) is read once. What ToUnicode maps keep is held to 64 MB a file
-  (past it a map keeps no more codes), and a stream that fails part way through inflating pays the most it could
-  have inflated. A file that spends it all is read as far as it got, and the answer says where it stopped. The most
-  a real file has used is 11 million (a 142-page IRS publication, to the 50,000-character bound). That is a bound
-  measured, not proven: against the files three reviews built to be slow (evidence/web-pdf/measurement.md), the
-  worst took 0.77 s to read whole and 0.3 s to preview on a Mac, and at most 483 MB of the process; a way to spend
-  work the budget does not price would pass it.
+  (past it a map keeps no more codes). A stream's checksum is not looked at, so one whose only fault is a wrong
+  Adler-32 reads as it is; a stream that breaks part way through inflating pays the most it could have inflated, up
+  to 4 MB of the 16, and when that runs out the reading stops there and says so. A file that spends it all is read
+  as far as it got, and the answer says where it stopped. The most a real file has used is 11 million (a 142-page
+  IRS publication, to the 50,000-character bound). That is a bound measured, not proven: against the files three
+  reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.77 s to read whole and 0.3 s to
+  preview on a Mac, and at most 483 MB of the process; a way to spend work the budget does not price would pass it.
 - *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
   daemon's event loop. It is stopped 10 seconds after it starts, or when its heap passes 512 MB (a ceiling on many
   small objects, not on one large string: what bounds those is the parser's), and says so; a reading larger than
