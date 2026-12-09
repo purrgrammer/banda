@@ -10,8 +10,16 @@ import { BRAVE_HOST } from "../../src/core/brave-rest.ts";
 
 export type FakeBrave = Awaited<ReturnType<typeof startFakeBrave>>;
 
-/** How the fake answers the next searches, in place of results: a status, Brave's error code, a `Retry-After`. */
-export type BraveRefusal = { readonly status: number; readonly code?: string; readonly retryAfter?: string };
+/**
+ * How the fake answers the next searches, in place of results: a status, Brave's error code, a `Retry-After`; or, with
+ * `body`, that answer as it is (a CDN's page, someone else's JSON) in place of Brave's error answer.
+ */
+export type BraveRefusal = {
+	readonly status: number;
+	readonly code?: string;
+	readonly retryAfter?: string;
+	readonly body?: { readonly type: string; readonly text: string };
+};
 
 export async function startFakeBrave({ key }: { key: string }) {
 	const requests: { path: string; query: Record<string, string>; headers: IncomingHttpHeaders }[] = [];
@@ -32,6 +40,10 @@ export async function startFakeBrave({ key }: { key: string }) {
 		};
 		if (url.pathname !== "/res/v1/web/search") return refuse(404, "NOT_FOUND");
 		if (req.headers["x-subscription-token"] !== key) return refuse(422, "SUBSCRIPTION_TOKEN_INVALID");
+		if (refusal?.body !== undefined) {
+			res.writeHead(refusal.status, { "content-type": refusal.body.type });
+			return res.end(refusal.body.text);
+		}
 		if (refusal !== undefined)
 			return refuse(
 				refusal.status,

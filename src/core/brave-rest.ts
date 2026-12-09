@@ -22,8 +22,12 @@ export const BRAVE_GAP_MS = 1_100;
 /** Brave's `freshness` for each recency. */
 const FRESHNESS = { day: "pd", week: "pw", month: "pm", year: "py" } as const;
 
-/** The codes Brave refuses a key with, whatever the status (an unknown key is a 422). */
-const KEY_REFUSED = /^SUBSCRIPTION_(TOKEN_INVALID|NOT_FOUND)$/;
+/**
+ * The codes Brave's own error answer refuses a key with, as its API documents them: an unknown or deleted key (422),
+ * one marked inactive or deactivated (403), and a key with no plan (404). A 401 is a refused key too; any other 403 is
+ * not (a CDN's page, a proxy, a plan's limit): the key is not blamed for what it did not do.
+ */
+const KEY_REFUSED = /^SUBSCRIPTION_(TOKEN_INVALID|TOKEN_INACTIVE|TOKEN_DEACTIVATED|NOT_FOUND)$/;
 
 /**
  * What the model is told when Brave rejects the key, after the status: the owner's to fix, never the model's, and in
@@ -75,11 +79,16 @@ export function parseBrave(answer: unknown): readonly SearchResult[] {
 	return results;
 }
 
-/** Brave's own code for a refusal ("RATE_LIMITED"), when its answer names one: capitals and underscores, nothing else. */
+/**
+ * Brave's own code for a refusal ("RATE_LIMITED"), when the answer is Brave's error answer and names one: capitals and
+ * underscores, nothing else.
+ */
 function errorCode(body: string | undefined): string | undefined {
 	if (body === undefined) return undefined;
 	try {
-		const code = (JSON.parse(body) as { error?: { code?: unknown } } | null)?.error?.code;
+		const answer = JSON.parse(body) as { type?: unknown; error?: { code?: unknown } } | null;
+		if (answer?.type !== "ErrorResponse") return undefined;
+		const code = answer.error?.code;
 		return typeof code === "string" && /^[A-Z]+(_[A-Z]+){0,7}$/.test(code) && code.length <= 60 ? code : undefined;
 	} catch {
 		return undefined;
@@ -151,7 +160,7 @@ async function ask(
 	if (status >= 400) {
 		const code = errorCode(body);
 		const said = code === undefined ? `HTTP ${status}` : `HTTP ${status}, ${code}`;
-		if (status === 401 || status === 403 || (code !== undefined && KEY_REFUSED.test(code)))
+		if (status === 401 || (code !== undefined && KEY_REFUSED.test(code)))
 			return {
 				searched: { failed: `rejected its key (HTTP ${status}): ${BRAVE_KEY_REFUSED}`, keyRefused: true },
 				status,
@@ -164,6 +173,8 @@ async function ask(
 		}
 		if (status === 402) return failed(`says its key's plan has run out (${said}): tell the owner`);
 		if (status >= 500) return failed(`is not answering (${said}): try again later`);
+		// not Brave saying its key is refused: the status alone, and the key not blamed
+		if (status === 403) return failed(`refused the search (HTTP ${status})`);
 		return failed(`did not accept the search as asked (${said})`);
 	}
 	if (body === undefined) return failed("answered with more than a page of results holds");

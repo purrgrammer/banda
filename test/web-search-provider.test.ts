@@ -151,8 +151,48 @@ describe("Brave Search's API", () => {
 		// a rejection is said in banda's words alone: not even Brave's code, which could repeat what it was sent
 		fake.refuse({ status: 401 });
 		expect(await failed()).toMatch(/^rejected its key \(HTTP 401\): tell the owner, /);
-		fake.refuse({ status: 403 });
-		expect(await failed()).toMatch(/^rejected its key \(HTTP 403\)/);
+		fake.refuse({ status: 401, body: { type: "text/html", text: "<html>no</html>" } });
+		expect(await failed()).toMatch(/^rejected its key \(HTTP 401\): tell the owner, /);
+		const refusedBy = async (how: Parameters<FakeBrave["refuse"]>[0]) => {
+			fake.refuse(how);
+			const searched = await braveSearch(KEY, { query: "x", count: 1 }, undefined, fake.fetch);
+			return "failed" in searched ? { failed: searched.failed, keyRefused: searched.keyRefused === true } : searched;
+		};
+		// a 403 is the key's only when Brave's own answer names the key or its plan, as its API documents
+		for (const code of [
+			"SUBSCRIPTION_TOKEN_INACTIVE",
+			"SUBSCRIPTION_TOKEN_DEACTIVATED",
+			"SUBSCRIPTION_TOKEN_INVALID",
+			"SUBSCRIPTION_NOT_FOUND",
+		])
+			expect(await refusedBy({ status: 403, code })).toEqual({
+				failed: expect.stringMatching(/^rejected its key \(HTTP 403\): tell the owner, /),
+				keyRefused: true,
+			});
+		// any other 403 (a CDN's page, Brave naming no key, someone else's JSON naming one): the status alone, the key
+		// not blamed, and nothing the answer said
+		const cdn = "<html><title>Access denied | Cloudflare</title></html>";
+		for (const how of [
+			{ status: 403, body: { type: "text/html", text: cdn } },
+			{ status: 403, code: "RESOURCE_NOT_ALLOWED" },
+			{ status: 403 },
+			{
+				status: 403,
+				body: { type: "application/json", text: JSON.stringify({ error: { code: "SUBSCRIPTION_TOKEN_INVALID" } }) },
+			},
+		])
+			expect(await refusedBy(how)).toEqual({ failed: "refused the search (HTTP 403)", keyRefused: false });
+		// a code that names the key, in an answer that is not Brave's, blames nothing at another status either
+		expect(
+			await refusedBy({
+				status: 422,
+				body: { type: "application/json", text: JSON.stringify({ error: { code: "SUBSCRIPTION_TOKEN_INVALID" } }) },
+			}),
+		).toEqual({ failed: "did not accept the search as asked (HTTP 422)", keyRefused: false });
+		expect(await refusedBy({ status: 429, code: "RATE_LIMITED" })).toEqual({
+			failed: "is over its key's rate limit (HTTP 429, RATE_LIMITED): try again in a moment",
+			keyRefused: false,
+		});
 		fake.refuse({ status: 422, code: "VALIDATION" });
 		expect(await failed()).toBe("did not accept the search as asked (HTTP 422, VALIDATION)");
 		fake.refuse({ status: 429, code: "RATE_LIMITED", retryAfter: "3" });
@@ -614,6 +654,31 @@ describe("Brave Search as a connection", () => {
 		expect(s.duck.asked).toEqual(["three"]);
 	});
 
+	it("a 403 that does not name the key fails the search by its status, and Settings blames no key", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		await s.settings.choose("brave");
+		s.fake.refuse({ status: 403, body: { type: "text/html", text: "<html>Access denied | Cloudflare</html>" } });
+		expect(await s.search("one")).toEqual({
+			text: 'Could not search the web for "one": Brave Search refused the search (HTTP 403).',
+			error: true,
+		});
+		s.fake.refuse({ status: 403, code: "RESOURCE_NOT_ALLOWED" });
+		expect((await s.search("two")).text).toBe(
+			'Could not search the web for "two": Brave Search refused the search (HTTP 403).',
+		);
+		expect(await s.searches()).toEqual([`Searched the web: ${BRAVE_HOST}`, `Searched the web: ${BRAVE_HOST}`]);
+		expect(await s.settings.view()).toEqual({
+			provider: "brave",
+			options: [
+				{ id: "duckduckgo", name: "DuckDuckGo" },
+				{ id: "brave", name: "Brave Search" },
+			],
+		});
+		expect(s.duck.asked).toEqual([]);
+	});
+
 	it("a key Brave rejects at a search keeps Brave the engine, and says so until a new key", async () => {
 		const s = await world();
 		await s.capabilities.addShipped("brave");
@@ -653,7 +718,7 @@ describe("Brave Search as a connection", () => {
 		expect(await s.settings.view()).toEqual({ provider: "brave", options: both });
 		expect((await s.search("six")).text).toMatch(/\(Brave Search\): 2 results/);
 		// and so does a search that found results, the key taken again with no new one given
-		s.fake.refuse({ status: 403 });
+		s.fake.refuse({ status: 403, code: "SUBSCRIPTION_TOKEN_DEACTIVATED" });
 		await s.search("seven");
 		expect((await s.settings.view()).keyRefused).toBe("Brave Search");
 		s.fake.refuse(undefined);
