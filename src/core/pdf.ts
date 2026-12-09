@@ -3,8 +3,8 @@
  *
  * Every byte here may be the box's or a stranger's, so nothing is executed and every reading is bounded: a capped share
  * of the file is read, every inflate has a ceiling and the whole a budget, and all other work (each character lexed,
- * each code a CMap's range expands, each font set up, each form drawn again) is paid from one budget a file and a
- * share of it a page, so what a file can cost does not depend on how it is built. Parsers nest to a fixed depth, what
+ * each character a string shows, each code a CMap's range expands, each font set up, each form drawn again) is paid
+ * from one budget a file and a share of it a page, so what a file can cost does not depend on how it is built. Parsers nest to a fixed depth, what
  * many fonts share is read once, and patterns run on bounded input with no backtracking that grows with it. What
  * cannot be read is left out and said, never thrown.
  */
@@ -29,6 +29,11 @@ const EXPANSION_COST = 16;
 const FACE_COST = 2_048;
 /** The longest word read as a number: past it, no number a PDF writes, and a pattern never runs on a long one. */
 const NUMBER_CHARS = 64;
+/**
+ * The most UTF-16 units a ToUnicode map gives one code: a real one names a character or a ligature's few, and a code
+ * that names more is cut, so what a string of codes shows is at most this many times as long as the string.
+ */
+const CODE_UNITS = 32;
 /** A trailer's dictionary is read from this much text at most. */
 const TRAILER_CHARS = 4_096;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -439,8 +444,8 @@ export function pdfGlimpse(bytes: Uint8Array, maxLines: number): PdfGlimpse {
 // ---------------------------------------------------------------------------------------------------------------------
 // PDF text: the first page's content streams, shown through each font's ToUnicode CMap
 
-/** A shown string's codes as text, or undefined when the font's codes mean nothing readable. */
-type Decode = (codes: string) => string | undefined;
+/** A shown string's codes as text, `room` characters of it at most, or undefined when the font's codes mean nothing readable. */
+type Decode = (codes: string, room: number) => string | undefined;
 
 /** The first page down the tree (Kids in order, Resources inherited), its content as lines. */
 function firstPageText(pdf: Pdf, tree: Dict, limit: number): string[] {
@@ -485,7 +490,7 @@ function fonts(pdf: Pdf, dict: Dict | undefined): (name: string) => Decode {
 	};
 }
 
-const plain: Decode = (codes) => codes;
+const plain: Decode = (codes, room) => codes.slice(0, room);
 
 /** The font's ToUnicode when it has one; a simple font's bytes as Latin-1; a composite font's codes unreadable. */
 function fontDecoder(pdf: Pdf, font: Dict | undefined): Decode {
@@ -554,14 +559,14 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 				spaces.push({ width: a.length, lo: codeAt(a, 0, a.length), hi: codeAt(b, 0, a.length) });
 		} else if (section === "bfchar" && operands.length === 2) {
 			if (a !== undefined && b !== undefined && (a.length === 1 || a.length === 2))
-				map.set(a.length * 0x10000 + codeAt(a, 0, a.length), utf16(b));
+				map.set(a.length * 0x10000 + codeAt(a, 0, a.length), destination(b));
 		} else if (section === "bfrange" && operands.length === 3) {
 			const to = operands[2];
 			operands.length = 0;
 			if (a === undefined || b === undefined || !(a.length === 1 || a.length === 2) || a.length !== b.length) continue;
 			const lo = codeAt(a, 0, a.length);
 			const hi = codeAt(b, 0, a.length);
-			const units = utf16(asStr(to) ?? "");
+			const units = destination(asStr(to) ?? "");
 			// while the work left pays, and no more than a million codes a map
 			const before = map.size;
 			const count = Math.min(hi - lo + 1, 1_000_000 - expanded);
@@ -573,7 +578,7 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 				const key = a.length * 0x10000 + code;
 				if (map.has(key)) continue;
 				// an array names each code's text; a string's last UTF-16 unit counts up across the range
-				if (Array.isArray(to)) map.set(key, utf16(asStr(to[code - lo]) ?? ""));
+				if (Array.isArray(to)) map.set(key, destination(asStr(to[code - lo]) ?? ""));
 				else if (units !== "")
 					map.set(
 						key,
@@ -589,16 +594,18 @@ function parseCmap(pdf: Pdf, cmap: string): Cmap {
 	return { map, spaces };
 }
 const SECTION = /^(?:begin|end)(?:codespacerange|bfchar|bfrange)$/;
+/** A map's text for a code, UTF-16BE, no longer than CODE_UNITS. */
+const destination = (raw: string) => utf16(raw.slice(0, 2 * CODE_UNITS));
 
 function cmapDecoder(cmap: Cmap, width: number): Decode {
-	return (codes) => {
+	return (codes, room) => {
 		let out = "";
-		for (let i = 0; i < codes.length; ) {
+		for (let i = 0; i < codes.length && out.length < room; ) {
 			const w = Math.min(widthAt(cmap, codes, i, width), codes.length - i);
 			out += cmap.map.get(w * 0x10000 + codeAt(codes, i, w)) ?? "";
 			i += w;
 		}
-		return out;
+		return out.length > room ? out.slice(0, room) : out;
 	};
 }
 
@@ -625,9 +632,14 @@ function showText(pdf: Pdf, content: string, font: (name: string) => Decode, lim
 		if (text !== "" && printable(text)) lines.push(clean(text).slice(0, LINE_CHARS));
 		line = "";
 	};
+	// what a string shows is paid for as it is made, and made only up to what a line keeps and the work left pays for
 	const show = (v: Value | undefined) => {
 		const codes = asStr(v);
-		if (codes !== undefined && line.length < 4 * LINE_CHARS) line += decode(codes.slice(0, 8 * LINE_CHARS)) ?? "";
+		const room = Math.min(4 * LINE_CHARS - line.length, pdf.work.room());
+		if (codes === undefined || room <= 0) return;
+		const text = decode(codes.slice(0, 8 * LINE_CHARS), room) ?? "";
+		pdf.work.spend(text.length);
+		line += text;
 	};
 	const moveTo = (ny: number) => {
 		if (Math.abs(ny - y) > 0.01) flush();
@@ -1242,6 +1254,8 @@ class TextReader {
 				else piece += text;
 				width += (w * size + tc + (space ? tw : 0)) * th;
 			});
+			// what the string shows is paid for, as what it is drawn from was
+			pdf.work.spend(piece.length);
 			const at = {
 				x: 0,
 				y: 0,

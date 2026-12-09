@@ -262,6 +262,23 @@ describe("preview", () => {
 			...Array.from({ length: fonts }, () => "<< /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >>"),
 		);
 		expect(quick(shared)).toEqual({ kind: "pdf", pages: 1, lines: ["A".repeat(fonts)] });
+		// a ToUnicode map whose one code names 500,000 spaces, shown 5,000 times a line each: 5 s here, the spaces
+		// made and trimmed away on every line without being paid for; and one string of 3,100 codes worth 170,000
+		// letters each, flattened into one line: 4.3 s and 640 MB
+		const mapped = (units: string, content: string) =>
+			page(
+				"/Font << /F1 5 0 R >>",
+				content,
+				"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+				stream(
+					"",
+					`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${units}> endbfchar endcmap`,
+				),
+			);
+		const spaces = mapped("0020".repeat(500_000), `BT /F1 1 Tf 0 0 Td ${"(\x01\x01) Tj 0 -1 Td\n".repeat(5_000)} ET`);
+		expect(quick(spaces)).toEqual({ kind: "pdf", pages: 1, lines: [] });
+		const letters = mapped("0061".repeat(170_000), `BT /F1 1 Tf 0 0 Td (${"\x01".repeat(3_100)}) Tj ET`);
+		expect(quick(letters)).toEqual({ kind: "pdf", pages: 1, lines: ["a".repeat(400)] });
 	});
 
 	it("reads an xlsx's first sheet by the workbook's order, cells placed by column", () => {

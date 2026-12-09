@@ -381,6 +381,29 @@ describe("a PDF's text", () => {
 			expect(quick(() => texts(file))).toEqual(["A".repeat(fonts)]);
 		});
 
+		it("gives a code no more text than a character's few, and pays for what a string shows", () => {
+			/** A font whose ToUnicode map gives code 01 `units` (UTF-16BE hex) and nothing else, as object 3. */
+			const mapped = (units: string, contents: readonly string[]) =>
+				pages(contents, {
+					font: `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode ${4 + 2 * contents.length} 0 R >>`,
+					extra: [
+						stream(
+							"",
+							`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${units}> endbfchar endcmap`,
+						),
+					],
+				});
+			// a code that names a thousand letters gives the first 32
+			expect(texts(mapped("0061".repeat(1_000), ["BT /F1 12 Tf (\x01) Tj ET"]))).toEqual(["a".repeat(32)]);
+			// two thousand pages, each showing two codes worth half a million spaces: 2.8 s here, the spaces made and
+			// thrown away on every page without being paid for
+			const spaces = mapped(
+				"0020".repeat(500_000),
+				Array.from({ length: 2_000 }, () => "BT /F1 1 Tf (\x01\x01) Tj ET"),
+			);
+			expect(quick(() => pdfText(spaces, 50_000)).read.every((page) => page.state === "empty")).toBe(true);
+		});
+
 		it("stops a shown array at the bound, and builds a line without reading it back", () => {
 			// a TJ of 440 thousand strings, each read back from the line as it grew: 17 s here
 			const file = pages([`BT /F1 1 Tf [${"(a) -300 ".repeat(440_000)}] TJ ET`]);
