@@ -50,7 +50,8 @@ export async function chatReads(tx: Tx, chat: number, cited: readonly Cited[]): 
 
 export const citations: MessagePart = {
 	describe:
-		"In `text`, cite a web_search or web_fetch page as `[^1]` after the claim and `[^1]: <address>` on its own line.",
+		"In `text`, cite a page web_search or web_fetch gave you as `[^1]` after the claim and `[^1]: <address>` on " +
+		"its own line, the address exactly as the tool gave it.",
 	prepare: async (args, api, ctx) => {
 		// a text with no note in it loads no parser and reads no entry
 		if (typeof args.text !== "string" || !args.text.includes("[^")) return undefined;
