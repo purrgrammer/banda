@@ -52,6 +52,17 @@ How each is used, as rules for the one module that imports them (nothing else in
   (the default silently falls back to the kernel keyring, lost at reboot: H-029), through `AsyncEntry`, one operation at
   a time per home, killed by the daemon at its deadline (C20; H-018, H-032, H-036) [6].
 
+**Lightning (Nostr Wallet Connect) ships on applesauce, not on the packages above.** `applesauce-wallet-connect` 7.2.0,
+`applesauce-relay` 7.2.0, `applesauce-core` 7.1.3 and `rxjs` 7.8.2, pinned exactly; they bring `applesauce-common`,
+`nostr-tools` 2.26.1 (Unlicense) and its own `@noble/curves`/`@noble/hashes` 2.0.1, `@scure/*`, `@noble/ciphers`,
+`light-bolt11-decoder`, `hash-sum` and `nanoid` (24 lockfile entries, about 29 MB on disk, `rxjs` 11 MB of it; every
+one MIT but `nostr-tools` and `rxjs`, Apache-2.0, each shipping its license text). The pool and what it shares are
+DESIGN.md's (Connections, "A wallet's relays are the daemon's"). A NWC key is a connection credential, not a wallet key
+of section 6: it is read for one call, passed to applesauce's client and dropped with it (applesauce caches conversation
+keys in a `WeakMap` keyed by the secret's bytes, so they go with it). This puts a second line of `@noble/curves` in the
+production tree beside 2.4.0 the moment the signing path above lands: the single-curve check of section 5 (H-308) has
+to allow it or applesauce has to move to the same line first.
+
 ## 2. What banda writes itself, and why it is small
 
 | Piece | Why not a library | Size and guard |
