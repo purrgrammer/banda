@@ -129,7 +129,7 @@ export function searchSettings(
 				if (!state.connected) throw new BadRequest(`${state.service} has no key yet: connect it, then choose it`, 409);
 			}
 			try {
-				await keepSearchSetting(home, provider, fault);
+				await keepSearchSetting(home, provider, fault, log);
 			} catch (error) {
 				throw new BadRequest((error as Error).message, 409);
 			}

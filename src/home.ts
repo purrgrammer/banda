@@ -174,17 +174,32 @@ function alive(pid: number): boolean {
 	}
 }
 
+/** The leftover temporaries a sweep could not remove, by name and why: each said once. */
+const unswept = new Set<string>();
+
 /**
  * Remove the `config.json.<pid>.tmp` a process killed between writing and renaming left: only those of a process that
- * is gone, never one a running process may still rename into place.
+ * is gone, never one a running process may still rename into place. Best effort: what cannot be removed (a directory,
+ * a file it may not touch) is left, said once to `log`, and never stops the write.
  */
-async function sweepTemporaries(home: string): Promise<void> {
-	for (const name of await readdir(home)) {
+async function sweepTemporaries(home: string, log: (line: string) => void): Promise<void> {
+	let names: string[];
+	try {
+		names = await readdir(home);
+	} catch {
+		return;
+	}
+	for (const name of names) {
 		const pid = /^config\.json\.([1-9][0-9]{0,9})\.tmp$/.exec(name)?.[1];
 		if (pid === undefined || Number(pid) === process.pid || alive(Number(pid))) continue;
-		await unlink(join(home, name)).catch((error: NodeJS.ErrnoException) => {
-			if (error.code !== "ENOENT") throw error;
-		});
+		try {
+			await unlink(join(home, name));
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+			if (code === "ENOENT" || unswept.has(`${name} ${code}`)) continue;
+			unswept.add(`${name} ${code}`);
+			log(`${name} is left from a write that was stopped, and could not be removed (${code}): remove it by hand`);
+		}
 	}
 }
 
@@ -197,6 +212,7 @@ export function keepSearchSetting(
 	home: string,
 	provider: string,
 	fault: (point: string) => void = () => {},
+	log: (line: string) => void = () => {},
 ): Promise<void> {
 	// what is written is what is read: a name the setting does not take would be kept and then never be in effect
 	if (!Value.Check(WebSettings, { search: { provider } }))
@@ -229,7 +245,7 @@ export function keepSearchSetting(
 		if (Object.keys(web).length === 0) delete config.web;
 		else config.web = web;
 		await mkdir(home, { recursive: true });
-		await sweepTemporaries(home);
+		await sweepTemporaries(home, log);
 		const temporary = `${path}.${process.pid}.tmp`;
 		const file = await open(temporary, "w", 0o600);
 		try {

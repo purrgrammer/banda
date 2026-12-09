@@ -390,6 +390,23 @@ describe("the owner's setting", () => {
 		expect(await searchSetting(home)).toBe("brave");
 	});
 
+	it("a leftover temporary it cannot remove is said once, and never stops the owner's choice", async () => {
+		const home = await tempHome();
+		const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], {
+			encoding: "utf8",
+		}).stdout;
+		// a directory under a temporary's name: unlink refuses it
+		mkdirSync(join(home, `config.json.${gone}.tmp`));
+		const said: string[] = [];
+		await keepSearchSetting(home, "brave", undefined, (line) => said.push(line));
+		expect(await searchSetting(home)).toBe("brave");
+		await keepSearchSetting(home, DEFAULT_SEARCH, undefined, (line) => said.push(line));
+		expect(await searchSetting(home)).toBe(DEFAULT_SEARCH);
+		expect(said).toHaveLength(1);
+		expect(said[0]).toMatch(new RegExp(`^config\\.json\\.${gone}\\.tmp is left .* could not be removed \\(E[A-Z]+\\)`));
+		expect(statSync(join(home, `config.json.${gone}.tmp`)).isDirectory()).toBe(true);
+	});
+
 	it("keeps only a name it reads back: one longer than a search provider's is refused, not kept to no effect", async () => {
 		const home = await tempHome();
 		await expect(keepSearchSetting(home, `brave-${"x".repeat(40)}`)).rejects.toThrow(/no search provider's name/);
