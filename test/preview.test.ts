@@ -280,6 +280,20 @@ describe("preview", () => {
 		expect(quick(spaces)).toEqual({ kind: "pdf", pages: 1, lines: [] });
 		const letters = mapped("0061".repeat(170_000), `BT /F1 1 Tf 0 0 Td (${"\x01".repeat(3_100)}) Tj ET`);
 		expect(quick(letters)).toEqual({ kind: "pdf", pages: 1, lines: ["a".repeat(400)] });
+		// 25,000 strings of 50 codes, each code 32 spaces by its font's map, then "end" in another font: 40 million
+		// characters made from 1.6 million lexed. Each line made only to what a line keeps and paid for, the work runs
+		// out before "end"; made whole and not paid for, it took 2.8 s here and drew "end"
+		const made = page(
+			"/Font << /F1 5 0 R /F2 7 0 R >>",
+			`BT /F1 1 Tf 0 0 Td ${`(${"\x01".repeat(50)}) Tj 0 -1 Td\n`.repeat(25_000)}/F2 1 Tf (end) Tj ET`,
+			"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+			stream(
+				"",
+				`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${"0020".repeat(32)}> endbfchar endcmap`,
+			),
+			helvetica,
+		);
+		expect(quick(made)).toEqual({ kind: "pdf", pages: 1, lines: [] });
 		// a page of 60,000 ligatures: each line kept to its 400 characters
 		const shown = quick(ligatures(60_000));
 		expect(shown.kind === "pdf" && shown.lines.length > 0 && shown.lines.every((line) => line.length <= 400)).toBe(

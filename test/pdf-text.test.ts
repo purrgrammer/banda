@@ -494,6 +494,45 @@ describe("a PDF's text", () => {
 			expect(pdfText(pairs, 5).read[0]?.text).toBe("\u{1d400}\u{1d400}");
 		});
 
+		it("pays for the spaces a string makes, and for a shared encoding once, as the work it is", () => {
+			// 8,000 strings of 50 codes, each code 32 spaces by its font's map: 13 million characters made from 530
+			// thousand lexed, more than a page's work. Paid for, the page's work runs out before "end" is drawn; it
+			// did not when only what was lexed was paid for
+			const spaces = pages(
+				[`BT /F1 1 Tf 0 700 Td ${`(${"\x01".repeat(50)}) Tj 0 -1 Td\n`.repeat(8_000)}/F2 1 Tf (end) Tj ET`],
+				{
+					resources: "/Font << /F1 3 0 R /F2 7 0 R >>",
+					font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+					extra: [
+						stream(
+							"",
+							`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${"0020".repeat(32)}> endbfchar endcmap`,
+						),
+						HELVETICA,
+					],
+				},
+			);
+			expect(texts(spaces)).toEqual([""]);
+			// 4,000 fonts naming one encoding of 2,048 /Differences: read once, the page has the work left to draw "A"
+			// in the last font; read for each font, as each one's own, it would run out first
+			const fonts = 4_000;
+			const shared = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				`<< /Type /Page /Parent 2 0 R /Resources << /Font << ${Array.from(
+					{ length: fonts },
+					(_, i) => `/F${i} ${6 + i} 0 R`,
+				).join(" ")} >> >> /Contents 4 0 R >>`,
+				stream("", `BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf`).join(" ")} 72 700 Td (A) Tj ET`),
+				`<< /Differences [200 ${"/a ".repeat(2_047)}] >>`,
+				...Array.from(
+					{ length: fonts },
+					() => "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding 5 0 R >>",
+				),
+			]);
+			expect(texts(shared)).toEqual(["A"]);
+		});
+
 		it("stops a shown array at the bound, and builds a line without reading it back", () => {
 			// a TJ of 440 thousand strings, each read back from the line as it grew: 17 s here
 			const file = pages([`BT /F1 1 Tf [${"(a) -300 ".repeat(440_000)}] TJ ET`]);
