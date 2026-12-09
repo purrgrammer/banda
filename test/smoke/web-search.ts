@@ -174,14 +174,12 @@ for (const width of [1440, 390]) {
 			await shoot(page, "12-settings-lapsed");
 			if (page.errors().length) throw new Error(JSON.stringify(page.errors()));
 		});
-		const activity = JSON.stringify(await api("/activity").catch(() => ({})));
 		console.log(
 			JSON.stringify({
 				width,
 				result: "passed",
 				shots,
 				searches: fake.requests.map((request) => request.query.q),
-				activityNamesBrave: activity.includes("api.search.brave.com"),
 			}),
 		);
 	} finally {
