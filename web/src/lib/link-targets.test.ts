@@ -5,7 +5,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { linkedArtifact, linkedBlob, linkKind, ownUrl } from "./link-targets.ts";
+import { linkedArtifact, linkedBlob, linkKind, OWN_SCHEMES, ownUrl } from "./link-targets.ts";
 
 const hex = (length: number) =>
 	fc.string({ unit: fc.constantFrom(..."0123456789abcdef"), minLength: length, maxLength: length });
@@ -20,6 +20,13 @@ describe("banda's own links", () => {
 			}),
 			{ numRuns: pbtRuns(300) },
 		);
+	});
+
+	it("name no scheme that runs or reads what it holds among their own, and the blob's among them", () => {
+		// the sanitizer keeps every scheme in this list as written, so one that runs a script or names a local file must never join it
+		const unsafe = ["javascript", "data", "vbscript", "file", "blob"];
+		expect(OWN_SCHEMES.filter((scheme) => unsafe.includes(scheme))).toEqual([]);
+		expect(OWN_SCHEMES).toContain("sha256");
 	});
 
 	it("keep a blob of 64 hex digits and an artifact of 16, and name them; any other length names none", () => {
