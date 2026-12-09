@@ -59,7 +59,8 @@ export const NPM_WITHOUT_LICENSE_FILE: readonly (string | RegExp)[] = [
 	"@earendil-works/pi-schema",
 	"@earendil-works/pi-telemetry",
 	"@number0/iroh",
-	// the native addons, one package per platform
+	// the native addons and binaries, one package per platform
+	/^@esbuild\/[a-z0-9-]+$/,
 	/^@number0\/iroh-[a-z0-9-]+$/,
 	/^@resvg\/resvg-js-[a-z0-9-]+$/,
 	"data-uri-to-buffer",
