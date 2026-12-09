@@ -43,6 +43,7 @@ describe("a PDF's text", () => {
 			],
 			glyphs: 15,
 			lost: 0,
+			spent: false,
 		});
 	});
 
@@ -166,7 +167,7 @@ describe("a PDF's text", () => {
 			extra: ["<< /Filter /Standard /V 2 /R 3 /O <00> /U <00> /P -4 >>", "<< /Title (\x93\x02\xfe) >>"],
 			trailer: "<< /Root 1 0 R /Info 7 0 R /Encrypt 6 0 R >>",
 		});
-		expect(pdfText(file, 50_000)).toEqual({ pages: 1, encrypted: true, read: [], glyphs: 0, lost: 0 });
+		expect(pdfText(file, 50_000)).toEqual({ pages: 1, encrypted: true, read: [], glyphs: 0, lost: 0, spent: false });
 	});
 
 	it("says a page that draws no text is empty: a scan is an image", () => {
@@ -288,9 +289,121 @@ describe("a PDF's text", () => {
 		]) {
 			const start = performance.now();
 			expect(pdfText(big(content), 50_000).read.every((page) => page.text === "")).toBe(true);
-			expect(performance.now() - start).toBeLessThan(10_000);
+			expect(performance.now() - start).toBeLessThan(1_000);
 		}
 	}, 60_000);
+
+	describe("costs what its budget allows, however the file is built", () => {
+		/** `read` of `file` takes under a second on the thread that runs it, and gives what it gives. */
+		const quick = <T>(read: () => T): T => {
+			const start = performance.now();
+			const result = read();
+			expect(performance.now() - start).toBeLessThan(1_000);
+			return result;
+		};
+
+		it("reads a long word as no number without a pattern that backtracks over it", () => {
+			// a run of digits ending in a letter once took the number pattern time quadratic in its length: 12 s here
+			const digits = pages([`BT /F1 12 Tf 72 700 Td (hello) Tj ET\n${"1".repeat(200_000)}x`]);
+			expect(quick(() => texts(digits))).toEqual(["hello"]);
+			// the same inside trailers, each once lexed from a window of its own
+			const trailers = bin(`%PDF-1.7\n${"trailer<</A ".repeat(20)}${"1".repeat(30_000)}x>>\n`);
+			expect(quick(() => pdfText(trailers, 50_000))).toMatchObject({ pages: 0, read: [] });
+		});
+
+		it("pays for a form each time it is drawn, by what it holds, not by its values", () => {
+			// one array of 1.9 million numbers counted as a single value, lexed again for each of 100 Do: 15 s here
+			const file = pages([`${"/X Do\n".repeat(100)}BT /F1 12 Tf 72 700 Td (after) Tj ET`], {
+				resources: "/Font << /F1 3 0 R >> /XObject << /X 6 0 R >>",
+				extra: [stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", `[${"0 ".repeat(1_900_000)}] pop\n`)],
+			});
+			const read = quick(() => pdfText(file, 50_000));
+			// the page's budget went to the form; the file's has room for the pages after it
+			expect(read.read).toHaveLength(1);
+			expect(read.spent).toBe(false);
+		});
+
+		it("draws a small form many times, and every time it says what it says", () => {
+			const file = pages(["/X Do 0 -20 Td /X Do 0 -20 Td /X Do"], {
+				resources: "/Font << /F1 3 0 R >> /XObject << /X 6 0 R >>",
+				extra: [
+					stream(
+						"/Type /XObject /Subtype /Form /Resources << /Font << /F1 3 0 R >> >>",
+						"BT /F1 12 Tf 72 700 Td (stamp) Tj ET",
+					),
+				],
+			});
+			expect(texts(file)).toEqual(["stamp\nstamp\nstamp"]);
+		});
+
+		it("reads a ToUnicode many fonts share once, and every font reads through it", () => {
+			// 400 fonts naming one CMap of 16 ranges over every two-byte code: 5.6 s and 1.6 GB here, each font
+			// expanding it again
+			const fonts = 400;
+			const cmap = `begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 16 beginbfrange ${Array.from(
+				{ length: 16 },
+				() => "<0000> <FFFF> <0000>",
+			).join(" ")} endbfrange endcmap`;
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				`<< /Type /Page /Parent 2 0 R /Resources << /Font << ${Array.from(
+					{ length: fonts },
+					(_, i) => `/F${i} ${6 + i} 0 R`,
+				).join(" ")} >> >> /Contents 4 0 R >>`,
+				stream("", `BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf <0041> Tj`).join(" ")} ET`),
+				stream("", cmap),
+				...Array.from(
+					{ length: fonts },
+					() => "<< /Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode 5 0 R /DescendantFonts [] >>",
+				),
+			]);
+			expect(quick(() => texts(file))).toEqual(["A".repeat(fonts)]);
+		});
+
+		it("reads widths many composite fonts share once", () => {
+			const fonts = 2_000;
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				`<< /Type /Page /Parent 2 0 R /Resources << /Font << ${Array.from(
+					{ length: fonts },
+					(_, i) => `/F${i} ${7 + i} 0 R`,
+				).join(" ")} >> >> /Contents 4 0 R >>`,
+				stream("", `BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf <0041> Tj`).join(" ")} ET`),
+				"[0 65535 500]",
+				"<< /W 5 0 R >>",
+				...Array.from(
+					{ length: fonts },
+					() => "<< /Type /Font /Subtype /Type0 /Encoding /Identity-UCS2-H /DescendantFonts [6 0 R] >>",
+				),
+			]);
+			expect(quick(() => texts(file))).toEqual(["A".repeat(fonts)]);
+		});
+
+		it("stops a shown array at the bound, and builds a line without reading it back", () => {
+			// a TJ of 440 thousand strings, each read back from the line as it grew: 17 s here
+			const file = pages([`BT /F1 1 Tf [${"(a) -300 ".repeat(440_000)}] TJ ET`]);
+			const read = quick(() => pdfText(file, 50_000));
+			expect(read.read[0]?.text.length).toBeLessThanOrEqual(50_001);
+		});
+
+		it("stops at the work a file may cost and says the pages after it were not read", () => {
+			// forty pages, each spending its share on a form drawn over and over
+			const file = pdf([
+				"<< /Type /Catalog /Pages 2 0 R >>",
+				`<< /Type /Pages /Kids [${Array.from({ length: 40 }, (_, i) => `${4 + i} 0 R`).join(" ")}] /Count 40 /Resources << /XObject << /X 3 0 R >> >> >>`,
+				stream("/Type /XObject /Subtype /Form", "q Q ".repeat(1_000_000)),
+				...Array.from({ length: 40 }, () => "<< /Type /Page /Parent 2 0 R /Contents 44 0 R >>"),
+				stream("", "/X Do /X Do /X Do /X Do"),
+			]);
+			const read = quick(() => pdfText(file, 50_000));
+			expect(read.spent).toBe(true);
+			expect(read.read.length).toBeGreaterThan(0);
+			expect(read.read.length).toBeLessThan(40);
+			expect(read.pages).toBe(40);
+		});
+	});
 
 	it("never throws, whatever the bytes, and never gives more pages or text than its bounds", () => {
 		const seed = Buffer.from(

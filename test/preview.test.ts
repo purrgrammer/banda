@@ -223,6 +223,47 @@ describe("preview", () => {
 		expect(preview("d.pdf", "", deep)).toEqual({ kind: "pdf", pages: 1, lines: [] });
 	});
 
+	it("draws a PDF built to be slow in under a second: a long word, many trailers, a CMap many fonts share", () => {
+		const quick = (file: Uint8Array) => {
+			const start = performance.now();
+			const shown = preview("slow.pdf", "application/pdf", file, FULL);
+			expect(performance.now() - start).toBeLessThan(1_000);
+			return shown;
+		};
+		const page = (resources: string, content: string, ...extra: string[]) =>
+			pdf(
+				[
+					"<< /Type /Catalog /Pages 2 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+					`<< /Type /Page /Parent 2 0 R /Resources << ${resources} >> /Contents 4 0 R >>`,
+					stream("", content),
+					...extra,
+				],
+				"<< /Root 1 0 R >>",
+			);
+		// a run of digits ending in a letter took the number pattern quadratic time: 12 s for this one
+		const helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+		const digits = page("/Font << /F1 5 0 R >>", `BT /F1 12 Tf (hello) Tj ET ${"1".repeat(200_000)}x`, helvetica);
+		expect(quick(digits)).toEqual({ kind: "pdf", pages: 1, lines: ["hello"] });
+		expect(quick(bin(`%PDF-1.7\n${"trailer<</A ".repeat(20)}${"1".repeat(30_000)}x>>\n`))).toMatchObject({
+			kind: "pdf",
+			lines: [],
+		});
+		// 400 fonts naming one CMap of 16 ranges over every two-byte code, each expanding it again: 5.6 s and 1.5 GB
+		const fonts = 400;
+		const cmap = `begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 16 beginbfrange ${Array.from(
+			{ length: 16 },
+			() => "<0000> <FFFF> <0000>",
+		).join(" ")} endbfrange endcmap`;
+		const shared = page(
+			`/Font << ${Array.from({ length: fonts }, (_, i) => `/F${i} ${6 + i} 0 R`).join(" ")} >>`,
+			`BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf <0041> Tj`).join(" ")} ET`,
+			stream("", cmap),
+			...Array.from({ length: fonts }, () => "<< /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >>"),
+		);
+		expect(quick(shared)).toEqual({ kind: "pdf", pages: 1, lines: ["A".repeat(fonts)] });
+	});
+
 	it("reads an xlsx's first sheet by the workbook's order, cells placed by column", () => {
 		expect(preview("book.xlsx", "", xlsx)).toEqual({
 			kind: "sheet",

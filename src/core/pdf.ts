@@ -2,9 +2,11 @@
  * A PDF read from its bytes, with no library: its objects, its page tree, and the text its pages show. Pure.
  *
  * Every byte here may be the box's or a stranger's, so nothing is executed and every reading is bounded: a capped share
- * of the file is read, every inflate has a ceiling and the whole a budget, parsers nest to a fixed depth and count what
- * they visit, and scans look for the next marker with indexOf, never a backtracking pattern. What cannot be read is
- * left out and said, never thrown.
+ * of the file is read, every inflate has a ceiling and the whole a budget, and all other work (each character lexed,
+ * each code a CMap's range expands, each font set up, each form drawn again) is paid from one budget a file and a
+ * share of it a page, so what a file can cost does not depend on how it is built. Parsers nest to a fixed depth, what
+ * many fonts share is read once, and patterns run on bounded input with no backtracking that grows with it. What
+ * cannot be read is left out and said, never thrown.
  */
 import { constants, inflateSync } from "node:zlib";
 import { ENCODINGS, type Encoding, glyphText } from "./pdf-glyphs.ts";
@@ -15,6 +17,21 @@ const STREAM_BYTES = 4 * MB;
 const INFLATE_BUDGET = 16 * MB;
 const MAX_OBJECTS = 500_000;
 const LINE_CHARS = 400;
+/** The work one file may cost, in characters lexed (other work priced as what it costs beside lexing one), and a page's share. */
+const WORK = 32_000_000;
+const PAGE_WORK = 12_000_000;
+/**
+ * The price of a dictionary or array made, of an entry a CMap's range or a font's widths add (a code they name again
+ * costs one), of a font set up.
+ */
+const CONTAINER_COST = 16;
+const EXPANSION_COST = 16;
+const FACE_COST = 2_048;
+/** The longest word read as a number: past it, no number a PDF writes, and a pattern never runs on a long one. */
+const NUMBER_CHARS = 64;
+/** A trailer's dictionary is read from this much text at most. */
+const TRAILER_CHARS = 4_096;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 const latin1 = (b: Uint8Array) => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString("latin1");
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -34,7 +51,42 @@ type Dict = { readonly k: "dict"; readonly v: Map<string, Value> };
 type Op = { readonly k: "op"; readonly v: string };
 type Value = null | boolean | number | Name | Str | Ref | Dict | Value[];
 type PdfObject = { readonly value: Value; readonly stream?: readonly [start: number, end: number] };
-type Pdf = { readonly s: string; readonly objects: Map<number, PdfObject>; readonly budget: { left: number } };
+/** Work left to spend; a page's counts against its file's too, so neither runs past what it was given. */
+class Work {
+	left: number;
+	readonly parent: Work | undefined;
+	constructor(left: number, parent?: Work) {
+		this.left = left;
+		this.parent = parent;
+	}
+	/** What may still be spent: the least left here or above. */
+	room(): number {
+		return this.parent === undefined ? this.left : Math.min(this.left, this.parent.room());
+	}
+	spend(n: number): void {
+		this.left -= n;
+		this.parent?.spend(n);
+	}
+}
+
+type Cmap = {
+	/** Each code's text, keyed by its width in bytes and its value (`width * 0x10000 + code`). */
+	readonly map: Map<number, string>;
+	/** The codespace ranges, which say how many bytes a code takes. */
+	readonly spaces: readonly { width: number; lo: number; hi: number }[];
+};
+
+type Pdf = {
+	readonly s: string;
+	readonly objects: Map<number, PdfObject>;
+	readonly budget: { left: number };
+	/** The work being paid for: the file's, or while a page is read, that page's. */
+	work: Work;
+	/** What many fonts may share, read once: ToUnicode CMaps by their stream, built-in encodings by their font program, widths by their array. */
+	readonly cmaps: Map<PdfObject, Cmap | undefined>;
+	readonly programs: Map<PdfObject, Encoding | undefined>;
+	readonly widths: Map<Value[], Map<number, number>>;
+};
 
 const MAX_DEPTH = 64;
 const isWhite = (c: string | undefined) =>
@@ -48,38 +100,70 @@ const isName = (v: Value | undefined, name: string) => tagged(v, "name") && (v a
 const asDict = (v: Value | Op | undefined) => (tagged(v, "dict") ? (v as Dict) : undefined);
 const asStr = (v: Value | Op | undefined) => (tagged(v, "str") ? (v as Str).v : undefined);
 
-/** One pass over PDF syntax: every token consumes at least one character, and nesting stops at MAX_DEPTH. */
+/**
+ * One pass over PDF syntax: every token consumes at least one character and pays for each one it reads (whitespace and
+ * comments too) from `work`, never reading past what is left of it, and nesting stops at MAX_DEPTH.
+ */
 class Lexer {
 	s: string;
 	i: number;
-	constructor(s: string, i: number) {
+	readonly work: Work;
+	constructor(s: string, i: number, work: Work) {
 		this.s = s;
 		this.i = i;
+		this.work = work;
+	}
+
+	/** Where reading must stop: the end of the text, or as far as the work left pays for. */
+	private end(): number {
+		return Math.min(this.s.length, this.i + Math.max(0, this.work.room()));
 	}
 
 	skip(): void {
+		const from = this.i;
+		this.skipTo(this.end());
+		this.work.spend(this.i - from);
+	}
+
+	private skipTo(end: number): void {
 		const s = this.s;
-		while (this.i < s.length) {
+		while (this.i < end) {
 			if (isWhite(s[this.i])) this.i++;
-			else if (s[this.i] === "%") while (this.i < s.length && s[this.i] !== "\n" && s[this.i] !== "\r") this.i++;
+			else if (s[this.i] === "%") while (this.i < end && s[this.i] !== "\n" && s[this.i] !== "\r") this.i++;
 			else return;
 		}
 	}
 
+	/** Move to `to`, past what a caller read on its own (an inline image's bytes), paying for it. */
+	jump(to: number): void {
+		this.work.spend(Math.max(0, to - this.i));
+		this.i = to;
+	}
+
 	token(): Value | Op | undefined {
-		this.skip();
+		if (this.work.room() <= 0) return undefined;
+		const from = this.i;
+		const end = this.end();
+		const t = this.read(end);
+		this.work.spend(this.i - from + 1);
+		return t;
+	}
+
+	private read(end: number): Value | Op | undefined {
+		this.skipTo(end);
 		const s = this.s;
-		const c = s[this.i];
-		if (c === undefined) return undefined;
-		if (c === "(") return this.literal();
+		if (this.i >= end) return undefined;
+		const c = s[this.i] as string;
+		if (c === "(") return this.literal(end);
 		if ((c === "<" || c === ">") && s[this.i + 1] === c) {
 			this.i += 2;
 			return { k: "op", v: c + c };
 		}
 		if (c === "<") {
-			const end = s.indexOf(">", this.i);
-			const hex = s.slice(this.i + 1, end < 0 ? s.length : end).replace(/[^0-9a-fA-F]/g, "");
-			this.i = end < 0 ? s.length : end + 1;
+			const close = s.indexOf(">", this.i);
+			const stop = close < 0 || close >= end ? end : close;
+			const hex = s.slice(this.i + 1, stop).replace(/[^0-9a-fA-F]/g, "");
+			this.i = stop === close ? stop + 1 : stop;
 			let v = "";
 			for (let j = 0; j < hex.length; j += 2)
 				v += String.fromCharCode(Number.parseInt(hex.slice(j, j + 2).padEnd(2, "0"), 16));
@@ -90,7 +174,7 @@ class Lexer {
 			this.i = j;
 			return { k: "op", v: c };
 		}
-		while (j < s.length && !isWhite(s[j]) && !isDelimiter(s[j])) j++;
+		while (j < end && !isWhite(s[j]) && !isDelimiter(s[j])) j++;
 		const word = s.slice(this.i, j);
 		this.i = j;
 		if (c === "/")
@@ -98,15 +182,15 @@ class Lexer {
 				k: "name",
 				v: word.slice(1).replace(/#([0-9a-fA-F]{2})/g, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16))),
 			};
-		if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return Number(word);
+		if (word.length <= NUMBER_CHARS && NUMBER.test(word)) return Number(word);
 		return word === "true" ? true : word === "false" ? false : word === "null" ? null : { k: "op", v: word };
 	}
 
-	literal(): Str {
+	private literal(end: number): Str {
 		const s = this.s;
 		let depth = 0;
 		let v = "";
-		for (this.i++; this.i < s.length; this.i++) {
+		for (this.i++; this.i < end; this.i++) {
 			const c = s[this.i] as string;
 			if (c === "(") depth++;
 			else if (c === ")" && depth-- === 0) break;
@@ -115,7 +199,7 @@ class Lexer {
 				continue;
 			}
 			const e = s[++this.i];
-			if (e === undefined) break;
+			if (e === undefined || this.i >= end) break;
 			const escaped = ESCAPES[e];
 			if (escaped !== undefined) v += escaped;
 			else if (e >= "0" && e <= "7") {
@@ -133,6 +217,7 @@ class Lexer {
 	value(depth = 0): Value | Op | undefined {
 		const t = this.token();
 		if (isOp(t, "[") && depth < MAX_DEPTH) {
+			this.work.spend(CONTAINER_COST);
 			const items: Value[] = [];
 			for (;;) {
 				const v = this.value(depth + 1);
@@ -141,6 +226,7 @@ class Lexer {
 			}
 		}
 		if (isOp(t, "<<") && depth < MAX_DEPTH) {
+			this.work.spend(CONTAINER_COST);
 			const map = new Map<string, Value>();
 			for (;;) {
 				const key = this.token();
@@ -218,7 +304,7 @@ function scanObjects(pdf: Pdf, trailers: { at: number; dict: Dict }[]): void {
 		// an object reads no further than the next endobj, so one that never closes cannot swallow the rest, and the
 		// search for it runs again only once passed, so the scan stays linear
 		if (nextEnd >= 0 && nextEnd < at) nextEnd = s.indexOf("endobj", at);
-		const lexer = new Lexer(nextEnd < 0 ? s : s.slice(0, nextEnd), at + 3);
+		const lexer = new Lexer(nextEnd < 0 ? s : s.slice(0, nextEnd), at + 3, pdf.work);
 		const value = lexer.value();
 		if (value === undefined || isOp(value)) continue;
 		lexer.skip();
@@ -230,7 +316,7 @@ function scanObjects(pdf: Pdf, trailers: { at: number; dict: Dict }[]): void {
 			const length = asDict(value)?.v.get("Length");
 			let stop = -1;
 			if (typeof length === "number" && length >= 0 && start + length <= s.length) {
-				const probe = new Lexer(s, start + length);
+				const probe = new Lexer(s, start + length, pdf.work);
 				probe.skip();
 				if (s.startsWith("endstream", probe.i)) stop = start + length;
 			}
@@ -258,7 +344,7 @@ function expandObjectStream(pdf: Pdf, obj: PdfObject): void {
 	if (typeof n !== "number" || typeof first !== "number" || first < 0) return;
 	const data = streamData(pdf, obj);
 	if (data === undefined) return;
-	const header = new Lexer(data, 0);
+	const header = new Lexer(data, 0, pdf.work);
 	const pairs: [number, number][] = [];
 	for (let k = 0; k < Math.min(n, MAX_OBJECTS); k++) {
 		const num = header.token();
@@ -271,7 +357,7 @@ function expandObjectStream(pdf: Pdf, obj: PdfObject): void {
 	const values = new Map<number, Value | Op | undefined>();
 	offsets.forEach((offset, k) => {
 		const end = first + (offsets[k + 1] ?? data.length);
-		values.set(offset, new Lexer(data.slice(0, end), first + offset).value());
+		values.set(offset, new Lexer(data.slice(0, end), first + offset, pdf.work).value());
 	});
 	for (const [num, offset] of pairs) {
 		const value = values.get(offset);
@@ -303,11 +389,19 @@ type Opened = {
 };
 
 function open(bytes: Uint8Array): Opened {
-	const pdf: Pdf = { s: latin1(bytes.subarray(0, PDF_BYTES)), objects: new Map(), budget: { left: INFLATE_BUDGET } };
+	const pdf: Pdf = {
+		s: latin1(bytes.subarray(0, PDF_BYTES)),
+		objects: new Map(),
+		budget: { left: INFLATE_BUDGET },
+		work: new Work(WORK),
+		cmaps: new Map(),
+		programs: new Map(),
+		widths: new Map(),
+	};
 	const trailers: { at: number; dict: Dict }[] = [];
 	for (let at = pdf.s.indexOf("trailer"), n = 0; at >= 0 && n < 1000; at = pdf.s.indexOf("trailer", at + 7), n++) {
-		// a trailer is small: read from a window, so a thousand broken ones cost no more than a thousand windows
-		const dict = asDict(new Lexer(pdf.s.slice(at, at + 65_536), 7).value());
+		// a trailer is small: read from a window, so a thousand broken ones cost no more than a thousand small windows
+		const dict = asDict(new Lexer(pdf.s.slice(at, at + TRAILER_CHARS), 7, pdf.work).value());
 		if (dict) trailers.push({ at, dict });
 	}
 	scanObjects(pdf, trailers);
@@ -368,7 +462,7 @@ function firstPageText(pdf: Pdf, tree: Dict, limit: number): string[] {
 				if (data === undefined) return [];
 				parts.push(data);
 			}
-			return showText(parts.join("\n"), fonts(pdf, asDict(get(pdf, resources, "Font"))), limit);
+			return showText(pdf, parts.join("\n"), fonts(pdf, asDict(get(pdf, resources, "Font"))), limit);
 		}
 		for (let k = Math.min(kids.length, 32) - 1; k >= 0; k--) {
 			const kid = asDict(resolve(pdf, kids[k]));
@@ -383,6 +477,7 @@ function fonts(pdf: Pdf, dict: Dict | undefined): (name: string) => Decode {
 	return (name) => {
 		let decode = cache.get(name);
 		if (!decode) {
+			pdf.work.spend(FACE_COST);
 			decode = fontDecoder(pdf, asDict(get(pdf, dict, name)));
 			cache.set(name, decode);
 		}
@@ -395,7 +490,7 @@ const plain: Decode = (codes) => codes;
 /** The font's ToUnicode when it has one; a simple font's bytes as Latin-1; a composite font's codes unreadable. */
 function fontDecoder(pdf: Pdf, font: Dict | undefined): Decode {
 	const composite = isName(get(pdf, font, "Subtype"), "Type0");
-	const cmap = streamData(pdf, objectOf(pdf, font?.v.get("ToUnicode")));
+	const cmap = cmapOf(pdf, font?.v.get("ToUnicode"));
 	if (cmap === undefined) return composite ? () => undefined : plain;
 	return cmapDecoder(cmap, composite ? 2 : 1);
 }
@@ -404,28 +499,43 @@ function fontDecoder(pdf: Pdf, font: Dict | undefined): Decode {
 const codeAt = (s: string, at: number, width: number) =>
 	width === 1 ? s.charCodeAt(at) : s.charCodeAt(at) * 256 + s.charCodeAt(at + 1);
 
+/** How many bytes the code at `i` takes, by the CMap's codespace ranges, else its first range's, else `width`. */
+function widthAt(cmap: Cmap, codes: string, i: number, width: number): number {
+	for (const r of cmap.spaces) {
+		if (i + r.width > codes.length) continue;
+		const code = codeAt(codes, i, r.width);
+		if (code >= r.lo && code <= r.hi) return r.width;
+	}
+	return cmap.spaces[0]?.width ?? width;
+}
+
+/** The ToUnicode CMap the stream `ref` holds, read once however many fonts name it. */
+function cmapOf(pdf: Pdf, ref: Value | undefined): Cmap | undefined {
+	const object = objectOf(pdf, ref);
+	if (object === undefined) return undefined;
+	if (!pdf.cmaps.has(object)) {
+		const data = streamData(pdf, object);
+		pdf.cmaps.set(object, data === undefined ? undefined : parseCmap(pdf, data));
+	}
+	return pdf.cmaps.get(object);
+}
+
 /**
  * A ToUnicode CMap's bfchar and bfrange mappings, codes 1 or 2 bytes wide as its codespace says. Ranges are expanded
- * into one map (codes of at most two bytes keep it small, and the expansion is counted), so each code costs a lookup.
+ * into one map (codes of at most two bytes keep it small, and each code expanded is paid for), so each code costs a
+ * lookup.
  */
-type Cmap = {
-	/** Each code's text, keyed by its width in bytes and its value (`width * 0x10000 + code`). */
-	readonly map: Map<number, string>;
-	/** How many bytes the code at `i` takes, by the codespace ranges. */
-	readonly widthAt: (codes: string, i: number) => number;
-};
-
-function parseCmap(cmap: string, width: number): Cmap {
+function parseCmap(pdf: Pdf, cmap: string): Cmap {
 	const spaces: { width: number; lo: number; hi: number }[] = [];
 	const map = new Map<number, string>();
 	let expanded = 0;
-	const lexer = new Lexer(cmap, 0);
+	const lexer = new Lexer(cmap, 0, pdf.work);
 	let section = "";
 	const operands: (Value | Op)[] = [];
-	for (let n = 0; n < 200_000; n++) {
+	for (;;) {
 		const t = lexer.value();
 		if (t === undefined) break;
-		if (isOp(t) && /^(begin|end)(codespacerange|bfchar|bfrange)$/.test(t.v)) {
+		if (isOp(t) && t.v.length <= 20 && SECTION.test(t.v)) {
 			section = t.v.startsWith("begin") ? t.v.slice(5) : "";
 			operands.length = 0;
 			continue;
@@ -447,11 +557,19 @@ function parseCmap(cmap: string, width: number): Cmap {
 				map.set(a.length * 0x10000 + codeAt(a, 0, a.length), utf16(b));
 		} else if (section === "bfrange" && operands.length === 3) {
 			const to = operands[2];
+			operands.length = 0;
 			if (a === undefined || b === undefined || !(a.length === 1 || a.length === 2) || a.length !== b.length) continue;
 			const lo = codeAt(a, 0, a.length);
 			const hi = codeAt(b, 0, a.length);
 			const units = utf16(asStr(to) ?? "");
-			for (let code = lo; code <= hi && expanded < 1_000_000; code++, expanded++) {
+			// while the work left pays, and no more than a million codes a map
+			const before = map.size;
+			const count = Math.min(hi - lo + 1, 1_000_000 - expanded);
+			let code = lo;
+			const owed = () => code - lo + (map.size - before) * (EXPANSION_COST - 1);
+			for (; code < lo + count; code++) {
+				// the work left is looked at every 4,096 codes, against what the codes so far will be charged
+				if ((code - lo) % 4096 === 0 && pdf.work.room() <= owed()) break;
 				const key = a.length * 0x10000 + code;
 				if (map.has(key)) continue;
 				// an array names each code's text; a string's last UTF-16 unit counts up across the range
@@ -462,27 +580,22 @@ function parseCmap(cmap: string, width: number): Cmap {
 						units.slice(0, -1) + String.fromCharCode((units.charCodeAt(units.length - 1) + code - lo) & 0xffff),
 					);
 			}
+			expanded += code - lo;
+			pdf.work.spend(owed());
+			continue;
 		} else continue;
 		operands.length = 0;
 	}
-	const widthAt = (codes: string, i: number) => {
-		for (const r of spaces) {
-			if (i + r.width > codes.length) continue;
-			const code = codeAt(codes, i, r.width);
-			if (code >= r.lo && code <= r.hi) return r.width;
-		}
-		return spaces[0]?.width ?? width;
-	};
-	return { map, widthAt };
+	return { map, spaces };
 }
+const SECTION = /^(?:begin|end)(?:codespacerange|bfchar|bfrange)$/;
 
-function cmapDecoder(cmap: string, width: number): Decode {
-	const { map, widthAt } = parseCmap(cmap, width);
+function cmapDecoder(cmap: Cmap, width: number): Decode {
 	return (codes) => {
 		let out = "";
 		for (let i = 0; i < codes.length; ) {
-			const w = Math.min(widthAt(codes, i), codes.length - i);
-			out += map.get(w * 0x10000 + codeAt(codes, i, w)) ?? "";
+			const w = Math.min(widthAt(cmap, codes, i, width), codes.length - i);
+			out += cmap.map.get(w * 0x10000 + codeAt(codes, i, w)) ?? "";
 			i += w;
 		}
 		return out;
@@ -501,7 +614,7 @@ function printable(line: string): boolean {
 }
 
 /** The text operators of a content stream, a new line wherever the baseline moves. */
-function showText(content: string, font: (name: string) => Decode, limit: number): string[] {
+function showText(pdf: Pdf, content: string, font: (name: string) => Decode, limit: number): string[] {
 	const lines: string[] = [];
 	let line = "";
 	let y = 0;
@@ -521,9 +634,9 @@ function showText(content: string, font: (name: string) => Decode, limit: number
 		y = ny;
 	};
 	const num = (v: Value | undefined) => (typeof v === "number" ? v : 0);
-	const lexer = new Lexer(content, 0);
+	const lexer = new Lexer(content, 0, pdf.work);
 	const operands: Value[] = [];
-	for (let n = 0; n < 2_000_000 && lines.length < limit; n++) {
+	while (lines.length < limit) {
 		const t = lexer.value();
 		if (t === undefined) break;
 		if (!isOp(t)) {
@@ -575,7 +688,7 @@ function showText(content: string, font: (name: string) => Decode, limit: number
 					if (at < 0 || (isWhite(content[at - 1]) && (at + 2 >= content.length || isWhite(content[at + 2])))) break;
 					at += 2;
 				}
-				lexer.i = at < 0 ? content.length : at + 2;
+				lexer.jump(at < 0 ? content.length : at + 2);
 				break;
 			}
 		}
@@ -612,10 +725,15 @@ export type PdfText = {
 	/** Of the characters drawn on the pages that gave text, how many, and how many of them no font could be read for. */
 	readonly glyphs: number;
 	readonly lost: number;
+	/** Reading stopped at the work a file may cost: the pages after the last one read were not read. */
+	readonly spent: boolean;
 };
 
 const MAX_TREE_NODES = 200_000;
-const MAX_TOKENS = 20_000_000;
+/** What reading a page costs beside its content, so a file of a great many pages pays for each. */
+const PAGE_COST = 256;
+/** The most characters of forms whose instructions are kept, a file. */
+const KEPT_FORM_CHARS = 1_000_000;
 const MAX_FORM_DEPTH = 8;
 const MAX_STRING = 65_536;
 
@@ -623,14 +741,19 @@ const MAX_STRING = 65_536;
 export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 	const { pdf, tree, pages, title, encrypted } = open(bytes);
 	const named = title ? { title } : {};
-	if (encrypted) return { pages, ...named, encrypted, read: [], glyphs: 0, lost: 0 };
+	if (encrypted) return { pages, ...named, encrypted, read: [], glyphs: 0, lost: 0, spent: false };
 	const reader = new TextReader(pdf);
 	const read: PdfPage[] = [];
 	let chars = 0;
 	let glyphs = 0;
 	let lost = 0;
+	let spent = false;
 	for (const [node, resources] of pagesOf(pdf, tree)) {
 		if (chars >= maxChars) break;
+		if (pdf.work.room() <= 0) {
+			spent = true;
+			break;
+		}
 		const page = read.length + 1;
 		const content = contentOf(pdf, node);
 		if (content === undefined) {
@@ -645,7 +768,7 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 		chars += shown.text.length;
 		read.push({ page, state: shown.state, text: shown.text });
 	}
-	return { pages: Math.max(pages, read.length), ...named, encrypted, read, glyphs, lost };
+	return { pages: Math.max(pages, read.length), ...named, encrypted, read, glyphs, lost, spent };
 }
 
 /**
@@ -717,8 +840,7 @@ const nameOf = (v: Value | undefined) => (tagged(v, "name") ? (v as Name).v : un
 /** A simple font: one byte a code, read through its ToUnicode map, else its encoding. */
 function simpleFace(pdf: Pdf, font: Dict): Face {
 	const texts = encodingOf(pdf, font);
-	const cmap = streamData(pdf, objectOf(pdf, font.v.get("ToUnicode")));
-	const unicode = cmap === undefined ? undefined : parseCmap(cmap, 1).map;
+	const unicode = cmapOf(pdf, font.v.get("ToUnicode"))?.map;
 	const matrix = get(pdf, font, "FontMatrix");
 	const type3 = isName(get(pdf, font, "Subtype"), "Type3");
 	const scale = type3 ? Math.abs(asNumber(Array.isArray(matrix) ? matrix[0] : undefined, 0.001)) : 0.001;
@@ -773,23 +895,32 @@ function builtIn(pdf: Pdf, font: Dict): Encoding {
 	if (isName(get(pdf, font, "Subtype"), "Type3")) return NOTHING;
 	const descriptor = asDict(get(pdf, font, "FontDescriptor"));
 	// a Type 1 font program says it in clear text, before its encrypted part
-	const program = streamData(pdf, objectOf(pdf, descriptor?.v.get("FontFile")));
-	if (program !== undefined) {
-		const at = program.indexOf("/Encoding");
-		const head = at < 0 ? "" : program.slice(at, at + 32_768);
-		if (at >= 0 && !/^\/Encoding\s{1,8}StandardEncoding/.test(head)) {
-			const table: (string | undefined)[] = [...NOTHING];
-			const end = head.indexOf("eexec");
-			for (const put of (end < 0 ? head : head.slice(0, end)).matchAll(
-				/dup\s{1,8}(\d{1,3})\s{0,8}\/([^\s/()<>[\]{}%]{1,64})\s{1,8}put/g,
-			)) {
-				const code = Number(put[1]);
-				if (code < 256) table[code] = glyphText(put[2] as string);
-			}
-			return table;
-		}
-		return ENCODINGS.StandardEncoding;
+	const file = objectOf(pdf, descriptor?.v.get("FontFile"));
+	if (file !== undefined && !pdf.programs.has(file))
+		pdf.programs.set(file, programEncoding(pdf, streamData(pdf, file)));
+	return (file && pdf.programs.get(file)) ?? byName(pdf, font);
+}
+
+/** The encoding a Type 1 font program writes in clear text, before its encrypted part; undefined without a program. */
+function programEncoding(pdf: Pdf, program: string | undefined): Encoding | undefined {
+	if (program === undefined) return undefined;
+	const at = program.indexOf("/Encoding");
+	const head = at < 0 ? "" : program.slice(at, at + 32_768);
+	if (at < 0 || /^\/Encoding\s{1,8}StandardEncoding/.test(head)) return ENCODINGS.StandardEncoding;
+	pdf.work.spend(head.length);
+	const table: (string | undefined)[] = [...NOTHING];
+	const end = head.indexOf("eexec");
+	for (const put of (end < 0 ? head : head.slice(0, end)).matchAll(
+		/dup\s{1,8}(\d{1,3})\s{0,8}\/([^\s/()<>[\]{}%]{1,64})\s{1,8}put/g,
+	)) {
+		const code = Number(put[1]);
+		if (code < 256) table[code] = glyphText(put[2] as string);
 	}
+	return table;
+}
+
+/** The encoding a font without a program it can be read from has, by its name and type. */
+function byName(pdf: Pdf, font: Dict): Encoding {
 	const name = (nameOf(get(pdf, font, "BaseFont")) ?? "").replace(/^[A-Z]{6}\+/, "");
 	// the two standard fonts that are all symbols, each in an encoding of its own
 	if (/^(Symbol|ZapfDingbats)/.test(name)) return NOTHING;
@@ -804,37 +935,19 @@ function compositeFace(pdf: Pdf, font: Dict): Face {
 	const descendants = get(pdf, font, "DescendantFonts");
 	const descendant = asDict(resolve(pdf, Array.isArray(descendants) ? descendants[0] : descendants));
 	const dw = asNumber(get(pdf, descendant, "DW"), 1000);
-	const widths = new Map<number, number>();
 	const w = get(pdf, descendant, "W");
-	for (let i = 0; Array.isArray(w) && i + 1 < w.length && widths.size < 70_000; ) {
-		const first = resolve(pdf, w[i]);
-		const next = resolve(pdf, w[i + 1]);
-		if (typeof first !== "number") break;
-		if (Array.isArray(next)) {
-			for (let k = 0; k < next.length && widths.size < 70_000; k++) {
-				const width = next[k];
-				if (typeof width === "number") widths.set(first + k, width);
-			}
-			i += 2;
-			continue;
-		}
-		const width = resolve(pdf, w[i + 2]);
-		if (typeof next !== "number" || typeof width !== "number") break;
-		for (let code = first; code <= next && widths.size < 70_000; code++) widths.set(code, width);
-		i += 3;
-	}
+	const widths = Array.isArray(w) ? widthsOf(pdf, w) : new Map<number, number>();
 	const encoding = nameOf(get(pdf, font, "Encoding")) ?? "";
 	const identity = /^Identity-[HV]$/.test(encoding);
 	// codes that are UTF-16 already: a predefined Unicode encoding, or a ToUnicode that is the identity by name
 	const utf16 =
 		/-(UCS2|UTF16)-[HV]$/.test(encoding) || /^Identity-[HV]$/.test(nameOf(get(pdf, font, "ToUnicode")) ?? "");
-	const cmap = streamData(pdf, objectOf(pdf, font.v.get("ToUnicode")));
-	const unicode = cmap === undefined ? undefined : parseCmap(cmap, 2);
+	const unicode = cmapOf(pdf, font.v.get("ToUnicode"));
 	return {
 		loose: false,
 		each: (codes, glyph) => {
 			for (let i = 0; i < codes.length; ) {
-				const wide = Math.min(identity || utf16 || !unicode ? 2 : unicode.widthAt(codes, i), codes.length - i);
+				const wide = Math.min(identity || utf16 || !unicode ? 2 : widthAt(unicode, codes, i, 2), codes.length - i);
 				const code = codeAt(codes, i, wide);
 				const text = unicode?.map.get(wide * 0x10000 + code) || (utf16 ? String.fromCharCode(code) : undefined);
 				glyph(text, (identity ? (widths.get(code) ?? dw) : dw) / 1000, wide === 1 && code === 32);
@@ -842,6 +955,37 @@ function compositeFace(pdf: Pdf, font: Dict): Face {
 			}
 		},
 	};
+}
+
+/** A composite font's /W array as each code's width, read once however many fonts share it, each width paid for. */
+function widthsOf(pdf: Pdf, w: Value[]): Map<number, number> {
+	const known = pdf.widths.get(w);
+	if (known) return known;
+	const widths = new Map<number, number>();
+	const set = (code: number, width: number) => {
+		pdf.work.spend(widths.has(code) ? 1 : EXPANSION_COST);
+		widths.set(code, width);
+	};
+	const more = () => widths.size < 70_000 && pdf.work.room() > 0;
+	for (let i = 0; i + 1 < w.length && more(); ) {
+		const first = resolve(pdf, w[i]);
+		const next = resolve(pdf, w[i + 1]);
+		if (typeof first !== "number") break;
+		if (Array.isArray(next)) {
+			for (let k = 0; k < next.length && more(); k++) {
+				const width = next[k];
+				if (typeof width === "number") set(first + k, width);
+			}
+			i += 2;
+			continue;
+		}
+		const width = resolve(pdf, w[i + 2]);
+		if (typeof next !== "number" || typeof width !== "number") break;
+		for (let code = first; code <= next && more(); code++) set(code, width);
+		i += 3;
+	}
+	pdf.widths.set(w, widths);
+	return widths;
 }
 
 type Matrix = readonly [number, number, number, number, number, number];
@@ -868,6 +1012,8 @@ const asMatrix = (v: readonly (Value | undefined)[]): Matrix => [
 type Sink = {
 	readonly lines: string[];
 	line: string;
+	/** The line ends in a space: kept beside it, since asking a line built piece by piece flattens it each time. */
+	spaced: boolean;
 	chars: number;
 	readonly room: number;
 	glyphs: number;
@@ -934,20 +1080,63 @@ function readingOrder(line: string): string {
 		.replace(/[\ufb1d-\ufdff\ufe70-\ufefc]/g, (c) => c.normalize("NFKC"));
 }
 
+/** An operator of a content stream, the operands before it (32 at most), and what lexing them cost. */
+type Instruction = { readonly op: string; readonly operands: Value[]; readonly cost: number };
+
+const NO_OPERANDS: Value[] = [];
+
+/** A content stream's instructions as they are lexed, paid from `work`, an inline image's bytes passed over. */
+function* instructions(content: string, work: Work): Generator<Instruction> {
+	const lexer = new Lexer(content, 0, work);
+	let operands: Value[] = [];
+	let from = 0;
+	for (;;) {
+		const t = lexer.value();
+		if (t === undefined) return;
+		if (!isOp(t)) {
+			if (operands.length < 32) operands.push(t);
+			continue;
+		}
+		if (t.v === "ID") {
+			// an inline image's bytes run to the first EI that stands alone
+			let at = lexer.i;
+			for (;;) {
+				at = content.indexOf("EI", at);
+				if (at < 0 || (isWhite(content[at - 1]) && (at + 2 >= content.length || isWhite(content[at + 2])))) break;
+				at += 2;
+			}
+			lexer.jump(at < 0 ? content.length : at + 2);
+		}
+		yield { op: t.v, operands: operands.length === 0 ? NO_OPERANDS : operands, cost: lexer.i - from };
+		from = lexer.i;
+		if (operands.length > 0) operands = [];
+	}
+}
+
 /** Reads pages' content streams, one PDF's: its fonts and forms are opened once, and its work is counted. */
 class TextReader {
 	readonly pdf: Pdf;
 	readonly faces = new Map<Dict, Face>();
-	readonly forms = new Map<PdfObject, string | undefined>();
-	tokens = MAX_TOKENS;
+	/** Each form's content, and its instructions once lexed while there was room to keep them. */
+	readonly forms = new Map<PdfObject, { data: string; kept?: Instruction[] } | undefined>();
+	/** Characters of forms whose instructions are kept, so what is kept stays bounded. */
+	kept = 0;
 
 	constructor(pdf: Pdf) {
 		this.pdf = pdf;
 	}
 
+	/** A page's text, its work paid from a page's share of the file's (the file's own left as it found it). */
 	page(content: string, resources: Dict | undefined, room: number): Shown {
-		const sink: Sink = { lines: [], line: "", chars: 0, room, glyphs: 0, lost: 0 };
-		this.run(content, resources, IDENTITY, 0, sink);
+		const sink: Sink = { lines: [], line: "", spaced: false, chars: 0, room, glyphs: 0, lost: 0 };
+		const file = this.pdf.work;
+		file.spend(PAGE_COST);
+		this.pdf.work = new Work(PAGE_WORK, file);
+		try {
+			this.run(instructions(content, this.pdf.work), false, resources, IDENTITY, 0, sink);
+		} finally {
+			this.pdf.work = file;
+		}
 		this.newLine(sink);
 		// ligatures as their letters, and the radicals some producers write for the ideographs they look like
 		const text = sink.lines
@@ -969,6 +1158,7 @@ class TextReader {
 		if (!font) return undefined;
 		let face = this.faces.get(font);
 		if (!face) {
+			this.pdf.work.spend(FACE_COST);
 			face = isName(get(this.pdf, font, "Subtype"), "Type0")
 				? compositeFace(this.pdf, font)
 				: simpleFace(this.pdf, font);
@@ -980,6 +1170,7 @@ class TextReader {
 	private newLine(sink: Sink): void {
 		const text = readingOrder(clean(sink.line).trimEnd());
 		sink.line = "";
+		sink.spaced = false;
 		if (text.trim() === "") return;
 		sink.lines.push(text);
 		sink.chars += text.length + 1;
@@ -998,14 +1189,26 @@ class TextReader {
 			if (turned || across > 0.45 * tall || along < -2 * tall) this.newLine(sink);
 			else {
 				const gap = last.loose ? moved : along > 0.18 * Math.max(at.em, last.em);
-				if ((gap || along < -0.5 * tall) && sink.line !== "" && !sink.line.endsWith(" ") && !piece.startsWith(" "))
+				if ((gap || along < -0.5 * tall) && sink.line !== "" && !sink.spaced && !piece.startsWith(" "))
 					sink.line += " ";
 			}
 		}
 		sink.line += piece;
+		sink.spaced = piece.endsWith(" ");
 	}
 
-	private run(content: string, resources: Dict | undefined, base: Matrix, depth: number, sink: Sink): void {
+	/**
+	 * Draw `source`'s instructions. Instructions lexed as they are read are paid for by the lexer; ones kept from an
+	 * earlier lexing (`replay`) are paid for again, each as it costs to lex, so a form drawn many times costs each time.
+	 */
+	private run(
+		source: Iterable<Instruction>,
+		replay: boolean,
+		resources: Dict | undefined,
+		base: Matrix,
+		depth: number,
+		sink: Sink,
+	): void {
 		const pdf = this.pdf;
 		const fonts = asDict(get(pdf, resources, "Font"));
 		const xobjects = asDict(get(pdf, resources, "XObject"));
@@ -1054,17 +1257,11 @@ class TextReader {
 			sink.last = { ...at, x: end[4], y: end[5] };
 			moved = false;
 		};
-		const lexer = new Lexer(content, 0);
-		const operands: Value[] = [];
-		while (this.tokens-- > 0 && sink.chars + sink.line.length < sink.room) {
-			const t = lexer.value();
-			if (t === undefined) break;
-			if (!isOp(t)) {
-				if (operands.length < 32) operands.push(t);
-				continue;
-			}
+		for (const { op, operands, cost } of source) {
+			if (replay) pdf.work.spend(cost);
+			if (pdf.work.room() <= 0 || sink.chars + sink.line.length >= sink.room) break;
 			const [a, b] = operands;
-			switch (t.v) {
+			switch (op) {
 				case "q":
 					if (saved.length < 256) saved.push({ ...state });
 					break;
@@ -1123,6 +1320,7 @@ class TextReader {
 					break;
 				case "TJ":
 					for (const part of Array.isArray(a) ? a : []) {
+						if (sink.chars + sink.line.length >= sink.room) break;
 						if (typeof part !== "number") show(part);
 						else {
 							advance((-part / 1000) * state.size * state.th);
@@ -1134,27 +1332,31 @@ class TextReader {
 					const object = objectOf(pdf, xobjects?.v.get(tagged(a, "name") ? (a as Name).v : ""));
 					const form = asDict(object?.value);
 					if (!object || !form || depth >= MAX_FORM_DEPTH || !isName(get(pdf, form, "Subtype"), "Form")) break;
-					if (!this.forms.has(object)) this.forms.set(object, streamData(pdf, object));
-					const data = this.forms.get(object);
-					if (data === undefined) break;
+					if (!this.forms.has(object)) {
+						const data = streamData(pdf, object);
+						this.forms.set(object, data === undefined ? undefined : { data });
+					}
+					const entry = this.forms.get(object);
+					if (entry === undefined) break;
 					const matrix = get(pdf, form, "Matrix");
 					const within = mul(Array.isArray(matrix) ? asMatrix(matrix) : IDENTITY, state.ctm);
-					this.run(data, asDict(get(pdf, form, "Resources")) ?? resources, within, depth + 1, sink);
-					break;
-				}
-				case "ID": {
-					// an inline image's bytes run to the first EI that stands alone
-					let at = lexer.i;
-					for (;;) {
-						at = content.indexOf("EI", at);
-						if (at < 0 || (isWhite(content[at - 1]) && (at + 2 >= content.length || isWhite(content[at + 2])))) break;
-						at += 2;
+					const inner = asDict(get(pdf, form, "Resources")) ?? resources;
+					if (entry.kept) {
+						this.run(entry.kept, true, inner, within, depth + 1, sink);
+						break;
 					}
-					lexer.i = at < 0 ? content.length : at + 2;
+					// lexed once and kept, while what is kept stays small; a larger form is lexed again each time
+					const live = instructions(entry.data, pdf.work);
+					if (this.kept + entry.data.length > KEPT_FORM_CHARS) {
+						this.run(live, false, inner, within, depth + 1, sink);
+						break;
+					}
+					this.kept += entry.data.length;
+					entry.kept = [...live];
+					this.run(entry.kept, false, inner, within, depth + 1, sink);
 					break;
 				}
 			}
-			operands.length = 0;
 		}
 	}
 }
