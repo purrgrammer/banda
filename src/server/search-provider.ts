@@ -7,6 +7,7 @@
  * chooses another. Nothing here is stored: the setting is the file's, the key its connection's, the rejection the
  * daemon's memory.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Context } from "@earendil-works/chord/context";
 import { duckduckgo } from "../core/duckduckgo.ts";
 import { DEFAULT_SEARCH } from "../core/search-names.ts";
@@ -54,6 +55,7 @@ export function searchSettings(
 	home: string,
 	capabilities: () => Searching | undefined,
 	log: (line: string) => void = () => {},
+	fault: (point: string) => void = () => {},
 ) {
 	// said once while it stays so, not at every search
 	let told: string | undefined;
@@ -69,7 +71,12 @@ export function searchSettings(
 
 		/** The engine this search goes to, and the providers with a key the owner could turn to instead. */
 		choice: async (ctx: Context): Promise<SearchChoice> => {
-			const [chosen, all] = [await setting(), await states(ctx)];
+			const chosen = await setting();
+			// the connections are not open yet (a search resumed as the daemon starts): which providers hold a key is not
+			// known, and a search the owner sent to one never goes to DuckDuckGo for that, so it waits for them
+			while (chosen !== DEFAULT_SEARCH && capabilities() === undefined)
+				await sleep(50, undefined, ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal });
+			const all = await states(ctx);
 			const { provider } = searchView(chosen, all);
 			const state = all.find((each) => each.name === provider);
 			const reader = capabilities();
@@ -92,7 +99,7 @@ export function searchSettings(
 				if (!state.connected) throw new BadRequest(`${state.service} has no key yet: connect it, then choose it`, 409);
 			}
 			try {
-				await keepSearchSetting(home, provider);
+				await keepSearchSetting(home, provider, fault);
 			} catch (error) {
 				throw new BadRequest((error as Error).message, 409);
 			}

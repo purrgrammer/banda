@@ -159,7 +159,11 @@ let settingWrites: Promise<unknown> = Promise.resolve();
  * into place, one write at a time, and only a name `searchSetting` reads back. The default is kept by saying nothing. A file that is not a JSON object is left as
  * it is, and the error says so: it is the owner's to mend.
  */
-export function keepSearchSetting(home: string, provider: string): Promise<void> {
+export function keepSearchSetting(
+	home: string,
+	provider: string,
+	fault: (point: string) => void = () => {},
+): Promise<void> {
 	// what is written is what is read: a name the setting does not take would be kept and then never be in effect
 	if (!Value.Check(WebSettings, { search: { provider } }))
 		return Promise.reject(new Error(`web search cannot be set to "${provider}": it is no search provider's name`));
@@ -193,6 +197,7 @@ export function keepSearchSetting(home: string, provider: string): Promise<void>
 		await mkdir(home, { recursive: true });
 		const temporary = `${path}.${process.pid}.tmp`;
 		await writeFile(temporary, `${JSON.stringify(config, null, "\t")}\n`, { mode: 0o600 });
+		fault("search-setting:written");
 		await rename(temporary, path);
 	});
 	settingWrites = write.catch(() => undefined);

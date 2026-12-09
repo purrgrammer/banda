@@ -313,6 +313,39 @@ describe("the owner's setting", () => {
 	});
 });
 
+describe("a search as the daemon starts", () => {
+	it("never goes to DuckDuckGo for a provider chosen while the connections are not open yet: it waits for them", async () => {
+		const home = await tempHome();
+		await keepSearchSetting(home, "brave");
+		let reader: Parameters<typeof searchSettings>[1] extends () => infer R ? R : never;
+		const state = {
+			name: "brave",
+			service: "Brave Search",
+			host: BRAVE_HOST,
+			gapMs: 0,
+			connected: true,
+			keyRefused: false,
+		};
+		const settings = searchSettings(home, () => reader);
+		let settled: SearchChoice | undefined;
+		const choosing = settings.choice(context).then((choice) => {
+			settled = choice;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		expect(settled).toBeUndefined();
+		reader = {
+			searchProviders: async () => [state],
+			searchWith: async () => ({ results: [] }),
+		} as never;
+		await choosing;
+		expect(settled?.provider.name).toBe("Brave Search");
+		// with nothing chosen, DuckDuckGo needs no connection: no wait
+		await keepSearchSetting(home, DEFAULT_SEARCH);
+		reader = undefined;
+		expect((await settings.choice(context)).provider).toBe(duckduckgo);
+	});
+});
+
 describe("what a challenge says of a provider with a key", () => {
 	const one = { choose: [], connect: ["Brave Search"] };
 	it("names one to connect only when there is one, and one to choose once it is connected", () => {
