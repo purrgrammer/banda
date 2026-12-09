@@ -1,8 +1,8 @@
 /** A relay with one Lightning wallet behind it, speaking Nostr Wallet Connect in this process: no network. */
 import { randomBytes } from "node:crypto";
 import { finalizeEvent, getPublicKey, type NostrEvent } from "applesauce-core/helpers";
-import { nip04, nip44 } from "applesauce-core/helpers/encryption";
 import { Relays } from "../../src/core/relays.ts";
+import { conversationKey, decrypt04, decrypt44, encrypt04, encrypt44 } from "./cipher.ts";
 
 export const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const WALLET = new Uint8Array(Buffer.from("11".repeat(32), "hex"));
@@ -87,7 +87,8 @@ export function fakeRelay(
 	const sockets: (FakeSocket & { cut(): void })[] = [];
 	const requests: NostrEvent[] = [];
 	const at = Math.floor(Date.now() / 1000);
-	const shared = nip44.getConversationKey(WALLET, clientKey);
+	// the wallet ciphers on its own: nothing of what the daemon ciphers with
+	const shared = conversationKey(WALLET, clientKey);
 	const info = finalizeEvent(
 		{
 			kind: 13194,
@@ -153,7 +154,7 @@ export function fakeRelay(
 			const event = about as NostrEvent;
 			const old = event.tags.some(([name, value]) => name === "encryption" && value === "nip04");
 			const request = JSON.parse(
-				old ? nip04.decrypt(WALLET, clientKey, event.content) : nip44.decrypt(event.content, shared),
+				old ? decrypt04(WALLET, clientKey, event.content) : decrypt44(shared, event.content),
 			) as Request;
 			asked.push(request);
 			requests.push(event);
@@ -172,7 +173,7 @@ export function fakeRelay(
 						["p", clientKey],
 						["e", event.id],
 					],
-					content: old ? nip04.encrypt(WALLET, clientKey, text) : nip44.encrypt(text, shared),
+					content: old ? encrypt04(WALLET, clientKey, text) : encrypt44(shared, text),
 				},
 				forged ? new Uint8Array(randomBytes(32)) : WALLET,
 			);

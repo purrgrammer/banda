@@ -1,9 +1,14 @@
 /** One request to a wallet over the daemon's relays, against a relay and a wallet of the test's own: no network. */
-import { getTagValue } from "applesauce-core/helpers";
+import { randomBytes } from "node:crypto";
+import { getPublicKey, getTagValue } from "applesauce-core/helpers";
+import { getCachedConversationKey, nip04, nip44 } from "applesauce-core/helpers/encryption";
+import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { askWallet, type Nwc, nwcOf, Unanswered, Unreached, WalletError } from "../src/core/nwc.ts";
 import { Relays, relayUrl } from "../src/core/relays.ts";
-import { type Does, fakeRelay, type Request, TOKEN } from "./fixtures/lightning.ts";
+import { conversationKey, decrypt04, decrypt44, encrypt04, encrypt44 } from "./fixtures/cipher.ts";
+import { type Does, fakeRelay, hex, type Request, TOKEN } from "./fixtures/lightning.ts";
+import { pbtRuns } from "./pbt.ts";
 
 const nwc = nwcOf(TOKEN) as Nwc;
 const balance: Does = () => ({ result: { balance: 21_000 } });
@@ -11,6 +16,45 @@ const opened = (fake: ReturnType<typeof fakeRelay>) => fake.sockets.length;
 
 afterEach(() => {
 	vi.useRealTimers();
+});
+
+// what the daemon ciphers with is applesauce's; the test wallet's is its own, on Node's crypto (fixtures/cipher.ts)
+describe("NIP-44 and NIP-04", () => {
+	const key = (n: number) => new Uint8Array(Buffer.from(n.toString(16).padStart(64, "0"), "hex"));
+
+	it("read and write the official NIP-44 v2 vector, on both sides", () => {
+		const conversation = "c41c775356fd92eadc63ff5a0dc1da211b268cbea22316767095b2871ea1412d";
+		const payload =
+			"AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABee0G5VSK0/9YypIObAtDKfYEAjD35uVkHyB0F4DwrcNaCXlCWZKaArsGrY6M9wnuTMxWfp1RTN9Xga8no+kF5Vsb";
+		expect(hex(getCachedConversationKey(key(1), getPublicKey(key(2))))).toBe(conversation);
+		expect(hex(nip44.getConversationKey(key(1), getPublicKey(key(2))))).toBe(conversation);
+		expect(hex(conversationKey(key(1), getPublicKey(key(2))))).toBe(conversation);
+		const shared = Buffer.from(conversation, "hex");
+		expect(nip44.encrypt("a", shared, key(1))).toBe(payload);
+		expect(nip44.decrypt(payload, shared)).toBe("a");
+		expect(encrypt44(shared, "a", key(1))).toBe(payload);
+		expect(decrypt44(shared, payload)).toBe("a");
+	});
+
+	it("give back any text the other side wrote, and nothing once a byte of it changed", () => {
+		const mine = new Uint8Array(randomBytes(32));
+		const theirs = new Uint8Array(randomBytes(32));
+		const shared = getCachedConversationKey(mine, getPublicKey(theirs));
+		expect(hex(conversationKey(theirs, getPublicKey(mine)))).toBe(hex(shared));
+		fc.assert(
+			fc.property(fc.string({ minLength: 1, maxLength: 600, unit: "grapheme" }), fc.nat(), (text, at) => {
+				expect(decrypt44(shared, nip44.encrypt(text, shared))).toBe(text);
+				const payload = encrypt44(shared, text);
+				expect(nip44.decrypt(payload, shared)).toBe(text);
+				const bytes = Buffer.from(payload, "base64");
+				bytes[at % bytes.length] = (bytes[at % bytes.length] ?? 0) ^ 1;
+				expect(() => nip44.decrypt(bytes.toString("base64"), shared)).toThrow();
+				expect(decrypt04(theirs, getPublicKey(mine), nip04.encrypt(mine, getPublicKey(theirs), text))).toBe(text);
+				expect(nip04.decrypt(mine, getPublicKey(theirs), encrypt04(theirs, getPublicKey(mine), text))).toBe(text);
+			}),
+			{ numRuns: pbtRuns(100) },
+		);
+	});
 });
 
 describe("a request", () => {
