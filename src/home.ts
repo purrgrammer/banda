@@ -4,6 +4,8 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 
 export function resolveHome(flag?: string): string {
 	return flag ?? process.env.BANDA_HOME ?? join(homedir(), ".banda");
@@ -22,6 +24,11 @@ export type Config = {
 	 * overrides `reach`.
 	 */
 	readonly remote?: { readonly reach?: "n0" | "loopback" | "off"; readonly relay?: string };
+	/**
+	 * Where `web_search` searches (`searchSetting`): the owner's choice in Settings, which the app writes here. Read
+	 * from the file at every search, never from a `Config` read at start, so a change is in effect at once.
+	 */
+	readonly web?: { readonly search?: { readonly provider?: string } };
 };
 
 /**
@@ -107,6 +114,88 @@ export async function readConfig(home: string): Promise<Config> {
 		throw error;
 	}
 	return { ...DEFAULT_CONFIG, ...(JSON.parse(text) as Partial<Config>) };
+}
+
+/** The search engine that needs no key: where `web_search` searches unless the owner chose a provider of theirs. */
+export const DEFAULT_SEARCH = "duckduckgo";
+
+/**
+ * `web` in config.json, as far as banda reads it: `{ "search": { "provider": "duckduckgo" | "<a search connection's
+ * name>" } }`. Checked on every read; what does not fit says nothing.
+ */
+export const WebSettings = Type.Object({
+	search: Type.Optional(Type.Object({ provider: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9-]{0,40}$" })) })),
+});
+
+/**
+ * Where the owner chose to search (`web.search.provider` in config.json): `duckduckgo`, or the name of a search
+ * provider's connection. Read from the file each time, so a change is in effect at the next search. A file that is not
+ * there, is not JSON, or says something that does not fit chooses nothing: DuckDuckGo, and `log` is told why.
+ */
+export async function searchSetting(home: string, log: (line: string) => void = () => {}): Promise<string> {
+	let text: string;
+	try {
+		text = await readFile(join(home, "config.json"), "utf8");
+	} catch {
+		return DEFAULT_SEARCH;
+	}
+	let web: unknown;
+	try {
+		web = (JSON.parse(text) as { web?: unknown } | null)?.web;
+	} catch {
+		log(`config.json is not JSON: web search goes to its default`);
+		return DEFAULT_SEARCH;
+	}
+	if (web === undefined) return DEFAULT_SEARCH;
+	if (!Value.Check(WebSettings, web)) {
+		log(`config.json: "web" does not say a search provider banda reads: web search goes to its default`);
+		return DEFAULT_SEARCH;
+	}
+	return web.search?.provider ?? DEFAULT_SEARCH;
+}
+
+let settingWrites: Promise<unknown> = Promise.resolve();
+
+/**
+ * Keep the owner's choice of search provider in config.json, the rest of the file as it was: written whole and renamed
+ * into place, one write at a time. The default is kept by saying nothing. A file that is not a JSON object is left as
+ * it is, and the error says so: it is the owner's to mend.
+ */
+export function keepSearchSetting(home: string, provider: string): Promise<void> {
+	const write = settingWrites.then(async () => {
+		const path = join(home, "config.json");
+		let config: Record<string, unknown> = {};
+		let text: string | undefined;
+		try {
+			text = await readFile(path, "utf8");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		}
+		if (text !== undefined) {
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(text);
+			} catch {
+				parsed = undefined;
+			}
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+				throw new Error("config.json is not a JSON object: mend it, then choose again");
+			config = parsed as Record<string, unknown>;
+		}
+		const was = config.web;
+		const web: Record<string, unknown> =
+			typeof was === "object" && was !== null && !Array.isArray(was) ? { ...(was as Record<string, unknown>) } : {};
+		if (provider === DEFAULT_SEARCH) delete web.search;
+		else web.search = { provider };
+		if (Object.keys(web).length === 0) delete config.web;
+		else config.web = web;
+		await mkdir(home, { recursive: true });
+		const temporary = `${path}.${process.pid}.tmp`;
+		await writeFile(temporary, `${JSON.stringify(config, null, "\t")}\n`, { mode: 0o600 });
+		await rename(temporary, path);
+	});
+	settingWrites = write.catch(() => undefined);
+	return write;
 }
 
 /** `<home>/daemon.json`: the running daemon's pid, and once it listens, its port and token. Owner-only. */

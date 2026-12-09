@@ -73,7 +73,8 @@ registry.install(
 		name: "web",
 		tools: [
 			webSearchTool({
-				provider: engine,
+				// as the daemon gives it: the owner's choice, asked at every search
+				provider: async () => ({ provider: engine }),
 				fault,
 				fetch: async () => {
 					throw new Error("the fake engine never fetches");

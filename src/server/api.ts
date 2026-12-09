@@ -1043,8 +1043,23 @@ export type ShippedView = {
 	readonly added: boolean;
 };
 
+/**
+ * Where `web_search` searches (`PUT /api/capabilities/search` with `provider` chooses): the engine in effect, which
+ * sees the owner's searches; what they may choose (DuckDuckGo, which needs no key, then each search provider connected
+ * with one); the search providers still to connect; and `lapsed`, the provider they chose when it holds no key any
+ * more, so searches are back with DuckDuckGo.
+ */
+export type WebSearchView = {
+	readonly provider: string;
+	readonly options: readonly { readonly id: string; readonly name: string }[];
+	readonly connect?: readonly { readonly id: string; readonly name: string }[];
+	readonly lapsed?: string;
+};
+
 export type CapabilitiesView = {
 	readonly connections: readonly ConnectionView[];
+	/** Where the band's web searches go. */
+	readonly search?: WebSearchView;
 	/** The connections banda ships, to add with one tap. */
 	readonly shipped?: readonly ShippedView[];
 	/** Sites the owner signed in to in an agent's browser: sessions it keeps, until they sign it out; each with its agent. */

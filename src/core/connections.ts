@@ -23,7 +23,7 @@ import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
-import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
+import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
 import type { Said } from "./tool-kinds.ts";
 
 /** What a definition banda ships may weigh. */
@@ -209,7 +209,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const { url, client, scopes } = fields;
 	const apiName = fields.api;
 	const api = apiName === undefined ? undefined : restApiNamed(apiName);
-	const builtIn = api === undefined ? undefined : REST_APIS[api];
+	const builtIn: RestApi | undefined = api === undefined ? undefined : REST_APIS[api];
 	const local = fields.local;
 	if (local !== undefined) {
 		if (url !== undefined) errors.push("a server is reached at its url or run by its command, not both");
@@ -233,8 +233,10 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const ask = fields.ask;
 	if (ask !== undefined && ask !== "always")
 		errors.push('"ask: always" is for a remote connection whose non-read tools must ask every time');
+	if (builtIn?.auth === "key" && (auth !== "key" || fields.account !== undefined))
+		errors.push(`${builtIn.service} takes a key the owner types in: write "auth: key", and no "account"`);
 	if (
-		builtIn !== undefined &&
+		builtIn?.auth === "oauth" &&
 		(auth !== "oauth" ||
 			client !== builtIn.client ||
 			scopes === undefined ||
@@ -306,7 +308,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
-	if (needs !== undefined && builtIn !== undefined) {
+	if (needs !== undefined && builtIn?.auth === "oauth") {
 		const allowed: readonly string[] = builtIn.scopes;
 		const beyond = [...new Set(Object.values(needs).flat())].filter((scope) => !allowed.includes(scope));
 		if (beyond.length > 0)
@@ -913,8 +915,10 @@ export function ceilingOf(connection: Pick<Connection, "scopes" | "needs">): rea
 }
 
 /** The scopes every account of `connection` asks for: a built-in API's required ones; none otherwise. */
-export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] =>
-	connection.api === undefined ? [] : REST_APIS[connection.api].required;
+export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] => {
+	const builtIn: RestApi | undefined = connection.api === undefined ? undefined : REST_APIS[connection.api];
+	return builtIn?.auth === "oauth" ? builtIn.required : [];
+};
 
 /**
  * Whether `credentials` were given for `connection` as its definition says it now: the same URL, and for a sign-in,

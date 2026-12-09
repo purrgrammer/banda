@@ -144,7 +144,7 @@ import {
 	refKey,
 } from "../core/objects.ts";
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
-import { REST_APIS, type RestApi } from "../core/rest.ts";
+import { REST_APIS, type RestApi, searchApiNamed } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
 import { slackFile } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
@@ -162,6 +162,7 @@ import {
 } from "../core/tool-kinds.ts";
 import { liveWaits, TasksOf } from "../core/wait.ts";
 import { endWatches } from "../core/watches.ts";
+import type { Searched, SearchQuery } from "../core/web-search.ts";
 import { finishAgentPublication, queueAgentPublication } from "./agent-publication.ts";
 import { type AgentChanged, boxFiles, type Workspace } from "./agents.ts";
 import type {
@@ -2116,7 +2117,16 @@ export function openCapabilities(options: CapabilityOptions) {
 		const url = connection.url as string;
 		const bearer = "key" in credentials ? credentials.key : credentials.oauth.tokens.access;
 		if (connection.api !== undefined) {
-			const builtIn = REST_APIS[connection.api];
+			const builtIn: RestApi = REST_APIS[connection.api];
+			if (builtIn.auth === "key") {
+				// a key names nobody: it is kept once the service took it, as its one account, and a key given again
+				// replaces it
+				const refused = await counted(connection, undefined, "check", "sign-in", () =>
+					builtIn.check(bearer, ctx.abortSignal, fetcher),
+				)(undefined);
+				if (refused !== undefined) throw new Error(`it ${refused}`);
+				return { id: builtIn.account };
+			}
 			const { tool, field } = read ?? builtIn.account;
 			const answer = await counted(connection, undefined, tool, "sign-in", () =>
 				builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher),
@@ -2982,6 +2992,56 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	/**
+	 * The search providers banda ships (a built-in API that takes a key and searches, docs/web.md), each with whether
+	 * the owner connected it and it holds a key that fits: only then may `web_search` use it.
+	 */
+	async function searchProviders(ctx: Context = context): Promise<SearchProviderState[]> {
+		const found: SearchProviderState[] = [];
+		for (const [name, definition] of [...definitions].sort(([a], [b]) => a.localeCompare(b))) {
+			const api = searchApiNamed(definition.api);
+			if (api === undefined) continue;
+			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
+			const account = connection === undefined ? undefined : await listingAccount(connection, ctx);
+			found.push({
+				name,
+				service: definition.service,
+				host: api.host,
+				gapMs: api.gapMs,
+				connected: account !== undefined,
+			});
+		}
+		return found;
+	}
+
+	/**
+	 * Search with search provider `name`'s key, for `web_search`: counted as the chat's call of the connection. The key
+	 * goes to the provider and nowhere else: what comes back never holds it. Undefined when the provider is not one the
+	 * owner connected with a key that fits now, so the caller searches elsewhere.
+	 */
+	async function searchWith(name: string, asked: SearchQuery, ctx: Context = context): Promise<Searched | undefined> {
+		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
+		const api = searchApiNamed(connection?.api);
+		if (connection === undefined || api === undefined) return undefined;
+		const account = await listingAccount(connection, ctx);
+		if (account === undefined) return undefined;
+		try {
+			return await withServer(
+				connection,
+				account,
+				ctx,
+				counted(connection, account, "search", "chat", (_client, key) =>
+					api.search(key ?? "", asked, ctx.abortSignal, fetcher),
+				),
+			);
+		} catch (error) {
+			if (ctx.abortSignal?.aborted) throw error;
+			// signed out between the look and the call
+			if (error instanceof Unauthorized) return undefined;
+			return { failed: await problemOf(error) };
+		}
+	}
+
+	/**
 	 * Read for the owner's eyes (an object's card): `tool`, one its definition says only reads, called with `args`
 	 * as account `account`. Its answer as text, or why there is none. Nothing of it reaches a model.
 	 */
@@ -3228,6 +3288,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		signIn,
 		callback,
 		setKey,
+		searchProviders,
+		searchWith,
 		addShipped,
 		addByAddress,
 		addMcp,
@@ -3244,6 +3306,16 @@ export function openCapabilities(options: CapabilityOptions) {
 }
 
 export type Capabilities = ReturnType<typeof openCapabilities>;
+
+/** A search provider banda ships, as this home has it: its connection, and whether it holds a key that fits. */
+export type SearchProviderState = {
+	/** Its connection's name ("brave"), which the owner's setting names. */
+	readonly name: string;
+	readonly service: string;
+	readonly host: string;
+	readonly gapMs: number;
+	readonly connected: boolean;
+};
 
 type ReadFor = Capabilities["readFor"];
 

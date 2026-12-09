@@ -1,0 +1,95 @@
+/**
+ * Where `web_search` searches (DESIGN.md "The box", Network; docs/web.md): the owner's choice, kept in config.json
+ * (`searchSetting`), against the search providers this home connected. The choice is in effect only while its
+ * connection holds a key that fits: one that lost its key, or names nothing banda knows, searches with DuckDuckGo,
+ * which needs none, and the app says so. Nothing here is stored: the setting is the file's, the key its connection's.
+ */
+import type { Context } from "@earendil-works/chord/context";
+import { duckduckgo } from "../core/duckduckgo.ts";
+import type { SearchChoice, SearchProvider } from "../core/web-search.ts";
+import { DEFAULT_SEARCH, keepSearchSetting, searchSetting } from "../home.ts";
+import type { WebSearchView } from "./api.ts";
+import type { Capabilities, SearchProviderState } from "./capabilities.ts";
+import { BadRequest } from "./http.ts";
+
+/** What the owner's `setting` comes to, given how each search provider stands. */
+export function searchView(setting: string, states: readonly SearchProviderState[]): WebSearchView {
+	const chosen = states.find((state) => state.name === setting);
+	const connected = states.filter((state) => state.connected);
+	const connect = states.filter((state) => !state.connected);
+	return {
+		provider: chosen?.connected === true ? chosen.name : DEFAULT_SEARCH,
+		options: [
+			{ id: DEFAULT_SEARCH, name: duckduckgo.name },
+			...connected.map((state) => ({ id: state.name, name: state.service })),
+		],
+		...(connect.length === 0 ? {} : { connect: connect.map((state) => ({ id: state.name, name: state.service })) }),
+		...(chosen !== undefined && !chosen.connected ? { lapsed: chosen.service } : {}),
+	};
+}
+
+type Searching = Pick<Capabilities, "searchProviders" | "searchWith">;
+
+/** A connected search provider as `web_search` asks it: with its connection's key, which only the daemon holds. */
+const keyed = (state: SearchProviderState, capabilities: Searching): SearchProvider => ({
+	name: state.service,
+	host: state.host,
+	gapMs: state.gapMs,
+	search: async (asked, _fetch, ctx) =>
+		// its key went between the look and the search: the next search finds where to go
+		(await capabilities.searchWith(state.name, asked, ctx)) ?? { failed: "has no key any more: search again" },
+});
+
+/**
+ * The owner's search setting over `home` and its connections, once `capabilities` gives them: the view the app shows,
+ * the choice each search is made with, and the owner's change of it.
+ */
+export function searchSettings(
+	home: string,
+	capabilities: () => Searching | undefined,
+	log: (line: string) => void = () => {},
+) {
+	// said once while it stays so, not at every search
+	let told: string | undefined;
+	const setting = () =>
+		searchSetting(home, (line) => {
+			if (line !== told) log(line);
+			told = line;
+		});
+	const states = async (ctx?: Context) => (await capabilities()?.searchProviders(ctx)) ?? [];
+
+	return {
+		view: async (): Promise<WebSearchView> => searchView(await setting(), await states()),
+
+		/** The engine this search goes to, and the providers with a key the owner could turn to instead. */
+		choice: async (ctx: Context): Promise<SearchChoice> => {
+			const [chosen, all] = [await setting(), await states(ctx)];
+			const { provider } = searchView(chosen, all);
+			const state = all.find((each) => each.name === provider);
+			const reader = capabilities();
+			const others = all.filter((each) => each.name !== provider);
+			return {
+				provider: state === undefined || reader === undefined ? duckduckgo : keyed(state, reader),
+				keyed: {
+					choose: others.filter((each) => each.connected).map((each) => each.service),
+					connect: others.filter((each) => !each.connected).map((each) => each.service),
+				},
+			};
+		},
+
+		/** The owner chooses `provider`: DuckDuckGo, or a search provider connected with a key. */
+		choose: async (provider: unknown): Promise<void> => {
+			if (typeof provider !== "string") throw new BadRequest("provider is a search provider's name");
+			if (provider !== DEFAULT_SEARCH) {
+				const state = (await states()).find((each) => each.name === provider);
+				if (state === undefined) throw new BadRequest("that is not a search provider banda knows");
+				if (!state.connected) throw new BadRequest(`${state.service} has no key yet: connect it, then choose it`, 409);
+			}
+			try {
+				await keepSearchSetting(home, provider);
+			} catch (error) {
+				throw new BadRequest((error as Error).message, 409);
+			}
+		},
+	};
+}
