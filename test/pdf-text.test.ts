@@ -621,6 +621,46 @@ describe("a PDF's text", () => {
 			expect(texts(shared)).toEqual(["A"]);
 		});
 
+		it("pays for a line put in reading order as long as it came out", () => {
+			// 2,000 lines of 400 codes, each U+FDFA, which reading order spells as 18 letters: 14 million characters out
+			// of 830 thousand lexed. Paid for as they come out, the page's work runs out before "end"; it did not when
+			// only the line as drawn was paid for
+			const file = pages(
+				[`BT /F1 1 Tf 0 700 Td ${`(${"\x01".repeat(400)}) Tj 0 -1 Td\n`.repeat(2_000)}/F2 1 Tf (end) Tj ET`],
+				{
+					resources: "/Font << /F1 3 0 R /F2 7 0 R >>",
+					font: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+					extra: [
+						stream(
+							"",
+							"begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <FDFA> endbfchar endcmap",
+						),
+						HELVETICA,
+					],
+				},
+			);
+			const text = pdfText(file, 30_000_000).read[0]?.text ?? "";
+			expect(text.startsWith("\ufdfa".normalize("NFKC"))).toBe(true);
+			expect(text.endsWith("end")).toBe(false);
+		});
+
+		it("holds a reading to its bounds exactly, its pages' text and its title each", () => {
+			const reading = (chars: number, title = "") => ({
+				pages: 1,
+				...(title ? { title } : {}),
+				encrypted: false,
+				read: [{ page: 1, state: "text" as const, text: "a".repeat(chars) }],
+				glyphs: chars,
+				lost: 0,
+				spent: false,
+			});
+			expect(withinBounds(reading(50_000, "t".repeat(400)), 50_000)).toBe(true);
+			// a character past the bound, or a title past a line, is a reading past its bounds: no slack hides one
+			expect(withinBounds(reading(50_001), 50_000)).toBe(false);
+			expect(withinBounds(reading(50_400), 50_000)).toBe(false);
+			expect(withinBounds(reading(10, "t".repeat(401)), 50_000)).toBe(false);
+		});
+
 		it("stops a shown array at the bound, and builds a line without reading it back", () => {
 			// a TJ of 440 thousand strings, each read back from the line as it grew: 17 s here
 			const file = pages([`BT /F1 1 Tf [${"(a) -300 ".repeat(440_000)}] TJ ET`]);
