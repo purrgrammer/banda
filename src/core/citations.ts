@@ -2,7 +2,7 @@
  * Citations (DESIGN.md "Messages"): a message's numbered notes whose address the chat read. The model only points:
  * `[^1]` in its words and `[^1]: <address>` as the note. The daemon checks each address against what `web_search`
  * returned and `web_fetch` read in that chat, and a note that passes is a citation whose every field comes from that
- * read (the address, its host, the title, the snippet), never from the message. A note that does not pass stays what
+ * read (the address, its host, the title, the description), never from the message. A note that does not pass stays what
  * it was, a footnote with a link.
  *
  * Pure: the notes come from the parser the app draws with (`markdown-links.ts`), the reads from the chat's stored tool
@@ -14,25 +14,26 @@ import { oneLine, parseResultsText } from "./web-search-text.ts";
 
 /** The most citations one message carries: the first notes its words use, the rest stay footnotes. */
 export const MAX_CITATIONS = 20;
-/** The highest note that can be a citation: `[^1]` to `[^999]`, written as a plain number. */
-export const MAX_NOTE = 999;
-/** The longest address, title and snippet a citation holds, in characters. */
+/** The longest address, title and description a citation holds, in characters. */
 export const MAX_ADDRESS = 2048;
 export const MAX_TITLE = 200;
-export const MAX_SNIPPET = 300;
+export const MAX_DESCRIPTION = 300;
 
 /**
- * A citation as a message's item carries it. `n` is the note's number as written; `url` the address as the read gave
- * it (where a fetch ended, after redirects) and `host` its host; `title` and `snippet` what the engine or the page
- * said, as text and never as markup; `via` whether a search returned the address or a fetch read the page.
+ * A citation as a message's item carries it, in the shape ai-elements' `inline-citation` takes one (`number`, `title`,
+ * `url`, `description`), with `host` and `via` beside. `number` is the note's number as written; `url` the address as
+ * the read gave it (where a fetch ended, after redirects) and `host` its host; `title` what the engine or the page
+ * called it, or its host when it named nothing; `description` what the engine said of it or the page said of itself;
+ * both as one line of text, never markup; `via` whether a search returned the address or a fetch read the page.
  */
 export const Citation = Type.Object(
 	{
-		n: Type.Integer({ minimum: 1, maximum: MAX_NOTE }),
+		// `[^1]` to `[^999]`, as a plain number
+		number: Type.String({ pattern: "^[1-9][0-9]{0,2}$" }),
+		title: Type.String({ minLength: 1, maxLength: MAX_TITLE }),
 		url: Type.String({ minLength: 1, maxLength: MAX_ADDRESS }),
+		description: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_DESCRIPTION })),
 		host: Type.String({ minLength: 1, maxLength: 255 }),
-		title: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_TITLE })),
-		snippet: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_SNIPPET })),
 		via: Type.Union([Type.Literal("search"), Type.Literal("fetch")]),
 	},
 	{ additionalProperties: false },
@@ -43,12 +44,16 @@ const Citations = Type.Array(Citation, { minItems: 1, maxItems: MAX_CITATIONS })
 /** The most of a page's title a fetch keeps of it. */
 export const MAX_PAGE_TITLE = 500;
 
-/** What a `web_fetch` that read a page says of it in its result's details: where it ended, how it was asked, its title. */
+/**
+ * What a `web_fetch` that read a page says of it in its result's details: where it ended, how it was asked, its title
+ * and the description its head gave (`og:description`, else `description`), one clean line (`pageDescription`).
+ */
 export const PageRead = Type.Object(
 	{
 		url: Type.String({ minLength: 1 }),
 		asked: Type.Optional(Type.String({ minLength: 1 })),
 		title: Type.Optional(Type.String({ maxLength: MAX_PAGE_TITLE })),
+		description: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_DESCRIPTION })),
 	},
 	{ additionalProperties: false },
 );
@@ -60,7 +65,7 @@ export type Read = {
 	readonly url: string;
 	readonly asked?: string;
 	readonly title?: string;
-	readonly snippet?: string;
+	readonly description?: string;
 };
 
 /** Query parameters that say who followed a link, never which page it is. */
@@ -98,7 +103,7 @@ export function addressKey(address: string): string | undefined {
 const UNSEEN = /[\p{Cc}\p{Bidi_Control}]/gu;
 
 /** Foreign words as one bounded line of text: no control or direction-override characters, cut at `max` with an ellipsis. */
-function plain(text: string | undefined, max: number): string | undefined {
+export function plain(text: string | undefined, max: number): string | undefined {
 	const line = oneLine((text ?? "").replace(UNSEEN, " "));
 	if (line === "") return undefined;
 	if (line.length <= max) return line;
@@ -125,7 +130,7 @@ export function readsOf(result: {
 			via: "search" as const,
 			url,
 			...(title === "" || title === "(untitled)" ? {} : { title }),
-			...(snippet === "" ? {} : { snippet }),
+			...(snippet === "" ? {} : { description: snippet }),
 		}));
 	if (result.toolName !== "web_fetch") return [];
 	const read = (result.details as { read?: unknown } | undefined)?.read;
@@ -136,6 +141,7 @@ export function readsOf(result: {
 			url: read.url,
 			...(read.asked === undefined ? {} : { asked: read.asked }),
 			...(read.title === undefined ? {} : { title: read.title }),
+			...(read.description === undefined ? {} : { description: read.description }),
 		},
 	];
 }
@@ -147,12 +153,12 @@ export const readKeys = (read: Read): readonly string[] =>
 		return key === undefined ? [] : [key];
 	});
 
-/** A note that may be a citation: its number, and the page its one link names. */
-export type Cited = { readonly n: number; readonly key: string };
+/** A note that may be a citation: its number as written, and the page its one link names. */
+export type Cited = { readonly number: string; readonly key: string };
 
 /**
  * Of the notes a message draws (`markdownFootnotes`), those that may be citations, in the order the words use them:
- * a note written as a plain number from 1 to `MAX_NOTE` (`[^1]`, never `[^01]` or `[^note]`) whose definition draws
+ * a note written as a plain number from 1 to 999 (`[^1]`, never `[^01]` or `[^note]`) whose definition draws
  * links to exactly one address, an http or https one. The first `MAX_CITATIONS` of them; any other note is a footnote.
  */
 export function citedNotes(
@@ -163,7 +169,7 @@ export function citedNotes(
 		if (cited.length === MAX_CITATIONS) break;
 		if (!/^[1-9]\d{0,2}$/.test(label) || new Set(links).size !== 1) continue;
 		const key = addressKey(links[0] ?? "");
-		if (key !== undefined) cited.push({ n: Number(label), key });
+		if (key !== undefined) cited.push({ number: label, key });
 	}
 	return cited;
 }
@@ -173,7 +179,7 @@ export function citedNotes(
  * of that page said of it. Everything a citation holds is the read's: nothing here takes a word from the message.
  */
 export function checked(cited: readonly Cited[], reads: readonly Read[]): readonly Citation[] {
-	return cited.flatMap(({ n, key }): Citation[] => {
+	return cited.flatMap(({ number, key }): Citation[] => {
 		const read = reads.find((each) => readKeys(each).includes(key));
 		if (read === undefined) return [];
 		let host: string;
@@ -183,15 +189,16 @@ export function checked(cited: readonly Cited[], reads: readonly Read[]): readon
 			return [];
 		}
 		if (addressKey(read.url) === undefined || host.length > 255) return [];
-		const title = plain(read.title, MAX_TITLE);
-		const snippet = plain(read.snippet, MAX_SNIPPET);
+		// a page that named nothing is called by its host: the read's, never a word of the message
+		const title = plain(read.title, MAX_TITLE) ?? plain(host, MAX_TITLE) ?? host;
+		const description = plain(read.description, MAX_DESCRIPTION);
 		return [
 			{
-				n,
+				number,
+				title,
 				url: read.url,
+				...(description === undefined ? {} : { description }),
 				host,
-				...(title === undefined ? {} : { title }),
-				...(snippet === undefined ? {} : { snippet }),
 				via: read.via,
 			},
 		];

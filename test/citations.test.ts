@@ -31,8 +31,9 @@ import {
 	checked,
 	citedNotes,
 	MAX_CITATIONS,
-	MAX_SNIPPET,
+	MAX_DESCRIPTION,
 	MAX_TITLE,
+	plain,
 	type Read,
 	readCitations,
 	readsOf,
@@ -59,7 +60,7 @@ const NUL = String.fromCharCode(0);
 /** The citations of `text` against `reads` (newest first), as a message's part works them out. */
 const cite = (text: string, reads: readonly Read[]) => checked(citedNotes(markdownFootnotes(text)), reads);
 
-const A: Read = { via: "search", url: "https://a.example/page", title: "Page A", snippet: "What A says." };
+const A: Read = { via: "search", url: "https://a.example/page", title: "Page A", description: "What A says." };
 const B: Read = { via: "fetch", url: "https://b.example/end", asked: "https://b.example/start", title: "Page B" };
 
 describe("the notes a message draws", () => {
@@ -167,6 +168,14 @@ describe("what a stored tool result says the chat read", () => {
 				details: { read: { url: "https://b.example/end", asked: "https://b.example/start", title: "Page B" } },
 			}),
 		).toEqual([B]);
+		expect(
+			readsOf({
+				toolName: WEB_FETCH,
+				isError: false,
+				text: "",
+				details: { read: { url: "https://b.example/end", description: "What B says of itself." } },
+			}),
+		).toEqual([{ via: "fetch", url: "https://b.example/end", description: "What B says of itself." }]);
 	});
 
 	it("takes nothing from a failed call, from another tool, or from a fetch's words alone", () => {
@@ -189,25 +198,25 @@ describe("a message's citations", () => {
 			"A says so.[^1] B too.[^2]\n\n[^1]: https://a.example/page The model's own title\n[^2]: https://b.example/end\n";
 		expect(cite(text, [B, A])).toEqual([
 			{
-				n: 1,
-				url: "https://a.example/page",
-				host: "a.example",
+				number: "1",
 				title: "Page A",
-				snippet: "What A says.",
+				url: "https://a.example/page",
+				description: "What A says.",
+				host: "a.example",
 				via: "search",
 			},
-			{ n: 2, url: "https://b.example/end", host: "b.example", title: "Page B", via: "fetch" },
+			{ number: "2", title: "Page B", url: "https://b.example/end", host: "b.example", via: "fetch" },
 		]);
 	});
 
 	it("an address the chat did not read is no citation: the note stays a footnote with a link", () => {
 		expect(cite("x[^1] y[^2]\n\n[^1]: https://unread.example/\n[^2]: https://a.example/page", [A])).toEqual([
 			{
-				n: 2,
-				url: "https://a.example/page",
-				host: "a.example",
+				number: "2",
 				title: "Page A",
-				snippet: "What A says.",
+				url: "https://a.example/page",
+				description: "What A says.",
+				host: "a.example",
 				via: "search",
 			},
 		]);
@@ -218,16 +227,16 @@ describe("a message's citations", () => {
 	it("matches a fragment, a tracking parameter and the address a redirect was asked as; the citation's is the read's", () => {
 		const text =
 			"x[^1] y[^2]\n\n[^1]: https://a.example/page?utm_source=chat#part-2\n[^2]: https://b.example/start#top\n";
-		expect(cite(text, [A, B]).map(({ n, url }) => ({ n, url }))).toEqual([
-			{ n: 1, url: "https://a.example/page" },
-			{ n: 2, url: "https://b.example/end" },
+		expect(cite(text, [A, B]).map(({ number, url }) => ({ number, url }))).toEqual([
+			{ number: "1", url: "https://a.example/page" },
+			{ number: "2", url: "https://b.example/end" },
 		]);
 	});
 
 	it("takes the newest read of a page", () => {
 		const fetched: Read = { via: "fetch", url: "https://a.example/page", title: "Page A, read whole" };
 		expect(cite("x[^1]\n\n[^1]: https://a.example/page", [fetched, A])).toEqual([
-			{ n: 1, url: "https://a.example/page", host: "a.example", title: "Page A, read whole", via: "fetch" },
+			{ number: "1", title: "Page A, read whole", url: "https://a.example/page", host: "a.example", via: "fetch" },
 		]);
 	});
 
@@ -241,15 +250,17 @@ describe("a message's citations", () => {
 	it("a number written twice is the first definition's; two notes of one page are two citations", () => {
 		expect(cite("x[^1]\n\n[^1]: https://unread.example/\n[^1]: https://a.example/page", [A])).toEqual([]);
 		expect(
-			cite("x[^1] y[^2] z[^1]\n\n[^1]: https://a.example/page\n[^2]: https://a.example/page#b", [A]).map(({ n }) => n),
-		).toEqual([1, 2]);
+			cite("x[^1] y[^2] z[^1]\n\n[^1]: https://a.example/page\n[^2]: https://a.example/page#b", [A]).map(
+				({ number }) => number,
+			),
+		).toEqual(["1", "2"]);
 	});
 
 	it("only a plain number from 1 to 999 is a citation's: not a word, a leading zero, zero or a higher one", () => {
 		const text =
 			"a[^note] b[^01] c[^0] d[^9999] e[^999]\n\n[^note]: https://a.example/page\n[^01]: https://a.example/page\n" +
 			"[^0]: https://a.example/page\n[^9999]: https://a.example/page\n[^999]: https://a.example/page\n";
-		expect(cite(text, [A]).map(({ n }) => n)).toEqual([999]);
+		expect(cite(text, [A]).map(({ number }) => number)).toEqual(["999"]);
 	});
 
 	it("a definition is a citation only when it links one address: not none, not two, not in HTML, not an image", () => {
@@ -267,22 +278,42 @@ describe("a message's citations", () => {
 		const text = `${many.map((n) => `c[^${n}]`).join(" ")}\n\n${many.map((n) => `[^${n}]: https://a.example/page#${n}`).join("\n")}\n`;
 		const found = cite(text, [A]);
 		expect(found.length).toBe(MAX_CITATIONS);
-		expect(found.map(({ n }) => n)).toEqual(many.slice(0, MAX_CITATIONS));
+		expect(found.map(({ number }) => number)).toEqual(many.slice(0, MAX_CITATIONS).map(String));
 	});
 
-	it("a title or snippet with markup is the same characters, as text: one line, bounded, no control characters", () => {
+	it("a title or description with markup is the same characters, as text: one line, bounded, no control characters", () => {
 		const read: Read = {
 			via: "search",
 			url: "https://a.example/page",
 			title: '<img src=x onerror="alert(1)"> **bold** [link](javascript:alert(1))',
-			snippet: `<script>alert(1)</script>\n${RLO}gnp.exe${NUL} ${"long ".repeat(200)}`,
+			description: `<script>alert(1)</script>\n${RLO}gnp.exe${NUL} ${"long ".repeat(200)}`,
 		};
 		const [found] = cite("x[^1]\n\n[^1]: https://a.example/page", [read]);
 		expect(found?.title).toBe('<img src=x onerror="alert(1)"> **bold** [link](javascript:alert(1))');
-		expect(found?.snippet?.startsWith("<script>alert(1)</script> gnp.exe long long")).toBe(true);
-		expect(found?.snippet?.length).toBeLessThanOrEqual(MAX_SNIPPET);
-		expect(found?.snippet?.endsWith("…")).toBe(true);
+		expect(found?.description?.startsWith("<script>alert(1)</script> gnp.exe long long")).toBe(true);
+		expect(found?.description?.length).toBeLessThanOrEqual(MAX_DESCRIPTION);
+		expect(found?.description?.endsWith("…")).toBe(true);
 		expect(Value.Check(Citation, found)).toBe(true);
+	});
+
+	it("a page that named nothing is called by its host, never by the message's words", () => {
+		const bare: Read = { via: "fetch", url: "https://www.b.example:8443/end" };
+		const blank: Read = { via: "search", url: "https://a.example/page", title: `  ${RLO} `, description: "  " };
+		expect(
+			cite("x[^1] y[^2]\n\n[^1]: [The model's title](https://www.b.example:8443/end)\n[^2]: https://a.example/page", [
+				bare,
+				blank,
+			]),
+		).toEqual([
+			{
+				number: "1",
+				title: "www.b.example:8443",
+				url: "https://www.b.example:8443/end",
+				host: "www.b.example:8443",
+				via: "fetch",
+			},
+			{ number: "2", title: "a.example", url: "https://a.example/page", host: "a.example", via: "search" },
+		]);
 	});
 
 	it("a read whose own address is no page is no citation's", () => {
@@ -297,13 +328,13 @@ describe("a message's citations", () => {
 });
 
 describe("the citations a call's result holds", () => {
-	const one = { n: 1, url: "https://a.example/page", host: "a.example", title: "Page A", via: "search" };
+	const one = { number: "1", title: "Page A", url: "https://a.example/page", host: "a.example", via: "search" };
 
 	it("are read whole when they fit their shape", () => {
 		expect(readCitations({ citations: [one] })).toEqual([one]);
-		expect(readCitations({ receipt: { kind: "artifacts" }, citations: [one, { ...one, n: 2, via: "fetch" }] })).toEqual(
-			[one, { ...one, n: 2, via: "fetch" }],
-		);
+		expect(
+			readCitations({ receipt: { kind: "artifacts" }, citations: [one, { ...one, number: "2", via: "fetch" }] }),
+		).toEqual([one, { ...one, number: "2", via: "fetch" }]);
 	});
 
 	it("are none when anything in them does not: a list is taken whole or not at all", () => {
@@ -312,17 +343,21 @@ describe("the citations a call's result holds", () => {
 			{},
 			{ citations: [] },
 			{ citations: "x" },
-			{ citations: [{ ...one, n: 0 }] },
-			{ citations: [{ ...one, n: 1000 }] },
-			{ citations: [{ ...one, n: 1.5 }] },
+			{ citations: [{ ...one, number: "0" }] },
+			{ citations: [{ ...one, number: "1000" }] },
+			{ citations: [{ ...one, number: "01" }] },
+			{ citations: [{ ...one, number: 1 }] },
+			{ citations: [{ title: one.title, url: one.url, host: one.host, via: one.via }] },
+			{ citations: [{ ...one, title: undefined }] },
 			{ citations: [{ ...one, via: "model" }] },
 			{ citations: [{ ...one, words: "the model's" }] },
 			{ citations: [{ ...one, title: "t".repeat(MAX_TITLE + 1) }] },
-			{ citations: [{ ...one, snippet: "s".repeat(MAX_SNIPPET + 1) }] },
+			{ citations: [{ ...one, description: "s".repeat(MAX_DESCRIPTION + 1) }] },
+			{ citations: [{ ...one, snippet: "the old name" }] },
 			{ citations: [{ ...one, url: "javascript:alert(1)" }] },
 			{ citations: [{ ...one, host: "other.example" }] },
 			{ citations: [one, { ...one, url: 7 }] },
-			{ citations: Array.from({ length: MAX_CITATIONS + 1 }, (_, i) => ({ ...one, n: i + 1 })) },
+			{ citations: Array.from({ length: MAX_CITATIONS + 1 }, (_, i) => ({ ...one, number: String(i + 1) })) },
 		])
 			expect(readCitations(bad), JSON.stringify(bad)?.slice(0, 80)).toBeUndefined();
 	});
@@ -343,9 +378,9 @@ describe("properties of the check", () => {
 		fc.constantFrom("<b>bold</b>", "[^1]: https://evil.example/", "](javascript:alert(1))", "```", RLO, ""),
 	);
 	const read: fc.Arbitrary<Read> = fc.oneof(
-		fc.record({ via: fc.constant("search" as const), url: address, title: words, snippet: words }),
+		fc.record({ via: fc.constant("search" as const), url: address, title: words, description: words }),
 		fc.record(
-			{ via: fc.constant("fetch" as const), url: address, asked: address, title: words },
+			{ via: fc.constant("fetch" as const), url: address, asked: address, title: words, description: words },
 			{ requiredKeys: ["via", "url"] },
 		),
 	);
@@ -372,11 +407,11 @@ describe("properties of the check", () => {
 				const notes = markdownFootnotes(text);
 				const found = cite(text, reads);
 				expect(found.length).toBeLessThanOrEqual(MAX_CITATIONS);
-				expect(new Set(found.map(({ n }) => n)).size).toBe(found.length);
+				expect(new Set(found.map(({ number }) => number)).size).toBe(found.length);
 				for (const citation of found) {
 					expect(Value.Check(Citation, citation)).toBe(true);
 					// its number is a note the message draws, written as that plain number
-					const note = notes.find(({ label }) => label === String(citation.n));
+					const note = notes.find(({ label }) => label === citation.number);
 					expect(note).toBeDefined();
 					// the newest read that answers to the note's one address is where every field comes from
 					const key = addressKey(note?.links[0] ?? "");
@@ -384,12 +419,14 @@ describe("properties of the check", () => {
 						[each.url, each.asked].some((given) => given !== undefined && addressKey(given) === key),
 					);
 					expect(from).toBeDefined();
-					expect(citation).toEqual(checked([{ n: citation.n, key: key ?? "" }], from ? [from] : [])[0]);
+					expect(citation).toEqual(checked([{ number: citation.number, key: key ?? "" }], from ? [from] : [])[0]);
 					expect(citation.url).toBe(from?.url);
 					expect(citation.via).toBe(from?.via);
 					expect(citation.host).toBe(new URL(citation.url).host);
-					for (const field of [citation.title, citation.snippet])
+					for (const field of [citation.title, citation.description])
 						expect(field ?? "x").not.toMatch(/[\p{Cc}\p{Bidi_Control}]|^$/u);
+					// a read that named nothing is called by its host, never by the message
+					if (plain(from?.title, MAX_TITLE) === undefined) expect(citation.title).toBe(citation.host);
 				}
 				// what is stored is read back as it was
 				if (found.length > 0) expect(readCitations({ citations: found })).toEqual(found);
@@ -454,6 +491,15 @@ const CITED =
 	"[^3]: https://unread.example/page\n" +
 	"[^note]: https://pi.dev/\n";
 const AGAIN = "As I said.[^1]\n\n[^1]: https://example.com/guide#again\n";
+/** The page the chat reads at /guide, as a note numbered 2 cites it. */
+const GUIDE = {
+	number: "2",
+	title: "The <b>Guide</b> & more",
+	url: "https://example.com/guide",
+	description: "A guide & its map.",
+	host: "example.com",
+	via: "fetch",
+} as const;
 
 type Said = { readonly role: string; readonly content: unknown };
 const textOf = (content: unknown) =>
@@ -504,7 +550,11 @@ async function chatting() {
 						url === "https://example.com/old"
 							? page(301, "", { location: "/guide" })
 							: url === "https://example.com/guide"
-								? page(200, "<title>The <b>Guide</b> &amp; more</title><p>It agrees.</p>")
+								? page(
+										200,
+										'<title>The <b>Guide</b> &amp; more</title><meta name="description" content="A guide &amp; its\n  map.">' +
+											"<p>It agrees.</p>",
+									)
 								: { failed: "no such page" },
 				}),
 			],
@@ -541,17 +591,17 @@ describe("a chat that answers with notes", () => {
 			expect(message?.error).toBe(false);
 			expect(message?.citations).toEqual([
 				{
-					n: 1,
-					url: "https://earendil.com/posts/pi-durable/",
-					host: "earendil.com",
+					number: "1",
 					title: "Pi Durable | Earendil",
-					snippet:
+					url: "https://earendil.com/posts/pi-durable/",
+					description:
 						"Pi Durable is a new experimental package for long-running, durable, and malleable agents that can run " +
 						"anywhere. A tour of what we built and why.",
+					host: "earendil.com",
 					via: "search",
 				},
-				// asked as /old, read at /guide: the page's own title, its markup as characters
-				{ n: 2, url: "https://example.com/guide", host: "example.com", title: "The <b>Guide</b> & more", via: "fetch" },
+				// asked as /old, read at /guide: the page's own title and description, its markup as characters
+				GUIDE,
 			]);
 			// the words go out as the model wrote them: a shell that knows no citation shows footnotes
 			expect(gateway.sent.map((out) => out.out.text)).toEqual([CITED.trim()]);
@@ -560,9 +610,7 @@ describe("a chat that answers with notes", () => {
 
 			// a later run of the same chat that reads nothing cites what the chat read before
 			await say("t", "again");
-			expect((await sent(chat))[1]?.citations).toEqual([
-				{ n: 1, url: "https://example.com/guide", host: "example.com", title: "The <b>Guide</b> & more", via: "fetch" },
-			]);
+			expect((await sent(chat))[1]?.citations).toEqual([{ ...GUIDE, number: "1" }]);
 
 			// another chat read none of it: the same words there carry no citation
 			const other = await say("u", "again");
@@ -629,7 +677,7 @@ describe("a chat that answers with notes", () => {
 			// each of these runs adds the owner's words, a call, its result and the run's last words
 			for (let i = 0; i < 3; i++) await say("t", `filler ${i}`);
 			await say("t", "again");
-			expect((await sent(chat)).at(-1)?.citations?.map(({ n }) => n)).toEqual([1]);
+			expect((await sent(chat)).at(-1)?.citations?.map(({ number }) => number)).toEqual(["1"]);
 			for (let i = 0; i < MAX_ENTRIES_READ / 4 + 1; i++) await say("t", `more filler ${i}`);
 			await say("t", "again");
 			const last = (await sent(chat)).at(-1);
@@ -715,6 +763,28 @@ describe("web_fetch says what it read", () => {
 				"https://a.example/old",
 			),
 		).toEqual({ read: { url: "https://b.example/new", asked: "https://a.example/old" } });
+	});
+
+	it("and the description the page gives of itself, as one clean line of at most 300 characters", async () => {
+		const read = async (head: string) =>
+			(
+				(await details(
+					{ "https://a.example/": page(200, `<head>${head}</head><p>Hi.</p>`) },
+					"https://a.example/",
+				)) as {
+					read: { description?: string };
+				}
+			).read.description;
+		expect(
+			await read('<meta name="description" content="Plain."><meta property="og:description" content="Open graph.">'),
+		).toBe("Open graph.");
+		expect(await read('<meta name="description" content="Plain &amp; simple.">')).toBe("Plain & simple.");
+		expect(await read(`<meta name="description" content="one\n\ttwo ${RLO}three${NUL}">`)).toBe("one two three");
+		const long = await read(`<meta name="description" content="${"word ".repeat(200)}">`);
+		expect(long?.length).toBeLessThanOrEqual(MAX_DESCRIPTION);
+		expect(long?.endsWith("…")).toBe(true);
+		expect(await read('<meta name="description" content="  ">')).toBeUndefined();
+		expect(await read("<title>No description</title>")).toBeUndefined();
 	});
 
 	it("and nothing when it read no page: a failure, an error page, a bot check, a file, a page with no text", async () => {

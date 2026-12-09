@@ -11,8 +11,8 @@
  * not; what is unbalanced reads as well as it can, never throws.
  */
 
-/** What a page said: its text, as markdown, and its title when it named one. */
-export type PageText = { readonly title?: string; readonly text: string };
+/** What a page said: its text, as markdown, its title when it named one, and its own summary when it gave one. */
+export type PageText = { readonly title?: string; readonly description?: string; readonly text: string };
 
 /** The elements whose content is never markup: read raw up to their end tag. */
 const RAW = new Set(["script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes", "noscript"]);
@@ -346,6 +346,8 @@ function read(html: string, base: URL | undefined, strip: "full" | "minimal"): P
 	};
 	let title: string | undefined;
 	let ogTitle: string | undefined;
+	let ogDescription: string | undefined;
+	let metaDescription: string | undefined;
 	/** Newlines owed before the next text, and whether a space is. */
 	let breaks = 0;
 	let space = false;
@@ -478,6 +480,8 @@ function read(html: string, base: URL | undefined, strip: "full" | "minimal"): P
 		if (name === "meta") {
 			const property = (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
 			if (property === "og:title" && ogTitle === undefined) ogTitle = attrs.get("content")?.trim();
+			if (property === "og:description" && ogDescription === undefined) ogDescription = attrs.get("content")?.trim();
+			if (property === "description" && metaDescription === undefined) metaDescription = attrs.get("content")?.trim();
 			return;
 		}
 		if (CONTENT.has(name)) content += 1;
@@ -656,6 +660,7 @@ function read(html: string, base: URL | undefined, strip: "full" | "minimal"): P
 	closeFrom(0);
 	return {
 		...(title !== undefined && title !== "" ? { title } : ogTitle ? { title: ogTitle } : {}),
+		...(ogDescription ? { description: ogDescription } : metaDescription ? { description: metaDescription } : {}),
 		text: tidy(out.join("")),
 	};
 }
@@ -688,5 +693,9 @@ export function htmlToText(html: string, base?: string): PageText {
 	const full = read(html, url, "full");
 	if (full.text !== "") return full;
 	const minimal = read(html, url, "minimal");
-	return { ...(full.title === undefined ? {} : { title: full.title }), text: minimal.text };
+	return {
+		...(full.title === undefined ? {} : { title: full.title }),
+		...(full.description === undefined ? {} : { description: full.description }),
+		text: minimal.text,
+	};
 }
