@@ -19,7 +19,7 @@ const pay = async (does: Does, asked: Request[] = [], down = false, again = fals
 
 describe("a connection string", () => {
 	it("names its wallet, and is refused with no relay over TLS or no whole key", () => {
-		expect(nwcOf(TOKEN)).toMatchObject({ wallet: walletKey, client: clientKey, relays: ["wss://relay.example"] });
+		expect(nwcOf(TOKEN)).toMatchObject({ wallet: walletKey, client: clientKey, relays: ["wss://relay.example/"] });
 		expect(nwcOf(TOKEN.replace("wss", "ws"))).toBeUndefined();
 		expect(nwcOf(TOKEN.slice(0, -1))).toBeUndefined();
 	});

@@ -228,6 +228,17 @@ describe("the daemon's relays", () => {
 		}
 	});
 
+	it("take a relay written two ways as one, in a connection string and in the pool", () => {
+		const same = ["wss://relay.example", "wss://relay.example/", "WSS://RELAY.example:443", "wss://Relay.Example/"];
+		const token = `${TOKEN}${[...same, "wss://other.example"].map((url) => `&relay=${encodeURIComponent(url)}`).join("")}`;
+		expect(nwcOf(token)?.relays).toEqual(["wss://relay.example/", "wss://other.example/"]);
+		const relays = new Relays({ WebSocket: fakeRelay(balance).socket });
+		const held = same.map((url) => relays.hold(url));
+		expect(new Set(held.map((each) => each?.relay)).size).toBe(1);
+		expect(relays.held).toEqual(["wss://relay.example/"]);
+		relays.close();
+	});
+
 	it("hold sixteen relays at most, letting one nothing uses go for a new one", () => {
 		const relays = new Relays({ WebSocket: fakeRelay(balance).socket });
 		const held = Array.from({ length: 16 }, (_, n) => relays.hold(`wss://r${n}.example`));

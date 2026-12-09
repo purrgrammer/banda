@@ -10,6 +10,7 @@
  * `WalletError`, it answered no; `Unanswered`, it may have acted and nobody knows.
  */
 import { getPublicKey } from "applesauce-core/helpers";
+import { normalizeURL } from "applesauce-core/helpers/url";
 import type { PublishResponse } from "applesauce-relay";
 import { WalletConnect } from "applesauce-wallet-connect";
 import { WalletRequestFactory } from "applesauce-wallet-connect/factories";
@@ -71,7 +72,15 @@ export function nwcOf(text: string): Nwc | undefined {
 	if (match === null) return undefined;
 	const params = new URLSearchParams(match[2]);
 	const secret = (params.get("secret") ?? "").toLowerCase();
-	const relays = [...new Set(params.getAll("relay"))].filter(relayUrl).slice(0, MAX_RELAYS);
+	// one relay however it is written: `wss://a`, `wss://a/`, `wss://A:443` take one place, not three
+	const relays = [
+		...new Set(
+			params
+				.getAll("relay")
+				.filter(relayUrl)
+				.map((url) => normalizeURL(url)),
+		),
+	].slice(0, MAX_RELAYS);
 	if (!HEX.test(secret) || relays.length === 0) return undefined;
 	try {
 		const key = new Uint8Array(Buffer.from(secret, "hex"));

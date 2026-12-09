@@ -5,6 +5,7 @@
  * not asked while it waits. The pool holds addresses and sockets and never a key: what a wallet's key signs and reads
  * belongs to one call and ends with it.
  */
+import { normalizeURL } from "applesauce-core/helpers/url";
 import { type Relay, type RelayOptions, RelayPool } from "applesauce-relay";
 
 /** How long a relay's socket stays open with nothing asked through it. */
@@ -88,8 +89,10 @@ export class Relays {
 	 * The relay at `url`, held until `free`: undefined for an address the daemon does not speak to, or with every place
 	 * taken by a relay in use. One nothing is using gives up its place, the oldest first.
 	 */
-	hold(url: string): { readonly relay: Relay; readonly free: () => void } | undefined {
-		if (!relayUrl(url)) return undefined;
+	hold(text: string): { readonly relay: Relay; readonly free: () => void } | undefined {
+		if (!relayUrl(text)) return undefined;
+		// the pool's own key for it, so a relay written two ways is one place
+		const url = normalizeURL(text);
 		const known = this.#pool.relays.size;
 		const relay = this.#pool.relay(url);
 		if (this.#pool.relays.size > known && known >= MAX_RELAYS) {
