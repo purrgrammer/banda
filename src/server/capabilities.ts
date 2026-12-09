@@ -375,12 +375,13 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
 	/**
-	 * The search providers whose key the provider rejected at a search, by connection, each with the fingerprint of the
-	 * key it rejected (`keyPrint`): only that key is shown as rejected, so an answer to a search made with the key before
-	 * never accuses the one given since. Held in this process alone, never stored. A key given again, a search with that
-	 * key that found results or a restart forgets it.
+	 * The search providers whose keys the provider rejected at a search, by connection: the fingerprint of each key it
+	 * rejected (`keyPrint`). The key held now is shown as rejected only when its own fingerprint is there, so an answer
+	 * to a search made with another key, whenever it lands, neither accuses the key held now nor hides its rejection.
+	 * Held in this process alone, never stored. A key given again, a search with a key that found results (for that key)
+	 * or a restart forgets it.
 	 */
-	const keysRefused = new Map<string, string>();
+	const keysRefused = new Map<string, Set<string>>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */
 	const devices = new Map<
 		string,
@@ -3029,7 +3030,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				// a key that could not be read is not a key that is gone: it stays the provider it is
 				connected: account !== undefined || "unreadable" in held,
 				// rejected only if it is the key held now that was rejected
-				keyRefused: account !== undefined && print !== undefined && keysRefused.get(name) === print,
+				keyRefused: account !== undefined && print !== undefined && keysRefused.get(name)?.has(print) === true,
 				...("unreadable" in held ? { unreadable: held.unreadable } : {}),
 			});
 		}
@@ -3109,10 +3110,15 @@ export function openCapabilities(options: CapabilityOptions) {
 		}
 		// the provider rejected the key: remembered, so Settings says so, until a new key or a search that worked
 		const refused = "failed" in searched && searched.keyRefused === true;
-		const was = keysRefused.get(name);
-		if (refused && used !== undefined) keysRefused.set(name, used);
-		else if ("results" in searched && was === used) keysRefused.delete(name);
-		if (was !== keysRefused.get(name)) options.changed?.();
+		if (used !== undefined) {
+			const prints = keysRefused.get(name) ?? new Set<string>();
+			const was = prints.has(used);
+			if (refused) prints.add(used);
+			else if ("results" in searched) prints.delete(used);
+			if (prints.size === 0) keysRefused.delete(name);
+			else keysRefused.set(name, prints);
+			if (was !== prints.has(used)) options.changed?.();
+		}
 		return searched;
 	}
 

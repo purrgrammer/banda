@@ -781,6 +781,47 @@ describe("Brave Search as a connection", () => {
 		expect((await s.search("again")).text).toMatch(/\(Brave Search\): 2 results/);
 	});
 
+	it("a late rejection of the old key never hides the rejection of the key held now", async () => {
+		const fake = await brave();
+		let release: () => void = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let arrived: () => void = () => {};
+		const inFlight = new Promise<void>((resolve) => {
+			arrived = resolve;
+		});
+		const fetcher: typeof fetch = async (input, init) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.searchParams.get("q") === "slow") {
+				arrived();
+				await held;
+			}
+			return fake.fetch(input, init);
+		};
+		const home = await tempHome();
+		const s = await openConnected({ home, respond: scripted().respond as never, fetch: fetcher });
+		closers.push(() => s.close());
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		const settings = searchSettings(home, () => s.capabilities);
+		await settings.choose("brave");
+		// a search with the old key, held in flight
+		const slow = s.capabilities.searchWith("brave", { query: "slow", count: 1 }, context);
+		await inFlight;
+		// the owner gives a new key; then Brave stops taking it too, and a search with it says so
+		fake.accept("BSA-new-key-0123456789abcdef");
+		await s.capabilities.setKey("brave", "BSA-new-key-0123456789abcdef");
+		fake.accept("BSA-third-0123456789abcdef");
+		await s.capabilities.searchWith("brave", { query: "y", count: 1 }, context);
+		expect((await settings.view()).keyRefused).toBe("Brave Search");
+		// the old key's rejection lands now: the key held now is still the rejected one
+		release();
+		const answered = await slow;
+		expect(answered !== undefined && "failed" in answered && answered.keyRefused).toBe(true);
+		expect((await settings.view()).keyRefused).toBe("Brave Search");
+	});
+
 	it("a search with the old key that Brave rejects after the owner gave a new one never accuses the new key", async () => {
 		const fake = await brave();
 		let release: () => void = () => {};
