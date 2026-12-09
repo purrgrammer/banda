@@ -2,12 +2,16 @@
  * Where `web_search` searches (DESIGN.md "The box", Network; docs/web.md): the owner's choice, kept in config.json
  * (`searchSetting`), against the search providers this home connected. The choice is in effect only while its
  * connection holds a key that fits: one that lost its key, or names nothing banda knows, searches with DuckDuckGo,
- * which needs none, and the app says so. Nothing here is stored: the setting is the file's, the key its connection's.
+ * which needs none, and the app says so. One whose key the provider rejected stays the engine (the owner chose where
+ * their searches go; banda never sends them elsewhere unasked): the app says so, and the owner gives a new key or
+ * chooses another. Nothing here is stored: the setting is the file's, the key its connection's, the rejection the
+ * daemon's memory.
  */
 import type { Context } from "@earendil-works/chord/context";
 import { duckduckgo } from "../core/duckduckgo.ts";
+import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import type { SearchChoice, SearchProvider } from "../core/web-search.ts";
-import { DEFAULT_SEARCH, keepSearchSetting, searchSetting } from "../home.ts";
+import { keepSearchSetting, searchSetting } from "../home.ts";
 import type { WebSearchView } from "./api.ts";
 import type { Capabilities, SearchProviderState } from "./capabilities.ts";
 import { BadRequest } from "./http.ts";
@@ -25,6 +29,8 @@ export function searchView(setting: string, states: readonly SearchProviderState
 		],
 		...(connect.length === 0 ? {} : { connect: connect.map((state) => ({ id: state.name, name: state.service })) }),
 		...(chosen !== undefined && !chosen.connected ? { lapsed: chosen.service } : {}),
+		// never a quiet change of engine: searches still go to the one the owner chose, and the app says why they fail
+		...(chosen?.connected === true && chosen.keyRefused ? { keyRefused: chosen.service } : {}),
 	};
 }
 

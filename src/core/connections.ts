@@ -24,6 +24,7 @@ import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
+import { DEFAULT_SEARCH, SEARCH_NAME } from "./search-names.ts";
 import type { Said } from "./tool-kinds.ts";
 
 /** What a definition banda ships may weigh. */
@@ -235,6 +236,14 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		errors.push('"ask: always" is for a remote connection whose non-read tools must ask every time');
 	if (builtIn?.auth === "key" && (auth !== "key" || fields.account !== undefined))
 		errors.push(`${builtIn.service} takes a key the owner types in: write "auth: key", and no "account"`);
+	// the setting names a search provider by its connection: the default's name is no connection's, and a provider's
+	// fits what the setting can hold
+	if (name === DEFAULT_SEARCH)
+		errors.push(`"${DEFAULT_SEARCH}" is web search's default engine, never a connection: give it another name`);
+	else if (builtIn?.auth === "key" && !new RegExp(SEARCH_NAME).test(name))
+		errors.push(
+			`a search provider is named in at most 41 characters, so web search can be set to it: use a shorter name`,
+		);
 	if (
 		builtIn?.auth === "oauth" &&
 		(auth !== "oauth" ||

@@ -44,11 +44,14 @@ export type SearchQuery = {
 	readonly recency?: Recency;
 };
 
-/** What one search brought back: results (none is an answer too), the engine's challenge, or why there was none. */
+/**
+ * What one search brought back: results (none is an answer too), the engine's challenge, or why there was none, and
+ * whether that was the provider rejecting its key, which only the owner can mend.
+ */
 export type Searched =
 	| { readonly results: readonly SearchResult[] }
 	| { readonly challenge: true }
-	| { readonly failed: string };
+	| { readonly failed: string; readonly keyRefused?: true };
 
 /**
  * A search engine: how it is asked and what it answers. One that needs no key is asked over the daemon's public fetch,

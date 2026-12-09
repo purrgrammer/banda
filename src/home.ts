@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { DEFAULT_SEARCH, SEARCH_NAME } from "./core/search-names.ts";
 
 export function resolveHome(flag?: string): string {
 	return flag ?? process.env.BANDA_HOME ?? join(homedir(), ".banda");
@@ -116,15 +117,12 @@ export async function readConfig(home: string): Promise<Config> {
 	return { ...DEFAULT_CONFIG, ...(JSON.parse(text) as Partial<Config>) };
 }
 
-/** The search engine that needs no key: where `web_search` searches unless the owner chose a provider of theirs. */
-export const DEFAULT_SEARCH = "duckduckgo";
-
 /**
  * `web` in config.json, as far as banda reads it: `{ "search": { "provider": "duckduckgo" | "<a search connection's
  * name>" } }`. Checked on every read; what does not fit says nothing.
  */
 export const WebSettings = Type.Object({
-	search: Type.Optional(Type.Object({ provider: Type.Optional(Type.String({ pattern: "^[a-z][a-z0-9-]{0,40}$" })) })),
+	search: Type.Optional(Type.Object({ provider: Type.Optional(Type.String({ pattern: SEARCH_NAME })) })),
 });
 
 /**
@@ -158,10 +156,13 @@ let settingWrites: Promise<unknown> = Promise.resolve();
 
 /**
  * Keep the owner's choice of search provider in config.json, the rest of the file as it was: written whole and renamed
- * into place, one write at a time. The default is kept by saying nothing. A file that is not a JSON object is left as
+ * into place, one write at a time, and only a name `searchSetting` reads back. The default is kept by saying nothing. A file that is not a JSON object is left as
  * it is, and the error says so: it is the owner's to mend.
  */
 export function keepSearchSetting(home: string, provider: string): Promise<void> {
+	// what is written is what is read: a name the setting does not take would be kept and then never be in effect
+	if (!Value.Check(WebSettings, { search: { provider } }))
+		return Promise.reject(new Error(`web search cannot be set to "${provider}": it is no search provider's name`));
 	const write = settingWrites.then(async () => {
 		const path = join(home, "config.json");
 		let config: Record<string, unknown> = {};

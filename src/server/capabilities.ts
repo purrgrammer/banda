@@ -146,6 +146,7 @@ import {
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
 import { REST_APIS, type RestApi, searchApiNamed } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
+import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import { slackFile } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
 import {
@@ -371,6 +372,11 @@ export function openCapabilities(options: CapabilityOptions) {
 		});
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
+	/**
+	 * The search providers whose key the provider rejected at a search, by connection: held in this process alone, never
+	 * stored. A key given again, a search that found results or a restart forgets it.
+	 */
+	const keysRefused = new Set<string>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */
 	const devices = new Map<
 		string,
@@ -2261,6 +2267,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		});
 		fault("account:added");
 		problems.delete(name);
+		if (keysRefused.delete(name)) options.changed?.();
 		const done: Finished = {
 			account,
 			id,
@@ -2658,7 +2665,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** `base`, or the first of `base-2`, `base-3`… not in `taken`. */
 	function freeName(base: string, taken: ReadonlySet<string>): string {
 		let name = base;
-		for (let n = 2; taken.has(name); n++) name = `${base.slice(0, 36)}-${n}`;
+		// the default search engine's name is no connection's
+		for (let n = 2; taken.has(name) || name === DEFAULT_SEARCH; n++) name = `${base.slice(0, 36)}-${n}`;
 		return name;
 	}
 
@@ -3003,7 +3011,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		const found: SearchProviderState[] = [];
 		for (const [name, definition] of [...definitions].sort(([a], [b]) => a.localeCompare(b))) {
 			const api = searchApiNamed(definition.api);
-			if (api === undefined) continue;
+			if (api === undefined || name === DEFAULT_SEARCH) continue;
 			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 			const account = connection === undefined ? undefined : await listingAccount(connection, ctx);
 			found.push({
@@ -3012,6 +3020,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				host: api.host,
 				gapMs: api.gapMs,
 				connected: account !== undefined,
+				keyRefused: account !== undefined && keysRefused.has(name),
 			});
 		}
 		return found;
@@ -3028,8 +3037,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (connection === undefined || api === undefined) return undefined;
 		const account = await listingAccount(connection, ctx);
 		if (account === undefined) return undefined;
+		let searched: Searched;
 		try {
-			return await withServer(
+			searched = await withServer(
 				connection,
 				account,
 				ctx,
@@ -3039,10 +3049,17 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 		} catch (error) {
 			if (ctx.abortSignal?.aborted) throw error;
-			// signed out between the look and the call
-			if (error instanceof Unauthorized) return undefined;
+			// its key went between the look and the call: no search was made, and the caller searches elsewhere
+			if (error instanceof Unauthorized || (await listingAccount(connection, ctx)) === undefined) return undefined;
 			return { failed: await problemOf(error) };
 		}
+		// the provider rejected the key: remembered, so Settings says so, until a new key or a search that worked
+		const refused = "failed" in searched && searched.keyRefused === true;
+		const was = keysRefused.has(name);
+		if (refused) keysRefused.add(name);
+		else if ("results" in searched) keysRefused.delete(name);
+		if (was !== keysRefused.has(name)) options.changed?.();
+		return searched;
 	}
 
 	/**
@@ -3319,6 +3336,8 @@ export type SearchProviderState = {
 	readonly host: string;
 	readonly gapMs: number;
 	readonly connected: boolean;
+	/** Connected, and the provider rejected its key at a search since it was given (this process's memory alone). */
+	readonly keyRefused: boolean;
 };
 
 type ReadFor = Capabilities["readFor"];

@@ -25,8 +25,12 @@ const FRESHNESS = { day: "pd", week: "pw", month: "pm", year: "py" } as const;
 /** The codes Brave refuses a key with, whatever the status (an unknown key is a 422). */
 const KEY_REFUSED = /^SUBSCRIPTION_(TOKEN_INVALID|NOT_FOUND)$/;
 
-/** What is said when Brave refuses the key: the owner's to fix, never the model's. */
-export const BRAVE_KEY_REFUSED = "did not take its key: the owner gives it a new one in Connections";
+/**
+ * What the model is told when Brave rejects the key, after the status: the owner's to fix, never the model's, and in
+ * banda's words alone (Brave's code too could repeat what it was sent).
+ */
+export const BRAVE_KEY_REFUSED =
+	"tell the owner, who can give it a new one in Connections or choose DuckDuckGo for web search in Settings";
 
 /** A stretch of Brave's text as plain text: its highlight tags gone, references decoded, one line. */
 const plain = (value: unknown) =>
@@ -92,7 +96,8 @@ const wait = (ms: number) => {
 
 /**
  * Search with `key`: the results, or why there are none, in words that go after the provider's name ("Brave Search
- * did not take its key…"). It never throws for what Brave or the network did.
+ * rejected its key…"), marked `keyRefused` when it was the key Brave would not take. It never throws for what Brave or
+ * the network did.
  */
 export async function braveSearch(
 	key: string,
@@ -100,6 +105,16 @@ export async function braveSearch(
 	signal?: AbortSignal,
 	fetcher: typeof fetch = fetch,
 ): Promise<Searched> {
+	return (await ask(key, asked, signal, fetcher)).searched;
+}
+
+/** One search, and the status Brave answered it with. */
+async function ask(
+	key: string,
+	asked: SearchQuery,
+	signal: AbortSignal | undefined,
+	fetcher: typeof fetch,
+): Promise<{ readonly searched: Searched; readonly status?: number }> {
 	const url = new URL(BRAVE_URL);
 	url.searchParams.set("q", asked.query);
 	url.searchParams.set("count", String(asked.count));
@@ -125,32 +140,40 @@ export async function braveSearch(
 	} catch (error) {
 		if (signal?.aborted) throw error;
 		// never the error's own words: nothing of the request is repeated
-		return { failed: timeout.aborted ? `did not answer in ${SEARCH_MS / 1000} seconds` : "could not be reached" };
+		return {
+			searched: {
+				failed: timeout.aborted ? `did not answer in ${SEARCH_MS / 1000} seconds` : "could not be reached",
+			},
+		};
 	}
 	const { status } = response;
+	const failed = (words: string) => ({ searched: { failed: words }, status });
 	if (status >= 400) {
 		const code = errorCode(body);
 		const said = code === undefined ? `HTTP ${status}` : `HTTP ${status}, ${code}`;
 		if (status === 401 || status === 403 || (code !== undefined && KEY_REFUSED.test(code)))
-			return { failed: `${BRAVE_KEY_REFUSED} (${said})` };
+			return {
+				searched: { failed: `rejected its key (HTTP ${status}): ${BRAVE_KEY_REFUSED}`, keyRefused: true },
+				status,
+			};
 		if (status === 429) {
 			const after = parseRetryAfter(response.headers.get("retry-after"));
-			return {
-				failed: `is over its key's rate limit (${said}): try again in ${after === undefined ? "a moment" : wait(after)}`,
-			};
+			return failed(
+				`is over its key's rate limit (${said}): try again in ${after === undefined ? "a moment" : wait(after)}`,
+			);
 		}
-		if (status === 402) return { failed: `says its key's plan has run out (${said}): tell the owner` };
-		if (status >= 500) return { failed: `is not answering (${said}): try again later` };
-		return { failed: `did not accept the search as asked (${said})` };
+		if (status === 402) return failed(`says its key's plan has run out (${said}): tell the owner`);
+		if (status >= 500) return failed(`is not answering (${said}): try again later`);
+		return failed(`did not accept the search as asked (${said})`);
 	}
-	if (body === undefined) return { failed: "answered with more than a page of results holds" };
+	if (body === undefined) return failed("answered with more than a page of results holds");
 	let answer: unknown;
 	try {
 		answer = JSON.parse(body);
 	} catch {
-		return { failed: "answered with something that is not results" };
+		return failed("answered with something that is not results");
 	}
-	return { results: parseBrave(answer).slice(0, asked.count) };
+	return { searched: { results: parseBrave(answer).slice(0, asked.count) }, status };
 }
 
 /**
@@ -162,10 +185,8 @@ export async function braveCheck(
 	signal?: AbortSignal,
 	fetcher: typeof fetch = fetch,
 ): Promise<string | undefined> {
-	const searched = await braveSearch(key, { query: "banda", count: 1 }, signal, fetcher);
+	const { searched, status } = await ask(key, { query: "banda", count: 1 }, signal, fetcher);
 	if (!("failed" in searched)) return undefined;
 	// said to the owner, who is the one giving the key
-	return searched.failed.startsWith(BRAVE_KEY_REFUSED)
-		? `it does not know that key${searched.failed.slice(BRAVE_KEY_REFUSED.length)}`
-		: `it ${searched.failed}`;
+	return searched.keyRefused === true ? `it does not know that key (HTTP ${status})` : `it ${searched.failed}`;
 }

@@ -16,6 +16,7 @@ import { readDefinition } from "../src/core/definitions.ts";
 import { DUCKDUCKGO_HOST, duckduckgo } from "../src/core/duckduckgo.ts";
 import type { PublicFetch } from "../src/core/public-fetch.ts";
 import { COOLDOWN_MS, type GateClock, searchGate } from "../src/core/search-gate.ts";
+import { DEFAULT_SEARCH } from "../src/core/search-names.ts";
 import { context } from "../src/core/store.ts";
 import {
 	challenged,
@@ -26,7 +27,7 @@ import {
 	webSearchTool,
 } from "../src/core/web-search.ts";
 import { startDaemon } from "../src/daemon.ts";
-import { DEFAULT_SEARCH, keepSearchSetting, readDaemonFile, searchSetting } from "../src/home.ts";
+import { keepSearchSetting, readDaemonFile, searchSetting } from "../src/home.ts";
 import { SHIPPED } from "../src/server/capabilities.ts";
 import { searchSettings, searchView } from "../src/server/search-provider.ts";
 import { type FakeBrave, startFakeBrave } from "./fixtures/brave.ts";
@@ -143,12 +144,15 @@ describe("Brave Search's API", () => {
 		};
 		// a key Brave does not know is a 422 with its own code
 		expect(await failed("BSA-wrong-key-0123456789")).toBe(
-			"did not take its key: the owner gives it a new one in Connections (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
+			"rejected its key (HTTP 422): tell the owner, who can give it a new one in Connections or choose DuckDuckGo for web search in Settings",
 		);
+		const rejected = await braveSearch("BSA-wrong-key-0123456789", { query: "x", count: 1 }, undefined, fake.fetch);
+		expect("failed" in rejected && rejected.keyRefused).toBe(true);
+		// a rejection is said in banda's words alone: not even Brave's code, which could repeat what it was sent
 		fake.refuse({ status: 401 });
-		expect(await failed()).toMatch(/^did not take its key: .*\(HTTP 401, REFUSED\)$/);
+		expect(await failed()).toMatch(/^rejected its key \(HTTP 401\): tell the owner, /);
 		fake.refuse({ status: 403 });
-		expect(await failed()).toMatch(/^did not take its key/);
+		expect(await failed()).toMatch(/^rejected its key \(HTTP 403\)/);
 		fake.refuse({ status: 422, code: "VALIDATION" });
 		expect(await failed()).toBe("did not accept the search as asked (HTTP 422, VALIDATION)");
 		fake.refuse({ status: 429, code: "RATE_LIMITED", retryAfter: "3" });
@@ -184,7 +188,7 @@ describe("Brave Search's API", () => {
 		expect(fake.requests[0]?.query.count).toBe("1");
 		// said to the owner, who gave it
 		expect(await braveCheck("BSA-wrong-key-0123456789", undefined, fake.fetch)).toBe(
-			"it does not know that key (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
+			"it does not know that key (HTTP 422)",
 		);
 		fake.refuse({ status: 503 });
 		expect(await braveCheck(KEY, undefined, fake.fetch)).toBe(
@@ -260,12 +264,13 @@ describe("the owner's setting", () => {
 	});
 
 	it("comes to the provider chosen only while it holds a key; else DuckDuckGo, and what lapsed is said", () => {
-		const state = (connected: boolean) => ({
+		const state = (connected: boolean, keyRefused = false) => ({
 			name: "brave",
 			service: "Brave Search",
 			host: BRAVE_HOST,
 			gapMs: BRAVE_GAP_MS,
 			connected,
+			keyRefused,
 		});
 		const duck = { id: "duckduckgo", name: "DuckDuckGo" };
 		const braveOption = { id: "brave", name: "Brave Search" };
@@ -285,6 +290,26 @@ describe("the owner's setting", () => {
 		// a provider this build does not know: nothing lapsed that the owner could mend here
 		expect(searchView("tavily", [state(true)])).toEqual({ provider: "duckduckgo", options: [duck, braveOption] });
 		expect(searchView("brave", [])).toEqual({ provider: "duckduckgo", options: [duck] });
+		// a key the provider rejected: still the engine (never a quiet change), and the view says why searches fail
+		expect(searchView("brave", [state(true, true)])).toEqual({
+			provider: "brave",
+			options: [duck, braveOption],
+			keyRefused: "Brave Search",
+		});
+		// not the engine: nothing of the owner's searches fails for it
+		expect(searchView("duckduckgo", [state(true, true)])).toEqual({
+			provider: "duckduckgo",
+			options: [duck, braveOption],
+		});
+	});
+
+	it("keeps only a name it reads back: one longer than a search provider's is refused, not kept to no effect", async () => {
+		const home = await tempHome();
+		await expect(keepSearchSetting(home, `brave-${"x".repeat(40)}`)).rejects.toThrow(/no search provider's name/);
+		await expect(keepSearchSetting(home, "Brave")).rejects.toThrow(/no search provider's name/);
+		expect(() => readFileSync(join(home, "config.json"), "utf8")).toThrow();
+		await keepSearchSetting(home, `b${"x".repeat(40)}`);
+		expect(await searchSetting(home)).toBe(`b${"x".repeat(40)}`);
 	});
 });
 
@@ -352,8 +377,8 @@ describe("web_search over the owner's choice", () => {
 				error: true,
 			});
 		}
-		failing = "did not take its key: the owner gives it a new one in Connections (HTTP 401)";
-		expect((await s.call("four")).text).toContain("Brave Search did not take its key");
+		failing = "rejected its key (HTTP 401): tell the owner";
+		expect((await s.call("four")).text).toContain("Brave Search rejected its key");
 		expect(asked).toEqual(["one", "two", "three", "four"]);
 		// paced as the provider asks: a second between searches
 		expect(s.slept).toEqual([BRAVE_GAP_MS, BRAVE_GAP_MS, BRAVE_GAP_MS]);
@@ -480,9 +505,7 @@ describe("Brave Search as a connection", () => {
 		// a key Brave does not take is not kept, and the refusal does not repeat it
 		const wrong = "BSA-wrong-key-0123456789";
 		const refused = await s.capabilities.setKey("brave", wrong).catch((error: Error) => error.message);
-		expect(refused).toBe(
-			"Brave Search did not take it: it does not know that key (HTTP 422, SUBSCRIPTION_TOKEN_INVALID)",
-		);
+		expect(refused).toBe("Brave Search did not take it: it does not know that key (HTTP 422)");
 		expect((await shown())?.state).toBe("key");
 		expect((await s.settings.view()).connect).toEqual([{ id: "brave", name: "Brave Search" }]);
 		// the right one is kept, as its one account, after one search for one result proved it
@@ -545,7 +568,7 @@ describe("Brave Search as a connection", () => {
 		await s.settings.choose("brave");
 		s.fake.refuse({ status: 401 });
 		expect(await s.search("one")).toEqual({
-			text: 'Could not search the web for "one": Brave Search did not take its key: the owner gives it a new one in Connections (HTTP 401, REFUSED).',
+			text: 'Could not search the web for "one": Brave Search rejected its key (HTTP 401): tell the owner, who can give it a new one in Connections or choose DuckDuckGo for web search in Settings.',
 			error: true,
 		});
 		s.fake.refuse({ status: 429, code: "RATE_LIMITED", retryAfter: "2" });
@@ -556,6 +579,69 @@ describe("Brave Search as a connection", () => {
 		await s.settings.choose("duckduckgo");
 		expect((await s.search("three")).error).toBe(false);
 		expect(s.duck.asked).toEqual(["three"]);
+	});
+
+	it("a key Brave rejects at a search keeps Brave the engine, and says so until a new key", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		await s.capabilities.setKey("brave", KEY);
+		await s.settings.choose("brave");
+		const config = readFileSync(join(s.home, "config.json"), "utf8");
+		expect((await s.search("one")).error).toBe(false);
+		// Brave stops taking the key: the model is told to tell the owner, in banda's words
+		s.fake.refuse({ status: 401 });
+		expect(await s.search("two")).toEqual({
+			text: 'Could not search the web for "two": Brave Search rejected its key (HTTP 401): tell the owner, who can give it a new one in Connections or choose DuckDuckGo for web search in Settings.',
+			error: true,
+		});
+		const both = [
+			{ id: "duckduckgo", name: "DuckDuckGo" },
+			{ id: "brave", name: "Brave Search" },
+		];
+		// never a quiet change of engine: Brave stays chosen, and the view says it rejected the key
+		expect(await s.settings.view()).toEqual({ provider: "brave", options: both, keyRefused: "Brave Search" });
+		s.fake.refuse({ status: 422, code: "SUBSCRIPTION_TOKEN_INVALID" });
+		expect((await s.search("three")).text).toMatch(/Brave Search rejected its key \(HTTP 422\)/);
+		expect(s.duck.asked).toEqual([]);
+		// held in the daemon's memory alone: config.json is as the owner's choice left it
+		expect(readFileSync(join(s.home, "config.json"), "utf8")).toBe(config);
+		// a refusal that is not the key's says nothing of the key; nor does choosing DuckDuckGo, and back
+		s.fake.refuse({ status: 503 });
+		expect((await s.search("four")).text).toMatch(/is not answering/);
+		expect((await s.settings.view()).keyRefused).toBe("Brave Search");
+		await s.settings.choose("duckduckgo");
+		expect(await s.settings.view()).toEqual({ provider: "duckduckgo", options: both });
+		expect((await s.search("five")).text).toMatch(/\(DuckDuckGo\)/);
+		await s.settings.choose("brave");
+		expect((await s.settings.view()).keyRefused).toBe("Brave Search");
+		// a new key forgets it
+		s.fake.refuse(undefined);
+		await s.capabilities.setKey("brave", KEY);
+		expect(await s.settings.view()).toEqual({ provider: "brave", options: both });
+		expect((await s.search("six")).text).toMatch(/\(Brave Search\): 2 results/);
+		// and so does a search that found results, the key taken again with no new one given
+		s.fake.refuse({ status: 403 });
+		await s.search("seven");
+		expect((await s.settings.view()).keyRefused).toBe("Brave Search");
+		s.fake.refuse(undefined);
+		await s.search("eight");
+		expect((await s.settings.view()).keyRefused).toBeUndefined();
+	});
+
+	it("no connection is called duckduckgo, and a search provider's name fits what the setting holds", () => {
+		const definition = (fields: Record<string, unknown>) => JSON.stringify({ about: "x", reads: [], ...fields });
+		const brave = { service: "Brave Search", url: BRAVE_URL, api: "brave", auth: "key" };
+		const errors = (name: string, fields: Record<string, unknown>) => {
+			const parsed = readDefinition(name, definition(fields));
+			return "errors" in parsed ? parsed.errors.join(" ") : "";
+		};
+		expect(errors("duckduckgo", brave)).toMatch(/"duckduckgo" is web search's default engine, never a connection/);
+		expect(errors("duckduckgo", { service: "Mail", url: "https://mail.example/mcp", auth: "none" })).toMatch(
+			/default engine/,
+		);
+		expect(errors(`brave-${"x".repeat(40)}`, brave)).toMatch(/at most 41 characters/);
+		expect(errors(`b${"x".repeat(40)}`, brave)).toBe("");
+		expect(errors("brave", brave)).toBe("");
 	});
 
 	it("a provider chosen that loses its key leaves searching whole: DuckDuckGo again, and the view says so", async () => {
