@@ -36,12 +36,15 @@ import {
 	NOBODY_HEADER,
 	notPublic,
 	parseAnswer,
+	type WebFetchOptions,
 	webFetchTool,
 } from "../src/box/web-fetch.ts";
 import { ActivityLog } from "../src/core/activity.ts";
 import type { HoldingEgress, Taken } from "../src/core/egress.ts";
 import { OWNER, type Received } from "../src/core/gateway.ts";
 import { htmlToText } from "../src/core/html-text.ts";
+import { pdfText } from "../src/core/pdf.ts";
+import { PDF_SECONDS } from "../src/core/pdf-thread.ts";
 import { openWaits } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { TOOLSETS } from "../src/core/toolsets.ts";
@@ -244,7 +247,7 @@ const page = (
 });
 
 /** The tool over a faked request: the pages it answers, by address, and every address it was asked. */
-function fake(pages: { [url: string]: Fetched }, options: { egress?: HoldingEgress } = {}) {
+function fake(pages: { [url: string]: Fetched }, options: Pick<WebFetchOptions, "egress" | "readPdf"> = {}) {
 	const asked: string[] = [];
 	const bounds: number[] = [];
 	const tool = webFetchTool({
@@ -527,6 +530,36 @@ describe("web_fetch", () => {
 		expect(result.isError).not.toBe(true);
 		expect(text).toContain(
 			"[page 1]\nFirst page\n</page>\n(Only its first 2 MB were read; the rest was not downloaded.)",
+		);
+	});
+
+	it("says a PDF that took too long to read was stopped, and what was read before the budget ran out", async () => {
+		const paper = pages([words("First page"), words("Second page")]);
+		const slow = fake(
+			{ "https://example.com/slow.pdf": page(200, paper, PDF) },
+			{
+				readPdf: async () => ({ unread: "slow" }),
+			},
+		);
+		expect(await slow.call("https://example.com/slow.pdf")).toEqual({
+			text:
+				"https://example.com/slow.pdf is a PDF (HTTP 200) that web_fetch could not read: it took more than " +
+				`${PDF_SECONDS} seconds to read, so banda stopped reading it. To work with the file itself, download it ` +
+				"with curl in a command.",
+			error: true,
+		});
+		const spent = fake(
+			{ "https://example.com/spent.pdf": page(200, paper, PDF) },
+			{
+				readPdf: async (bytes, max) => {
+					const read = pdfText(bytes, max);
+					return { read: { ...read, pages: 9, read: read.read.slice(0, 1), spent: true } };
+				},
+			},
+		);
+		expect((await spent.call("https://example.com/spent.pdf")).text).toContain(
+			"[page 1]\nFirst page\n</page>\n(It stopped after page 1 of 9: the rest would take more work to read than " +
+				"banda gives one PDF.)",
 		);
 	});
 

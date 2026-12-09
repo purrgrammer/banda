@@ -26,7 +26,8 @@ import { log } from "../core/activity.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { MAX_RESULT_CHARS } from "../core/mcp.ts";
-import { type PdfPage, pdfText } from "../core/pdf.ts";
+import type { PdfPage } from "../core/pdf.ts";
+import { PDF_SECONDS, type PdfReading, readPdf } from "../core/pdf-thread.ts";
 import { publicAddress } from "../core/public-fetch.ts";
 
 export const WEB_FETCH = "web_fetch";
@@ -260,6 +261,8 @@ const failure = (text: string): ToolExecutionResult => ({ output: [{ type: "text
 export type WebFetchOptions = {
 	/** One GET; the box's curl through the chat's environment unless a test gives its own. */
 	readonly fetchOne?: FetchOne;
+	/** A PDF's text, read off the event loop (src/core/pdf-thread.ts); a test may read it otherwise. */
+	readonly readPdf?: (bytes: Uint8Array, maxChars: number) => Promise<PdfReading>;
 	/** The egress proxy: after the reads, what it saw is taken into the store, as after a command. */
 	readonly egress?: HoldingEgress;
 	readonly fault?: (point: string) => void;
@@ -275,6 +278,7 @@ const parameters = Type.Object({
 
 export function webFetchTool(options: WebFetchOptions = {}): ToolRegistration {
 	const fault = options.fault ?? (() => {});
+	const read = options.readPdf ?? ((bytes, maxChars) => readPdf(bytes, maxChars));
 	const fetchOne: FetchOne =
 		options.fetchOne ??
 		(async (url, api, ctx, maxBytes) => {
@@ -393,6 +397,7 @@ export function webFetchTool(options: WebFetchOptions = {}): ToolRegistration {
 					)
 						answer = whole;
 				}
+				if (isPdf(answer)) return answeredPdf(asked, url, answer, await read(answer.body, MAX_TEXT_CHARS));
 				return answered(asked, url, answer);
 			});
 		},
@@ -401,7 +406,6 @@ export function webFetchTool(options: WebFetchOptions = {}): ToolRegistration {
 
 /** What the model gets back for the answer `answer` from `url` (asked as `asked`): its text framed as data. */
 function answered(asked: string, url: URL, answer: Extract<Fetched, { status: number }>): ToolExecutionResult {
-	if (isPdf(answer)) return answeredPdf(asked, url, answer);
 	const type = header(answer, "content-type") ?? "";
 	const kind = kindOf(type, answer.body);
 	const shownType = (type.split(";")[0] ?? "").trim() || "no type given";
@@ -495,9 +499,26 @@ function pagesNamed(pages: readonly number[]): string {
  * What the model gets back for a PDF: the text its pages draw, each page under a `[page N]` line, framed as data. A
  * PDF with no text to give says which kind it is (encrypted, a scan, fonts that cannot be read), never a guess at one.
  */
-function answeredPdf(asked: string, url: URL, answer: Extract<Fetched, { status: number }>): ToolExecutionResult {
-	const pdf = pdfText(answer.body, MAX_TEXT_CHARS);
+function answeredPdf(
+	asked: string,
+	url: URL,
+	answer: Extract<Fetched, { status: number }>,
+	reading: PdfReading,
+): ToolExecutionResult {
 	const moved = url.href === asked ? "" : ` It was asked as ${asked} and redirected there.`;
+	if ("unread" in reading) {
+		const why = {
+			slow: `it took more than ${PDF_SECONDS} seconds to read, so banda stopped reading it`,
+			memory: "reading it took more memory than banda gives one PDF, so banda stopped reading it",
+			busy: "banda is reading other PDFs at the moment: try again shortly",
+			broken: "banda's PDF reader failed on it",
+		}[reading.unread];
+		return failure(
+			`${url.href} is a PDF (HTTP ${answer.status}) that web_fetch could not read: ${why}.${moved} To work with ` +
+				"the file itself, download it with curl in a command.",
+		);
+	}
+	const pdf = reading.read;
 	const title = pdf.title === undefined ? "" : ` ("${pdf.title.replace(/"/g, "'")}")`;
 	const count = pdf.pages === 1 ? "1 page" : `${pdf.pages.toLocaleString("en")} pages`;
 	const of = (state: PdfPage["state"]) => pdf.read.filter((page) => page.state === state).map((page) => page.page);
@@ -551,9 +572,14 @@ function answeredPdf(asked: string, url: URL, answer: Extract<Fetched, { status:
 					`(Cut at ${MAX_TEXT_CHARS.toLocaleString("en")} characters: this is as far as page ${last} of ` +
 						`${pdf.pages}${partly ? ", and that page only in part" : ""}.)`,
 				]
-			: reached < pdf.pages
-				? [`(Only ${reached} of its ${count} could be found in what was read.)`]
-				: []),
+			: pdf.spent
+				? [
+						`(It stopped after page ${reached} of ${pdf.pages}: the rest would take more work to read than ` +
+							"banda gives one PDF.)",
+					]
+				: reached < pdf.pages
+					? [`(Only ${reached} of its ${count} could be found in what was read.)`]
+					: []),
 		...(skipped(empty).length > 0
 			? [`(No text on ${pagesNamed(skipped(empty))}: blank or images, and web_fetch does no OCR.)`]
 			: []),
