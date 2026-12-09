@@ -5,6 +5,8 @@
  * the next search, a provider without a key or with a bad one never leaves searching broken, and nothing Brave does
  * cools DuckDuckGo.
  */
+
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineExtension, type ToolExecutionApi, type ToolExecutionResult } from "@earendil-works/pi-durable";
@@ -369,6 +371,23 @@ describe("the owner's setting", () => {
 			provider: "duckduckgo",
 			options: [duck, braveOption],
 		});
+	});
+
+	it("sweeps what a killed write left behind: a gone process's temporary, never a running one's", async () => {
+		const home = await tempHome();
+		// a process that ran and is gone: its pid, and no process of it
+		const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], {
+			encoding: "utf8",
+		}).stdout;
+		expect(Number(gone)).toBeGreaterThan(0);
+		const left = [`config.json.${gone}.tmp`, `config.json.${process.ppid}.tmp`, "config.json.owner.tmp"];
+		for (const name of left) writeFileSync(join(home, name), "{}");
+		await keepSearchSetting(home, "brave");
+		// the gone one's is swept; a running process's (the test's parent) and what is not banda's stay
+		expect(readdirSync(home).sort()).toEqual(
+			["config.json", `config.json.${process.ppid}.tmp`, "config.json.owner.tmp"].sort(),
+		);
+		expect(await searchSetting(home)).toBe("brave");
 	});
 
 	it("keeps only a name it reads back: one longer than a search provider's is refused, not kept to no effect", async () => {

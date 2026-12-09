@@ -109,6 +109,8 @@ function checkKeyed(summary: KeyedSummary) {
 	for (const wait of summary.waits)
 		if (wait.ask.type === "approval") expect(wait.ask.interrupted, JSON.stringify(wait.ask)).toBe(true);
 	expect(JSON.parse(summary.config)).toEqual({ web: { search: { provider: "brave" } } });
+	// a write killed before its rename leaves a temporary; the next write sweeps it, as its process is gone
+	expect(summary.files.filter((name) => name.startsWith("config.json."))).toEqual([]);
 	expect(summary.view).toMatchObject({ provider: "brave" });
 	expect(summary.view.keyRefused).toBeUndefined();
 	expect(summary.view.lapsed).toBeUndefined();

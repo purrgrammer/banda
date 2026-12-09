@@ -1,6 +1,6 @@
 /** The home (DESIGN.md "Home"): `~/.banda`, `--home <dir>` or `BANDA_HOME`. */
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
@@ -164,9 +164,33 @@ export async function searchSetting(home: string): Promise<string> {
 
 let settingWrites: Promise<unknown> = Promise.resolve();
 
+/** Whether process `pid` is running (one this user may not signal is running too). */
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
 /**
- * Keep the owner's choice of search provider in config.json, the rest of the file as it was: written whole and renamed
- * into place, one write at a time, and only a name `searchSetting` reads back. The default is kept by saying nothing. A file that is not a JSON object is left as
+ * Remove the `config.json.<pid>.tmp` a process killed between writing and renaming left: only those of a process that
+ * is gone, never one a running process may still rename into place.
+ */
+async function sweepTemporaries(home: string): Promise<void> {
+	for (const name of await readdir(home)) {
+		const pid = /^config\.json\.([1-9][0-9]{0,9})\.tmp$/.exec(name)?.[1];
+		if (pid === undefined || Number(pid) === process.pid || alive(Number(pid))) continue;
+		await unlink(join(home, name)).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "ENOENT") throw error;
+		});
+	}
+}
+
+/**
+ * Keep the owner's choice of search provider in config.json, the rest of the file as it was: written whole, on disk,
+ * and renamed into place (what a killed write left behind swept first), one write at a time, and only a name `searchSetting` reads back. The default is kept by saying nothing. A file that is not a JSON object is left as
  * it is, and the error says so: it is the owner's to mend.
  */
 export function keepSearchSetting(
@@ -205,10 +229,25 @@ export function keepSearchSetting(
 		if (Object.keys(web).length === 0) delete config.web;
 		else config.web = web;
 		await mkdir(home, { recursive: true });
+		await sweepTemporaries(home);
 		const temporary = `${path}.${process.pid}.tmp`;
-		await writeFile(temporary, `${JSON.stringify(config, null, "\t")}\n`, { mode: 0o600 });
+		const file = await open(temporary, "w", 0o600);
+		try {
+			await file.writeFile(`${JSON.stringify(config, null, "\t")}\n`);
+			await file.sync();
+		} finally {
+			await file.close();
+		}
 		fault("search-setting:written");
 		await rename(temporary, path);
+		// Windows does not expose directory fsync through Node; the file itself is flushed before the rename.
+		if (process.platform === "win32") return;
+		const directory = await open(home, "r");
+		try {
+			await directory.sync();
+		} finally {
+			await directory.close();
+		}
 	});
 	settingWrites = write.catch(() => undefined);
 	return write;
