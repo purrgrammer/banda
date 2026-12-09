@@ -45,11 +45,42 @@ took the daemon for a bot.
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
 
+## `web_fetch` and a PDF
+
+An answer whose type is `application/pdf`, or whose body starts `%PDF-`, comes back as the text its pages draw, each
+page under a `[page N]` line, inside the same `<page>` frame, with its title and page count. The box downloads, the
+daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothing of them, under the limits the
+file preview has (64 MB of input, 4 MB a stream, 16 MB inflated in all, a count on objects, tokens and nesting).
+
+**The bound.** A page is read up to 2 MB. A PDF that bound cut short is asked for again, once, up to 16 MB and with
+90 seconds instead of 30: a second GET of the same address, logged as the first is. Past 16 MB it is read as far as
+it came, and says so. The text is cut at 50,000 characters like any page's, and the note says which page it reached
+("as far as page 12 of 75").
+
+**What it reads.** Text drawn with fonts that say what their codes mean: a ToUnicode map, a named encoding with its
+`/Differences`, a Type 1 font's own encoding (TeX's fonts), a composite font in a Unicode encoding. Words and lines
+are told apart by where each string is drawn, in the order the file draws them. A right-to-left line is turned back
+to reading order. Text inside a form a page draws is read too.
+
+**What it does not, and says.** Each of these is named in the answer, and none comes back as noise:
+- no OCR: a scan, or any page that draws no text, has none ("no text on pages 3, 4");
+- no decryption: an encrypted PDF is not read at all, even one that opens without a password;
+- no font without a way to Unicode (glyph numbers in an embedded font, a CFF font's own encoding, the CJK encodings
+  that are not Unicode): a page drawn mostly in such fonts is left out, and a few such characters among text that
+  reads are left out and counted ("about 6% of the characters");
+- no LZW or ASCII85 content streams, no annotations or form fields, no vertical writing.
+
+Reading order is drawing order: columns and tables come out as the file drew them, and a word hyphenated at a line's
+end stays so. On 27 real PDFs (papers, manuals, datasheets, an invoice, tax forms, slides, Wikipedia in four
+scripts, scans, encrypted files) the words of those with text matched poppler's `pdftotext` at 91 to 100%
+(`evidence/web-pdf/measurement.md`). Were a class of PDF to matter that this cannot read, the next step is
+`pdftotext` in the box's image, the owner's decision: it changes the image.
+
 ## Open
 
 - Settings: the provider selector (DuckDuckGo · a connected search provider), with the line saying where queries go.
 - Keyed providers as connections (`auth: key`): Brave first, then Tavily, Exa, Firecrawl, Jina.
-- `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), a PDF's text (the daemon's parser),
-  GitHub objects through the owner's connection when it is on for the agent.
+- `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), GitHub objects through the
+  owner's connection when it is on for the agent.
 - A long result's whole text kept in the box for `read`, past the 50,000-character cut.
 - Never: the model provider's own search over a subscription sign-in (it would pass for that provider's own client).
