@@ -2,11 +2,12 @@
  * Manual walkthrough of the owner's web search setting, on throwaway homes with a fake Brave on loopback: Settings
  * with DuckDuckGo alone and a provider to connect, the connect dialog taking a key (a wrong one, then the right one),
  * Brave Search chosen, a chat whose agent searches (to the fake, never the network), its activity, Brave rejecting the
- * key (still the engine, said in Settings and on its page, the owner turning to DuckDuckGo, a new key), and the
- * setting after the key is gone. Screenshots at desktop and phone width go to BANDA_SHOTS (a folder under /tmp unless said).
+ * key (still the engine, said in Settings and on its page, the owner turning to DuckDuckGo, a new key), a CDN's 403
+ * that blames no key, a key and a config.json banda cannot read (searches fail, go nowhere else, and Settings says
+ * so), and the setting after the key is gone. Screenshots at desktop and phone width go to BANDA_SHOTS (a folder under /tmp unless said).
  * Build the app first: `npm run build:web`.
  */
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Context, createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -202,15 +203,55 @@ for (const width of [1440, 390]) {
 			await api("/capabilities/search", "PUT", { provider: "brave" });
 			await openSettings();
 			await page.until("document.body.textContent.includes('Your searches are seen by Brave Search.')", 30_000);
-			// 9. the key goes: Settings is back on DuckDuckGo and says why
 			const view = (await api("/capabilities")) as {
 				connections: { name: string; accounts?: { account: string }[] }[];
 			};
 			const account = view.connections.find((each) => each.name === "brave")?.accounts?.[0]?.account ?? "";
+			// 9. a 403 that is not Brave naming the key (a CDN's page): the search fails by its status, no key is blamed
+			fake.refuse({ status: 403, body: { type: "text/html", text: "<html>Access denied | Cloudflare</html>" } });
+			await page.run("location.hash='#/a/sancho'");
+			await fill(page, composer, "Find night trains to Madrid", "HTMLTextAreaElement");
+			await click(page, "document.querySelector('button[aria-label=\"Send\"]')");
+			await page.until("document.body.textContent.includes('refused the search (HTTP 403)')", 60_000);
+			await shoot(page, "16-chat-403");
+			fake.refuse(undefined);
+			await openSettings();
+			await page.until("document.body.textContent.includes('Your searches are seen by Brave Search.')", 30_000);
+			if (await page.run("document.body.textContent.includes('rejected the key')"))
+				throw new Error("a CDN's 403 blamed the key");
+			// 10. its key's file cannot be read: still the engine, searches fail and go nowhere else, Settings says why
+			const credentials = join(home, "auth", "connections", "brave", account, "credentials.json");
+			await chmod(credentials, 0o000);
+			const asked = fake.requests.length;
+			await page.run("location.hash='#/a/sancho'");
+			await fill(page, composer, "Find night trains to Seville", "HTMLTextAreaElement");
+			await click(page, "document.querySelector('button[aria-label=\"Send\"]')");
+			await page.until("document.body.textContent.includes('banda could not read its settings')", 60_000);
+			await shoot(page, "17-chat-unreadable");
+			await openSettings();
+			await page.until('document.body.textContent.includes("banda could not read Brave Search\'s key")', 30_000);
+			await shoot(page, "18-settings-key-unreadable");
+			await chmod(credentials, 0o600);
+			if (fake.requests.length !== asked) throw new Error("a search went to Brave with its key unreadable");
+			// 11. config.json is not JSON: no engine shown as chosen, searches fail, and the file is left as it is
+			const config = await readFile(join(home, "config.json"), "utf8");
+			await writeFile(join(home, "config.json"), "{ not json");
+			// a hand-edited file says nothing to the app: it reads it again when Settings opens again
+			await page.run("location.hash='#/a/sancho'");
+			await openSettings();
+			await page.until("document.body.textContent.includes('banda could not read your settings')", 30_000);
+			await shoot(page, "19-settings-unreadable");
+			if ((await readFile(join(home, "config.json"), "utf8")) !== "{ not json")
+				throw new Error("config.json was written over");
+			await writeFile(join(home, "config.json"), config);
+			await page.run("location.hash='#/a/sancho'");
+			await openSettings();
+			await page.until("document.body.textContent.includes('Your searches are seen by Brave Search.')", 30_000);
+			// 12. the key goes: Settings is back on DuckDuckGo and says why
 			await api(`/capabilities/connections/brave/accounts/${encodeURIComponent(account)}/signout`, "POST", {});
 			await openSettings();
 			await page.until("document.body.textContent.includes('Brave Search has no key now')", 30_000);
-			await shoot(page, "16-settings-lapsed");
+			await shoot(page, "20-settings-lapsed");
 			if (page.errors().length) throw new Error(JSON.stringify(page.errors()));
 		});
 		console.log(
