@@ -96,6 +96,8 @@ export const groupToolsName = (chat: number) => `${GROUP_TOOLS}:${chat}`;
 export const isGroupTools = (name: string) => name === GROUP_TOOLS || name.startsWith(`${GROUP_TOOLS}:`);
 
 export const READ_USAGE = "read_usage";
+/** Run a script that calls the tools a script may call (`SCRIPTABLE`), in a sandbox in the daemon (codemode.ts). */
+export const CODEMODE = "codemode";
 
 /**
  * The tools every agent chat gets, a group member's too: all of banda's own. Only a connection's tools stay outside, by
@@ -106,6 +108,7 @@ export const EVERY_AGENT: readonly string[] = [
 	MESSAGE_USER,
 	...OWNER_ACTS,
 	"tool_search",
+	CODEMODE,
 	"search",
 	"read_search_result",
 	READ_USAGE,

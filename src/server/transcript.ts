@@ -31,13 +31,14 @@ import {
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import type { AgentBrowserView } from "../box/browsers.ts";
-import { ActivityLog } from "../core/activity.ts";
+import { ActivityLog, readOutside } from "../core/activity.ts";
 import { Accepted, AgentChats, ChatTier } from "../core/agents.ts";
 import { ARTIFACT_EDIT } from "../core/artifacts.ts";
 import { EFFECT, type EffectRan } from "../core/ask.ts";
 import { readBandReceipt } from "../core/band-tools.ts";
 import type { Attachment } from "../core/blobs.ts";
 import { ChatReads } from "../core/chat-reads.ts";
+import { CODEMODE } from "../core/codemode.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
@@ -107,6 +108,7 @@ import type {
 	Queued,
 	Receipt,
 	RunningTool,
+	ScriptCall,
 	ShellEvent,
 	ShownWait,
 	ToolCall,
@@ -169,6 +171,37 @@ const RECEIPTS: { readonly [tool: string]: Receipt["kind"] } = {
 	update_agent: "agent",
 	create_group: "group",
 };
+
+/**
+ * The calls a script made, from its result's details (pi-durable's `CodemodeToolDetails.calls`): each with its
+ * arguments parsed back from the daemon's compact JSON, `{}` where that was cut short, and how it ended.
+ */
+export function scriptCalls(details: unknown): ScriptCall[] {
+	const calls = (details as { calls?: unknown } | undefined)?.calls;
+	if (!Array.isArray(calls)) return [];
+	return calls.flatMap((call): ScriptCall[] => {
+		if (typeof call !== "object" || call === null) return [];
+		const { id, name, args, status, durationMs, error } = call as Record<string, unknown>;
+		if (typeof name !== "string" || (status !== "ok" && status !== "error" && status !== "cancelled")) return [];
+		let parsed: unknown;
+		try {
+			parsed = typeof args === "string" ? JSON.parse(args) : undefined;
+		} catch {
+			parsed = undefined;
+		}
+		return [
+			{
+				id: String(id),
+				name,
+				args:
+					typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as ToolCall["args"]) : {},
+				status,
+				...(typeof durationMs === "number" ? { durationMs } : {}),
+				...(typeof error === "string" ? { error } : {}),
+			},
+		];
+	});
+}
 
 /**
  * The receipt a successful call of one of the daemon's tools put in its result's details; none for any other tool, so
@@ -464,6 +497,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const patch = (message.details as { patch?: unknown } | undefined)?.patch;
 		const images = message.content.filter((p) => p.type === "image").length;
 		const receipt = receiptOf(message.toolName, message.isError, message.details);
+		const calls = message.toolName === CODEMODE ? scriptCalls(message.details) : undefined;
 		return {
 			id,
 			role: "tool",
@@ -477,6 +511,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(typeof patch === "string" ? { patch } : {}),
 			...(images === 0 ? {} : { images }),
 			...(receipt === undefined ? {} : { receipt }),
+			...(calls === undefined ? {} : { calls }),
+			...(readOutside(message.details) ? { outside: "read" as const } : {}),
 		};
 	}
 	return undefined;

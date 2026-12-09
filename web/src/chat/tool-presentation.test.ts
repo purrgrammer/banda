@@ -1,5 +1,6 @@
 import {
 	BookOpenIcon,
+	BracesIcon,
 	CalendarClockIcon,
 	ChartColumnIcon,
 	CodeXmlIcon,
@@ -24,6 +25,7 @@ describe("tool identity and literal previews", () => {
 		expect(toolIcon("schedule")).toBe(CalendarClockIcon);
 		expect(toolIcon("skill")).toBe(BookOpenIcon);
 		expect(toolIcon("read_usage")).toBe(ChartColumnIcon);
+		expect(toolIcon("codemode")).toBe(BracesIcon);
 		expect(toolIcon("new_tool")).toBe(WrenchIcon);
 		expect(toolIcon("constructor")).toBe(WrenchIcon);
 	});
@@ -41,6 +43,8 @@ describe("tool identity and literal previews", () => {
 		);
 		expect(toolPreview("skill", { name: "research" })).toBe("research");
 		expect(toolPreview("browser_select", { ref: "r7", values: ["adult"] })).toBe("r7 · adult");
+		// a script's code is never its preview: its line and its card say what it did in words
+		expect(toolPreview("codemode", { code: 'const a = await tools.read({ path: "x" });\nreturn a;' })).toBeUndefined();
 		expect(toolPreview("read_usage", { by: "day", since: "2026-11-27", scope: "band" })).toBe(
 			"by day · since 2026-11-27 · band",
 		);

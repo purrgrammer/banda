@@ -73,6 +73,17 @@ export type ToolCall = {
 };
 
 /**
+ * A call a script made (a `codemode` call's result lists them, in order): the tool and its arguments as the script
+ * gave them (cut for display by the daemon, so a long one is `{}`), and how it ended.
+ */
+export type ScriptCall = ToolCall & {
+	readonly status: "ok" | "error" | "cancelled";
+	readonly durationMs?: number;
+	/** The error's words, cut. */
+	readonly error?: string;
+};
+
+/**
  * What a daemon tool's call names as its subject, in its result's details, written by the daemon's code and never the
  * model's arguments: the fact `remember` wrote or `forget` took out, as its file holds it. The chat's feed finds the
  * subject by it and reads how it stands now from memory; the receipt itself never says it is done.
@@ -237,6 +248,10 @@ export type Item =
 			readonly images?: number;
 			/** What a daemon tool says it committed, for the chat's feed (`Receipt`). */
 			readonly receipt?: Receipt;
+			/** A script's calls (`codemode`), in the order it made them. */
+			readonly calls?: readonly ScriptCall[];
+			/** The answer came from outside the box (a connection's read, a page): the model was shown it as data. */
+			readonly outside?: "read";
 	  }
 	/** A recorded daemon instruction to the model, not a message from the owner. */
 	| { readonly id: number; readonly role: "instruction"; readonly text: string; readonly at?: number }

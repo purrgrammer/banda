@@ -31,6 +31,7 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	schedule: ["Setting a routine", "Set a routine"],
 	watch: ["Setting a watch", "Set a watch"],
 	skill: ["Loading", "Loaded"],
+	codemode: ["Running a script", "Ran a script"],
 	read: ["Reading", "Read"],
 	write: ["Writing", "Wrote"],
 	edit: ["Editing", "Edited"],
@@ -54,6 +55,12 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	read_usage: ["Reading usage", "Read usage"],
 };
 
+/** How many calls a script made, in words: "no calls", "1 call", "12 calls"; nothing when not known. */
+export function callsWords(calls: readonly unknown[] | undefined): string {
+	if (calls === undefined) return "";
+	return calls.length === 0 ? "no calls" : calls.length === 1 ? "1 call" : `${calls.length} calls`;
+}
+
 /** Tools whose object is code: a path, a command. */
 const CODE = new Set(["read", "write", "edit"]);
 /** Tools whose preview says nothing the verb did not. */
@@ -70,10 +77,20 @@ export function prettyUrl(url: string): string {
 
 /**
  * A call as a step's one line. `done` says it ran: "Opened" for "Opening". `service` is the coding agent a harness's
- * tool hands work to, as the owner knows it ("Claude Code"); unknown, the line says "a coding agent".
+ * tool hands work to, as the owner knows it ("Claude Code"); unknown, the line says "a coding agent". `result` is the
+ * call's result where the line reads from it: a script's line counts the calls it made, never names their tools.
  */
-export function toolHead(call: ToolCall, done: boolean, service?: string): StepHead {
+export function toolHead(
+	call: ToolCall,
+	done: boolean,
+	service?: string,
+	result?: { readonly calls?: readonly unknown[] } | undefined,
+): StepHead {
 	const { name, args } = call;
+	if (name === "codemode") {
+		const words = done ? callsWords(result?.calls) : "";
+		return { verb: done ? "Ran a script" : "Running a script", object: words === "" ? "" : `· ${words}`, code: false };
+	}
 	const harness = harnessToolOf(name);
 	if (harness === "work") {
 		const preview = toolPreviewEnds(name, args);
