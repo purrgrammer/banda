@@ -76,7 +76,8 @@ const TRACKING =
  * The page `address` names, as two addresses are compared: http or https with no sign-in in it; scheme and host in
  * lower case, the host's trailing dot and the scheme's own port left out (the URL parser's reading); the path as the
  * parser writes it; the query in its order, without tracking parameters; no fragment, which names a place in the
- * page and not another page. Nothing else is folded: http is not https, `www.` is part of the host, and a trailing
+ * page and not another page, unless it is a route (`#/…`, `#!…`), which in a page that routes by its fragment names
+ * another view of it, so it is kept. Nothing else is folded: http is not https, `www.` is part of the host, and a trailing
  * slash is part of the path. Undefined for anything that is no such address.
  */
 export function addressKey(address: string): string | undefined {
@@ -96,7 +97,8 @@ export function addressKey(address: string): string | undefined {
 		.split("&")
 		.filter((pair) => pair !== "" && !TRACKING.test(pair.split("=")[0] ?? ""))
 		.join("&");
-	return `${url.protocol}//${host}${url.port === "" ? "" : `:${url.port}`}${url.pathname}${query === "" ? "" : `?${query}`}`;
+	const route = /^#[/!]/.test(url.hash) ? url.hash : "";
+	return `${url.protocol}//${host}${url.port === "" ? "" : `:${url.port}`}${url.pathname}${query === "" ? "" : `?${query}`}${route}`;
 }
 
 /** Characters that draw nothing and may reorder what follows: controls, and the direction overrides and isolates. */
@@ -206,13 +208,17 @@ export function checked(cited: readonly Cited[], reads: readonly Read[]): readon
 }
 
 /**
- * The citations a message call's result holds in its details, checked whole against their shape: a list that does
- * not fit (a field too long, one too many, an address that is none, a host that is not its address's) is no list.
+ * The citations a message call's result holds in its details, checked whole against what `checked` promised when it
+ * wrote them: a list that does not fit (a field too long, one too many, an address that is none, a host that is not
+ * its address's, a title or description that is not one clean line, a number written twice) is no list.
  */
 export function readCitations(details: unknown): readonly Citation[] | undefined {
 	const held = (details as { citations?: unknown } | undefined)?.citations;
 	if (!Value.Check(Citations, held)) return undefined;
-	const sound = held.every(({ url, host }) => {
+	if (new Set(held.map(({ number }) => number)).size !== held.length) return undefined;
+	const sound = held.every(({ url, host, title, description }) => {
+		if (plain(title, MAX_TITLE) !== title) return false;
+		if (description !== undefined && plain(description, MAX_DESCRIPTION) !== description) return false;
 		try {
 			return addressKey(url) !== undefined && new URL(url).host === host;
 		} catch {

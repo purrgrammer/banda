@@ -132,6 +132,16 @@ describe("the page an address names", () => {
 		expect(new Set(keys).size).toBe(keys.length);
 	});
 
+	it("keeps a fragment that is a route: #/a and #/b are two views of a page that routes by its fragment", () => {
+		expect(addressKey("https://app.example/#/a")).toBe("https://app.example/#/a");
+		expect(addressKey("https://app.example/#/a")).not.toBe(addressKey("https://app.example/#/b"));
+		expect(addressKey("https://app.example/#!/a")).not.toBe(addressKey("https://app.example/#!/b"));
+		expect(addressKey("https://app.example/#/a")).not.toBe(addressKey("https://app.example/"));
+		expect(addressKey("https://app.example/?utm_source=x#/a")).toBe("https://app.example/#/a");
+		// any other fragment is a place in the page
+		expect(addressKey("https://app.example/#a")).toBe("https://app.example/");
+	});
+
 	it("is no page for anything but http and https, an address with a sign-in, or one too long", () => {
 		for (const address of [
 			"artifact:0123456789abcdef",
@@ -316,6 +326,14 @@ describe("a message's citations", () => {
 		]);
 	});
 
+	it("a route read is not another route's citation", () => {
+		const route: Read = { via: "fetch", url: "https://app.example/#/a", title: "A" };
+		expect(cite("x[^1]\n\n[^1]: https://app.example/#/b", [route])).toEqual([]);
+		expect(cite("x[^1]\n\n[^1]: https://app.example/#/a", [route]).map(({ url }) => url)).toEqual([
+			"https://app.example/#/a",
+		]);
+	});
+
 	it("a read whose own address is no page is no citation's", () => {
 		const odd: Read = { via: "search", url: "ftp://a.example/page", asked: "https://a.example/page" };
 		expect(cite("x[^1]\n\n[^1]: https://a.example/page", [odd])).toEqual([]);
@@ -358,6 +376,14 @@ describe("the citations a call's result holds", () => {
 			{ citations: [{ ...one, host: "other.example" }] },
 			{ citations: [one, { ...one, url: 7 }] },
 			{ citations: Array.from({ length: MAX_CITATIONS + 1 }, (_, i) => ({ ...one, number: String(i + 1) })) },
+			// what the check promised when it wrote them: one clean line each, every number once
+			{ citations: [{ ...one, title: `ok${RLO}evil` }] },
+			{ citations: [{ ...one, title: "line\nbreak" }] },
+			{ citations: [{ ...one, title: `nul${NUL}` }] },
+			{ citations: [{ ...one, title: " padded " }] },
+			{ citations: [{ ...one, description: `tab\there` }] },
+			{ citations: [{ ...one, description: `${RLO}gnp.exe` }] },
+			{ citations: [one, { ...one, url: "https://a.example/other" }] },
 		])
 			expect(readCitations(bad), JSON.stringify(bad)?.slice(0, 80)).toBeUndefined();
 	});
@@ -464,10 +490,11 @@ describe("properties of the check", () => {
 	it("a page's key is its own key, and a fragment or a tracking parameter names the same page", () => {
 		fc.assert(
 			fc.property(fc.webUrl({ withQueryParameters: true, withFragments: true }), (url) => {
-				const key = addressKey(url);
+				expect(addressKey(url) === undefined || addressKey(addressKey(url) ?? "") === addressKey(url)).toBe(true);
+				const bare = url.split("#")[0] ?? url;
+				const key = addressKey(bare);
 				if (key === undefined) return;
 				expect(addressKey(key)).toBe(key);
-				const bare = url.split("#")[0] ?? url;
 				expect(addressKey(`${bare}#elsewhere`)).toBe(key);
 				expect(addressKey(`${bare}${bare.includes("?") ? "&" : "?"}utm_campaign=x#y`)).toBe(key);
 			}),
