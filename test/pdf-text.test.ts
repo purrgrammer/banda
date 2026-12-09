@@ -6,7 +6,7 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { pdfText } from "../src/core/pdf.ts";
+import { pdfText, withinBounds } from "../src/core/pdf.ts";
 import { glyphText } from "../src/core/pdf-glyphs.ts";
 import { bin, HELVETICA, pages, pdf, stream } from "./fixtures/pdf.ts";
 import { pbtRuns } from "./pbt.ts";
@@ -234,7 +234,10 @@ describe("a PDF's text", () => {
 		const cut = pdfText(file, 1_000);
 		expect(cut.pages).toBe(30);
 		expect(cut.read.map((page) => page.page)).toEqual([1, 2, 3, 4]);
-		expect(cut.read.every((page) => page.state === "text" && page.text.length > 250)).toBe(true);
+		expect(cut.read.every((page) => page.state === "text")).toBe(true);
+		// the page that reaches the bound is read as far as the bound, inside the string that reaches it
+		expect(cut.read.slice(0, -1).every((page) => page.text.length > 250)).toBe(true);
+		expect(cut.read.reduce((chars, page) => chars + page.text.length + 1, 0)).toBeLessThanOrEqual(1_001);
 		// one page longer than the bound is read as far as the bound
 		const long = pdfText(pages([`BT /F1 10 Tf ${"0 -12 Td (a line of words) Tj ".repeat(5_000)} ET`]), 1_000);
 		expect(long.read).toHaveLength(1);
@@ -381,7 +384,7 @@ describe("a PDF's text", () => {
 			expect(quick(() => texts(file))).toEqual(["A".repeat(fonts)]);
 		});
 
-		it("gives a code no more text than a character's few, and pays for what a string shows", () => {
+		it("gives a code no more text than a character's few, pays for what a string shows, and stops it at the bound", () => {
 			/** A font whose ToUnicode map gives code 01 `units` (UTF-16BE hex) and nothing else, as object 3. */
 			const mapped = (units: string, contents: readonly string[]) =>
 				pages(contents, {
@@ -395,6 +398,11 @@ describe("a PDF's text", () => {
 				});
 			// a code that names a thousand letters gives the first 32
 			expect(texts(mapped("0061".repeat(1_000), ["BT /F1 12 Tf (\x01) Tj ET"]))).toEqual(["a".repeat(32)]);
+			// one string of 3,100 such codes, a hundred thousand letters, stops at the bound inside it: it gave 3.1
+			// million here, and from a code worth 170,000 letters, 527 million
+			const long = mapped("0061".repeat(170_000), [`BT /F1 1 Tf 0 0 Td (${"\x01".repeat(3_100)}) Tj ET`]);
+			const read = quick(() => pdfText(long, 50_000));
+			expect(read.read[0]?.text).toBe("a".repeat(50_000));
 			// two thousand pages, each showing two codes worth half a million spaces: 2.8 s here, the spaces made and
 			// thrown away on every page without being paid for
 			const spaces = mapped(
@@ -444,9 +452,11 @@ describe("a PDF's text", () => {
 					for (const [at, byte] of edits) bytes[at] = byte;
 					const read = pdfText(new Uint8Array(bytes.subarray(0, end)), max);
 					expect(read.read.length).toBeLessThanOrEqual(Math.max(read.pages, 0));
+					// the page that reaches the bound included, cut inside the string that reaches it
 					let chars = 0;
-					for (const page of read.read.slice(0, -1)) chars += page.text.length;
-					expect(chars).toBeLessThan(Math.max(max, 1));
+					for (const page of read.read) chars += page.text.length;
+					expect(chars).toBeLessThanOrEqual(max);
+					expect(withinBounds(read, max)).toBe(true);
 				},
 			),
 			{ numRuns: pbtRuns(200) },

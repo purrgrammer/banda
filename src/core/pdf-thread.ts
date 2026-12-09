@@ -10,11 +10,15 @@ import type { PdfText } from "./pdf.ts";
 // the parser as this build has it: its source beside this file when run from source, its compiled file in dist
 const PDF_MODULE = new URL(`./pdf${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url).href;
 
-// Fixed worker code: only the bytes and a number cross into it, only the reading comes back.
+// Fixed worker code: only the bytes and a number cross into it, only the reading comes back, and only when it is
+// within its bounds: a larger one would be copied whole into the caller's heap.
 const READER = `
 const { parentPort, workerData } = require("node:worker_threads");
 import(workerData.module).then(
-  ({ pdfText }) => parentPort.postMessage({ read: pdfText(workerData.bytes, workerData.maxChars) }),
+  ({ pdfText, withinBounds }) => {
+    const read = pdfText(workerData.bytes, workerData.maxChars);
+    parentPort.postMessage(withinBounds(read, workerData.maxChars) ? { read } : { broken: "a reading past its bounds" });
+  },
   (error) => parentPort.postMessage({ broken: String(error) }),
 );
 `;
@@ -38,13 +42,16 @@ function drain(): void {
 	while (running < PDF_READERS && waiting.length > 0) waiting.shift()?.start();
 }
 
-/** `pdfText(bytes, maxChars)` off the event loop, within `timeoutMs` and the thread's memory; never throws. */
-export function readPdf(
-	bytes: Uint8Array,
-	maxChars: number,
-	timeoutMs = PDF_SECONDS * 1000,
-	limits: { maxOldGenerationSizeMb: number } = LIMITS,
-): Promise<PdfReading> {
+export type ReadOptions = {
+	readonly timeoutMs?: number;
+	readonly limits?: { readonly maxOldGenerationSizeMb: number };
+	/** The parser module the thread loads (a test's stand-in); this build's by default. */
+	readonly module?: string;
+};
+
+/** `pdfText(bytes, maxChars)` off the event loop, within `timeoutMs` and the thread's heap; never throws. */
+export function readPdf(bytes: Uint8Array, maxChars: number, options: ReadOptions = {}): Promise<PdfReading> {
+	const { timeoutMs = PDF_SECONDS * 1000, limits = LIMITS, module = PDF_MODULE } = options;
 	if (running >= PDF_READERS && waiting.length >= PDF_QUEUE) return Promise.resolve({ unread: "busy" });
 	return new Promise((resolve) => {
 		let done = false;
@@ -55,12 +62,12 @@ export function readPdf(
 				try {
 					worker = new Worker(READER, {
 						eval: true,
-						workerData: { module: PDF_MODULE, bytes, maxChars },
+						workerData: { module, bytes, maxChars },
 						resourceLimits: { ...LIMITS, ...limits },
 					});
 					worker.once("message", (result: { read: PdfText } | { broken: string }) => {
 						if ("read" in result) return finish(result);
-						console.error(`PDF reader did not load: ${result.broken}`);
+						console.error(`PDF reader failed: ${result.broken}`);
 						finish({ unread: "broken" });
 					});
 					worker.once("error", (error: NodeJS.ErrnoException) =>

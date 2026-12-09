@@ -31,7 +31,7 @@ describe("a PDF read on a thread of its own", () => {
 			last = now;
 		}, 5);
 		const start = performance.now();
-		const reading = await readPdf(slow, 50_000, 100);
+		const reading = await readPdf(slow, 50_000, { timeoutMs: 100 });
 		const took = performance.now() - start;
 		clearInterval(ticks);
 		expect(reading).toEqual({ unread: "slow" });
@@ -42,16 +42,25 @@ describe("a PDF read on a thread of its own", () => {
 
 	it("is stopped when it needs more memory than the thread is given", async () => {
 		const file = pages([`BT /F1 1 Tf [${"(a) -300 ".repeat(440_000)}] TJ ET`]);
-		expect(await readPdf(file, 50_000, 10_000, { maxOldGenerationSizeMb: 8 })).toEqual({ unread: "memory" });
+		expect(await readPdf(file, 50_000, { limits: { maxOldGenerationSizeMb: 8 } })).toEqual({ unread: "memory" });
 	});
 
 	it("reads two at once, keeps a few waiting, and turns the rest away", async () => {
-		const many = Array.from({ length: PDF_READERS + PDF_QUEUE + 1 }, () => readPdf(slow, 50_000, 300));
+		const many = Array.from({ length: PDF_READERS + PDF_QUEUE + 1 }, () => readPdf(slow, 50_000, { timeoutMs: 300 }));
 		const readings = await Promise.all(many);
 		expect(readings.at(-1)).toEqual({ unread: "busy" });
 		expect(readings.slice(0, -1).every((reading) => "unread" in reading && reading.unread === "slow")).toBe(true);
 		// once they are gone, a file is read again
 		const file = pages(["BT /F1 12 Tf 72 720 Td (after) Tj ET"]);
 		expect(await readPdf(file, 50_000)).toMatchObject({ read: { read: [{ text: "after" }] } });
+	});
+
+	it("hands back no reading larger than its bounds, whatever the parser gave", async () => {
+		// a parser that gives a page of a million characters for a bound of a thousand
+		const module = new URL("./fixtures/pdf-oversized.ts", import.meta.url).href;
+		const file = pages(["BT /F1 12 Tf 72 720 Td (One) Tj ET"]);
+		expect(await readPdf(file, 1_000, { module })).toEqual({ unread: "broken" });
+		// within them, the same stand-in's reading crosses
+		expect(await readPdf(file, 2_000_000, { module })).toMatchObject({ read: { read: [{ page: 1 }] } });
 	});
 });

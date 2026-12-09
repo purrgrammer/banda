@@ -785,6 +785,17 @@ export function pdfText(bytes: Uint8Array, maxChars: number): PdfText {
 }
 
 /**
+ * A reading no larger than `pdfText(_, maxChars)` gives: its pages' text within `maxChars` and its title within a
+ * line. What a thread hands back is checked against it before it crosses, so no reading larger than its bounds
+ * reaches the thread that asked, whatever the parser did.
+ */
+export function withinBounds(text: PdfText, maxChars: number): boolean {
+	let chars = text.title?.length ?? 0;
+	for (const page of text.read) chars += page.text.length;
+	return chars <= Math.max(0, maxChars) + LINE_CHARS;
+}
+
+/**
  * Every page down the tree, in order, with the resources it inherits; when the file has no tree to walk (cut short,
  * or broken), every page object in file order.
  */
@@ -839,9 +850,10 @@ function contentOf(pdf: Pdf, node: Dict): string | undefined {
 type Face = {
 	/**
 	 * Each glyph of a shown string: its text (undefined when its code says nothing readable), its advance as a share
-	 * of the font size, and whether it is the one-byte space that word spacing widens.
+	 * of the font size, and whether it is the one-byte space that word spacing widens. It stops once `glyph` says
+	 * false.
 	 */
-	readonly each: (codes: string, glyph: (text: string | undefined, advance: number, space: boolean) => void) => void;
+	readonly each: (codes: string, glyph: (text: string | undefined, advance: number, space: boolean) => boolean) => void;
 	/** The font gives no widths, so where its strings end is a guess. */
 	readonly loose: boolean;
 };
@@ -875,7 +887,7 @@ function simpleFace(pdf: Pdf, font: Dict): Face {
 				const code = codes.charCodeAt(i) & 255;
 				// a ToUnicode map written for two-byte codes still names this font's one-byte ones
 				const mapped = unicode?.get(0x10000 + code) ?? unicode?.get(0x20000 + code);
-				glyph(mapped || texts[code], widths[code] as number, code === 32);
+				if (!glyph(mapped || texts[code], widths[code] as number, code === 32)) return;
 			}
 		},
 	};
@@ -963,7 +975,7 @@ function compositeFace(pdf: Pdf, font: Dict): Face {
 				const wide = Math.min(identity || utf16 || !unicode ? 2 : widthAt(unicode, codes, i, 2), codes.length - i);
 				const code = codeAt(codes, i, wide);
 				const text = unicode?.map.get(wide * 0x10000 + code) || (utf16 ? String.fromCharCode(code) : undefined);
-				glyph(text, (identity ? (widths.get(code) ?? dw) : dw) / 1000, wide === 1 && code === 32);
+				if (!glyph(text, (identity ? (widths.get(code) ?? dw) : dw) / 1000, wide === 1 && code === 32)) return;
 				i += wide;
 			}
 		},
@@ -1248,14 +1260,18 @@ class TextReader {
 			const across = Math.hypot(m[0], m[1]);
 			let piece = "";
 			let width = 0;
+			// a string is made no longer than the page's characters left and the work left pay for
+			const room = Math.min(sink.room - sink.chars - sink.line.length, pdf.work.room());
 			face.each(codes.length > MAX_STRING ? codes.slice(0, MAX_STRING) : codes, (text, w, space) => {
 				sink.glyphs++;
 				if (text === undefined) sink.lost++;
 				else piece += text;
 				width += (w * size + tc + (space ? tw : 0)) * th;
+				return piece.length < room;
 			});
-			// what the string shows is paid for, as what it is drawn from was
+			// what the string made is paid for, as what it is drawn from was, and no more of it is kept than room
 			pdf.work.spend(piece.length);
+			if (piece.length > room) piece = piece.slice(0, Math.max(0, room));
 			const at = {
 				x: 0,
 				y: 0,
