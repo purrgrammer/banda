@@ -1,14 +1,46 @@
 /**
  * Nostr Wallet Connect (NIP-47): one request to a Lightning wallet and its answer, over a relay neither trusts. The
  * connection string names the wallet and holds the key that speaks for the owner, so it is a credential: the daemon reads
- * it for a call and nothing here keeps it. Requests are encrypted as the wallet says it reads them (NIP-44, or NIP-04 for
- * an older one); an answer counts only when the wallet signed it, for this request.
+ * it for a call and nothing here keeps it. The protocol is applesauce's (`applesauce-wallet-connect`): it builds,
+ * encrypts and signs the request as the wallet says it reads them (NIP-44, or NIP-04 for an older one), and checks and
+ * reads the answer. The sockets are the daemon's pool (`relays.ts`), one for each relay; a call's client lives as long
+ * as the call, so a key is never held by what outlives it.
  *
  * What a failure means is its class, since a payment may hang on it: `Unreached`, the wallet never got the request;
  * `WalletError`, it answered no; `Unanswered`, it may have acted and nobody knows.
  */
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { schnorr, secp256k1 } from "@noble/curves/secp256k1.js";
+import { getPublicKey } from "applesauce-core/helpers";
+import type { PublishResponse } from "applesauce-relay";
+import { WalletConnect } from "applesauce-wallet-connect";
+import { WalletRequestFactory } from "applesauce-wallet-connect/factories";
+import {
+	getPreferredEncryption,
+	getWalletResponseRequestId,
+	getWalletSupport,
+	isValidWalletResponse,
+	type TWalletMethod,
+	WALLET_INFO_KIND,
+	WALLET_RESPONSE_KIND,
+	type WalletResponseEvent,
+} from "applesauce-wallet-connect/helpers";
+import {
+	catchError,
+	defer,
+	EMPTY,
+	filter,
+	first,
+	from,
+	ignoreElements,
+	map,
+	merge,
+	mergeMap,
+	type Observable,
+	share,
+	switchMap,
+	tap,
+	timeout,
+} from "rxjs";
+import { relays as daemonRelays, type Relays, relayUrl } from "./relays.ts";
 
 /** A wallet, as its connection string names it. */
 export type Nwc = {
@@ -32,22 +64,6 @@ export class WalletError extends Error {
 
 const HEX = /^[0-9a-f]{64}$/;
 const MAX_RELAYS = 4;
-/** What one message of a relay may weigh. */
-const MAX_MESSAGE = 1_000_000;
-
-const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
-const bytesOf = (text: string) => new Uint8Array(Buffer.from(text, "hex"));
-
-/** A relay the daemon may speak to: over TLS, or on this computer. */
-function relayUrl(text: string): boolean {
-	try {
-		const url = new URL(text);
-		const here = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
-		return !url.username && !url.password && (url.protocol === "wss:" || (url.protocol === "ws:" && here));
-	} catch {
-		return false;
-	}
-}
 
 /** The wallet a connection string names; undefined when it is not a whole one. */
 export function nwcOf(text: string): Nwc | undefined {
@@ -58,255 +74,182 @@ export function nwcOf(text: string): Nwc | undefined {
 	const relays = [...new Set(params.getAll("relay"))].filter(relayUrl).slice(0, MAX_RELAYS);
 	if (!HEX.test(secret) || relays.length === 0) return undefined;
 	try {
-		const key = bytesOf(secret);
-		return { wallet: (match[1] as string).toLowerCase(), relays, secret: key, client: hex(schnorr.getPublicKey(key)) };
+		const key = new Uint8Array(Buffer.from(secret, "hex"));
+		return { wallet: (match[1] as string).toLowerCase(), relays, secret: key, client: getPublicKey(key) };
 	} catch {
 		// not a key of the curve
 		return undefined;
 	}
 }
 
-// ---- encryption
-
-/** What two keys share: the x coordinate of their point, unhashed. */
-const sharedOf = (secret: Uint8Array, other: string) =>
-	secp256k1.getSharedSecret(secret, bytesOf(`02${other}`)).subarray(1, 33);
-
-/** The NIP-44 key of two parties' conversation. */
-export const conversationKey = (secret: Uint8Array, other: string): Uint8Array =>
-	createHmac("sha256", "nip44-v2").update(sharedOf(secret, other)).digest();
-
-const keysOf = (conversation: Uint8Array, nonce: Uint8Array) => {
-	// HKDF's expand alone: the conversation's key is already its extract
-	const blocks: Buffer[] = [];
-	for (let n = 1; n <= 3; n++)
-		blocks.push(
-			createHmac("sha256", conversation)
-				.update(blocks.at(-1) ?? "")
-				.update(nonce)
-				.update(Uint8Array.of(n))
-				.digest(),
-		);
-	const all = Buffer.concat(blocks);
-	return { key: all.subarray(0, 32), nonce: all.subarray(32, 44), mac: all.subarray(44, 76) };
-};
-
-/** ChaCha20 from its first block: Node's nonce is the counter, then the nonce. */
-const chacha = (key: Uint8Array, nonce: Uint8Array, data: Uint8Array) =>
-	createCipheriv("chacha20", key, Buffer.concat([Buffer.alloc(4), nonce])).update(data);
-
-const paddedLength = (length: number) => {
-	if (length <= 32) return 32;
-	const power = 2 ** (Math.floor(Math.log2(length - 1)) + 1);
-	const chunk = power <= 256 ? 32 : power / 8;
-	return chunk * (Math.floor((length - 1) / chunk) + 1);
-};
-
-const macOf = (key: Uint8Array, nonce: Uint8Array, data: Uint8Array) =>
-	createHmac("sha256", key).update(nonce).update(data).digest();
-
-export function encrypt44(conversation: Uint8Array, text: string, nonce: Uint8Array = randomBytes(32)): string {
-	const plain = Buffer.from(text, "utf8");
-	if (plain.length < 1 || plain.length > 65_535) throw new Error("the request is too large");
-	const padded = Buffer.alloc(2 + paddedLength(plain.length));
-	padded.writeUInt16BE(plain.length);
-	plain.copy(padded, 2);
-	const keys = keysOf(conversation, nonce);
-	const data = chacha(keys.key, keys.nonce, padded);
-	return Buffer.concat([Uint8Array.of(2), nonce, data, macOf(keys.mac, nonce, data)]).toString("base64");
-}
-
-export function decrypt44(conversation: Uint8Array, payload: string): string {
-	const all = Buffer.from(payload, "base64");
-	if (payload.startsWith("#") || all.length < 99 || all[0] !== 2) throw new Error("not a NIP-44 message");
-	const nonce = all.subarray(1, 33);
-	const data = all.subarray(33, -32);
-	const keys = keysOf(conversation, nonce);
-	if (!timingSafeEqual(macOf(keys.mac, nonce, data), all.subarray(-32))) throw new Error("not from this conversation");
-	const padded = chacha(keys.key, keys.nonce, data);
-	const short = padded.readUInt16BE();
-	const [from, length] = short === 0 ? [6, padded.readUInt32BE(2)] : [2, short];
-	const plain = padded.subarray(from, from + length);
-	if (length === 0 || plain.length !== length || padded.length !== from + paddedLength(length))
-		throw new Error("a message badly padded");
-	return plain.toString("utf8");
-}
-
-function encrypt04(shared: Uint8Array, text: string): string {
-	const iv = randomBytes(16);
-	const cipher = createCipheriv("aes-256-cbc", shared, iv);
-	const data = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
-	return `${data.toString("base64")}?iv=${iv.toString("base64")}`;
-}
-
-function decrypt04(shared: Uint8Array, payload: string): string {
-	const [data = "", iv = ""] = payload.split("?iv=");
-	const cipher = createDecipheriv("aes-256-cbc", shared, Buffer.from(iv, "base64"));
-	return Buffer.concat([cipher.update(Buffer.from(data, "base64")), cipher.final()]).toString("utf8");
-}
-
-// ---- events
-
-type Event = {
-	readonly id: string;
-	readonly pubkey: string;
-	readonly created_at: number;
-	readonly kind: number;
-	readonly tags: readonly (readonly string[])[];
-	readonly content: string;
-	readonly sig: string;
-};
-
-const idOf = (event: Omit<Event, "id" | "sig">) =>
-	createHash("sha256")
-		.update(JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content]))
-		.digest("hex");
-
-export function signed(secret: Uint8Array, event: Pick<Event, "kind" | "tags" | "content" | "created_at">): Event {
-	const whole = { ...event, pubkey: hex(schnorr.getPublicKey(secret)) };
-	const id = idOf(whole);
-	return { ...whole, id, sig: hex(schnorr.sign(bytesOf(id), secret)) };
-}
-
-/** Whether `value` is an event of `kind` that `author` signed. */
-function isFrom(value: unknown, author: string, kind: number): value is Event {
-	const event = value as Event | null;
-	try {
-		return (
-			event?.pubkey === author &&
-			event.kind === kind &&
-			typeof event.content === "string" &&
-			Array.isArray(event.tags) &&
-			idOf(event) === event.id &&
-			schnorr.verify(bytesOf(event.sig), bytesOf(event.id), bytesOf(author))
-		);
-	} catch {
-		return false;
-	}
-}
-
 // ---- one request
 
-/** What is used of a WebSocket, so a test can stand in for a relay. */
-export type Socket = Pick<WebSocket, "send" | "close" | "addEventListener">;
 export type Asking = {
 	readonly signal?: AbortSignal | undefined;
 	/** How long the wallet has to answer. */
 	readonly ms?: number;
-	readonly open?: (relay: string) => Socket;
+	/** The relays to ask through: the daemon's, unless a test stands in for them. */
+	readonly relays?: Relays;
 };
 
-const INFO = 13194;
-const REQUEST = 23194;
-const ANSWER = 23195;
+/** A relay's word that it did not take the request. It may have passed it on all the same. */
+class Refused extends Error {}
+
+/**
+ * applesauce's client, asking as a payment has to be asked. Its own `genericCall` cannot do three things a payment
+ * hangs on, so this one replaces it: the request says when it expires, so a wallet that gets it late does nothing and
+ * no payment happens after the owner was told it did not answer; what is not the wallet's answer to this request
+ * (another's signature, bytes its key cannot read) is passed over and the wait goes on; and the subscription is this
+ * call's own, closed when it ends.
+ */
+class Client extends WalletConnect<TWalletMethod> {
+	override genericCall<Method extends TWalletMethod>(
+		method: Method["method"],
+		params: Method["request"]["params"],
+		options: { timeout?: number } = {},
+	): Observable<Method["response"] | Method["error"]> {
+		const wallet = this.service;
+		if (wallet === undefined) throw new Error("WalletConnect is not connected to a service");
+		const ms = options.timeout ?? this.defaultTimeout;
+		let asked: string | undefined;
+		const heard = defer(() =>
+			from(
+				this.subscriptionMethod(this.relays, [
+					{ kinds: [WALLET_RESPONSE_KIND], authors: [wallet], "#p": [getPublicKey(this.secret)] },
+					{ kinds: [WALLET_INFO_KIND], authors: [wallet], limit: 1 },
+				]),
+			),
+		).pipe(
+			// anyone may write to a relay, and a relay may write anything: only what the wallet signed is heard
+			filter((event) =>
+				typeof event === "string" ? event === "EOSE" : event.pubkey === wallet && this.verifyEvent(event),
+			),
+			share(),
+		);
+		const answers = heard.pipe(
+			filter((event): event is WalletResponseEvent => typeof event !== "string" && isValidWalletResponse(event)),
+			filter((event) => getWalletResponseRequestId(event) === asked),
+			mergeMap((event) => this.handleResponseEvent<Method>(event).catch(() => undefined)),
+			filter((answer) => answer !== undefined),
+		);
+		const ask = heard.pipe(
+			// how the wallet reads a request: its info event says, and one with none is an older wallet
+			first((event) => typeof event === "string" || event.kind === WALLET_INFO_KIND),
+			map((event) => (typeof event === "string" ? null : getWalletSupport(event))),
+			switchMap((support) =>
+				WalletRequestFactory.create(wallet, { method, params }, support ? getPreferredEncryption(support) : "nip04")
+					.expiration(Math.floor(Date.now() / 1000) + Math.ceil(ms / 1000))
+					.as(this.signer)
+					.sign(),
+			),
+			tap((request) => {
+				asked = request.id;
+			}),
+			switchMap((request) => from(this.publishMethod(this.relays, request))),
+			ignoreElements(),
+		);
+		// the answers first: the subscription is open before anything is asked
+		return merge(answers, ask).pipe(timeout({ first: ms }));
+	}
+}
 
 /** Ask `nwc`'s wallet for `method`: its result. Another relay is tried only while the request was never sent. */
 export async function askWallet(nwc: Nwc, method: string, params: object, asking: Asking = {}): Promise<unknown> {
-	let unreached: Unreached | undefined;
-	for (const relay of nwc.relays)
-		try {
-			return await askAt(relay, nwc, method, params, asking);
-		} catch (error) {
-			if (!(error instanceof Unreached) || asking.signal?.aborted) throw error;
-			unreached = error;
-		}
-	throw unreached ?? new Unreached("the wallet has no relay");
+	const { signal, ms = 30_000, relays = daemonRelays() } = asking;
+	const free = await relays.turn(nwc.client, ms, signal);
+	if (free === undefined) throw new Unreached(signal?.aborted ? "stopped" : "the wallet is busy");
+	try {
+		let unreached: Unreached | undefined;
+		for (const relay of nwc.relays)
+			try {
+				return await askAt(relay, nwc, method, params, { signal, ms, relays });
+			} catch (error) {
+				if (!(error instanceof Unreached) || signal?.aborted) throw error;
+				unreached = error;
+			}
+		throw unreached ?? new Unreached("the wallet has no relay");
+	} finally {
+		free();
+	}
 }
 
-function askAt(relay: string, nwc: Nwc, method: string, params: object, asking: Asking): Promise<unknown> {
-	const { signal, ms = 30_000, open = (url) => new WebSocket(url) } = asking;
+function askAt(
+	url: string,
+	nwc: Nwc,
+	method: string,
+	params: object,
+	{ signal, ms, relays }: { signal: AbortSignal | undefined; ms: number; relays: Relays },
+): Promise<unknown> {
 	return new Promise((resolve, reject) => {
-		let sent: Event | undefined;
-		let modern = false;
-		const socket = open(relay);
+		const held = relays.hold(url);
+		if (held === undefined) return reject(new Unreached("the wallet's relay is not one the daemon speaks to"));
+		const { relay, free } = held;
+		let sent = false;
+		let asking: { unsubscribe: () => void } | undefined;
+		let ended = false;
 		const end = (settle: () => void) => {
-			clearTimeout(timer);
+			if (ended) return;
+			ended = true;
 			signal?.removeEventListener("abort", stopped);
-			try {
-				socket.close();
-			} catch {}
+			asking?.unsubscribe();
+			free();
 			settle();
 		};
 		const fail = (why: string) =>
-			end(() => reject(sent === undefined ? new Unreached(why) : new Unanswered("the wallet did not answer")));
+			end(() => reject(sent ? new Unanswered("the wallet did not answer") : new Unreached(why)));
 		const stopped = () => fail("stopped");
-		const timer = setTimeout(() => fail("the wallet's relay did not answer"), ms);
-		signal?.addEventListener("abort", stopped);
 		if (signal?.aborted) return stopped();
+		// one that dropped is waiting to be tried again: nothing is asked of it meanwhile
+		if (!relay.ready) return fail("the wallet's relay could not be reached");
+		signal?.addEventListener("abort", stopped);
 
-		const publish = () => {
-			if (sent !== undefined) return;
-			const now = Math.floor(Date.now() / 1000);
-			const text = JSON.stringify({ method, params });
-			const request = signed(nwc.secret, {
-				kind: REQUEST,
-				created_at: now,
-				tags: [
-					["p", nwc.wallet],
-					["encryption", modern ? "nip44_v2" : "nip04"],
-					// a wallet that gets it later does nothing: no payment happens after the owner was told it did not answer
-					["expiration", String(now + Math.ceil(ms / 1000))],
-				],
-				content: modern
-					? encrypt44(conversationKey(nwc.secret, nwc.wallet), text)
-					: encrypt04(sharedOf(nwc.secret, nwc.wallet), text),
-			});
-			socket.send(JSON.stringify(["REQ", "answer", { kinds: [ANSWER], authors: [nwc.wallet], "#e": [request.id] }]));
-			// from here on the wallet may have it
-			sent = request;
-			socket.send(JSON.stringify(["EVENT", request]));
-		};
-
-		socket.addEventListener("open", () =>
-			socket.send(JSON.stringify(["REQ", "info", { kinds: [INFO], authors: [nwc.wallet], limit: 1 }])),
-		);
-		socket.addEventListener("error", () => fail("the wallet's relay could not be reached"));
-		socket.addEventListener("close", () => fail("the wallet's relay closed"));
-		socket.addEventListener("message", ({ data }: { data: unknown }) => {
-			if (typeof data !== "string" || data.length > MAX_MESSAGE) return;
-			let message: unknown;
-			try {
-				message = JSON.parse(data);
-			} catch {
-				return;
-			}
-			if (!Array.isArray(message)) return;
-			const [type, about, event] = message as unknown[];
-			if (about === "info" && sent === undefined) {
-				if (type === "EVENT" && isFrom(event, nwc.wallet, INFO)) {
-					const schemes = event.tags.find(([name]) => name === "encryption")?.[1] ?? "";
-					modern = schemes.split(/[ ,]+/).includes("nip44_v2");
-				} else if (type !== "EOSE" && type !== "CLOSED") return;
-				return publish();
-			}
-			if (type === "OK" && sent !== undefined && about === sent.id && event === false) {
-				// a relay may pass on what it says it refused: nobody knows, and its words go no further
-				return fail("refused");
-			}
-			if (type !== "EVENT" || about !== "answer" || sent === undefined || !isFrom(event, nwc.wallet, ANSWER)) return;
-			const asked = sent.id;
-			if (!event.tags.some(([name, value]) => name === "e" && value === asked)) return;
-			let answer: { result?: unknown; error?: { code?: unknown; message?: unknown } | null };
-			try {
-				answer = JSON.parse(
-					event.content.includes("?iv=")
-						? decrypt04(sharedOf(nwc.secret, nwc.wallet), event.content)
-						: decrypt44(conversationKey(nwc.secret, nwc.wallet), event.content),
-				) as typeof answer;
-			} catch {
-				return;
-			}
-			const { error, result } = answer;
-			end(() =>
-				error
-					? reject(
-							new WalletError(
-								String(error.code ?? "OTHER"),
-								String(error.message ?? "it gave no reason").slice(0, 300),
-							),
-						)
-					: resolve(result),
-			);
+		const client = new Client({
+			secret: nwc.secret,
+			service: nwc.wallet,
+			// the owner's connection string names the relays: none the wallet names is taken
+			relays: [url],
+			acceptRelayHint: false,
+			subscriptionMethod: (_relays, filters) => relay.subscription(filters, { reconnect: false, resubscribe: false }),
+			publishMethod: (_relays, event) =>
+				defer(() => {
+					// from here on the wallet may have it
+					sent = true;
+					return relay.event(event);
+				}).pipe(
+					// a relay may pass on what it says it refused: nobody knows, and its words go no further
+					tap((said: PublishResponse) => {
+						if (!said.ok) throw new Refused();
+					}),
+					// one that says nothing of the request may still have passed it on: the wallet's answer is what counts
+					catchError((error: unknown) => {
+						if (error instanceof Refused) throw error;
+						return relay.connected ? EMPTY : Promise.reject(error);
+					}),
+				),
 		});
+		asking = client.genericCall<TWalletMethod>(method, params, { timeout: ms }).subscribe({
+			next: ({
+				error,
+				result,
+			}: {
+				error: { code?: unknown; type?: unknown; message?: unknown } | null;
+				result: unknown;
+			}) =>
+				end(() =>
+					error
+						? reject(
+								new WalletError(
+									// NIP-47 names it `code`; applesauce's own wallets, `type`
+									String(error.code ?? error.type ?? "OTHER"),
+									String(error.message ?? "it gave no reason").slice(0, 300),
+								),
+							)
+						: resolve(result),
+				),
+			error: () => fail("the wallet's relay could not be reached"),
+			complete: () => fail("the wallet's relay closed"),
+		});
+		// one that settled as it was subscribed to
+		if (ended) asking.unsubscribe();
 	});
 }

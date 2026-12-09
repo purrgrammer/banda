@@ -144,6 +144,7 @@ import {
 	refKey,
 } from "../core/objects.ts";
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
+import { closeRelays } from "../core/relays.ts";
 import { REST_APIS, type RestApi } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
 import { slackFile } from "../core/slack-rest.ts";
@@ -1576,9 +1577,13 @@ export function openCapabilities(options: CapabilityOptions) {
 		for (const name of due) await connect(name, ctx);
 	}
 
-	/** The daemon is stopping: a due listing waiting to be tried again is not, and every local server is closed. */
+	/**
+	 * The daemon is stopping: a due listing waiting to be tried again is not, and every local server and every wallet's
+	 * relay is closed.
+	 */
 	async function close(): Promise<void> {
 		closing.abort();
+		closeRelays();
 		await local.close();
 	}
 
