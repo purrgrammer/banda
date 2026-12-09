@@ -91,6 +91,19 @@ describe("a request", () => {
 		for (const each of [answered, silent]) each.relays.close();
 	});
 
+	it("passes over what a relay writes that is no event of the wallet's, and hears the answer after it", async () => {
+		const events = [null, "EOSE", 21, [], {}, { pubkey: nwc.wallet }, { pubkey: nwc.wallet, tags: null, sig: 1 }];
+		const noise = (sub: string) => [
+			...events.map((event) => JSON.stringify(["EVENT", sub, event])),
+			"not json",
+			"{}",
+			JSON.stringify([7, sub]),
+		];
+		const fake = fakeRelay(balance, [], { noise });
+		expect(await askWallet(nwc, "get_balance", {}, { relays: fake.relays, ms: 2_000 })).toEqual({ balance: 21_000 });
+		fake.relays.close();
+	});
+
 	it("takes no answer another signed, nor one under the wallet's name it never signed", async () => {
 		for (const lie of ["forged", "posed"] as const) {
 			const fake = fakeRelay(() => lie);

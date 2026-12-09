@@ -76,12 +76,15 @@ export function fakeRelay(
 		scheme = "nip44_v2" as Scheme,
 		idle,
 		lag = 0,
+		noise = () => [],
 	}: {
 		down?: boolean;
 		scheme?: Scheme;
 		idle?: number;
 		/** How long the relay takes to give what it stored: the wallet's info, and the end of it. */
 		lag?: number;
+		/** What the relay writes to a subscription before the wallet's answer, as it goes on the wire, whatever it is. */
+		noise?: (subscription: string) => string[];
 	} = {},
 ): FakeRelay {
 	const sockets: (FakeSocket & { cut(): void })[] = [];
@@ -136,7 +139,8 @@ export function fakeRelay(
 			queueMicrotask(() => this.onclose?.({ type: "close", wasClean: true, code: 1000, reason: "" }));
 		}
 		#say(message: unknown, after = 0) {
-			const say = () => this.open && this.onmessage?.({ data: JSON.stringify(message) });
+			const data = typeof message === "string" ? message : JSON.stringify(message);
+			const say = () => this.open && this.onmessage?.({ data });
 			if (after > 0) setTimeout(say, after);
 			else queueMicrotask(say);
 		}
@@ -179,7 +183,10 @@ export function fakeRelay(
 			);
 			// a copy: the signing marks its event as checked, and one off the wire carries no such mark
 			const sent = { ...signed, ...(answer === "posed" ? { pubkey: walletKey } : {}) };
-			for (const id of this.#subscribed) this.#say(["EVENT", id, sent]);
+			for (const id of this.#subscribed) {
+				for (const each of noise(id)) this.#say(each);
+				this.#say(["EVENT", id, sent]);
+			}
 		}
 	}
 

@@ -25,6 +25,47 @@ export function relayUrl(text: string): boolean {
 	}
 }
 
+/**
+ * A frame a relay may send that the daemon's sockets pass on: JSON, an array, and for an `EVENT` an object where the
+ * event goes. applesauce takes any `EVENT` as an event and anything else that parses as an end of stored events, and
+ * rxjs ends the socket on text that is no JSON, so one stray frame would end every call through the relay.
+ */
+function wellFormed(data: unknown): boolean {
+	if (typeof data !== "string") return false;
+	try {
+		const frame: unknown = JSON.parse(data);
+		if (!Array.isArray(frame) || typeof frame[0] !== "string") return false;
+		const event: unknown = frame[2];
+		return frame[0] !== "EVENT" || (typeof event === "object" && event !== null && !Array.isArray(event));
+	} catch {
+		return false;
+	}
+}
+
+type Socket = NonNullable<RelayOptions["WebSocket"]>;
+
+/** Sockets that hear only well-formed frames: what a relay sends otherwise is dropped before anything reads it. */
+function sifted(open: () => Socket): Socket {
+	return function Sifted(url: string, protocols?: string | string[]) {
+		const socket = new (open())(url, protocols);
+		return new Proxy(socket, {
+			get(target, key) {
+				const value: unknown = Reflect.get(target, key, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+			set(target, key, value) {
+				const heard =
+					key === "onmessage" && typeof value === "function"
+						? (event: MessageEvent) => {
+								if (wellFormed(event.data)) value.call(target, event);
+							}
+						: value;
+				return Reflect.set(target, key, heard, target);
+			},
+		});
+	} as unknown as Socket;
+}
+
 export type RelaysOptions = {
 	/** What opens a socket, so a test can stand in for a relay. */
 	readonly WebSocket?: RelayOptions["WebSocket"];
@@ -39,7 +80,8 @@ export class Relays {
 	readonly #turns = new Map<string, { busy: number; readonly waiting: (() => void)[] }>();
 
 	constructor({ WebSocket, idle = IDLE_MS }: RelaysOptions = {}) {
-		this.#pool = new RelayPool({ keepAlive: idle, ...(WebSocket === undefined ? {} : { WebSocket }) });
+		// the process's WebSocket as it is when a socket opens, so one put in place after this is the one used
+		this.#pool = new RelayPool({ keepAlive: idle, WebSocket: sifted(() => WebSocket ?? globalThis.WebSocket) });
 	}
 
 	/**

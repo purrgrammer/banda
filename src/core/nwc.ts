@@ -95,6 +95,20 @@ export type Asking = {
 /** A relay's word that it did not take the request. It may have passed it on all the same. */
 class Refused extends Error {}
 
+/** What a wallet signed, off a relay that may write anything. */
+function signedBy(wallet: string, event: unknown, verify: (event: never) => boolean): boolean {
+	try {
+		return (
+			typeof event === "object" &&
+			event !== null &&
+			(event as { pubkey?: unknown }).pubkey === wallet &&
+			verify(event as never)
+		);
+	} catch {
+		return false;
+	}
+}
+
 /**
  * applesauce's client, asking as a payment has to be asked. Its own `genericCall` cannot do three things a payment
  * hangs on, so this one replaces it: the request says when it expires, so a wallet that gets it late does nothing and
@@ -124,7 +138,7 @@ class Client extends WalletConnect<TWalletMethod> {
 		).pipe(
 			// anyone may write to a relay, and a relay may write anything: only what the wallet signed is heard
 			filter((event) =>
-				typeof event === "string" ? event === "EOSE" : event.pubkey === wallet && this.verifyEvent(event),
+				typeof event === "string" ? event === "EOSE" : signedBy(wallet, event, (each) => this.verifyEvent(each)),
 			),
 			share(),
 		);
