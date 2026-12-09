@@ -127,10 +127,12 @@ function signedBy(wallet: string, event: unknown, verify: (event: never) => bool
 
 /**
  * applesauce's client, asking as a payment has to be asked. Its own `genericCall` cannot do three things a payment
- * hangs on, so this one replaces it: the request says when it expires, so a wallet that gets it late does nothing and
- * no payment happens after the owner was told it did not answer; what is not the wallet's answer to this request
- * (another's signature, bytes its key cannot read) is passed over and the wait goes on; and the subscription is this
- * call's own, closed when it ends.
+ * hangs on, so this one replaces it: the request says when it expires, no later than the owner is told the wallet did
+ * not answer, which narrows the time a wallet that honours it (NIP-40, by its own clock) can act on it unseen; what is
+ * not the wallet's answer to this request (another's signature, bytes its key cannot read, a frame that is no event,
+ * an answer to another method) is passed over and the wait goes on; and the subscription is this call's own, closed
+ * when it ends. The expiration is a narrowing, not a guarantee: what keeps a payment from being told unpaid when it was
+ * paid is `lightning.ts`, which asks the wallet's record after any silence and never sends again on an unknown.
  */
 export class Client extends WalletConnect<TWalletMethod> {
 	// the key stays out of every way of printing the client: applesauce's own `toJSON` gives it in hex

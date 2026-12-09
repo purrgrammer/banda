@@ -556,7 +556,10 @@ failure has passed, and nothing asked of it meanwhile; the pool holds addresses 
 are those the owner's connection string names, never those a wallet's own events name, and only `wss://`, or `ws://` on
 this computer, without credentials, four for a wallet and sixteen for the pool. A call is its own client, holding the
 key for as long as it asks; a wallet has four calls under way at once and the next waits its turn. A request says when
-it expires, as long as the wallet has to answer, so none is acted on after the owner was told it went unanswered.
+it expires, no later than the owner is told it went unanswered, and is not sent with less than a whole second left; that
+narrows when a wallet can act on it unseen, but only a wallet that honours it, by its own clock. What keeps a payment
+from being told unpaid when it was paid is the wallet's record: after any silence it is asked what became of the
+payment before anything is said or sent again, and a payment it cannot account for is unknown, never sent twice.
 
 **Objects.** An object is a thing in a connection the owner recognises. In the owner's words, a recognised link is a
 compact inline reference: the service's icon, the object's type icon and its linked title, aligned with the owner's
