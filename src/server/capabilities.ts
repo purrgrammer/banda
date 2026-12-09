@@ -3015,7 +3015,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		const found: SearchProviderState[] = [];
 		for (const [name, definition] of [...definitions].sort(([a], [b]) => a.localeCompare(b))) {
 			const api = searchApiNamed(definition.api);
-			if (api === undefined || name === DEFAULT_SEARCH) continue;
+			// a definition named as the default engine is never read (connectionOf refuses it), so none is here
+			if (api === undefined) continue;
 			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 			const held = connection === undefined ? { account: undefined } : await searchAccount(connection, ctx);
 			const account = "account" in held ? held.account : undefined;

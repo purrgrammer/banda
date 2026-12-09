@@ -828,6 +828,24 @@ describe("Brave Search as a connection", () => {
 		expect((await settings.view()).keyRefused).toBe("Brave Search");
 	});
 
+	it("a definition named as the default engine is never a search provider: it neither shadows nor joins DuckDuckGo", async () => {
+		const shipped = join(await tempHome(), "shipped");
+		mkdirSync(shipped);
+		const definition = readFileSync(join(SHIPPED, "brave.json"), "utf8");
+		writeFileSync(join(shipped, "brave.json"), definition);
+		writeFileSync(join(shipped, "duckduckgo.json"), definition);
+		const home = await tempHome();
+		const s = await openConnected({ home, respond: scripted().respond as never, shipped });
+		closers.push(() => s.close());
+		expect((await s.capabilities.searchProviders()).map((state) => state.name)).toEqual(["brave"]);
+		const settings = searchSettings(home, () => s.capabilities);
+		expect(await settings.view()).toEqual({
+			provider: "duckduckgo",
+			options: [{ id: "duckduckgo", name: "DuckDuckGo" }],
+			connect: [{ id: "brave", name: "Brave Search" }],
+		});
+	});
+
 	it("a 403 that does not name the key fails the search by its status, and Settings blames no key", async () => {
 		const s = await world();
 		await s.capabilities.addShipped("brave");
