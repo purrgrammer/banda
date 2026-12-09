@@ -52,6 +52,20 @@ How each is used, as rules for the one module that imports them (nothing else in
   (the default silently falls back to the kernel keyring, lost at reboot: H-029), through `AsyncEntry`, one operation at
   a time per home, killed by the daemon at its deadline (C20; H-018, H-032, H-036) [6].
 
+**Lightning (Nostr Wallet Connect) ships on applesauce, not on the packages above.** `applesauce-wallet-connect` 7.2.0,
+`applesauce-relay` 7.2.0, `applesauce-core` 7.1.3 and `rxjs` 7.8.2, pinned exactly; they bring `applesauce-common`,
+`nostr-tools` 2.26.1 (Unlicense), `@scure/*`, `@noble/ciphers`, `light-bolt11-decoder`, `hash-sum` and `nanoid` (19
+lockfile entries, about 23 MB on disk, `rxjs` 11 MB of it; every one MIT but `nostr-tools` and `rxjs`, Apache-2.0, each
+shipping its license text). The pool and what it shares are DESIGN.md's (Connections, "A wallet's relays are the
+daemon's"). A NWC key is a connection credential, not a wallet key of section 6: it is read for one call, passed to
+applesauce's client and dropped with it (applesauce caches conversation keys in a `WeakMap` keyed by the secret's bytes,
+so they go with it). `nostr-tools` and `@scure/bip32`/`bip39` pin `@noble/curves` and `@noble/hashes` 2.0.1 exactly, which
+would put a second line of each in the production tree beside 2.4.0 and break the single-curve check of section 5
+(H-308); `package.json` overrides both to 2.4.0, so the tree holds one of each. The override runs `nostr-tools` on a
+curve library it was not released against: the official NIP-44 vectors and the signatures checked in `test/nwc.test.ts`
+are what guard it, and an upgrade of applesauce or `nostr-tools` drops the override only once their own pins reach the
+same line. `@scure/base` still comes in three lines (2.4.0, 2.0.0, 1.1.1); it holds encodings, no curve or hash.
+
 ## 2. What banda writes itself, and why it is small
 
 | Piece | Why not a library | Size and guard |

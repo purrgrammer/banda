@@ -1,56 +1,52 @@
 /** A Lightning wallet over Nostr Wallet Connect, against a relay and a wallet of the test's own: no network. */
-import { randomBytes } from "node:crypto";
-import { schnorr } from "@noble/curves/secp256k1.js";
-import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LIGHTNING_TOOLS, lightningRead, lightningResolve, lightningWrite } from "../src/core/lightning.ts";
-import { conversationKey, decrypt44, encrypt44, nwcOf } from "../src/core/nwc.ts";
-import { clientKey, type Does, hex, invoice, type Request, relay, TOKEN, walletKey } from "./fixtures/lightning.ts";
+import { nwcOf } from "../src/core/nwc.ts";
+import { clientKey, type Does, invoice, type Request, relay, TOKEN, walletKey } from "./fixtures/lightning.ts";
 
 /** The same wallet behind two relays: a payment is never sent to the second. */
 const TWO = `${TOKEN}&relay=wss%3A%2F%2Fother.example`;
 
+/**
+ * A call on the test's clock, so a wallet's seconds pass in no time: a request is only sent with a whole second left
+ * before it expires, so each call is given two.
+ */
+async function onClock<T>(run: () => Promise<T>): Promise<T> {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+	try {
+		let out: { value: T } | { error: unknown } | undefined;
+		run().then(
+			(value) => {
+				out = { value };
+			},
+			(error: unknown) => {
+				out = { error };
+			},
+		);
+		for (let n = 0; out === undefined && n < 10_000; n++) await vi.advanceTimersByTimeAsync(100);
+		if (out === undefined) throw new Error("it never settled");
+		if ("error" in out) throw out.error;
+		return out.value;
+	} finally {
+		vi.useRealTimers();
+	}
+}
+
 const pay = async (does: Does, asked: Request[] = [], down = false, again = false, of = invoice()) => {
-	const { text, isError } = await lightningWrite(TWO, "pay_invoice", { invoice: of }, undefined, {
-		open: relay(does, asked, down),
-		ms: 60,
-		wait: 1,
-		again,
-	});
+	const { text, isError } = await onClock(() =>
+		lightningWrite(TWO, "pay_invoice", { invoice: of }, undefined, {
+			relays: relay(does, asked, down),
+			ms: 2_000,
+			wait: 1,
+			again,
+		}),
+	);
 	return { ...JSON.parse(text), isError };
 };
 
-describe("NIP-44", () => {
-	it("reads and writes the official vectors", () => {
-		const one = `${"0".repeat(63)}1`;
-		const key = conversationKey(
-			Buffer.from(one, "hex"),
-			hex(schnorr.getPublicKey(Buffer.from(`${"0".repeat(63)}2`, "hex"))),
-		);
-		expect(hex(key)).toBe("c41c775356fd92eadc63ff5a0dc1da211b268cbea22316767095b2871ea1412d");
-		const payload =
-			"AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABee0G5VSK0/9YypIObAtDKfYEAjD35uVkHyB0F4DwrcNaCXlCWZKaArsGrY6M9wnuTMxWfp1RTN9Xga8no+kF5Vsb";
-		expect(encrypt44(key, "a", Buffer.from(one, "hex"))).toBe(payload);
-		expect(decrypt44(key, payload)).toBe("a");
-	});
-
-	it("gives back any text, and nothing once a byte of it changed", () => {
-		const key = new Uint8Array(randomBytes(32));
-		fc.assert(
-			fc.property(fc.string({ minLength: 1, maxLength: 600, unit: "grapheme" }), fc.nat(), (text, at) => {
-				const payload = encrypt44(key, text);
-				expect(decrypt44(key, payload)).toBe(text);
-				const bytes = Buffer.from(payload, "base64");
-				bytes[at % bytes.length] = (bytes[at % bytes.length] ?? 0) ^ 1;
-				expect(() => decrypt44(key, bytes.toString("base64"))).toThrow();
-			}),
-		);
-	});
-});
-
 describe("a connection string", () => {
 	it("names its wallet, and is refused with no relay over TLS or no whole key", () => {
-		expect(nwcOf(TOKEN)).toMatchObject({ wallet: walletKey, client: clientKey, relays: ["wss://relay.example"] });
+		expect(nwcOf(TOKEN)).toMatchObject({ wallet: walletKey, client: clientKey, relays: ["wss://relay.example/"] });
 		expect(nwcOf(TOKEN.replace("wss", "ws"))).toBeUndefined();
 		expect(nwcOf(TOKEN.slice(0, -1))).toBeUndefined();
 	});
@@ -121,11 +117,11 @@ describe("a payment", () => {
 
 	it("is never what approving another tool does", async () => {
 		const asked: Request[] = [];
-		const open = relay(() => ({ result: { state: "pending" } }), asked);
+		const relays = relay(() => ({ result: { state: "pending" } }), asked);
 		for (const tool of LIGHTNING_TOOLS.map(({ name }) => name).filter((name) => name !== "pay_invoice")) {
 			const args = { invoice: invoice(), amount_in_sats: 5 };
-			await lightningWrite(TOKEN, tool, args, undefined, { open });
-			expect(await lightningResolve(TOKEN, tool, args, undefined, { open })).toEqual({});
+			await lightningWrite(TOKEN, tool, args, undefined, { relays });
+			expect(await lightningResolve(TOKEN, tool, args, undefined, { relays })).toEqual({});
 		}
 		expect(asked.map(({ method }) => method)).not.toContain("pay_invoice");
 	});
@@ -138,7 +134,7 @@ describe("a payment", () => {
 
 	it("drafts nothing for an invoice that cannot be paid, and needs no balance to draft", async () => {
 		const resolve = (args: Record<string, unknown>, does: Does = () => "silent") =>
-			lightningResolve(TOKEN, "pay_invoice", args, undefined, { open: relay(does), ms: 60 });
+			onClock(() => lightningResolve(TOKEN, "pay_invoice", args, undefined, { relays: relay(does), ms: 2_000 }));
 		await expect(resolve({ invoice: invoice(1_600_000_000) })).rejects.toThrow("expired");
 		await expect(resolve({ invoice: "lnbc1nothing" })).rejects.toThrow("not a whole");
 		await expect(resolve({ invoice: invoice(), amount_in_sats: 2 })).rejects.toThrow("1500");
@@ -155,7 +151,7 @@ describe("a read", () => {
 			{ type: "incoming", amount: 2_999, created_at: 4 },
 		];
 		const { text } = await lightningRead(TOKEN, "list_payments", {}, undefined, {
-			open: relay(() => ({ result: { transactions } })),
+			relays: relay(() => ({ result: { transactions } })),
 		});
 		expect(JSON.parse(text).payments).toEqual([
 			{ direction: "out", amount: 1501, note: "Tickets", at: 5000 },

@@ -17,10 +17,16 @@ connection string and named by the owner. Balances and payments are cards drawn 
 Paying is on the money floor, so every payment asks, and its card reads the amount and the note from the invoice
 itself. A payment is sent once and ends as paid, not paid or unknown: when no answer comes, the wallet's own record is
 read, and what it cannot say stays unknown, never retried.
+The protocol and its sockets are applesauce's (`applesauce-wallet-connect` builds, encrypts, signs and reads; a
+`RelayPool` of `applesauce-relay` holds the sockets, in `src/core/relays.ts`). Of a call banda keeps what money needs:
+the request's `expiration` (never sent with under a second left), an answer counted only when the wallet signed it
+for this request and the method asked, and the failure's
+class (`Unreached` when nothing left, `Unanswered` when it may have, `WalletError` when the wallet said no; a relay's
+`OK false` is not proof nobody passed it on).
 
 Entry points: ../src/core/connections.ts, ../src/core/mcp.ts, ../src/core/mcp-remote.ts, ../src/core/mcp-local.ts,
 ../src/core/mcp-command.ts, ../src/core/oauth.ts,
-../src/core/gmail-rest.ts, ../src/core/lightning.ts, ../src/core/nwc.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
+../src/core/gmail-rest.ts, ../src/core/lightning.ts, ../src/core/nwc.ts, ../src/core/relays.ts, ../src/server/capabilities.ts, ../shipped/connections/ and
 ../scripts/shipped-github.ts. Harnesses:
 ../src/core/acp.ts, ../src/core/acp-v2.ts, ../src/core/harness.ts, ../src/core/harness-lifecycle.ts,
 ../src/core/harness-files.ts, ../src/server/routes/harnesses.ts,

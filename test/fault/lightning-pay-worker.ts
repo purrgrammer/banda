@@ -17,7 +17,7 @@ import { openWaits, stuck } from "../../src/core/status.ts";
 import { context } from "../../src/core/store.ts";
 import type { TurnResult } from "../../src/core/turn.ts";
 import { openConnected } from "../fixtures/connected.ts";
-import { invoice, relay, TOKEN } from "../fixtures/lightning.ts";
+import { fakeRelay, invoice, TOKEN } from "../fixtures/lightning.ts";
 import { answerNudge } from "../fixtures/models.ts";
 import { type Fault, type FaultPoint, Faults } from "./faults.ts";
 import { answersGiven, noteAnswer, ownerAnswer } from "./owner.ts";
@@ -42,7 +42,7 @@ const asked = kept("invoice.txt", () => invoice());
 // the wallet: one line for each payment it made
 const ledger = join(home, "paid.txt");
 const paid = () => readFileSync(ledger, { encoding: "utf8", flag: "a+" }).split("\n").filter(Boolean);
-const open = relay(({ method, params }) => {
+const wallet = fakeRelay(({ method, params }) => {
 	if (method === "get_balance") return { result: { balance: 9_000_000 } };
 	if (method === "lookup_invoice")
 		return paid().includes(String(params.invoice))
@@ -54,9 +54,8 @@ const open = relay(({ method, params }) => {
 	appendFileSync(ledger, `${String(params.invoice)}\n`);
 	return { result: { preimage: "ab", fees_paid: 0 } };
 });
-globalThis.WebSocket = function FakeRelay() {
-	return open();
-} as unknown as typeof WebSocket;
+// the daemon's own relays open what the process calls a WebSocket
+globalThis.WebSocket = wallet.socket;
 
 const respond = (ctx: { messages: readonly { role: string; content: unknown }[] }) => {
 	faults.hit("model");

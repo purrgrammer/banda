@@ -1,13 +1,14 @@
 /** A relay with one Lightning wallet behind it, speaking Nostr Wallet Connect in this process: no network. */
 import { randomBytes } from "node:crypto";
-import { schnorr } from "@noble/curves/secp256k1.js";
-import { conversationKey, decrypt44, encrypt44, type Socket, signed } from "../../src/core/nwc.ts";
+import { finalizeEvent, getPublicKey, type NostrEvent } from "applesauce-core/helpers";
+import { Relays } from "../../src/core/relays.ts";
+import { conversationKey, decrypt04, decrypt44, encrypt04, encrypt44 } from "./cipher.ts";
 
 export const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const WALLET = new Uint8Array(Buffer.from("11".repeat(32), "hex"));
 const CLIENT = new Uint8Array(Buffer.from("22".repeat(32), "hex"));
-export const walletKey = hex(schnorr.getPublicKey(WALLET));
-export const clientKey = hex(schnorr.getPublicKey(CLIENT));
+export const walletKey = getPublicKey(WALLET);
+export const clientKey = getPublicKey(CLIENT);
 export const TOKEN = `nostr+walletconnect://${walletKey}?relay=wss%3A%2F%2Frelay.example&secret=${hex(CLIENT)}`;
 
 /** An invoice of BOLT 11's bytes: 1,500 sats, "Museum ticket", payable for an hour from now. */
@@ -36,52 +37,183 @@ export function invoice(madeAt = Math.floor(Date.now() / 1000)): string {
 }
 
 export type Request = { method: string; params: Record<string, unknown> };
-/** What the wallet does with a request: its answer, nothing at all, a stranger's answer in its place, or the relay's lie. */
+/**
+ * What the wallet does with a request: its answer (of the method asked, unless it names another), nothing at all, a
+ * stranger's answer in its place, an answer under its name that it never signed, or the relay's lie.
+ */
 export type Does = (
 	request: Request,
-) => { result?: unknown; error?: { code: string; message: string } } | "silent" | "forged" | "refused";
+) =>
+	| { result_type?: string; result?: unknown; error?: { code: string; message: string } }
+	| "silent"
+	| "forged"
+	| "posed"
+	| "refused";
 
-/** A relay with one wallet behind it; `down`, one that cannot be reached. */
-export function relay(does: Does, asked: Request[] = [], down = false): () => Socket {
-	return () => {
-		const target = new EventTarget();
-		const say = (message: unknown) =>
-			queueMicrotask(() => target.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) })));
-		queueMicrotask(() => target.dispatchEvent(new Event(down ? "error" : "open")));
-		const at = Math.floor(Date.now() / 1000);
-		return {
-			addEventListener: target.addEventListener.bind(target) as Socket["addEventListener"],
-			close: () => {},
-			send: (data) => {
-				const [type, about] = JSON.parse(String(data));
-				if (type === "REQ" && about === "info")
-					say([
-						"EVENT",
-						"info",
-						signed(WALLET, { kind: 13194, created_at: at, tags: [["encryption", "nip44_v2 nip04"]], content: "" }),
-					]);
-				if (type !== "EVENT") return;
-				const request = JSON.parse(decrypt44(conversationKey(WALLET, clientKey), about.content)) as Request;
-				asked.push(request);
-				const answer = does(request);
-				if (answer === "silent") return;
-				// the relay passed it on, and says it did not
-				if (answer === "refused") return say(["OK", about.id, false, "blocked"]);
-				const forged = answer === "forged";
-				say([
-					"EVENT",
-					"answer",
-					signed(forged ? new Uint8Array(randomBytes(32)) : WALLET, {
-						kind: 23195,
-						created_at: at,
-						tags: [["e", about.id]],
-						content: encrypt44(
-							conversationKey(WALLET, clientKey),
-							JSON.stringify(forged ? { result: { preimage: "00" } } : answer),
-						),
-					}),
-				]);
-			},
-		};
+type Frame = [type: string, ...rest: unknown[]];
+/** A socket as the relay holds it: what the daemon sent through it, and whether it is still open. */
+export type FakeSocket = { readonly url: string; readonly frames: Frame[]; open: boolean };
+
+export type FakeRelay = {
+	/** The daemon's relays, opening this one whatever the address. */
+	readonly relays: Relays;
+	/** What opens a socket to it. */
+	readonly socket: typeof WebSocket;
+	/** Every socket the daemon opened, in order. */
+	readonly sockets: FakeSocket[];
+	/** The requests that reached the wallet, as they were sent. */
+	readonly requests: NostrEvent[];
+	/** Whether the relay can be reached: a socket opened while it is down fails. */
+	down: boolean;
+	/** The relay cuts every socket it holds, as a network does. */
+	drop(): void;
+};
+
+/** How the wallet says it reads a request; `none`, a wallet that says nothing. */
+type Scheme = "nip44_v2" | "nip04" | "none";
+
+/** A relay with one wallet behind it. */
+export function fakeRelay(
+	does: Does,
+	asked: Request[] = [],
+	{
+		down = false,
+		scheme = "nip44_v2" as Scheme,
+		idle,
+		lag = 0,
+		noise = () => [],
+	}: {
+		down?: boolean;
+		scheme?: Scheme;
+		idle?: number;
+		/** How long the relay takes to give what it stored: the wallet's info, and the end of it. */
+		lag?: number;
+		/** What the relay writes to a subscription before the wallet's answer, as it goes on the wire, whatever it is. */
+		noise?: (subscription: string) => string[];
+	} = {},
+): FakeRelay {
+	const sockets: (FakeSocket & { cut(): void })[] = [];
+	const requests: NostrEvent[] = [];
+	const at = Math.floor(Date.now() / 1000);
+	// the wallet ciphers on its own: nothing of what the daemon ciphers with
+	const shared = conversationKey(WALLET, clientKey);
+	const info = finalizeEvent(
+		{
+			kind: 13194,
+			created_at: at,
+			tags: scheme === "nip04" ? [] : [["encryption", "nip44_v2 nip04"]],
+			content: "pay_invoice get_balance make_invoice lookup_invoice list_transactions get_info",
+		},
+		WALLET,
+	);
+
+	// what rxjs asks of a WebSocket
+	class Socket {
+		readyState = 0;
+		onopen: ((event: unknown) => void) | null = null;
+		onerror: ((event: unknown) => void) | null = null;
+		onclose: ((event: unknown) => void) | null = null;
+		onmessage: ((event: unknown) => void) | null = null;
+		readonly frames: Frame[] = [];
+		readonly #subscribed = new Set<string>();
+		readonly url: string;
+
+		constructor(url: string) {
+			this.url = url;
+			sockets.push(this);
+			queueMicrotask(() => {
+				if (this.readyState !== 0) return;
+				if (fake.down) return this.cut();
+				this.readyState = 1;
+				this.onopen?.({ type: "open" });
+			});
+		}
+		get open() {
+			return this.readyState === 1;
+		}
+		cut() {
+			if (this.readyState > 1) return;
+			const opened = this.readyState === 1;
+			this.readyState = 3;
+			if (!opened) this.onerror?.({ type: "error" });
+			this.onclose?.({ type: "close", wasClean: false, code: 1006, reason: "" });
+		}
+		close() {
+			if (this.readyState > 1) return;
+			this.readyState = 3;
+			queueMicrotask(() => this.onclose?.({ type: "close", wasClean: true, code: 1000, reason: "" }));
+		}
+		#say(message: unknown, after = 0) {
+			const data = typeof message === "string" ? message : JSON.stringify(message);
+			const say = () => this.open && this.onmessage?.({ data });
+			if (after > 0) setTimeout(say, after);
+			else queueMicrotask(say);
+		}
+		send(data: string) {
+			const frame = JSON.parse(data) as Frame;
+			this.frames.push(frame);
+			const [type, about] = frame;
+			if (type === "CLOSE") this.#subscribed.delete(String(about));
+			if (type === "REQ") {
+				this.#subscribed.add(String(about));
+				if (scheme !== "none") this.#say(["EVENT", about, info], lag);
+				this.#say(["EOSE", about], lag);
+			}
+			if (type !== "EVENT") return;
+			const event = about as NostrEvent;
+			const old = event.tags.some(([name, value]) => name === "encryption" && value === "nip04");
+			const request = JSON.parse(
+				old ? decrypt04(WALLET, clientKey, event.content) : decrypt44(shared, event.content),
+			) as Request;
+			asked.push(request);
+			requests.push(event);
+			const answer = does(request);
+			// the relay passed it on, and says it did not
+			if (answer === "refused") return this.#say(["OK", event.id, false, "blocked: not for you"]);
+			this.#say(["OK", event.id, true, ""]);
+			if (answer === "silent") return;
+			const forged = answer === "forged" || answer === "posed";
+			const text = JSON.stringify({
+				result_type: request.method,
+				...(forged ? { result: { preimage: "00" } } : answer),
+			});
+			const signed = finalizeEvent(
+				{
+					kind: 23195,
+					created_at: at,
+					tags: [
+						["p", clientKey],
+						["e", event.id],
+					],
+					content: old ? encrypt04(WALLET, clientKey, text) : encrypt44(shared, text),
+				},
+				forged ? new Uint8Array(randomBytes(32)) : WALLET,
+			);
+			// a copy: the signing marks its event as checked, and one off the wire carries no such mark
+			const sent = { ...signed, ...(answer === "posed" ? { pubkey: walletKey } : {}) };
+			for (const id of this.#subscribed) {
+				for (const each of noise(id)) this.#say(each);
+				this.#say(["EVENT", id, sent]);
+			}
+		}
+	}
+
+	const fake: FakeRelay = {
+		relays: new Relays({
+			WebSocket: Socket as unknown as typeof WebSocket,
+			...(idle === undefined ? {} : { idle }),
+		}),
+		socket: Socket as unknown as typeof WebSocket,
+		sockets,
+		requests,
+		down,
+		drop: () => {
+			for (const socket of sockets) socket.cut();
+		},
 	};
+	return fake;
 }
+
+/** The daemon's relays over a relay with one wallet behind it; `down`, one that cannot be reached. */
+export const relay = (does: Does, asked: Request[] = [], down = false): Relays =>
+	fakeRelay(does, asked, { down }).relays;
