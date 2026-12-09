@@ -44,7 +44,7 @@ detail). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
-account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device, as DESIGN.md defines them. One word per thing, in code, docs and the UI
+account, object, citation, harness, session, artifact, work, memory, box, workspace, gateway, inference, device, as DESIGN.md defines them. One word per thing, in code, docs and the UI
 (a harness is "coding agent" in what the owner reads).
 
 ## Setup and checks
