@@ -1,5 +1,5 @@
 /** A Lightning wallet over Nostr Wallet Connect, against a relay and a wallet of the test's own: no network. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { LIGHTNING_TOOLS, lightningRead, lightningResolve, lightningWrite } from "../src/core/lightning.ts";
 import { nwcOf } from "../src/core/nwc.ts";
 import { clientKey, type Does, invoice, type Request, relay, TOKEN, walletKey } from "./fixtures/lightning.ts";
@@ -7,13 +7,40 @@ import { clientKey, type Does, invoice, type Request, relay, TOKEN, walletKey } 
 /** The same wallet behind two relays: a payment is never sent to the second. */
 const TWO = `${TOKEN}&relay=wss%3A%2F%2Fother.example`;
 
+/**
+ * A call on the test's clock, so a wallet's seconds pass in no time: a request is only sent with a whole second left
+ * before it expires, so each call is given two.
+ */
+async function onClock<T>(run: () => Promise<T>): Promise<T> {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+	try {
+		let out: { value: T } | { error: unknown } | undefined;
+		run().then(
+			(value) => {
+				out = { value };
+			},
+			(error: unknown) => {
+				out = { error };
+			},
+		);
+		for (let n = 0; out === undefined && n < 10_000; n++) await vi.advanceTimersByTimeAsync(100);
+		if (out === undefined) throw new Error("it never settled");
+		if ("error" in out) throw out.error;
+		return out.value;
+	} finally {
+		vi.useRealTimers();
+	}
+}
+
 const pay = async (does: Does, asked: Request[] = [], down = false, again = false, of = invoice()) => {
-	const { text, isError } = await lightningWrite(TWO, "pay_invoice", { invoice: of }, undefined, {
-		relays: relay(does, asked, down),
-		ms: 60,
-		wait: 1,
-		again,
-	});
+	const { text, isError } = await onClock(() =>
+		lightningWrite(TWO, "pay_invoice", { invoice: of }, undefined, {
+			relays: relay(does, asked, down),
+			ms: 2_000,
+			wait: 1,
+			again,
+		}),
+	);
 	return { ...JSON.parse(text), isError };
 };
 
@@ -107,7 +134,7 @@ describe("a payment", () => {
 
 	it("drafts nothing for an invoice that cannot be paid, and needs no balance to draft", async () => {
 		const resolve = (args: Record<string, unknown>, does: Does = () => "silent") =>
-			lightningResolve(TOKEN, "pay_invoice", args, undefined, { relays: relay(does), ms: 60 });
+			onClock(() => lightningResolve(TOKEN, "pay_invoice", args, undefined, { relays: relay(does), ms: 2_000 }));
 		await expect(resolve({ invoice: invoice(1_600_000_000) })).rejects.toThrow("expired");
 		await expect(resolve({ invoice: "lnbc1nothing" })).rejects.toThrow("not a whole");
 		await expect(resolve({ invoice: invoice(), amount_in_sats: 2 })).rejects.toThrow("1500");

@@ -105,6 +105,12 @@ export type Asking = {
 /** A relay's word that it did not take the request. It may have passed it on all the same. */
 class Refused extends Error {}
 
+/**
+ * The least a request leaves the wallet before it expires, by the whole seconds its `expiration` is written in. One
+ * with less is never sent: it would reach the wallet expired, and the owner be told a payment nobody made is unknown.
+ */
+const LEAST_MS = 1_000;
+
 /** What a wallet signed, off a relay that may write anything. */
 function signedBy(wallet: string, event: unknown, verify: (event: never) => boolean): boolean {
 	try {
@@ -147,7 +153,8 @@ export class Client extends WalletConnect<TWalletMethod> {
 		if (wallet === undefined) throw new Error("WalletConnect is not connected to a service");
 		const ms = options.timeout ?? this.defaultTimeout;
 		let asked: string | undefined;
-		// one clock for the call: the owner is told it went unanswered at the deadline, and the request expires by then
+		// one clock for the call: the owner is told it went unanswered at the deadline, and the request expires by then,
+		// in the whole seconds NIP-40 writes it in
 		let deadline = Date.now() + ms;
 		const heard = defer(() =>
 			from(
@@ -178,12 +185,19 @@ export class Client extends WalletConnect<TWalletMethod> {
 			// how the wallet reads a request: its info event says, and one with none is an older wallet
 			first((event) => typeof event === "string" || event.kind === WALLET_INFO_KIND),
 			map((event) => (typeof event === "string" ? null : getWalletSupport(event))),
-			switchMap((support) =>
-				WalletRequestFactory.create(wallet, { method, params }, support ? getPreferredEncryption(support) : "nip04")
-					.expiration(Math.floor(deadline / 1000))
+			switchMap((support) => {
+				const expires = Math.floor(deadline / 1000);
+				// too late to ask: nothing is sent, so the call is Unreached (another relay may be tried, with its own time)
+				if (expires * 1000 - Date.now() < LEAST_MS) throw new Error("too little time left to ask");
+				return WalletRequestFactory.create(
+					wallet,
+					{ method, params },
+					support ? getPreferredEncryption(support) : "nip04",
+				)
+					.expiration(expires)
 					.as(this.signer)
-					.sign(),
-			),
+					.sign();
+			}),
 			tap((request) => {
 				asked = request.id;
 			}),

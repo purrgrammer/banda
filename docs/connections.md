@@ -19,8 +19,8 @@ itself. A payment is sent once and ends as paid, not paid or unknown: when no an
 read, and what it cannot say stays unknown, never retried.
 The protocol and its sockets are applesauce's (`applesauce-wallet-connect` builds, encrypts, signs and reads; a
 `RelayPool` of `applesauce-relay` holds the sockets, in `src/core/relays.ts`). Of a call banda keeps what money needs:
-the request's `expiration`, an answer counted only when the wallet signed it for this request and the method asked,
-and the failure's
+the request's `expiration` (never sent with under a second left), an answer counted only when the wallet signed it
+for this request and the method asked, and the failure's
 class (`Unreached` when nothing left, `Unanswered` when it may have, `WalletError` when the wallet said no; a relay's
 `OK false` is not proof nobody passed it on).
 
