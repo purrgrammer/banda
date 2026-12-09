@@ -465,8 +465,9 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const patch = (message.details as { patch?: unknown } | undefined)?.patch;
 		const images = message.content.filter((p) => p.type === "image").length;
 		const receipt = receiptOf(message.toolName, message.isError, message.details);
-		// only a message that was sent carries citations: no other tool's result can pose as one
-		const citations = isMessageTool(message.toolName) && !message.isError ? readCitations(message.details) : undefined;
+		// only a message tool's result carries citations, and only once its message was sent (a question that then
+		// expired or was cancelled is an error of the call, not of the message): no other tool's result can pose as one
+		const citations = isMessageTool(message.toolName) ? readCitations(message.details) : undefined;
 		return {
 			id,
 			role: "tool",

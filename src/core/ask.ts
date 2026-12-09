@@ -355,19 +355,25 @@ function speak(
 				: attached.length === 0
 					? `Sent.${also}`
 					: `Sent, with:\n${attached.map((file) => `- ${attachmentLine(file)}`).join("\n")}${also === "" ? "" : `\n${also.trim()}`}`;
-		if (receipt !== undefined) details = { ...details, receipt };
-		if (ask === undefined) return { ...text(sent), ...(Object.keys(details).length === 0 ? {} : { details }) };
+		if (ask === undefined) {
+			if (receipt !== undefined) details = { ...details, receipt };
+			return { ...text(sent), ...(Object.keys(details).length === 0 ? {} : { details }) };
+		}
+		// the message was sent: what its parts found of it (its citations) is its own, whatever becomes of the question
+		const kept = (result: ToolExecutionResult): ToolExecutionResult =>
+			Object.keys(details).length === 0 ? result : { ...result, details };
 		const deadline = api.now() + (args.minutes === undefined ? DEFAULT_DEADLINE : args.minutes * 60_000);
 		// the deadline is fixed by the first call: a rerun finds the Wait and ignores it
 		const id = await asking(api, "ask", ask, deadline, ctx);
 		const settled = await settle(api, id, ctx);
+		// a park is pi's, not the call's result: when the Wait ends execute() runs again from the top and keeps them then
 		if (parked(settled)) return settled;
 		const result = settled.ended;
-		if (result === undefined) return text("The question was cancelled.", true);
-		if ("expired" in result) return text("No answer came before the deadline.", true);
+		if (result === undefined) return kept(text("The question was cancelled.", true));
+		if ("expired" in result) return kept(text("No answer came before the deadline.", true));
 		if ("dismissed" in result)
-			return text("The owner dismissed this question. Do not ask it again; carry on with what you can.");
-		return text(`The owner answered:\n${heard(result.answer)}`);
+			return kept(text("The owner dismissed this question. Do not ask it again; carry on with what you can."));
+		return kept(text(`The owner answered:\n${heard(result.answer)}`));
 	};
 }
 

@@ -466,7 +466,7 @@ const textOf = (content: unknown) =>
 /**
  * The real core with `web_search` and `web_fetch` over faked requests, and a faux model that, told `research`,
  * searches, reads a page that redirects, and answers with `CITED`; told `again`, answers with `AGAIN` and reads
- * nothing; told anything else, answers with those words.
+ * nothing; told `ask`, answers with `AGAIN` and a question; told anything else, answers with those words.
  */
 async function chatting() {
 	const gateway = new FakeGateway();
@@ -481,6 +481,8 @@ async function chatting() {
 			const asked = ctx.messages.map((message) => message.role).lastIndexOf("user");
 			const said = textOf(ctx.messages[asked]?.content);
 			const done = ctx.messages.slice(asked + 1).filter((message) => message.role === "toolResult").length;
+			if (said === "ask")
+				return done === 0 ? call(MESSAGE_USER, { text: AGAIN, question: "Go on?" }) : fauxAssistantMessage("Done.");
 			if (said !== "research")
 				return done === 0
 					? call(MESSAGE_USER, { text: said === "again" ? AGAIN : said })
@@ -527,7 +529,7 @@ async function chatting() {
 		((await items(harness, chat, { after: 0 }))?.items ?? []).filter(
 			(item): item is Extract<Item, { role: "tool" }> => item.role === "tool" && item.name === MESSAGE_USER,
 		);
-	return { home, harness, gateway, say, sent };
+	return { home, harness, gateway, core, say, sent };
 }
 
 describe("a chat that answers with notes", () => {
@@ -568,6 +570,33 @@ describe("a chat that answers with notes", () => {
 			const [elsewhere] = await sent(other);
 			expect(elsewhere?.error).toBe(false);
 			expect(elsewhere && "citations" in elsewhere).toBe(false);
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("a message that also asks keeps its citations, whatever the answer", async () => {
+		const { harness, gateway, core, say, sent } = await chatting();
+		try {
+			const chat = await say("t", "research");
+			const asking: Received = await core.receive(harness, {
+				id: randomUUID(),
+				origin: { gateway: "fake", peer: OWNER, thread: "t" },
+				text: "ask",
+			});
+			if (!("turn" in asking)) throw new Error(JSON.stringify(asking));
+			await until(() => gateway.sent.some((out) => out.out.ask !== undefined));
+			const answer = await core.receive(harness, {
+				id: randomUUID(),
+				origin: { gateway: "fake", peer: OWNER, thread: "t" },
+				text: "yes",
+			});
+			expect(answer).toMatchObject({ answered: expect.any(Number) });
+			await until(async () => (await harness.getTask(asking.turn as TaskId, context))?.state.status === "terminal");
+			const asked = (await sent(chat)).filter(({ text }) => text.startsWith("The owner answered"));
+			expect(asked.map(({ text, citations }) => ({ text, cited: citations?.map(({ url }) => url) }))).toEqual([
+				{ text: "The owner answered:\nyes", cited: ["https://example.com/guide"] },
+			]);
 		} finally {
 			await harness.close(context);
 		}
