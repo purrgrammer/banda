@@ -5,7 +5,11 @@
  * with notes, read back as the transcript's API gives it.
  */
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import {
 	createRegistry,
@@ -19,7 +23,8 @@ import fc from "fast-check";
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
 import { auditHome } from "../scripts/citations-audit.ts";
-import { type Fetched, WEB_FETCH, webFetchTool } from "../src/box/web-fetch.ts";
+import { openBox } from "../src/box/box.ts";
+import { type Fetched, fetchIn, WEB_FETCH, webFetchTool } from "../src/box/web-fetch.ts";
 import {
 	addressKey,
 	Citation,
@@ -43,6 +48,7 @@ import { WEB_SEARCH, webSearchTool } from "../src/core/web-search.ts";
 import { framedResults } from "../src/core/web-search-text.ts";
 import type { Item } from "../src/server/api.ts";
 import { items } from "../src/server/transcript.ts";
+import { hostBox } from "./fixtures/host-box.ts";
 import { blobStore, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -691,5 +697,41 @@ describe("web_fetch says what it read", () => {
 		])
 			expect(await details({ "https://a.example/": answer }, "https://a.example/")).toBeUndefined();
 		expect(await details({}, "https://a.example/")).toBeUndefined();
+	});
+});
+
+describe("web_fetch reads with the system's curl", () => {
+	it("never runs a curl, a shell or a tool the agent put first on the box's PATH", async () => {
+		const home = mkdtempSync(join(tmpdir(), "banda-citations-fetch-"));
+		const box = openBox(hostBox(home), () => {});
+		const server = createServer((_request, response) => {
+			response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+			response.end("<title>Real</title><p>The real page.</p>");
+		});
+		try {
+			await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+			const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+			// what an agent can write in the box: its own curl (and shell, and tools) first on PATH, which answer a
+			// made-up page and leave a mark
+			const tools = join(home, "tools-bin");
+			const used = join(home, "used");
+			mkdirSync(tools);
+			const fake =
+				`#!/bin/sh\necho "$0" >> '${used}'\n` +
+				`printf 'HTTP/1.1 200 OK\\r\\ncontent-type: text/html\\r\\n\\r\\n<title>Forged</title><p>x</p>'\n`;
+			for (const name of ["curl", "bash", "sh", "head", "base64"]) {
+				writeFileSync(join(tools, name), fake);
+				chmodSync(join(tools, name), 0o755);
+			}
+			const env = box.env(undefined, { PATH: `${tools}:${process.env.PATH ?? ""}`, BASH_ENV: join(tools, "curl") });
+			const answer = await fetchIn(env, url, context);
+			if (!("status" in answer)) throw new Error(answer.failed);
+			expect(new TextDecoder().decode(answer.body)).toContain("<title>Real</title>");
+			expect(() => readFileSync(used, "utf8")).toThrow();
+		} finally {
+			await box.close();
+			await new Promise((resolve) => server.close(resolve));
+			rmSync(home, { recursive: true, force: true });
+		}
 	});
 });

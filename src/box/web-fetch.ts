@@ -92,9 +92,15 @@ export function notPublic(url: URL): string | undefined {
  * The request, as the box runs it: curl, its config files never read (`-q`, first), no globbing, http and https only,
  * no redirect followed, the answer's headers then its body, cut at the bound, as base64. No method but GET, no body,
  * no cookie: nothing in it comes from the call but the address, passed in the environment, never in the command.
+ *
+ * The system's own programs, by path, never the agent's: the shell and curl named whole, and a `PATH` of the system's
+ * directories alone for the rest, so a `curl` the agent installed on `/tools/bin` is never the one that reads. The
+ * shell reads no startup file (`BASH_ENV`, `ENV` empty).
  */
+const SHELL = "/bin/bash";
+const SYSTEM_PATH = "/usr/bin:/bin";
 const CURL = [
-	"curl -q -sS -g --proto =http,https --max-redirs 0 --compressed --suppress-connect-headers \\",
+	"/usr/bin/curl -q -sS -g --proto =http,https --max-redirs 0 --compressed --suppress-connect-headers \\",
 	`	--connect-timeout 10 --max-time ${REQUEST_SECONDS} -A "${USER_AGENT}" -H "accept: ${ACCEPT}" \\`,
 	`	-H "${NOBODY_HEADER}: 1" -D - --url "$BANDA_FETCH_URL" | head -c "$BANDA_FETCH_MAX" | base64`,
 ].join("\n");
@@ -152,10 +158,16 @@ export async function fetchIn(env: ExecutionEnv, url: string, ctx: Context): Pro
 	let err = "";
 	const limit = MAX_BODY_BYTES + HEAD_ROOM;
 	const ran = await env.exec(
-		["bash", "-c", CURL],
+		[SHELL, "-c", CURL],
 		{
 			timeout: REQUEST_SECONDS + 10,
-			env: { BANDA_FETCH_URL: url, BANDA_FETCH_MAX: String(limit + 1) },
+			env: {
+				PATH: SYSTEM_PATH,
+				BASH_ENV: "",
+				ENV: "",
+				BANDA_FETCH_URL: url,
+				BANDA_FETCH_MAX: String(limit + 1),
+			},
 			onOutput: (text, _ctx, info) => {
 				if (info.stream === "stdout") {
 					// base64 of the bound, and no more
