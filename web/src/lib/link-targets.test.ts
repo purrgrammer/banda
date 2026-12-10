@@ -5,7 +5,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { linkedArtifact, linkedBlob, linkKind, ownUrl } from "./link-targets.ts";
+import { isSourceHref } from "../app/where.ts";
+import { linkedArtifact, linkedBlob, linkKind, OWN_SCHEMES, ownUrl } from "./link-targets.ts";
 
 const hex = (length: number) =>
 	fc.string({ unit: fc.constantFrom(..."0123456789abcdef"), minLength: length, maxLength: length });
@@ -20,6 +21,13 @@ describe("banda's own links", () => {
 			}),
 			{ numRuns: pbtRuns(300) },
 		);
+	});
+
+	it("name no scheme that runs or reads what it holds among their own, and the blob's among them", () => {
+		// the sanitizer keeps every scheme in this list as written, so one that runs a script or names a local file must never join it
+		const unsafe = ["javascript", "data", "vbscript", "file", "blob"];
+		expect(OWN_SCHEMES.filter((scheme) => unsafe.includes(scheme))).toEqual([]);
+		expect(OWN_SCHEMES).toContain("sha256");
 	});
 
 	it("keep a blob of 64 hex digits and an artifact of 16, and name them; any other length names none", () => {
@@ -109,5 +117,25 @@ describe("how a message's link is drawn", () => {
 			}),
 			{ numRuns: pbtRuns(100) },
 		);
+	});
+
+	it("draws a path with no scheme as its words, and keeps a fragment as the app's own route", () => {
+		const segment = fc.stringMatching(/^[A-Za-z0-9_.-]{1,12}$/);
+		const lead = fc.constantFrom("", "/", "./", "../", "//");
+		fc.assert(
+			fc.property(lead, fc.array(segment, { minLength: 1, maxLength: 4 }), (start, parts) => {
+				const path = `${start}${parts.join("/")}`;
+				fc.pre(!/^[a-z][a-z0-9+.-]*:/i.test(path));
+				expect(linkKind(path)).toEqual({ kind: "words" });
+				// a fragment is the app's own route: a source when it names one (`#/a/<slug>`, `#/g/<n>`, `#/artifact/<id>`), else a link
+				const fragment = `#/${parts.join("/")}`;
+				expect(linkKind(fragment)).toEqual(
+					isSourceHref(fragment) ? { kind: "source", href: fragment } : { kind: "external", href: fragment },
+				);
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+		for (const fragment of ["#/a/ada", "#/g/3", "#/artifact/0123456789abcdef"])
+			expect(linkKind(fragment)).toEqual({ kind: "source", href: fragment });
 	});
 });
