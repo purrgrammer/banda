@@ -28,7 +28,7 @@ sends, posts or can't be undone waits for your OK.
   happen, and you say yes or no.
 - **Routines and watches.** Agents wake on a schedule, in your time zone, or when something they follow changes (a
   pull request, an inbox, a calendar), and stay quiet when nothing matters.
-- **Connections.** GitHub, Slack, Gmail, Google Calendar, Google Drive, Google Contacts or any MCP server, for the
+- **Connections.** GitHub, Slack, Gmail, Google Calendar, Google Drive, Google Contacts, Lightning wallets or any MCP server, for the
   agents you pick.
 - **Coding agents.** banda speaks the [Agent Client Protocol](https://github.com/agentclientprotocol/registry), so your
   agents can hand code work to any coding agent that speaks it too, in your project folder, with its permission asks

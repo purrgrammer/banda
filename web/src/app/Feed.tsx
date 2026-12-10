@@ -66,6 +66,7 @@ import { RunLine } from "./RunLine.tsx";
 import { AskRef, sawFold, sawOpen, wasOpen } from "./Settled.tsx";
 import { approvalState, questionState } from "./settled-states.ts";
 import { routineTitle } from "./titles.ts";
+import { WalletPart } from "./WalletPart.tsx";
 
 export const day = (at: number) => new Date(at).toDateString();
 export const time = (at: number | undefined) =>
@@ -449,7 +450,8 @@ const sideOf = (segment: Segment): "owner" | "agent" | "line" => {
 		segment.kind === "browsed" ||
 		segment.kind === "connect" ||
 		segment.kind === "harness" ||
-		segment.kind === "avatar"
+		segment.kind === "avatar" ||
+		segment.kind === "wallet"
 	)
 		return "agent";
 	if (segment.kind === "artifact") return segment.by === "owner" ? "owner" : "agent";
@@ -939,6 +941,8 @@ function partOf(
 			return <WatchCallLine chat={chat} who={who} agent={objectAgent} segment={segment} />;
 		case "change":
 			return <ChangeLine who={who} segment={segment} />;
+		case "wallet":
+			return <WalletPart segment={segment} />;
 		case "browser":
 			return <LiveView chat={chat} who={who} />;
 		case "memory":

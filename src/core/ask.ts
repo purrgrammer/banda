@@ -663,7 +663,12 @@ export type EffectTool<P extends TSchema, A extends EffectApi = ToolExecutionApi
 	 * for the owner never runs; undefined when it may.
 	 */
 	readonly allowed?: (tx: Tx, draft: JsonObject, chat: number) => Promise<string | undefined>;
-	run(args: Static<P>, effect: { readonly key: string; readonly api: A }, ctx: Context): Promise<ToolExecutionResult>;
+	/** `again`, an earlier attempt was cut short and may have gone through. */
+	run(
+		args: Static<P>,
+		effect: { readonly key: string; readonly api: A; readonly again: boolean },
+		ctx: Context,
+	): Promise<ToolExecutionResult>;
 };
 
 /** The entry an effect that ran within a permission leaves in its chat: what ran, and the permission that let it. */
@@ -893,7 +898,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 			ctx,
 		);
 		if ("refused" in before) return (before.started ? notAgain : notAllowed)(before.refused);
-		const run = (draft: JsonObject) => tool.run(draft as Static<P>, { key, api }, ctx);
+		const run = (draft: JsonObject) => tool.run(draft as Static<P>, { key, api, again: last > 0 }, ctx);
 		const last = Math.max(0, ...Object.keys(before.started).map(Number));
 		// The call runs again from its top, once its approval ends or after a restart. What the owner saw decides from
 		// then on: the draft their approval showed, or the one an attempt started with; never a fresh expansion, made

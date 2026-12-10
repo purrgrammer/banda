@@ -172,6 +172,7 @@ import type {
 	ConnectionView,
 	KindView,
 	ShippedView,
+	WalletView,
 } from "./api.ts";
 import { BadRequest } from "./http.ts";
 
@@ -294,8 +295,36 @@ const text = (value: string, isError = false): ToolExecutionResult => ({
 const whereOf = (connection: Connection) =>
 	connection.local !== undefined ? "this computer" : new URL(connection.url).host;
 
+/** The name the owner gives an account, as it is kept; refused when it names none. */
+function labelGiven(label: unknown): string {
+	const wanted = plainLine(label);
+	if (wanted === "") throw new BadRequest("give the account a name");
+	if ([...wanted].length > ACCOUNT_LABEL_MAX) throw new BadRequest(`keep the name to ${ACCOUNT_LABEL_MAX} characters`);
+	if (readsNumbered(wanted))
+		throw new BadRequest(`"${wanted}" does not say which account this is: choose another name`);
+	return wanted;
+}
+
+/** Refuse `wanted` for account `account` when another of `accounts` reads the same. */
+function checkLabel(
+	accounts: { readonly [key: string]: Parameters<typeof accountLabel>[0] },
+	account: string,
+	wanted: string,
+): void {
+	for (const [key, other] of Object.entries(accounts))
+		if (key !== account && nameForm(accountLabel(other)) === nameForm(wanted))
+			throw new BadRequest(`another account is already called ${wanted}`);
+}
+
+/** Whether connection `connection`'s accounts are wallets. */
+const isWallet = (connection: Connection): boolean => {
+	const api: RestApi | undefined = connection.api === undefined ? undefined : REST_APIS[connection.api];
+	return api?.wallet === true;
+};
+
 const summaryOf = (connection: Connection): ConnectionSummary => ({
 	service: connection.service,
+	...(isWallet(connection) ? { wallet: true as const } : {}),
 	...(connection.local !== undefined
 		? {
 				local: {
@@ -1097,7 +1126,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				return { ...expanded, ...shown, [arg]: account };
 			},
 			allowed: allowedAs(tool, arg),
-			run: async (args, { api, key }, ctx) => {
+			run: async (args, { api, key, again }, ctx) => {
 				const chat = Number(api.conversationId);
 				const account = signed ? readPreparedAccount((args as JsonObject)[arg]) : undefined;
 				if (signed && account === undefined) return text(`${tool.name} did not run: ${changedSignIn}.`, true);
@@ -1123,6 +1152,7 @@ export function openCapabilities(options: CapabilityOptions) {
 										fetcher,
 										files,
 										key,
+										again,
 									)
 								: remoteCall(
 										client as McpClient,
@@ -1838,6 +1868,40 @@ export function openCapabilities(options: CapabilityOptions) {
 		return { connections, shipped: await shippedView(ctx) };
 	}
 
+	/** Account `account` of wallet connection `name`, read for the owner's own page: each part on its own. */
+	async function wallet(name: string, account: string, ctx: Context = context): Promise<WalletView> {
+		const connection = await harness.commit(async (tx) => {
+			const known = (await tx.doc(Connected)).accounts?.[name]?.[account];
+			return known === undefined ? undefined : acceptedConnection(tx, name);
+		}, ctx);
+		const api = connection?.api;
+		if (connection === undefined || api === undefined || !isWallet(connection))
+			throw new BadRequest("there is no such wallet", 404);
+		const read = async (tool: string, args: JsonObject) => {
+			// a tool switched off reads nothing, here either
+			if (!(await harness.commit((tx) => inEffect(tx, toolName(name, tool)), ctx))) return {};
+			try {
+				const answer = await withServer(
+					connection,
+					account,
+					ctx,
+					counted(connection, account, tool, "card", (_client, bearer) =>
+						REST_APIS[api].read(bearer ?? "", tool, args, ctx.abortSignal, fetcher),
+					),
+				);
+				return answer.isError ? {} : (JSON.parse(answer.text) as Partial<WalletView>);
+			} catch {
+				// not reached: the page says it is unknown
+				return {};
+			}
+		};
+		const [{ balance }, { payments }] = await Promise.all([
+			read("get_balance", {}),
+			read("list_payments", { limit: 20 }),
+		]);
+		return { balance: balance ?? null, payments: payments ?? null, at: now() };
+	}
+
 	const isServer = (name: string, ctx: Context) =>
 		harness.commit(async (tx) => (await tx.doc(Connected)).servers[name] !== undefined, ctx);
 
@@ -1945,20 +2009,13 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * them and to the models that act as it. Its key, and so its credentials and who may use it, stay as they are.
 	 */
 	async function labelAccount(name: string, account: string, label: unknown, ctx: Context = context): Promise<void> {
-		const wanted = plainLine(label);
-		if (wanted === "") throw new BadRequest("give the account a name");
-		if ([...wanted].length > ACCOUNT_LABEL_MAX)
-			throw new BadRequest(`keep the name to ${ACCOUNT_LABEL_MAX} characters`);
-		if (readsNumbered(wanted))
-			throw new BadRequest(`"${wanted}" does not say which account this is: choose another name`);
+		const wanted = labelGiven(label);
 		await harness.commit(async (tx) => {
 			const accounts = (await tx.doc(Connected)).accounts?.[name] ?? {};
 			const known = accounts[account];
 			if (known === undefined) throw new BadRequest(`there is no such account of ${name}`, 404);
 			if (known.label === undefined) throw new BadRequest(`this account is already ${accountLabel(known)}`);
-			for (const [key, other] of Object.entries(accounts))
-				if (key !== account && nameForm(accountLabel(other)) === nameForm(wanted))
-					throw new BadRequest(`another account is already called ${wanted}`);
+			checkLabel(accounts, account, wanted);
 			known.label = wanted;
 			const service = (await acceptedConnection(tx, name))?.service ?? name;
 			await log(tx, { at: now(), what: `You named an account of ${service} ${wanted}` });
@@ -2129,7 +2186,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			// a built-in adapter's error words hold no URL, body or token, and say why Google refused
 			if (answer.isError) throw new Error(`${connection.service} did not say who you are: ${plainLine(answer.text)}`);
 			if (id === "") throw new Error(`${connection.service} did not say who you are`);
-			return { id };
+			// a wallet is known by its connection's key, which says nothing to the owner: its name is theirs
+			return isWallet(connection) ? { id, numbered: true } : { id };
 		}
 		if (read === undefined) {
 			// a sign-in is kept only once the server took it: listing its tools with it proves that much
@@ -2181,6 +2239,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		agent: string | undefined,
 		ctx: Context,
 		expected?: string,
+		/** The owner's name for an account the service does not name. */
+		named?: string,
 	): Promise<Finished> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 		if (connection?.url !== credentials.url) throw new Error("that connection changed while you signed in");
@@ -2200,6 +2260,12 @@ export function openCapabilities(options: CapabilityOptions) {
 						`that was ${accountLabel({ id })}, not ${labelOf(name, expected)}: nothing changed. Sign in again and choose ${labelOf(name, expected)}`,
 					);
 			}
+			// before its credentials are kept: a name refused leaves nothing behind
+			if (named !== undefined)
+				await harness.commit(async (tx) => {
+					const accounts = (await tx.doc(Connected)).accounts?.[name] ?? {};
+					checkLabel(accounts, account, named);
+				}, ctx);
 			const generation = crypto.randomUUID();
 			await locked.keep(account, { ...credentials, generation });
 			fault("oauth:kept");
@@ -2213,7 +2279,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				const accounts = doc.accounts[name];
 				const was = accounts[account] !== undefined;
 				// named in the commit that adds it, so concurrent sign-ins cannot take the same name
-				const label = numbered ? defaultAccountLabel(credentials.url, Object.values(accounts)) : undefined;
+				const label = numbered
+					? (named ?? accounts[account]?.label ?? defaultAccountLabel(credentials.url, Object.values(accounts)))
+					: undefined;
 				accounts[account] = {
 					id,
 					...(label === undefined ? {} : { label }),
@@ -2272,8 +2340,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				accessProblem = error.message;
 			});
 		// A new account of a connection banda ships, signed in for no agent, is on for the lead: its tools are curated,
-		// and an account nobody can use reads as a broken connection. One added by URL waits for the owner's switch.
-		else if (!known && definitions.has(name))
+		// and an account nobody can use reads as a broken connection. One added by URL waits for the owner's switch, and
+		// so does a wallet: who may ask to spend is the owner's to say.
+		else if (!known && definitions.has(name) && !isWallet(connection))
 			await switchAccount(LEAD, name, account, true, ctx, connection.version).catch((error: unknown) => {
 				if (!(error instanceof BadRequest)) throw error;
 			});
@@ -2966,15 +3035,23 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	/** The key the owner typed for connection `name`, kept by the daemon alone; then its tools are listed. */
-	async function setKey(name: string, key: unknown, ctx: Context = context, agent?: string): Promise<void> {
+	async function setKey(
+		name: string,
+		key: unknown,
+		ctx: Context = context,
+		agent?: string,
+		label?: unknown,
+	): Promise<void> {
+		const named = label === undefined ? undefined : labelGiven(label);
 		if (typeof key !== "string" || key.trim() === "" || key.length > 8192 || /[\r\n]/.test(key.trim()))
 			throw new BadRequest("give the key as one line of text");
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 		if (connection?.url === undefined || connection.auth !== "key")
 			throw new BadRequest(`${name} is not a connection that takes a key`);
 		try {
-			await signedIn(name, { url: connection.url, key: key.trim() }, agent, ctx);
+			await signedIn(name, { url: connection.url, key: key.trim() }, agent, ctx, undefined, named);
 		} catch (error) {
+			if (error instanceof BadRequest) throw error;
 			throw new BadRequest(`${connection.service} did not take it: ${await problemOf(error)}`, 502);
 		}
 		const problem = problems.get(name);
@@ -3214,6 +3291,7 @@ export function openCapabilities(options: CapabilityOptions) {
 	const shipped = async (): Promise<Connection[]> => [...definitions.values()];
 
 	return {
+		wallet,
 		readFor,
 		readAttachment,
 		readSlackFile,

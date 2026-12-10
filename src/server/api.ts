@@ -880,6 +880,8 @@ export type ControlView = {
  */
 export type ConnectionSummary = {
 	readonly service: string;
+	/** Its accounts are wallets (`GET …/accounts/:account/wallet` reads one): shown there, not among the connections. */
+	readonly wallet?: true;
 	readonly url?: string;
 	/**
 	 * A server the daemon runs on this computer: its command line, the same as its words (`argv`, the command first),
@@ -1009,6 +1011,13 @@ export type ConnectionView = {
  * use it, and whether it signs in again: its credentials no longer fit the connection's definition, or they ran out
  * with nothing to renew them.
  */
+/** A wallet as it answered just now: what it did not say is null, never zero or none. */
+export type WalletView = {
+	readonly balance: number | null;
+	readonly payments: readonly import("../core/lightning.ts").Payment[] | null;
+	readonly at: number;
+};
+
 export type AccountView = {
 	/** Its key in the API's paths. */
 	readonly account: string;

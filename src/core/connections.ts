@@ -23,7 +23,7 @@ import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
-import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
+import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
 import type { Said } from "./tool-kinds.ts";
 
 /** What a definition banda ships may weigh. */
@@ -209,7 +209,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const { url, client, scopes } = fields;
 	const apiName = fields.api;
 	const api = apiName === undefined ? undefined : restApiNamed(apiName);
-	const builtIn = api === undefined ? undefined : REST_APIS[api];
+	const builtIn: RestApi | undefined = api === undefined ? undefined : REST_APIS[api];
 	const local = fields.local;
 	if (local !== undefined) {
 		if (url !== undefined) errors.push("a server is reached at its url or run by its command, not both");
@@ -233,8 +233,10 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const ask = fields.ask;
 	if (ask !== undefined && ask !== "always")
 		errors.push('"ask: always" is for a remote connection whose non-read tools must ask every time');
+	if (builtIn !== undefined && builtIn.client === undefined && auth !== "key")
+		errors.push(`${builtIn.service} takes a key: say "auth: key"`);
 	if (
-		builtIn !== undefined &&
+		builtIn?.client !== undefined &&
 		(auth !== "oauth" ||
 			client !== builtIn.client ||
 			scopes === undefined ||
@@ -1029,8 +1031,13 @@ export async function secrets(home: string): Promise<string[]> {
 		for (const account of accounts) {
 			const credentials = await credentialsOf(home, name, account);
 			if (credentials === undefined) continue;
-			if ("key" in credentials) found.push(credentials.key);
-			else {
+			if ("key" in credentials) {
+				found.push(credentials.key);
+				// a wallet's connection string holds its key among public parts: the key alone is as secret
+				const inner = /[?&]secret=([0-9a-f]{64})/i.exec(credentials.key)?.[1];
+				if (inner !== undefined) found.push(inner);
+			}
+			if ("oauth" in credentials) {
 				found.push(credentials.oauth.tokens.access);
 				if (credentials.oauth.tokens.refresh !== undefined) found.push(credentials.oauth.tokens.refresh);
 				if (credentials.oauth.client.secret !== undefined) found.push(credentials.oauth.client.secret);
