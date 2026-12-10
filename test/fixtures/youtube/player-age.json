@@ -1,0 +1,14 @@
+{
+	"playabilityStatus": {
+		"status": "LOGIN_REQUIRED",
+		"reason": "This video may be inappropriate for some users.",
+		"desktopLegacyAgeGateReason": 1
+	},
+	"videoDetails": {
+		"videoId": "6kLq3WMV1nU",
+		"title": "Lloyd - Dedication To My Ex (Miss That) (Lyric Video) ft. André 3000, Lil Wayne",
+		"lengthSeconds": "246",
+		"channelId": "UCYvy_rZWF3udXeDHy3PBdtw",
+		"author": "LloydVEVO"
+	}
+}

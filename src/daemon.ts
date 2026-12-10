@@ -359,7 +359,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			}),
 		);
 		// reading the web: a GET from the box, through the proxy as the chat, acting as nobody; it asks no one. A search
-		// is a POST, so it is the daemon's own read, over its public fetch, as nobody too
+		// is a POST, and so is asking YouTube for a video's captions: those are the daemon's own reads, over its public
+		// fetch, as nobody too
 		registry.install(
 			defineExtension({
 				name: "banda.web",

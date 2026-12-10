@@ -1106,6 +1106,11 @@ long as it runs.
   when it will ask again, and leaves the engine alone until then, one request at a time with a pause between before
   that; it never passes for a person to get past one. Once a provider with a key can be connected, that word names
   it too.
+  A YouTube video's address given to `web_fetch` is such a read too: the page says nothing without scripts, and
+  asking YouTube for a video's captions is a POST. So the daemon asks, as nobody, and `web_fetch` gives back the
+  transcript with its times, framed and bounded as a page is. YouTube promises none of this: when it changes what it
+  answers, serves a video only to a signed-in account or takes the owner's address for automated, the tool says
+  YouTube did not serve the transcript and why, and never makes one up.
 - **A write needs the owner.** A write (any method but GET, HEAD and OPTIONS, a WebSocket upgrade) is held as a ticket
   and answered 403. A git fetch is a read, but only to a forge the daemon names: git's own request to upload-pack,
   which only sends objects back. The proxy keeps tickets until the daemon stores their bytes and, in the same commit,
