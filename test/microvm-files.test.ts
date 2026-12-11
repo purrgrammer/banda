@@ -4,7 +4,7 @@
  * because the runtime binds its sockets below `MSB_HOME` and a socket's path holds 104 bytes on a Mac. A temp home and a
  * fake runtime that writes down the `MSB_HOME` it was given; the link it makes is the temp home's own, removed after.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmod,
@@ -115,6 +115,20 @@ describe("the computer runtime's files", () => {
 		// the runtime's deepest socket is 52 bytes below MSB_HOME, and a Mac's socket path holds 103
 		expect(link.length + 52).toBeLessThanOrEqual(103);
 	});
+
+	it.skipIf(process.platform !== "darwin")(
+		"are left out of Time Machine with the rest of the home's cache",
+		async () => {
+			await (await homeComputers(home)).list();
+			// the mark itself on the folder: a temp home is already left out with the system's temporary folders
+			const mark = execFileSync(
+				"/usr/bin/xattr",
+				["-p", "com.apple.metadata:com_apple_backup_excludeItem", join(home, "cache")],
+				{ encoding: "utf8" },
+			);
+			expect(mark).toContain("com.apple.backupd");
+		},
+	);
 
 	it("make a link the temporary folder lost again before the next runtime command", async () => {
 		const computers = await homeComputers(home);

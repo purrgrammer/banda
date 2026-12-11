@@ -63,6 +63,13 @@ const cacheRoot = process.platform === "darwin" ? "/private/tmp" : "/tmp";
 const linkPath = (home: string) =>
 	join(cacheRoot, `${cachePrefix}${createHash("sha256").update(home).digest("hex").slice(0, 16)}`);
 const FILES = join("cache", "computer", "msb");
+/**
+ * The mark that leaves a folder out of Time Machine, as `tmutil addexclusion` writes it (a binary plist of
+ * "com.apple.backupd"); written directly, because tmutil waits on the backup daemon, seconds at a time.
+ */
+const BACKUP_EXCLUDED = "com.apple.metadata:com_apple_backup_excludeItem";
+const BACKUP_EXCLUDED_VALUE =
+	"62706C69737430305F1011636F6D2E6170706C652E6261636B75706408000000000000010100000000000000010000000000000000000000000000001C";
 const filesPath = (home: string) => join(home, FILES);
 
 function parse<T extends TSchema>(schema: T, text: string): Static<T> {
@@ -246,6 +253,16 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	const computer = runtime(assets, home);
 	// outside `computer/`, which the machines write: the runtime's files are the daemon's alone
 	for (const path of [join(home, "cache"), dirname(computer.files), computer.files]) await directory(path);
+	// what the home rebuilds stays out of Time Machine, as out of banda's own backups; a mark that fails changes nothing
+	if (process.platform === "darwin")
+		await new Promise<void>((done) => {
+			execFile(
+				"/usr/bin/xattr",
+				["-wx", BACKUP_EXCLUDED, BACKUP_EXCLUDED_VALUE, join(home, "cache")],
+				{ timeout: 5_000 },
+				() => done(),
+			);
+		});
 	try {
 		linked(home);
 	} catch (error) {
