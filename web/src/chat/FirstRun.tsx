@@ -1,12 +1,16 @@
 /**
  * First run: the first agent, one line on what agents do, and the model providers to pick from. The one picked signs
- * the owner in, or takes a key where it has no sign-in; one screen, no other step. Then the chat opens with the
- * agent's first words.
+ * the owner in, or takes a key where it has no sign-in; one screen, no other step. Then the agent greets the owner,
+ * and the screen says so with Cancel; a greeting that failed says why, with Try again, the providers above to pick
+ * another or change a key, and the way in without one. Answered, the chat opens on the greeting. One voice: the
+ * screen speaks of the agent, as the rest of the app does, and one word for the thing: the greeting.
  */
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import { DEFAULT_NAME } from "../../../src/core/choices.ts";
 import { Face } from "./Face.tsx";
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
@@ -42,6 +46,18 @@ export type OtherChoice = {
 /** More than this many choices, and the list can be searched. */
 const SEARCH_FROM = 6;
 
+/**
+ * The agent's greeting as the screen shows it: on its way, or failed, in the words the chat would use, with what stays
+ * whatever happened (`kept`: the key, the sign-in, the environment's credential or the server, as the account says).
+ */
+export type GreetingShown =
+	/** `computer`: a line on the agents' computer getting ready, while a tool the lead reaches for would wait for it. */
+	| { readonly state: "running"; readonly computer?: string | undefined }
+	| { readonly state: "failed"; readonly why: string; readonly kept: string };
+
+/** On a touch screen the screen's buttons reach 44px, as a finger needs. */
+const TOUCH = "pointer-coarse:h-11";
+
 export function FirstRun({
 	providers,
 	open,
@@ -55,7 +71,18 @@ export function FirstRun({
 	more,
 	others = [],
 	onOther,
+	greeting,
+	onRetryGreeting,
+	onSkipGreeting,
+	name = DEFAULT_NAME,
 }: {
+	/** The first agent's name, as the companion says it. */
+	name?: string;
+	/** The agent's greeting, once asked for: on its way, or failed. */
+	greeting?: GreetingShown | undefined;
+	onRetryGreeting?: (() => void) | undefined;
+	/** Go in without a greeting: Cancel while it runs, the way in after it failed. */
+	onSkipGreeting?: (() => void) | undefined;
 	/** What a search finds past the providers listed: Add a provider opens on the one picked. */
 	others?: readonly OtherChoice[];
 	onOther?: (id: string) => void;
@@ -76,6 +103,12 @@ export function FirstRun({
 	onCancel?: (id: string) => void;
 }) {
 	const [search, setSearch] = useState("");
+	// a failure takes the focus, so a screen reader meets it and the keyboard is on its ways out
+	const failure = useRef<HTMLDivElement>(null);
+	const failed = greeting?.state === "failed";
+	useEffect(() => {
+		if (failed) failure.current?.focus();
+	}, [failed]);
 	const needle = search.trim().toLowerCase();
 	const finds = (...words: readonly string[]) => words.some((word) => word.toLowerCase().includes(needle));
 	const shown = needle === "" ? providers : providers.filter((provider) => finds(provider.name, provider.id));
@@ -84,10 +117,14 @@ export function FirstRun({
 	return (
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-paper px-4 py-12">
 			<div className="flex w-full max-w-sm shrink-0 flex-col items-center gap-3 text-center">
-				<Face face={FIRST_FACE} name="Sancho" size="hero" glad />
-				<h1 className="mt-2 text-display font-semibold text-ink">Sancho</h1>
+				<Face face={FIRST_FACE} name={name} size="hero" glad />
+				<h1 className="mt-2 text-display font-semibold text-ink">{name}</h1>
 				<p className="text-body text-ink-2">
-					I'm the first of your band. Pick the model I think with, and we can start.
+					{greeting === undefined
+						? `${name} is the first of your band. Pick the model it thinks with, and you can start.`
+						: greeting.state === "running"
+							? `${name} is the first of your band. The greeting is on its way.`
+							: `${name} is the first of your band. The greeting didn't get through.`}
 				</p>
 				<p className="text-ui text-ink-3">
 					Agents browse, write and run routines on a computer of their own. What they send through your accounts waits
@@ -180,6 +217,38 @@ export function FirstRun({
 					Nothing called “{search.trim()}”. A server of your own can be added by its address.
 				</p>
 			) : null}
+			{greeting === undefined ? null : greeting.state === "running" ? (
+				<div className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 text-center">
+					<p role="status" aria-live="polite" className="text-body text-ink">
+						{name} is greeting you…
+					</p>
+					<p className="text-meta text-ink-2">The greeting is how your provider is checked.</p>
+					{greeting.computer === undefined ? null : <p className="text-meta text-ink-2">{greeting.computer}</p>}
+					<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
+						Cancel
+					</Button>
+				</div>
+			) : (
+				<div
+					ref={failure}
+					role="alert"
+					tabIndex={-1}
+					className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 rounded-tile border border-line-soft p-4 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<p className="text-body text-ink">
+						{name} couldn't greet you: {greeting.why}
+					</p>
+					<p className="text-meta text-ink-2">{greeting.kept} Try again, or go in without a greeting.</p>
+					<div className="flex flex-wrap justify-center gap-2">
+						<Button type="button" className={TOUCH} onClick={onRetryGreeting}>
+							Try again
+						</Button>
+						<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
+							Go in without a greeting
+						</Button>
+					</div>
+				</div>
+			)}
 			{more}
 			{error === undefined ? null : (
 				<p role="alert" className="mt-4 max-w-sm text-center text-ui text-danger">

@@ -32,6 +32,17 @@ const run: Docker = (args, timeoutMs) =>
 const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 
 /**
+ * The folders of `home`'s Docker computer there are to bring, by the volumes Docker holds of it: what the import
+ * copies, and what a home has of its computer before the import. None when Docker does not answer.
+ */
+export async function dockerComputerFolders(home: string, docker: Docker = run): Promise<(typeof IMPORTED)[number][]> {
+	const box = containerName(home);
+	const listed = await docker(["volume", "ls", "--quiet", "--filter", `name=${box}-`], 5_000).catch(() => "");
+	const volumes = new Set(lines(listed));
+	return IMPORTED.filter((folder) => volumes.has(`${box}-${folder}`));
+}
+
+/**
  * Copy `home`'s Docker volumes into `storage`, which must not exist yet. Returns the folders brought: none when Docker
  * does not answer or holds nothing of this home, and then `storage` is left for the caller to make.
  */
@@ -42,9 +53,7 @@ export async function importDockerComputer(home: string, storage: string, docker
 	for (const entry of await readdir(parent))
 		if (entry.startsWith(prefix)) await rm(join(parent, entry), { recursive: true, force: true });
 	const box = containerName(home);
-	const listed = await docker(["volume", "ls", "--quiet", "--filter", `name=${box}-`], 5_000).catch(() => "");
-	const volumes = new Set(lines(listed));
-	const folders = IMPORTED.filter((folder) => volumes.has(`${box}-${folder}`));
+	const folders = await dockerComputerFolders(home, docker);
 	if (folders.length === 0) return [];
 	const token = randomBytes(6).toString("hex");
 	const holder = `${box}-import-${token}`;

@@ -4,7 +4,7 @@ import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { AvatarRenderer } from "./Renderer.tsx";
 
 const hooks = vi.hoisted(() => ({
-	host: { innerHTML: "", textContent: "" },
+	host: { innerHTML: "", textContent: "", style: {} },
 	refs: [] as { current: unknown }[],
 	nextRef: 0,
 	cleanup: undefined as undefined | (() => void),

@@ -241,6 +241,20 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "first-run", title: "First run", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{ id: "first-run-signing-in", title: "First run, signing in", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{
+		id: "first-run-greeting",
+		title: "First run, the greeting on its way",
+		group: "screens",
+		status: "app",
+		sources: [FIRST_RUN],
+	},
+	{
+		id: "first-run-greeting-failed",
+		title: "First run, the greeting failed",
+		group: "screens",
+		status: "app",
+		sources: [FIRST_RUN],
+	},
+	{
 		id: "first-bring",
 		title: "First run: bring your own",
 		group: "screens",
@@ -635,7 +649,7 @@ export const SECTIONS: readonly Entry[] = [
 		title: "A new agent's chat",
 		group: "states",
 		status: "app",
-		sources: [FIRST_RUN, "web/src/app/first-words.ts"],
+		sources: [FIRST_RUN, "web/src/app/starters.ts"],
 	},
 	{
 		id: "states",
