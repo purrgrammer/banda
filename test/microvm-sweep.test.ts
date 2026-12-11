@@ -20,6 +20,8 @@ const cacheOf = (home: string) =>
 const world = vi.hoisted(() => ({
 	/** home -> whether it exists on disk */
 	homes: new Map<string, boolean>(),
+	/** homes that are gone and have nothing in the temporary folder */
+	gone: new Set<string>(),
 	/** link -> its target, for runtimes kept as this version keeps them (the rest are earlier versions' folders) */
 	links: new Map<string, string>(),
 	/** what processes were looked for, as `<variable>=<value>`, and which were killed */
@@ -121,6 +123,7 @@ vi.mock("node:fs/promises", async (original) => {
 		lstat: async (path: string) => {
 			if (world.links.has(path)) return entry(true);
 			if (caches().has(path)) return entry(false);
+			if (world.gone.has(path)) throw enoent(path);
 			if (world.homes.has(path)) {
 				if (world.homes.get(path) === true) return entry(false);
 				throw enoent(path);
@@ -162,6 +165,7 @@ const unmounted = "/Volumes/unmounted-disk/banda-home";
 beforeEach(() => {
 	world.homes.clear();
 	world.links.clear();
+	world.gone.clear();
 	world.asked = [];
 	world.killed = [];
 	world.runtimeRequests = 0;
@@ -233,6 +237,8 @@ describe("sweepMicrovmBoxes within the run's roots", () => {
 		// a link whose name is not its target's home's: another home's files are never taken for this one's
 		world.homes.set(`${run}/home-a`, false);
 		world.links.set(cacheOf(`${run}/home-a`), `${run}/home-b/cache/computer/msb`);
+		// home-b is gone too: only the link's name keeps its machines and files from being taken for home-b's
+		world.gone.add(`${run}/home-b`);
 		expect(await sweepMicrovmBoxes({ within: roots })).toBe(0);
 		expect(world.asked).toEqual([]);
 		expect(world.killed).toEqual([]);
