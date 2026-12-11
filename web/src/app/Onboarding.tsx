@@ -9,26 +9,43 @@
  * above to pick another or change a key, and the way in without one. Answered, the band opens on the chat.
  */
 import { useEffect, useState } from "react";
-import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
+import { DEFAULT_NAME } from "../../../src/core/choices.ts";
+import { isCustomProvider, SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
 import { requestGreeting, skipGreeting, useGreeting } from "../areas/greeting.ts";
-import { useProviderConnect, useTiers, wayLabel } from "../areas/tiers.ts";
+import { accountIn, useProviderConnect, useTiers, wayLabel } from "../areas/tiers.ts";
 import { AddProvider, type Step, setupWords } from "../chat/AddProvider.tsx";
 import { FirstRun } from "../chat/FirstRun.tsx";
 import { ProviderMark, ServerMark } from "../chat/ProviderMark.tsx";
 import { runsOnDevice } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
+import { useShellPick } from "../lib/shell.ts";
 import { greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
 
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
 const FIRST = ["anthropic", "openai", "github-copilot", "google"];
 
+/**
+ * What stays after a failed greeting, as the account the band thinks with says its credential came: a sign-in, the
+ * environment, a server of the owner's, or a key.
+ */
+export function keptWords(
+	account: { readonly signedIn?: true; readonly ambient?: boolean; readonly source?: string } | undefined,
+	provider: string | undefined,
+): string {
+	if (provider !== undefined && isCustomProvider(provider)) return "Your server is kept.";
+	if (account?.signedIn === true) return "Your sign-in is kept.";
+	if (account?.ambient === true) return `The credential from ${account.source ?? "your environment"} is kept.`;
+	return "Your key is kept.";
+}
+
 export function Onboarding() {
 	const { providers, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
 	const actions = useAddProviderActions();
 	const tiers = useTiers();
 	const greeting = useGreeting();
+	const name = useShellPick((shell) => shell.companion?.name ?? DEFAULT_NAME);
 	// a provider picked and no greeting yet, by whichever way it was connected: the daemon is asked, once per state
 	const due = greetingDue(tiers, greeting);
 	useEffect(() => {
@@ -104,11 +121,16 @@ export function Onboarding() {
 			onAnswer={(id, value) => void answer(id, value)}
 			onWay={(id, way) => void pick(id, way)}
 			onCancel={(id) => void cancel(id)}
+			name={name}
 			greeting={
 				greeting?.state === "running"
 					? greeting
 					: greeting?.state === "failed"
-						? { state: "failed", why: failureWords(greeting.why) }
+						? {
+								state: "failed",
+								why: failureWords(greeting.why, "first-run"),
+								kept: keptWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
+							}
 						: undefined
 			}
 			onRetryGreeting={() => void attempt("try the greeting again", requestGreeting)}
@@ -117,7 +139,7 @@ export function Onboarding() {
 				<>
 					<button
 						type="button"
-						className="mt-3 text-ui text-ink-2 underline decoration-line underline-offset-[3px] hover:text-ink"
+						className="mt-3 text-ui text-ink-2 underline decoration-line underline-offset-[3px] hover:text-ink pointer-coarse:min-h-11"
 						onClick={() => setMore({ kind: "choose" })}
 					>
 						More providers, or a server of your own

@@ -313,12 +313,16 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 
 /**
  * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a limit it hit says what to do; any other failure is the provider's own message (a refused
- * model), taken out of the JSON a provider wraps it in, and cut to a sentence or two, never a raw body.
+ * provider refused or a limit it hit says what to do, where the screen offers it (`at`: in Settings from a chat, on the
+ * screen itself at first run); any other failure is the provider's own message (a refused model), taken out of the
+ * JSON a provider wraps it in, whatever names the failure before it (`model_error: 404 {…}`), and cut to a sentence
+ * or two, never a raw body.
  */
-export function failureWords(error: string): string {
+export function failureWords(error: string, at: "chat" | "first-run" = "chat"): string {
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return "the sign-in to the model provider expired. Sign in again in Settings.";
+		return at === "chat"
+			? "the sign-in to the model provider expired. Sign in again in Settings."
+			: "the sign-in to the model provider expired. Sign in again above.";
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
 		return "the connection to the model dropped.";
 	if (
@@ -326,11 +330,15 @@ export function failureWords(error: string): string {
 			error,
 		)
 	)
-		return "the model provider refused its key. Sign in again or change the key in Settings.";
+		return at === "chat"
+			? "the model provider refused its key. Sign in again or change the key in Settings."
+			: "the model provider refused its key. Change the key above, or pick another provider.";
 	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
 		return "the model provider is busy or out of quota. Try again in a moment.";
-	if (!/^\s*[{[]/.test(error)) return error;
-	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(error)?.[1];
+	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
+	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
+	if (!/^\s*[{[]/.test(body)) return error;
+	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
 	const words =
 		said === undefined ? "the model provider sent an error it did not explain." : said.replace(/\\(.)/g, "$1");
 	return words.length > 200 ? `${words.slice(0, 199)}…` : words;

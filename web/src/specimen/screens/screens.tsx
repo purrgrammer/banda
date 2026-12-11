@@ -473,7 +473,8 @@ export function Screens() {
 						)}
 						greeting={{
 							state: "failed",
-							why: "the model provider refused its key. Sign in again or change the key in Settings.",
+							why: "the model provider refused its key. Change the key above, or pick another provider.",
+							kept: "Your key is kept.",
 						}}
 					/>
 				</div>

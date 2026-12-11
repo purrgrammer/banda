@@ -149,7 +149,7 @@ describe("the lead's greeting", () => {
 				const state = await s.call("GET", "/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			expect(failed.state === "failed" && failed.why).toBe("Sancho didn't answer.");
+			expect(failed.state === "failed" && failed.why).toBe("it ended its turn without saying anything");
 			expect(s.gateway.sent).toEqual([]);
 		} finally {
 			await s.harness.close(context);

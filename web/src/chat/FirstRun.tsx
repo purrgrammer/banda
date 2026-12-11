@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import { DEFAULT_NAME } from "../../../src/core/choices.ts";
 import { Face } from "./Face.tsx";
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
@@ -44,8 +45,16 @@ export type OtherChoice = {
 /** More than this many choices, and the list can be searched. */
 const SEARCH_FROM = 6;
 
-/** The agent's greeting as the screen shows it: on its way, or failed, in the words the chat would use. */
-export type GreetingShown = { readonly state: "running" } | { readonly state: "failed"; readonly why: string };
+/**
+ * The agent's greeting as the screen shows it: on its way, or failed, in the words the chat would use, with what stays
+ * whatever happened (`kept`: the key, the sign-in, the environment's credential or the server, as the account says).
+ */
+export type GreetingShown =
+	| { readonly state: "running" }
+	| { readonly state: "failed"; readonly why: string; readonly kept: string };
+
+/** On a touch screen the screen's buttons reach 44px, as a finger needs. */
+const TOUCH = "pointer-coarse:h-11";
 
 export function FirstRun({
 	providers,
@@ -63,7 +72,10 @@ export function FirstRun({
 	greeting,
 	onRetryGreeting,
 	onSkipGreeting,
+	name = DEFAULT_NAME,
 }: {
+	/** The first agent's name, as the companion says it. */
+	name?: string;
 	/** The agent's greeting, once asked for: on its way, or failed. */
 	greeting?: GreetingShown | undefined;
 	onRetryGreeting?: (() => void) | undefined;
@@ -103,10 +115,14 @@ export function FirstRun({
 	return (
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-paper px-4 py-12">
 			<div className="flex w-full max-w-sm shrink-0 flex-col items-center gap-3 text-center">
-				<Face face={FIRST_FACE} name="Sancho" size="hero" />
-				<h1 className="mt-2 text-display font-semibold text-ink">Sancho</h1>
+				<Face face={FIRST_FACE} name={name} size="hero" />
+				<h1 className="mt-2 text-display font-semibold text-ink">{name}</h1>
 				<p className="text-body text-ink-2">
-					I'm the first of your band. Pick the model I think with, and we can start.
+					{greeting === undefined
+						? "I'm the first of your band. Pick the model I think with, and we can start."
+						: greeting.state === "running"
+							? "I'm the first of your band. My first message is on its way."
+							: "I'm the first of your band. My first message didn't get through."}
 				</p>
 				<p className="text-ui text-ink-3">
 					Agents browse, write and run routines on a computer of their own. What they send through your accounts waits
@@ -202,10 +218,10 @@ export function FirstRun({
 			{greeting === undefined ? null : greeting.state === "running" ? (
 				<div className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 text-center">
 					<p role="status" aria-live="polite" className="text-body text-ink">
-						Sancho is saying hello…
+						{name} is saying hello…
 					</p>
-					<p className="text-meta text-ink-2">Its first message is on its way: that is how your provider is checked.</p>
-					<Button type="button" variant="outline" onClick={onSkipGreeting}>
+					<p className="text-meta text-ink-2">That is how your provider is checked: by its first real message.</p>
+					<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
 						Cancel
 					</Button>
 				</div>
@@ -216,15 +232,17 @@ export function FirstRun({
 					tabIndex={-1}
 					className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 rounded-tile border border-line-soft p-4 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
-					<p className="text-body text-ink">Sancho couldn't say hello: {greeting.why}</p>
+					<p className="text-body text-ink">
+						{name} couldn't say hello: {greeting.why}
+					</p>
 					<p className="text-meta text-ink-2">
-						Your key is kept. Try again, pick another provider or change its key above, or go in without a greeting.
+						{greeting.kept} Try again, pick another provider above, or go in without a greeting.
 					</p>
 					<div className="flex flex-wrap justify-center gap-2">
-						<Button type="button" onClick={onRetryGreeting}>
+						<Button type="button" className={TOUCH} onClick={onRetryGreeting}>
 							Try again
 						</Button>
-						<Button type="button" variant="outline" onClick={onSkipGreeting}>
+						<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
 							Go in without a greeting
 						</Button>
 					</div>

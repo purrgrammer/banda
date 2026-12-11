@@ -22,12 +22,10 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { LEAD } from "./agent-id.ts";
-import { DEFAULT_NAME } from "./choices.ts";
-import { Companion, nameOf } from "./companion.ts";
 import { inputKind } from "./inputs.ts";
 import { context } from "./store.ts";
 import { isMessageTool } from "./toolsets.ts";
-import { Routes, rowOf, type TurnResult, unansweredText } from "./turn.ts";
+import { Routes, rowOf, type TurnResult } from "./turn.ts";
 
 /** The greeting's input: nobody's words, placed once per try. */
 export const GREETING = inputKind("banda.greeting");
@@ -90,11 +88,11 @@ type Reads = {
 	readonly task: (id: number) => Promise<Task | undefined>;
 	/** A page of `chat`'s entries, newest first. */
 	readonly entries: (chat: number, cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>;
-	readonly name: () => Promise<string>;
 };
 
-/** The words for a turn the owner stopped before it answered. */
+/** The words for a turn the owner stopped before it answered, and for one that ended without a word to them. */
 const STOPPED = "it was stopped before it answered";
+const SILENT = "it ended its turn without saying anything";
 
 async function stateOf(reads: Reads): Promise<GreetingState> {
 	const doc = reads.greeting;
@@ -118,9 +116,7 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	if (result.ended === "stopped") return failed(STOPPED);
 	// its run ended: whether it spoke to the owner is the chat's to say
 	const chat = (task.input as { chat: number }).chat;
-	return (await spokeIn(reads, chat, doc.tries))
-		? { state: "answered" }
-		: failed(unansweredText({ name: await reads.name() }));
+	return (await spokeIn(reads, chat, doc.tries)) ? { state: "answered" } : failed(SILENT);
 }
 
 /**
@@ -149,7 +145,6 @@ const readsIn = (tx: Tx, doc: GreetingDoc, anyChat: boolean): Reads => ({
 	anyChat,
 	task: (id) => tx.task(id as TaskId),
 	entries: (id, cursor) => tx.scanEntries({ conversationId: id as ConversationId, order: "descending" }, 50, cursor),
-	name: async () => (await nameOf(tx)) ?? DEFAULT_NAME,
 });
 
 /** The greeting as it stands, read from the store as it is now. */
@@ -164,7 +159,6 @@ export async function greetingOf(harness: Harness, ctx: Context = context): Prom
 				? { items: [] }
 				: conversation.entries({ order: "descending" }, 50, cursor, ctx);
 		},
-		name: async () => (await harness.snapshot(Companion, ctx))?.name ?? DEFAULT_NAME,
 	});
 }
 
