@@ -49,7 +49,8 @@ function picture(rgb: readonly [number, number, number]): Buffer {
  * The faux model for a run without a key: it answers `re: <message>` with message_user, and acts on a few words so
  * every card can be tried: "ask" a question with options, "pick" several, "form" a form, "read" a file first (a
  * working line), "file" a message with a file, "make a picture" an artifact that is an image, "remind" a routine every minute,
- * and a routine's wake its reply (none when its ask says "quiet"; a failed run when it says "fail"); "always <fact>" keeps
+ * and a routine's wake its reply (none when its ask says "quiet"; a failed run when it says "fail"; one that ends its
+ * routine when it says "merged"); "always <fact>" keeps
  * a global fact, "note <fact>" one for this agent, "about <person> <fact>" one about someone else
  * for a task, and "recall <words>" finds facts and answers naming them as what shaped it; "tell <name>" drafts a message
  * to them and "pay" a payment (on the floor), the demo effects of test/fixtures/effects.ts, which only the smoke run has.
@@ -96,6 +97,14 @@ function scripted() {
 			if (/\bquiet\b/i.test(text)) return fauxAssistantMessage("Nothing worth saying this time.");
 			if (/\bfail\b/i.test(text))
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "the model is down" });
+			if (/\bmerged\b/i.test(text))
+				return fauxAssistantMessage(
+					[
+						fauxToolCall("message_user", { text: "PR #142 merged, so I ended this check." }),
+						fauxToolCall("end_routine", { why: "PR #142 merged: there is nothing left to check." }),
+					],
+					{ stopReason: "toolUse" },
+				);
 			return call({ text: `Routine ${/routine \\?"([^"\\]+)/.exec(text)?.[1] ?? ""}: here is what I found.` });
 		}
 		if (/\bremind\b/i.test(text))

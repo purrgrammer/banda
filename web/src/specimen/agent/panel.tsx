@@ -183,7 +183,7 @@ function AgentPanelOf({
 						library={<Library rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
 						activity={
 							<>
-								<Routines agent={who.name} routines={routines} allPaused={paused} />
+								<Routines agent={who.name} routines={routines} allPaused={paused} onPause={() => {}} />
 								<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
 							</>
 						}
@@ -489,6 +489,31 @@ export function PanelSections() {
 									runs: rows(MORNING_RUNS.slice(0, 2)),
 									earlier: false,
 									full: true,
+								}}
+								onBack={() => {}}
+								onEdit={() => {}}
+								onPause={() => {}}
+							/>
+						</Panel>
+					</Specimen>
+					<Specimen label="Ended by its run">
+						<Panel name="Mara">
+							<RoutineDetail
+								routine={{
+									title: "PR 142 check",
+									when: "Every 10 minutes",
+									paused: true,
+									ended: "Ended by Mara: PR #142 merged this morning: there is nothing left to check.",
+									runs: rows([
+										{
+											at: at(0),
+											state: "said",
+											said: "PR #142 merged. I ended this check.",
+											line: { chat: 12, entry: 61 },
+										},
+										{ at: at(0) - 10 * 60_000, state: "quiet" },
+									]),
+									earlier: false,
 								}}
 								onBack={() => {}}
 								onEdit={() => {}}
