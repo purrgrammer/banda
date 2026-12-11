@@ -23,6 +23,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Type } from "typebox";
 import { log } from "../core/activity.ts";
+import { MAX_DESCRIPTION, MAX_PAGE_TITLE, type PageRead, plain } from "../core/citations.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 import { htmlToText } from "../core/html-text.ts";
 import { MAX_RESULT_CHARS } from "../core/mcp.ts";
@@ -97,9 +98,15 @@ export function notPublic(url: URL): string | undefined {
  * The request, as the box runs it: curl, its config files never read (`-q`, first), no globbing, http and https only,
  * no redirect followed, the answer's headers then its body, cut at the bound, as base64. No method but GET, no body,
  * no cookie: nothing in it comes from the call but the address, passed in the environment, never in the command.
+ *
+ * The system's own programs, by path, never the agent's: the shell and curl named whole, and a `PATH` of the system's
+ * directories alone for the rest, so a `curl` the agent installed on `/tools/bin` is never the one that reads. The
+ * shell reads no startup file (`BASH_ENV`, `ENV` empty).
  */
+const SHELL = "/bin/bash";
+const SYSTEM_PATH = "/usr/bin:/bin";
 const CURL = [
-	"curl -q -sS -g --proto =http,https --max-redirs 0 --compressed --suppress-connect-headers \\",
+	"/usr/bin/curl -q -sS -g --proto =http,https --max-redirs 0 --compressed --suppress-connect-headers \\",
 	`	--connect-timeout 10 --max-time "$BANDA_FETCH_SECONDS" -A "${USER_AGENT}" -H "accept: ${ACCEPT}" \\`,
 	`	-H "${NOBODY_HEADER}: 1" -D - --url "$BANDA_FETCH_URL" | head -c "$BANDA_FETCH_MAX" | base64`,
 ].join("\n");
@@ -168,10 +175,17 @@ export async function fetchIn(
 	let err = "";
 	const limit = maxBytes + HEAD_ROOM;
 	const ran = await env.exec(
-		["bash", "-c", CURL],
+		[SHELL, "-c", CURL],
 		{
 			timeout: seconds + 10,
-			env: { BANDA_FETCH_URL: url, BANDA_FETCH_MAX: String(limit + 1), BANDA_FETCH_SECONDS: String(seconds) },
+			env: {
+				PATH: SYSTEM_PATH,
+				BASH_ENV: "",
+				ENV: "",
+				BANDA_FETCH_URL: url,
+				BANDA_FETCH_MAX: String(limit + 1),
+				BANDA_FETCH_SECONDS: String(seconds),
+			},
 			onOutput: (text, _ctx, info) => {
 				if (info.stream === "stdout") {
 					// base64 of the bound, and no more
@@ -457,7 +471,9 @@ function answered(asked: string, url: URL, answer: Extract<Fetched, { status: nu
 		...(shown.left > 0 ? [`(The page goes on: ${shown.left.toLocaleString("en")} more characters not shown.)`] : []),
 		...(answer.truncated ? [notDownloaded(answer)] : []),
 	];
+	const description = "description" in page ? page.description : undefined;
 	return {
+		details: { read: pageRead(asked, url, page.title, description) },
 		output: [
 			{
 				type: "text",
@@ -467,6 +483,20 @@ function answered(asked: string, url: URL, answer: Extract<Fetched, { status: nu
 					(notes.length === 0 ? "" : `\n${notes.join("\n")}`),
 			},
 		],
+	};
+}
+
+/**
+ * What was read, for a message that cites it (`core/citations.ts`): facts of the read, apart from its words, and the
+ * page's own summary of itself as one clean line. Only a page or a PDF that gave text is a read.
+ */
+function pageRead(asked: string, url: URL, title: string | undefined, description: string | undefined): PageRead {
+	const summary = plain(description, MAX_DESCRIPTION);
+	return {
+		url: url.href,
+		...(url.href === asked ? {} : { asked }),
+		...(title === undefined ? {} : { title: title.slice(0, MAX_PAGE_TITLE) }),
+		...(summary === undefined ? {} : { description: summary }),
 	};
 }
 
@@ -601,6 +631,7 @@ function answeredPdf(
 		...(answer.truncated ? [notDownloaded(answer)] : []),
 	];
 	return {
+		details: { read: pageRead(asked, url, pdf.title, undefined) },
 		output: [
 			{
 				type: "text",

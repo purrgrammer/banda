@@ -117,8 +117,9 @@ is budgeted apart from the model's, and holds on every provider path; the cache 
 run's cost is mostly what it reads. The ceilings are data, in `test/launch-budgets.json`, set at about twice what was
 measured, with the evidence in the commit that set or changed them; no number lives in these docs.
 
-`npm run turn:audit -- --home <fork>` measures a home's history by workflow, `npm run cache:audit` its cache use, and
-neither opens the live home. A line needs 30 samples to be judged; with fewer it is unmeasured, not passing.
+`npm run turn:audit -- --home <fork>` measures a home's history by workflow, `npm run cache:audit` its cache use,
+`npm run citations:audit` how its messages cited what their chats read, and none opens the live home. A line needs
+30 samples to be judged; with fewer it is unmeasured, not passing.
 `test/turn-budget.test.ts` holds banda's own time on the faux provider on every run of the ordinary suites; the rest
 is checked on real history before a release. Every provider is supported; the file names the paths that were
 measured, and a workflow or path without a measurement is named there as unmeasured, never passed by default.

@@ -8,7 +8,7 @@
  * refuse what it may not hold.
  */
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
-import type { Definition, Nodes } from "mdast";
+import type { Definition, FootnoteDefinition, Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
@@ -61,6 +61,43 @@ export function markdownLinks(text: string): MarkdownLinks {
 		if (node.type === "html") html.push(decodeReferences(node.value));
 	});
 	return { links, images, html };
+}
+
+/** A note the app draws: its label as written, and each link its definition draws, as `markdownLinks` reads one. */
+export type MarkdownFootnote = { readonly label: string; readonly links: readonly string[] };
+
+/**
+ * The footnotes `text` draws (GFM: `[^1]` in the words, `[^1]: …` as its definition), in the order the words first use
+ * them, read with the same parser: a note is drawn only when the words use it and a definition gives it, the first of
+ * its label. So `[^3]` with no definition is its characters, a definition nothing uses draws nothing, and neither a
+ * note nor a definition inside code is one. A definition's raw HTML is no link of it.
+ */
+export function markdownFootnotes(text: string): readonly MarkdownFootnote[] {
+	const tree = fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
+	const definitions = new Map<string, Definition>();
+	const notes = new Map<string, FootnoteDefinition>();
+	const used: string[] = [];
+	const walk = (node: Nodes, visit: (node: Nodes) => void) => {
+		visit(node);
+		for (const child of children(node)) walk(child, visit);
+	};
+	walk(tree, (node) => {
+		const label = "identifier" in node ? node.identifier.toUpperCase() : "";
+		if (node.type === "definition" && !definitions.has(label)) definitions.set(label, node);
+		if (node.type === "footnoteDefinition" && !notes.has(label)) notes.set(label, node);
+		if (node.type === "footnoteReference" && !used.includes(label)) used.push(label);
+	});
+	return used.flatMap((label): MarkdownFootnote[] => {
+		const note = notes.get(label);
+		if (note === undefined) return [];
+		const links: string[] = [];
+		walk(note, (node) => {
+			if (node.type === "link") links.push(normalizeUri(node.url));
+			const referred = node.type === "linkReference" ? definitions.get(node.identifier.toUpperCase()) : undefined;
+			if (referred !== undefined) links.push(normalizeUri(referred.url));
+		});
+		return [{ label: note.label ?? note.identifier, links }];
+	});
 }
 
 /** What the app draws as written or already as a link: never words to make a link of (a mention). */

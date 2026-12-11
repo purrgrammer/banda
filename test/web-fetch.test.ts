@@ -845,6 +845,8 @@ describe.skipIf(!curl)("the request, with the real curl", () => {
 		} as unknown as ToolExecutionApi;
 		const result = (await tool.execute({ url: "https://example.com/paper.pdf" }, api, context)) as ToolExecutionResult;
 		expect(result).toEqual({
+			// a PDF that gave text is a read a message may cite
+			details: { read: { url: "https://example.com/paper.pdf" } },
 			output: [
 				{
 					type: "text",
