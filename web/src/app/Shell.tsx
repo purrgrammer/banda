@@ -16,6 +16,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
 import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
@@ -25,6 +26,7 @@ import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOut
 import { attempt } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
+import { computerNotice, computerReady } from "../lib/computer-notice.ts";
 import { desktop } from "../lib/desktop.ts";
 import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
@@ -265,6 +267,8 @@ function Main() {
 			),
 		];
 	}, [shell.control?.routines, shell.agents]);
+	// a download's progress changes the computer often; the rows read only whether it is up
+	const ready = computerReady(shell.computer);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the day turning re-reads the rows' day words
 	const rows = useMemo(
 		() =>
@@ -277,8 +281,9 @@ function Main() {
 				waiting,
 				archived,
 				shell.harnesses?.sessions,
+				ready,
 			),
-		[agents, shell.rows, shell.groups, shell.control?.paused, waiting, archived, shell.harnesses?.sessions, day],
+		[agents, shell.rows, shell.groups, shell.control?.paused, waiting, archived, shell.harnesses?.sessions, ready, day],
 	);
 
 	// `#/` opens the last chat shown here, else the first agent's
@@ -384,7 +389,12 @@ function Main() {
 				? { notice: <BandNotice>Can't reach banda on this computer. Trying again…</BandNotice> }
 				: shell.older
 					? { notice: <OlderBanda /> }
-					: {})}
+					: // on the phone the band shows alone, so it says what each chat's foot says beside the computer
+						phone && computerNotice(shell.computer, "the band's") !== undefined
+						? {
+								notice: <ComputerNotice computer={shell.computer} whose="the band's" onRetry={prepareBrowser} />,
+							}
+						: {})}
 			onSelect={(id) => {
 				const row = rows.find((each) => each.id === id);
 				if (row !== undefined) go(row.to);

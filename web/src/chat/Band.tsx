@@ -57,7 +57,7 @@ export function Band({
 	centred?: boolean;
 	selected?: string | undefined;
 	collapsed?: boolean;
-	/** A daemon's notice at the foot: offline, the computer off. */
+	/** A daemon's notice at the foot: banda out of reach or older, the computer not up (on the phone, where no chat shows). */
 	notice?: ReactNode;
 	/** Before the rows arrive: their shapes. */
 	loading?: boolean;
@@ -276,8 +276,8 @@ function Menu({
 }
 
 /** A notice at the band's foot: the daemon's own state, plain, with what the owner can do. */
-export function BandNotice({ children }: { children: ReactNode }) {
-	return <p className="rounded-field bg-paper-3 px-3 py-2 text-meta text-ink-2">{children}</p>;
+export function BandNotice({ children, className }: { children: ReactNode; className?: string }) {
+	return <p className={cn("rounded-field bg-paper-3 px-3 py-2 text-meta text-ink-2", className)}>{children}</p>;
 }
 
 /** banda on the computer speaks an older API than this app: some of the app's requests mean nothing to it. */

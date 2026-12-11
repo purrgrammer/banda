@@ -22,6 +22,7 @@ import {
 import { archiveGroup, groupOf, postToGroup } from "../areas/groups.ts";
 import { QuestionCard } from "../chat/Cards.tsx";
 import { Composer } from "../chat/Composer.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { Bubble, MessageActions, Run } from "../chat/Feed.tsx";
 import { Header } from "../chat/Header.tsx";
 import { Line } from "../chat/Line.tsx";
@@ -30,7 +31,15 @@ import { GroupPanel, Panel } from "../chat/Panel.tsx";
 import { SkillFeedItem } from "../chat/Skill.tsx";
 import { WorkingLine } from "../chat/WorkingLine.tsx";
 import { MENTION_LINK, Mentionable } from "../components/MentionChip.tsx";
-import { answerWait, api, dismissQuestion, type GroupNoticeView, type GroupView, upload } from "../lib/api.ts";
+import {
+	answerWait,
+	api,
+	dismissQuestion,
+	type GroupNoticeView,
+	type GroupView,
+	prepareBrowser,
+	upload,
+} from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
 import { mentionParts, mentionsIn } from "../lib/mentions.ts";
@@ -395,8 +404,10 @@ function GroupFoot(
 ) {
 	const { scrollToBottom } = useConversation();
 	const { list } = useSkills();
+	const { computer } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<ComputerNotice computer={computer} whose="the band's" onRetry={prepareBrowser} />
 			<Composer
 				{...props}
 				skills={list.flatMap(({ accepted }) =>

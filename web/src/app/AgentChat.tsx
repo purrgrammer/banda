@@ -14,6 +14,7 @@ import {
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { WaitingPill } from "../chat/Approval.tsx";
 import { Composer } from "../chat/Composer.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { Bubble, Run } from "../chat/Feed.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
 import { Header } from "../chat/Header.tsx";
@@ -21,9 +22,10 @@ import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import type { Who } from "../chat/Row.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
-import { type ChatRow, type Item, type Posted, postMessage, readChat, upload } from "../lib/api.ts";
+import { type ChatRow, type Item, type Posted, postMessage, prepareBrowser, readChat, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
+import { computerReady } from "../lib/computer-notice.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { useShell } from "../lib/shell.ts";
 import { useTranscript } from "../lib/transcript.ts";
@@ -110,6 +112,8 @@ export function AgentChat({
 		agent === shell.companion?.id
 			? undefined
 			: (agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent?.tools ?? []);
+	// what it promises follows what its computer can do now: reading a page waits for it to be up
+	const ready = computerReady(shell.computer);
 	const mentionables = useMemo(
 		() =>
 			agents.flatMap(({ accepted }) => {
@@ -137,10 +141,10 @@ export function AgentChat({
 					<div className="min-h-0 flex-1 overflow-y-auto">
 						<div className="flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-5 [&>[data-compact-agent-run]]:-ms-2">
 							<Run who={who} compact>
-								<Bubble>{firstWords(who.name, tools)}</Bubble>
+								<Bubble>{firstWords(who.name, tools, ready)}</Bubble>
 							</Run>
 							<Starters
-								starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools)]}
+								starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools, ready)]}
 								onPick={(starter) => void attempt("send it", () => send(agent, starter, []))}
 							/>
 						</div>
@@ -162,6 +166,7 @@ export function AgentChat({
 					mentionables={mentionables}
 					agent={agent}
 					tools={tools}
+					ready={ready}
 					at={at}
 					onMissing={onMissing}
 					onRoutine={onRoutine}
@@ -182,6 +187,7 @@ function Timeline({
 	mentionables,
 	agent,
 	tools,
+	ready,
 	at,
 	onRoutine,
 	activity,
@@ -203,6 +209,8 @@ function Timeline({
 	agent: string;
 	/** Its tools, for its first words; undefined for the lead. */
 	tools: readonly string[] | undefined;
+	/** Whether its computer is up, for its first words. */
+	ready: boolean;
 	onMissing?: ((at: number) => void) | undefined;
 	at?: number | undefined;
 }) {
@@ -322,7 +330,7 @@ function Timeline({
 				{/* the chat's beginning, once reached: the agent's first words, as the empty chat showed them */}
 				{transcript.loaded && !transcript.older ? (
 					<Run who={who} compact>
-						<Bubble>{firstWords(who.name, tools)}</Bubble>
+						<Bubble>{firstWords(who.name, tools, ready)}</Bubble>
 					</Run>
 				) : null}
 				<Mentionable.Provider value={named}>
@@ -501,8 +509,10 @@ function Foot({
 	onSend: (text: string, files: readonly File[]) => Promise<void>;
 }) {
 	const { list } = useSkills();
+	const { computer } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<ComputerNotice computer={computer} whose={`${who.name}'s`} onRetry={prepareBrowser} />
 			{ask === undefined ? null : <AskPill ask={ask} />}
 			<Composer
 				skills={list.flatMap(({ accepted }) =>

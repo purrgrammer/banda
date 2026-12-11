@@ -1,5 +1,10 @@
 /** The band: rows in every state, the sidebar, the rail, an empty band, search. */
-import { Band, BandNotice, OlderBanda } from "../../chat/Band.tsx";
+import type { ComputerView } from "../../../../src/server/api.ts";
+import { firstStarters, firstWords } from "../../app/first-words.ts";
+import { Band, OlderBanda } from "../../chat/Band.tsx";
+import { ComputerNotice } from "../../chat/ComputerNotice.tsx";
+import { Bubble, Run } from "../../chat/Feed.tsx";
+import { Starters } from "../../chat/FirstRun.tsx";
 import { Row } from "../../chat/Row.tsx";
 import { type Hit, Search } from "../../chat/Search.tsx";
 import { MARA, ROWS, SANCHO } from "../fixtures.ts";
@@ -32,6 +37,32 @@ const HITS: readonly Hit[] = [
 	},
 ];
 
+const UP = { box: "microvm", network: "guarded" } as const;
+const COMPUTERS: readonly (readonly [string, ComputerView])[] = [
+	["Starting", { ...UP, state: "starting", browser: { state: "idle" } }],
+	["Prepared on the first run", { ...UP, state: "building", browser: { state: "idle" } }],
+	[
+		"Off, and why",
+		{
+			...UP,
+			state: "offline",
+			why: "The bundled computer is missing. Reinstall banda, or prepare its development bundle.",
+			browser: { state: "idle" },
+		},
+	],
+	[
+		"Up, its browser downloading on first use",
+		{
+			...UP,
+			state: "up",
+			browser: { state: "preparing", phase: "downloading", received: 148_200_000, total: 389_000_000 },
+		},
+	],
+	["Up, its browser starting", { ...UP, state: "up", browser: { state: "preparing", phase: "starting" } }],
+	["Up, its browser failed", { ...UP, state: "up", browser: { state: "failed", problem: "download-failed" } }],
+	["Up and ready: nothing shows", { ...UP, state: "up", browser: { state: "ready" } }],
+];
+
 const LOCALS = {
 	agents: [{ ...SANCHO, id: "sancho" }],
 	skills: [{ name: "xlsx", description: "Spreadsheets, summed up" }],
@@ -61,7 +92,7 @@ export function BandSection() {
 						selected="octo"
 						className="rounded-tile"
 						waiting={{ skills: true }}
-						notice={<BandNotice>Your computer is starting…</BandNotice>}
+						notice={<ComputerNotice computer={COMPUTERS[0]?.[1]} whose="the band's" />}
 					/>
 					<Band rows={ROWS} selected="octo" collapsed className="rounded-tile" />
 					<Band rows={[]} className="rounded-tile" />
@@ -71,6 +102,26 @@ export function BandSection() {
 						<OlderBanda />
 					</div>
 				</Group>
+			</Section>
+			<Section
+				id="computer-notice"
+				note="Above a chat's composer, and at the band's foot on the phone: nothing while the computer is up; else what it is doing, why it is off, a download's progress, and the one thing to do."
+			>
+				<Group label="An empty chat while the computer is not up: no promise of the web, no starter that needs it">
+					<div className="flex w-full max-w-[44rem] flex-col gap-3">
+						<Run who={SANCHO} compact>
+							<Bubble>{firstWords(SANCHO.name, undefined, false)}</Bubble>
+						</Run>
+						<Starters starters={firstStarters(undefined, false)} />
+					</div>
+				</Group>
+				{COMPUTERS.map(([label, computer]) => (
+					<Group key={label} label={label}>
+						<div className="flex w-full max-w-[44rem] flex-col">
+							<ComputerNotice computer={computer} whose="Sancho's" onRetry={async () => undefined} />
+						</div>
+					</Group>
+				))}
 			</Section>
 			<Section
 				id="search"

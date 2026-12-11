@@ -251,6 +251,13 @@ export const SECTIONS: readonly Entry[] = [
 	},
 	{ id: "rows", title: "Rows", group: "screens", status: "app", sources: [ROW] },
 	{ id: "sidebar", title: "The sidebar", group: "screens", status: "app", sources: [BAND] },
+	{
+		id: "computer-notice",
+		title: "The computer, where the owner is",
+		group: "screens",
+		status: "app",
+		sources: ["web/src/chat/ComputerNotice.tsx", "web/src/lib/computer-notice.ts"],
+	},
 	{ id: "search", title: "Search", group: "screens", status: "app", sources: ["web/src/chat/Search.tsx"] },
 	// Agent and panel
 	{ id: "panel-app", title: "A chat and its panel", group: "agent", status: "app", sources: [PANEL] },
