@@ -44,6 +44,9 @@ import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from ".
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
 export const harnessPlatform = (platform: string = process.platform) => platform === "darwin" || platform === "linux";
+/** Why a session copied from another home ended where it was copied, without touching the computer. */
+export const HARNESS_ELSEWHERE = "it belongs to the copy of banda it was started in, so it was not started again here";
+
 export const HARNESS_UNAVAILABLE =
 	"Coding agents are available on macOS and Linux. Windows process supervision is not supported yet.";
 
@@ -214,7 +217,10 @@ export type HarnessSession = {
 	answers?: { [ask: string]: boolean };
 	/** The ask was sent: a restart past here reports it interrupted, never sends it again. */
 	prompted?: true;
-	/** The home whose daemon started the processes below: a record copied into another home's store is not its to kill. */
+	/**
+	 * The home whose daemon opened it: only that home's daemon starts it, kills what it ran, or reopens the harness's
+	 * own session. A record copied into another home's store (a fork, a backup put elsewhere, a copy) is ended there.
+	 */
 	home?: string;
 	/** Set in the environment of the harness and of everything it starts: what a restart, or its end, kills. */
 	marker?: string;
@@ -811,7 +817,6 @@ export function defineHarnesses(options: HarnessOptions) {
 		session.ended = now();
 		delete session.asks;
 		delete session.answers;
-		delete session.home;
 		delete session.marker;
 		delete session.groups;
 		// a note the harness never took is not shown as on its way
@@ -829,6 +834,8 @@ export function defineHarnesses(options: HarnessOptions) {
 				.replace(/\*\*|__|`/g, "")
 				.trim()
 				.slice(0, 300);
+		// one another home opened wakes nobody here: its agent, a copy too, would take the work up again on this computer
+		if (session.home !== home) return prune(doc);
 		const woke = await options.followUp(tx, session.chat, {
 			key: `harness:${task}`,
 			text,
@@ -839,6 +846,11 @@ export function defineHarnesses(options: HarnessOptions) {
 		});
 		if (woke === undefined)
 			options.log(`coding agents: session ${task} ended with nobody to tell in chat ${session.chat}`);
+		prune(doc);
+	}
+
+	/** Drop the oldest ended sessions past the bound. */
+	function prune(doc: { sessions: { [task: string]: HarnessSession } }) {
 		const ended = Object.entries(doc.sessions)
 			.filter(([, one]) => one.ended !== undefined)
 			.sort(([, a], [, b]) => (b.ended ?? 0) - (a.ended ?? 0));
@@ -900,6 +912,11 @@ export function defineHarnesses(options: HarnessOptions) {
 				await runtime.commit(async (tx) => {
 					const session = (await tx.doc(Harnesses)).sessions[id];
 					if (session === undefined || session.ended !== undefined) return terminal;
+					// opened by another home's daemon (this store is a copy): ended here, nothing started on this computer
+					if (session.home !== home) {
+						await ending(tx, id, "failed", service, HARNESS_ELSEWHERE);
+						return terminal;
+					}
 					// what a process before this one left running goes, whatever happens next
 					killLeftovers(session);
 					if (session.prompted === true) {
@@ -927,7 +944,6 @@ export function defineHarnesses(options: HarnessOptions) {
 						);
 						return terminal;
 					}
-					session.home = home;
 					session.marker = `${id}-${session.at}-${randomUUID()}`;
 					delete session.groups;
 					start = copy(session);
@@ -1567,7 +1583,8 @@ export function defineHarnesses(options: HarnessOptions) {
 				? {}
 				: {
 						continues,
-						...(earlier.sessionId === undefined ? {} : { resume: earlier.sessionId }),
+						// the harness's own session is reopened only where it was opened: another home's is its source's, live there
+						...(earlier.sessionId === undefined || earlier.home !== home ? {} : { resume: earlier.sessionId }),
 						recap: recapOf(copy(earlier)),
 					}),
 			chat,
@@ -1575,6 +1592,7 @@ export function defineHarnesses(options: HarnessOptions) {
 			agent,
 			harness,
 			folder,
+			home,
 			prompt: ask,
 			state: "starting",
 			at: now(),
@@ -1609,6 +1627,10 @@ export function defineHarnesses(options: HarnessOptions) {
 					const found = await tx.task(task as TaskId);
 					if (found !== undefined && found.state.status !== "terminal") return 0;
 					const definition = options.definitions().get(session.harness);
+					if (session.home !== home) {
+						await ending(tx, task, "failed", definition?.service ?? session.harness, HARNESS_ELSEWHERE);
+						return 1;
+					}
 					killLeftovers(session);
 					// one that was settling had finished on evidence, whatever ended its task after
 					if (session.state === "settling") await ending(tx, task, "done", definition?.service ?? session.harness);
