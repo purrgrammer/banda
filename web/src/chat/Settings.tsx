@@ -43,8 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { computerWords } from "@/lib/computer-words";
-import { Refused } from "@/lib/refusals";
+import { computerWords, outcomeAfter, pressStart, type StartOutcome } from "@/lib/computer-words";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView } from "../lib/api.ts";
@@ -659,8 +658,8 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
-	/** Start the band's computer, when it is off; rejects with why the daemon would not. */
-	readonly onStartComputer?: () => Promise<unknown>;
+	/** Start the band's computer, when it is off: the computer as that attempt left it; rejects with why it could not ask. */
+	readonly onStartComputer?: () => Promise<ComputerView>;
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
 	readonly onCentred?: (centred: boolean) => void;
 	readonly onPause?: (paused: boolean) => void;
@@ -1484,11 +1483,22 @@ export function Computer({
 	onPrepareBrowser?: SettingsActions["onPrepareBrowser"];
 	onStart?: SettingsActions["onStartComputer"] | undefined;
 }) {
-	const { state, box, network } = computer;
-	const coming = state === "starting" || state === "building";
-	const words = computerWords(computer);
+	const { box, network } = computer;
 	const [pending, setPending] = useState(false);
-	const [refused, setRefused] = useState<string | undefined>(undefined);
+	const [outcome, setOutcome] = useState<StartOutcome | undefined>(undefined);
+	// what the last press came to holds while the computer is as it left it, off, and goes with any change
+	useEffect(() => {
+		setOutcome((last) => outcomeAfter(last, computer.state));
+	}, [computer.state]);
+	// while the owner's press is under way, it is starting, whatever the last state said
+	const state = pending ? "starting" : computer.state;
+	const coming = state === "starting" || state === "building";
+	const tried = outcome !== undefined && "view" in outcome && outcome.view.state === "offline";
+	const words = computerWords(
+		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
+		{ tried },
+	);
+	const refused = outcome !== undefined && "refused" in outcome ? outcome.refused : undefined;
 	const action = words?.action !== undefined && onStart !== undefined ? words.action : undefined;
 	return (
 		<Block title="The band's computer" note="Where the band works: its files, its commands, its browser.">
@@ -1506,12 +1516,12 @@ export function Computer({
 								aria-hidden="true"
 								className={cn(
 									"relative size-2.5 rounded-full",
-									state === "up" ? "bg-alive" : coming ? "animate-pulse bg-alive" : "bg-ink-2/50",
+									state === "up" ? "bg-alive" : coming ? "animate-pulse bg-alive" : "bg-danger",
 								)}
 							/>
 						</span>
 					}
-					title={words?.title ?? "Running"}
+					title={<span role="status">{words?.state ?? "Running"}</span>}
 					detail={
 						words === undefined ? (
 							"Ready to run commands and keep files."
@@ -1519,9 +1529,7 @@ export function Computer({
 							<>
 								{words.detail === undefined ? null : <span className="block text-ink">{words.detail}</span>}
 								{state === "offline" ? (
-									<span className="block">
-										The band answers, but can't browse, run commands or save files until it starts.
-									</span>
+									<span className="block">The band answers, but can't browse, run commands or save files.</span>
 								) : null}
 								{refused !== undefined && action !== undefined ? (
 									<span className="block text-ink" role="alert">
@@ -1538,22 +1546,20 @@ export function Computer({
 								size="xs"
 								disabled={pending}
 								onClick={() => {
-									setRefused(undefined);
+									setOutcome(undefined);
 									setPending(true);
-									void onStart()
-										.catch((error: unknown) =>
-											setRefused(error instanceof Refused ? error.message : "banda did not answer. Try again."),
-										)
-										.finally(() => setPending(false));
+									void pressStart(onStart).then((next) => {
+										setOutcome(next);
+										setPending(false);
+									});
 								}}
 							>
-								{pending ? <Spinner /> : null}
 								{action}
 							</Button>
 						)
 					}
 				/>
-				<ComputerBrowser computer={computer} running={runningBrowsers} onPrepare={onPrepareBrowser} />
+				<ComputerBrowser computer={{ ...computer, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
 				<RowOf
 					lead={<span className="w-8 shrink-0" />}
 					title={box === "host" ? "On this computer, unguarded" : "In a sandbox of its own"}

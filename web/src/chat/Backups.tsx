@@ -1,5 +1,5 @@
 /**
- * Settings' backups (DESIGN.md "Home"): take one now, with the choice to leave out the computer's files or the
+ * Settings' backups (DESIGN.md "Home"): take one now, with the choice to leave out the band's computer's files or the
  * browser's signed-in sites; see it copy, step by step, in the daemon (the page may close); and the backups there are,
  * each to restore, to show in the file manager (the desktop app) or copy the path of (a browser), and to delete,
  * asked first. A restore is made ready here and finished by banda's next start, since a running banda does not
@@ -46,7 +46,7 @@ const DOING: { readonly [K in BackupWork["kind"]]: readonly string[] } = {
 		"Copying files and images",
 		"Copying your chats",
 		"Copying settings and sign-ins",
-		"Copying the computer's files",
+		"Copying the band's computer's files",
 		"Checking what was copied",
 	],
 	restore: ["Starting", "Copying the backup", "Checking the copy against the backup"],
@@ -120,7 +120,7 @@ export function BackupsSettings({
 										onCheckedChange={(checked) => setComputer(checked === true)}
 									/>
 									<label htmlFor={ids.computer} className="flex flex-col text-ui text-ink">
-										The computer's files
+										The band's computer's files
 										<span className="text-meta text-ink-2">
 											The agents' workspace and memory, what they made and installed. The largest part.
 										</span>
@@ -142,7 +142,7 @@ export function BackupsSettings({
 							</div>
 						) : (
 							<p className="text-ui text-ink-2">
-								The computer's files are kept by Docker here, and are not part of a backup: it holds your chats,
+								The band's computer's files are kept by Docker here, and are not part of a backup: it holds your chats,
 								settings and sign-ins.
 							</p>
 						)}
@@ -298,7 +298,7 @@ function BackupRow({
 				: [
 						sizeOf(backup.bytes),
 						backup.without.includes("computer")
-							? "without the computer's files"
+							? "without the band's computer's files"
 							: backup.without.includes("browser")
 								? "without the browser's signed-in sites"
 								: "everything",

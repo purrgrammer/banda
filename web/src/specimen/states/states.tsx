@@ -166,9 +166,17 @@ export function States() {
 				).map(([label, state]) => (
 					<Group key={label} label={label} className="items-start">
 						<div className="w-[30rem] max-w-full">
+							{/* Start it here tries for a moment and comes back still off, as a failed attempt does */}
 							<Computer
 								computer={{ ...state, box: "microvm", network: "guarded", browser: { state: "idle" } }}
-								onStart={async () => {}}
+								onStart={() =>
+									new Promise((done) =>
+										setTimeout(
+											() => done({ ...state, box: "microvm", network: "guarded", browser: { state: "idle" } }),
+											1500,
+										),
+									)
+								}
 							/>
 						</div>
 					</Group>
