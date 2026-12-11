@@ -1,0 +1,326 @@
+/**
+ * The lead's greeting (DESIGN.md "The app"): asked for once a provider is connected, one turn into the lead's chat with
+ * the owner's words, nobody's input; first run ends when the lead has answered once. What the model does decides:
+ * answered when it spoke to the owner, failed with the turn's words when it did not or could not, and the credential
+ * stays whatever happened. One commit: asked twice, or by two tabs at once, one turn; a home whose lead already
+ * talked with the owner never greets. And the greeting never waits for the agents' computer: the prompt reads no
+ * memory from a computer that is not up, so a first run greets while the computer is still being built.
+ */
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { type ConversationId, createRegistry, type TaskId } from "@earendil-works/pi-durable";
+import { describe, expect, it } from "vitest";
+import type { BoxSetup } from "../src/box/box.ts";
+import { LEAD } from "../src/core/agent-id.ts";
+import { OWNER } from "../src/core/gateway.ts";
+import { GREETING, GREETING_TEXT, Greeting } from "../src/core/greeting.ts";
+import { FileCredentialStore } from "../src/core/provider-credentials.ts";
+import { context, openStore } from "../src/core/store.ts";
+import { defineCore, type TurnResult } from "../src/core/turn.ts";
+import { startDaemon } from "../src/daemon.ts";
+import { readDaemonFile } from "../src/home.ts";
+import type { GreetingView } from "../src/server/api.ts";
+import type { AreaRequest, Deps } from "../src/server/routes/area.ts";
+import { greetingArea } from "../src/server/routes/greeting.ts";
+import { hostBox } from "./fixtures/host-box.ts";
+import { blobStore, echoModels, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
+
+/** A core on `models`, with the greeting's area over it, as the daemon has them; `fault` is the area's point. */
+async function setup(models = echoModels().models, fault?: (point: string) => void) {
+	const gateway = new FakeGateway();
+	const core = defineCore({ blobs: blobStore(), gateway: () => gateway, model: () => FAUX_MODEL, retryDelay: () => 5 });
+	const registry = createRegistry();
+	registry.install(core.extension);
+	const harness = await openStore(await tempHome(), { models, registry });
+	harness.resume();
+	const area = greetingArea({ ...(fault === undefined ? {} : { fault }) }).start?.({
+		harness,
+		core,
+		config: { model: FAUX_MODEL },
+		changed() {},
+	} as unknown as Deps);
+	const route = area?.route;
+	if (route === undefined) throw new Error("the greeting area has no route");
+	const call = async (method: "GET" | "POST", path: string): Promise<GreetingView> => {
+		const reply = await route({
+			method,
+			path,
+			url: new URL(`http://localhost/api${path}`),
+			api: 2,
+			json: async () => ({}),
+			signal: new AbortController().signal,
+		} satisfies AreaRequest);
+		if (reply === undefined || !("body" in reply)) throw new Error(`no answer for ${method} ${path}`);
+		return reply.body as GreetingView;
+	};
+	const greetingTurns = () => harness.snapshot(Greeting, context);
+	/** The lead's chat's greeting entries, oldest first. */
+	const greetings = async () => {
+		const chat = await core.directChat(harness, LEAD);
+		if (chat === undefined) return [];
+		const page = await harness.commit(
+			(tx) => tx.scanEntries({ conversationId: chat as ConversationId, order: "ascending" }, 100),
+			context,
+		);
+		return page.items.filter((entry) => entry.kind === GREETING);
+	};
+	const settled = async () => {
+		const doc = await harness.snapshot(Greeting, context);
+		if (doc?.turn === undefined) throw new Error("no greeting turn");
+		return harness.waitForTask(doc.turn as TaskId<TurnResult>, context);
+	};
+	return { core, gateway, harness, call, greetings, settled, greetingTurns };
+}
+
+describe("the lead's greeting", () => {
+	it("greets once asked: the owner's words to the lead, nobody's input, and the lead's message is the chat's first", async () => {
+		const s = await setup();
+		try {
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "none" });
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "running" });
+			await s.settled();
+			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
+			// the chat holds the greeting's input, with the owner's exact words, and the lead's answer went to them
+			const [entry, ...more] = await s.greetings();
+			expect(more).toEqual([]);
+			expect(entry?.model?.[0]).toMatchObject({ role: "user", content: GREETING_TEXT });
+			expect(s.gateway.sent.map(({ to, out }) => [to.peer, out.text])).toEqual([[OWNER, `re: ${GREETING_TEXT}`]]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("fails with the turn's words when the model does, and says so until asked again", async () => {
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		let calls = 0;
+		faux.setResponses(
+			Array.from({ length: 20 }, () => (request: { messages: readonly { role: string }[] }) => {
+				calls++;
+				if (calls === 1)
+					return fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
+				if (request.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("done");
+				return fauxAssistantMessage([fauxToolCall("message_user", { text: "hello" })], { stopReason: "toolUse" });
+			}),
+		);
+		const s = await setup(models);
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			const failed = await until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			// the turn's words, as the chat's notice says them (the app's `failureWords` reads the provider's refusal in them)
+			expect(failed).toEqual({
+				state: "failed",
+				why: "model_error: 401 invalid x-api-key",
+				provider: FAUX_MODEL.provider,
+			});
+			// the owner's move: asked again, a second try, in the same chat
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "running" });
+			await s.settled();
+			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
+			expect((await s.greetings()).map((entry) => entry.data)).toEqual([{ tries: 1 }, { tries: 2 }]);
+			// the failed run told the owner, as any run that fails does: the chat keeps it, before the greeting
+			expect(s.gateway.sent.map(({ out }) => out.text)).toEqual([
+				"The run failed: model_error: 401 invalid x-api-key",
+				"hello",
+			]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("fails when the lead ends its turn without a word to the owner", async () => {
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		faux.setResponses(Array.from({ length: 20 }, () => () => fauxAssistantMessage("(thinking to myself)")));
+		const s = await setup(models);
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			const failed = await until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			expect(failed.state === "failed" && failed.why).toBe("Sancho didn't answer.");
+			expect(s.gateway.sent).toEqual([]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("is one turn however often it is asked: again while it runs, again once answered, and by two at once", async () => {
+		const s = await setup();
+		try {
+			const [a, b] = await Promise.all([s.call("POST", "/greeting"), s.call("POST", "/greeting")]);
+			expect([a, b]).toEqual([{ state: "running" }, { state: "running" }]);
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "running" });
+			const first = (await s.greetingTurns())?.turn;
+			await s.settled();
+			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "answered" });
+			expect((await s.greetingTurns())?.turn).toBe(first);
+			expect((await s.greetings()).length).toBe(1);
+			expect(s.gateway.sent.length).toBe(1);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("never greets a lead that already talked with the owner: the chat's entries say so", async () => {
+		const s = await setup();
+		try {
+			const got = await s.core.receive(s.harness, {
+				id: "m1",
+				origin: { gateway: "web", peer: OWNER, thread: "main" },
+				text: "hi",
+			});
+			if (!("turn" in got)) throw new Error(JSON.stringify(got));
+			await s.harness.waitForTask(got.turn as TaskId<TurnResult>, context);
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "answered" });
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "answered" });
+			expect(await s.greetings()).toEqual([]);
+			expect(await s.harness.snapshot(Greeting, context)).toEqual({ tries: 0 });
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("is skipped at the owner's word, stopping one under way, and never asked for again", async () => {
+		// a model that never answers: the greeting runs until stopped
+		const { models } = echoModels(undefined, undefined, () => new Promise(() => {}));
+		const s = await setup(models);
+		try {
+			await s.call("POST", "/greeting");
+			expect(await s.call("POST", "/greeting/skip")).toEqual({ state: "skipped" });
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "skipped" });
+			const doc = await s.harness.snapshot(Greeting, context);
+			await until(async () => {
+				const task = await s.harness.getTask(doc!.turn as TaskId, context);
+				return task?.state.status === "terminal";
+			});
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "skipped" });
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("passes its fault point inside the commit that greets", async () => {
+		const points: string[] = [];
+		const s = await setup(undefined, (point) => points.push(point));
+		try {
+			await s.call("POST", "/greeting");
+			expect(points).toEqual(["greeting"]);
+			await s.call("POST", "/greeting");
+			expect(points).toEqual(["greeting"]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+});
+
+/** A daemon on a faux model and the host box; `gate` holds the box's bring-up until released. */
+async function daemon(gate?: Promise<void>) {
+	const home = await tempHome();
+	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
+	const web = join(home, "web");
+	await mkdir(web, { recursive: true });
+	await writeFile(join(web, "index.html"), "<!doctype html><title>banda</title>");
+	/** The inputs the model was asked to answer: one per turn, whatever its tools add. */
+	const inputs: string[] = [];
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	faux.setResponses(
+		Array.from({ length: 50 }, () => (request: { messages: readonly { role: string; content: unknown }[] }) => {
+			const last = [...request.messages].reverse().find((message) => message.role !== "system");
+			if (last?.role !== "user") return fauxAssistantMessage("done");
+			inputs.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
+			return fauxAssistantMessage([fauxToolCall("message_user", { text: `re: ${last.content}` })], {
+				stopReason: "toolUse",
+			});
+		}),
+	);
+	const box = hostBox(home);
+	const held: BoxSetup =
+		gate === undefined
+			? box
+			: {
+					...box,
+					ensure: async (building, shutdown) => {
+						await gate;
+						return box.ensure(building, shutdown);
+					},
+				};
+	const started = await startDaemon({ home, port: 0, models, log: () => {}, box: held, web });
+	const token = (await readDaemonFile(home))!.token!;
+	const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+		const response = await fetch(`http://127.0.0.1:${started.port}/api${path}`, {
+			...init,
+			headers: { authorization: `Bearer ${token}`, ...init.headers },
+		});
+		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		return (await response.json()) as T;
+	};
+	return { home, api, inputs, close: () => started.close() };
+}
+
+describe("the greeting through the daemon", () => {
+	it("greets before the agents' computer is up: the prompt reads no memory from a computer that is not", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const d = await daemon(gate);
+		try {
+			expect(await d.api<GreetingView>("/greeting", { method: "POST" })).toEqual({ state: "running" });
+			// the model was asked while the computer's bring-up is still held
+			await until(() => d.inputs.length > 0);
+			await until(async () => (await d.api<GreetingView>("/greeting")).state === "answered");
+		} finally {
+			release();
+			await d.close();
+		}
+	});
+
+	it("keeps the credential whatever the greeting did, and the chat opens on the lead's message", async () => {
+		const d = await daemon();
+		const store = new FileCredentialStore(d.home);
+		await store.modify("anthropic", async () => ({ type: "api_key", key: "sk-ant-not-a-real-key" }));
+		try {
+			await d.api<GreetingView>("/greeting", { method: "POST" });
+			await until(async () => (await d.api<GreetingView>("/greeting")).state === "answered");
+			expect(await store.list()).toEqual([{ providerId: "anthropic", type: "api_key" }]);
+			const rows = await d.api<{ chat: number; main?: true; excerpt?: string; by?: string }[]>("/chats");
+			const main = rows.find((row) => row.main);
+			expect(main).toMatchObject({ excerpt: `re: ${GREETING_TEXT}`, by: "agent" });
+			// the greeting's input is nobody's words: the chat shows the lead's message and nothing before it
+			const page = await d.api<{ items: { role: string }[] }>(`/chats/${main!.chat}/items`);
+			expect(page.items[0]?.role).toBe("assistant");
+			expect(page.items.some((item) => item.role === "user")).toBe(false);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("answers each state over HTTP, and a key the owner posts twice starts one greeting", async () => {
+		const d = await daemon();
+		try {
+			expect(await d.api<GreetingView>("/greeting")).toEqual({ state: "none" });
+			const [a, b] = await Promise.all([
+				d.api<GreetingView>("/greeting", { method: "POST" }),
+				d.api<GreetingView>("/greeting", { method: "POST" }),
+			]);
+			expect([a, b]).toEqual([{ state: "running" }, { state: "running" }]);
+			await until(async () => (await d.api<GreetingView>("/greeting")).state === "answered");
+			expect(d.inputs).toEqual([GREETING_TEXT]);
+		} finally {
+			await d.close();
+		}
+	});
+});

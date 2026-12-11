@@ -42,6 +42,7 @@ import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
 import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
+import { GREETING } from "../core/greeting.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { Permissions } from "../core/permissions.ts";
@@ -315,6 +316,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	}
 	// a harness's end wakes its agent; the session's card already says how it ended
 	if (entry.kind === HARNESS_ENDED) return undefined;
+	// the greeting's input is nobody's words: what the lead sent is the chat's first message
+	if (entry.kind === GREETING) return undefined;
 	// a held request's end wakes its agent; its approval's card and the activity already say how it ended
 	if (entry.kind === RELEASED) return undefined;
 	if (entry.kind === AGENT_MESSAGE) {

@@ -31,6 +31,7 @@ export type * from "./api/band.ts";
 export type * from "./api/custom-providers.ts";
 export type * from "./api/devices.ts";
 export type * from "./api/exchanges.ts";
+export type * from "./api/greeting.ts";
 export type * from "./api/groups.ts";
 export type * from "./api/harnesses.ts";
 export type * from "./api/permissions.ts";
