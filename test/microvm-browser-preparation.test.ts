@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import type { BrowserPreparation } from "../src/box/browser-preparation.ts";
-import { EarlierRuntimeFiles, microvmBox } from "../src/box/microvm.ts";
+import { microvmBox } from "../src/box/microvm.ts";
 import * as assets from "../src/box/microvm-assets.ts";
 import { until } from "./helpers.ts";
 
