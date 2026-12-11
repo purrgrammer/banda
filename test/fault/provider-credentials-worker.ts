@@ -18,7 +18,7 @@ await mkdir(provider, { recursive: true });
 const seed = new FileCredentialStore(home);
 if ((await seed.read("anthropic")) === undefined)
 	await seed.modify("anthropic", async () => ({ type: "oauth", access: "a0", refresh: "r0", expires: Date.now() - 1 }));
-// a dead holder's lock is taken over at once, not after a minute
+// a wait short enough that a lock a dead process still held would fail the run
 const store = new FileCredentialStore(home, { hit: (point) => faults.hit(point), waitMs: 5_000 });
 let rejected = false;
 if (go !== undefined) while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 5));
