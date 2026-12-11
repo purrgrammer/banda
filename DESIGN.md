@@ -550,7 +550,12 @@ Settings, never as a screen of its own.
   account's scopes; one that names none asks for none, so the server's default grant is never narrowed. Each refresh
   token the server rotates in replaces the one spent, which is never sent again. One that ran out with nothing to renew
   it says so and signs in again when the owner asks, never on
-  its own. The owner signs in another at any time; signing out forgets the
+  its own. A refresh token the server refuses for good (`invalid_grant`) is dropped from what is kept and its access
+  token run out, so the account has nothing to renew it; a token endpoint that cannot be reached changes nothing, and is
+  a failure to reach. That an account must sign in again is one fact, read from its credentials each time it is asked
+  and kept nowhere else: Connections, the chat's refusal, a watch's row and an object's card say it in one sentence
+  ("GitHub needs a new sign-in") with one act ("Sign in again"), and stop the moment the owner signs in.
+  The owner signs in another at any time; signing out forgets the
   credentials and switches the account off for every agent. Credentials never reach the
   box, a prompt, an entry, the store or a log; what a server echoes of one is hidden.
 - **One flow everywhere: enable, sign in, done.** From an agent's panel (Permissions), from Settings, or from a card the agent
@@ -1008,7 +1013,9 @@ or not the model remembers it.
 - **Health is observed and told.** A watch has what the owner wants (on, paused, done) and what the daemon sees
   (looking; can't reach, since when; behind, when a feed's cursor expired or a gap could not be recovered). The row
   says which, in words ("can't reach GitHub since 9:10"); a watch that could not look for an hour draws an error line
-  and marks the chat unread, like a failed routine. It never says it is caught up when it is not: a gap it cannot
+  and marks the chat unread, like a failed routine. An account that must sign in again is not the service failing: the
+  watch keeps nothing of it, counts no failure and draws no line, and its row says what Connections says for as long
+  as the account does. It never says it is caught up when it is not: a gap it cannot
   replay is closed by a fresh reading, and the wake that follows says what may have been missed.
 - **Pause and resume.** Pause stops looking. Resume looks once and reconciles: what changed meanwhile is one wake
   that says it comes from the pause, never dropped and never replayed as if live. Pause routines on an agent, and

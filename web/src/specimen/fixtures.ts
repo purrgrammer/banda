@@ -8,6 +8,7 @@ import github from "../../../shipped/connections/github.json";
 import gmail from "../../../shipped/connections/gmail.json";
 import slack from "../../../shipped/connections/slack.json";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import { staleWords } from "../../../src/core/stale.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import type { Service } from "../chat/Catalogue.tsx";
 import type { CheckRun, Discussion, Issue, PullRequest, Repository } from "../chat/Object.tsx";
@@ -274,7 +275,7 @@ export const WATCHES: readonly WatchRowView[] = [
 		service: "GitHub",
 		until: "until merged",
 		next: "today 09:40",
-		saw: "GitHub needs a new sign-in: sign in again in Connections.",
+		saw: staleWords("GitHub", "oauth"),
 		stopped: true,
 		failing: true,
 	},
@@ -696,14 +697,14 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 	},
 };
 
-/** The same watch while its account must sign in again: its detail says so and opens Connections. */
+/** The same watch while its account must sign in again: its detail says so, in Connections' sentence. */
 export const WATCH_SIGN_IN_VIEW: WatchView = {
 	...WATCH_VIEW,
 	state: "failing",
 	failed: {
 		at: WATCH_VIEW.looked ?? 0,
 		since: WATCH_VIEW.looked ?? 0,
-		signIn: true,
-		why: "GitHub needs a new sign-in: sign in again in Connections.",
+		stale: true,
+		why: staleWords("GitHub", "oauth"),
 	},
 };

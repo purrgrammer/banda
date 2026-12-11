@@ -866,8 +866,11 @@ export type WatchView = {
 		readonly run?: true;
 		/** The owner's switch holds a read off: stopped, with no line in its chat, and `why` says what to change. */
 		readonly off?: true;
-		/** Its account's sign-in must be renewed: the owner's to do, in Connections, with no line in its chat. */
-		readonly signIn?: true;
+		/**
+		 * Its account must sign in again, as Connections draws it now (`AccountView.stale`): read from the account each
+		 * time, never kept, so it goes the moment the owner signs in; `why` is the one sentence (`staleWords`).
+		 */
+		readonly stale?: true;
 	};
 	/** When it last woke its agent. */
 	readonly lastRun?: number;

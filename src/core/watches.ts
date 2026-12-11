@@ -338,7 +338,7 @@ export type WatchRecord = {
 	 * run that failed, not a look; `off` when the owner's switch holds a read off, which no line in its chat tells of,
 	 * since the owner did it. A good look clears it.
 	 */
-	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true; signIn?: true };
+	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true };
 	/** The Turn of its newest wake. */
 	turn?: number;
 	/** When it woke, within the last day. */
@@ -407,10 +407,7 @@ export const TELL_AFTER = 60 * 60_000;
  */
 export const Watches = defineDoc<{ watches: { [id: string]: WatchRecord } }>({
 	kind: "banda.watches",
-	// 2: a record's `failed` may say its account must sign in again (`signIn`); a version 1 doc holds none, and reads as
-	// it is
-	version: 2,
-	migrate: (value) => value as { watches: { [id: string]: WatchRecord } },
+	version: 1,
 	scope: "session",
 	initial: () => ({ watches: {} }),
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
@@ -799,7 +796,7 @@ export type WatchesOptions = {
 		ctx: Context,
 	) => Promise<
 		| { readonly text: string }
-		/** `signIn`: the account's sign-in must be renewed, the owner's to do, not the service failing. */
+		/** `signIn`: its account must sign in again, as Connections says of it: the owner's to do, not the service failing. */
 		| { readonly failed: string; readonly until?: number; readonly signIn?: true }
 	>;
 	/** A fault point, for the fault suites. */
@@ -1258,8 +1255,7 @@ export function defineWatches(options: WatchesOptions) {
 	 * in this same commit, so a look repeated after a crash never draws a second.
 	 */
 	async function unable(tx: Tx, name: string, record: WatchRecord, why: string, now: number, chat?: number) {
-		// a run of failures goes on from one of the service's, never from a wake's run or a sign-in the owner had to renew
-		const before = record.failed?.run === undefined && record.failed?.signIn === undefined ? record.failed : undefined;
+		const before = record.failed?.run === undefined ? record.failed : undefined;
 		const since = before?.since ?? now;
 		let told = before?.told;
 		if (told === undefined && now - since >= TELL_AFTER) {
@@ -1405,7 +1401,7 @@ export function defineWatches(options: WatchesOptions) {
 		const answers: Item = {};
 		const unanswered: string[] = [];
 		let failed: string | undefined;
-		/** The account's sign-in must be renewed: no read can be made until the owner signs in again. */
+		/** Its account must sign in again: no read can be made until the owner does. */
 		let signIn = false;
 		/** When the service said to ask again, when it refused for now (Slack's `Retry-After`). */
 		let retry: number | undefined;
@@ -1867,23 +1863,14 @@ export function defineWatches(options: WatchesOptions) {
 		}
 
 		/**
-		 * The account's sign-in must be renewed: the owner's to do, as Connections says, not the service failing. Its row
-		 * says so, with no run of failures and no line in its chat; it looks again at its quiet cadence, and the first look
-		 * after the owner signs in reads as any other.
+		 * Its account must sign in again: the owner's to do, not the service failing, and Connections holds that fact, so
+		 * the record keeps none of it. No run of failures, no line in its chat: it looks again at its quiet cadence, and the
+		 * row says so from the account for as long as it is so.
 		 */
 		async function signedOut(reason: string): Promise<Looked> {
 			await commit(async (tx) => {
 				const record = (await tx.doc(Watches)).watches[name];
-				if (record === undefined || record.done !== undefined) return;
-				const off = await switchedOff(tx);
-				if (off !== undefined) {
-					stop(record, off, now);
-					return;
-				}
-				const since = record.failed?.signIn === true ? record.failed.since : now;
-				record.failed = { at: now, why: reason, since, signIn: true };
-				record.looked = now;
-				record.next = now + lookEvery(kind.follow, {});
+				if (record !== undefined && record.done === undefined) record.next = now + lookEvery(kind.follow, {});
 			});
 			return { outcome: "failed", why: reason };
 		}

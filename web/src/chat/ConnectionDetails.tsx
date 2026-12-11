@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { FLOOR_WORDS } from "../../../src/core/floor.ts";
+import { staleWords } from "../../../src/core/stale.ts";
 import {
 	type Classed,
 	type From,
@@ -30,7 +31,13 @@ import {
 	SETTING_WORDS,
 	type Setting,
 } from "../../../src/core/tool-kinds.ts";
-import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
+import type {
+	AccountView,
+	ConnectionSummary,
+	ConnectionToolView,
+	ConnectionView,
+	KindView,
+} from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
 import { accountRow, accountsOffer } from "./account-actions.ts";
 import { Confirm } from "./Confirm.tsx";
@@ -329,11 +336,13 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
 
 /** The access an account was given, in the definition's words where they name it; else the scopes as they are. */
 export function accessWords(
-	account: Pick<AccountView, "scopes" | "stale" | "expired">,
+	account: Pick<AccountView, "scopes" | "stale">,
 	access: ScopeChoices | undefined,
+	/** Its connection's service and how its accounts are given: what a stale account's sentence names. */
+	connection: Pick<ConnectionSummary, "service" | "auth"> | undefined,
 ): string {
-	if (account.expired === true) return "Its sign-in expired, and the service gave no way to renew it";
-	if (account.stale === true) return "Its sign-in no longer fits this connection";
+	// the one sentence a watch, a card and the chat say of it too, whichever way it went stale
+	if (account.stale === true) return staleWords(connection?.service ?? "It", connection?.auth ?? "oauth");
 	const scopes = account.scopes ?? [];
 	const labels =
 		access?.choices
@@ -506,7 +515,7 @@ export function ConnectionDetailsView({
 										{account.stale ? <Badge variant="secondary">Sign in again</Badge> : null}
 									</span>
 									<span className="text-meta text-ink-2">
-										{accessWords(account, access)}
+										{accessWords(account, access, view.accepted?.connection)}
 										{account.agents.length === 0 ? null : ` · Used by ${namesOf(account.agents, agents)}`}
 									</span>
 									{account.missing ? (

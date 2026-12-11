@@ -995,6 +995,18 @@ export function expiredAt(credentials: Credentials | undefined, at: number): boo
 	return refresh === undefined && expires !== undefined && expires <= at;
 }
 
+/**
+ * Whether an account must sign in again at `at`: its credentials no longer fit the connection's definition, they are
+ * not the sign-in the store knows (`generation`), or they ran out with nothing to renew them. The one fact Connections,
+ * a watch, an object's card and the chat say; nothing keeps a copy of it.
+ */
+export const staleAt = (
+	credentials: Credentials | undefined,
+	connection: Connection,
+	generation: string | undefined,
+	at: number,
+): boolean => !fits(credentials, connection) || credentials.generation !== generation || expiredAt(credentials, at);
+
 /** The scopes a sign-in was given: as the server said when it granted them, else as they were asked for. */
 export const grantedScopes = (credentials: Credentials): readonly string[] =>
 	"oauth" in credentials ? (credentials.oauth.tokens.scopes ?? credentials.oauth.server.scopes ?? []) : [];

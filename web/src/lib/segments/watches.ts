@@ -117,9 +117,7 @@ export function watchCallWords(
 				if (watch?.state === "done")
 					return `finished following ${what}${watch.done === undefined ? "" : `: ${watch.done.why}`}`;
 				if (watch?.state === "failing")
-					return watch.failed?.signIn === true
-						? `can't follow ${what}: ${watch.object?.service ?? "its service"} needs a new sign-in`
-						: `can't reach ${what}`;
+					return watch.failed?.stale === true ? `can't follow ${what}: ${watch.failed.why}` : `can't reach ${what}`;
 				if (watch?.paused !== undefined) return `paused following ${what}`;
 				if (changed) return `changed how it follows ${what}`;
 				return `followed ${what}`;

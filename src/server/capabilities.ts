@@ -95,6 +95,7 @@ import {
 	serverEnvOf,
 	serversWithEnv,
 	signsIn,
+	staleAt,
 	ToolSettings,
 	takePending,
 	toolAuthority,
@@ -124,6 +125,7 @@ import {
 	type Device,
 	discover,
 	exchange,
+	GrantRefused,
 	type OAuthClient,
 	type OAuthServer,
 	pollDevice,
@@ -151,6 +153,7 @@ import { retryOf } from "../core/retry-after.ts";
 import { mentions, scrub } from "../core/scrub.ts";
 import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import { slackFile } from "../core/slack-rest.ts";
+import { staleAsk, staleWords } from "../core/stale.ts";
 import { context } from "../core/store.ts";
 import {
 	type Classed,
@@ -479,14 +482,16 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	/**
 	 * New tokens for `expected`, kept: one refresh for every call that finds the same version expiring or refused at
-	 * once. `failed` words a refresh the provider refused.
+	 * once. A refresh token the provider refused for good (`GrantRefused`) is dropped from what is kept, by the write a
+	 * refresh keeps its tokens with, and the access token it could not renew is run out: the account is then stale by the
+	 * rule every place reads (`staleAt`), and nothing asks with the dead token again. Any other failure (the token
+	 * endpoint not reached) is thrown as it is: a failure to reach, never a sign-in to renew.
 	 */
 	function refreshOnce(
 		connection: Connection,
 		account: string,
 		expected: CredentialSnapshot,
 		ctx: Context,
-		failed?: () => Error,
 	): Promise<CredentialSnapshot> {
 		const key = JSON.stringify([connection.name, account, expected.credentials.revision]);
 		const running = refreshes.get(key);
@@ -511,7 +516,23 @@ export function openCapabilities(options: CapabilityOptions) {
 					fetcher,
 				);
 			} catch (error) {
-				throw failed === undefined ? error : failed();
+				if (!(error instanceof GrantRefused)) throw error;
+				const { refresh: _refused, ...tokens } = credentials.oauth.tokens;
+				const at = now();
+				const kept = await keepRefreshed(
+					connection.name,
+					account,
+					expected,
+					{
+						...credentials,
+						oauth: { ...credentials.oauth, tokens: { ...tokens, expires: Math.min(tokens.expires ?? at, at) } },
+					},
+					ctx,
+				);
+				// another call's refresh landed meanwhile: the token this one sent was spent, and those tokens stand
+				if ("oauth" in kept.credentials && kept.credentials.oauth.tokens.refresh !== undefined) return kept;
+				options.changed?.();
+				throw new Unauthorized("the sign-in ran out: the owner signs in again");
 			}
 			fault("credential:refreshed");
 			return keepRefreshed(
@@ -650,13 +671,7 @@ export function openCapabilities(options: CapabilityOptions) {
 					throw new Unauthorized("its sign-in expired, and the server gave no refresh token to renew it");
 				throw error;
 			}
-			await refreshOnce(
-				connection,
-				key,
-				expected,
-				ctx,
-				() => new Unauthorized("the sign-in ran out: the owner signs in again"),
-			);
+			await refreshOnce(connection, key, expected, ctx);
 			await beforeRetry?.();
 			return connect();
 		}
@@ -691,7 +706,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		const held = new Map<string, Credentials>();
 		for (const key of granted) {
 			const credentials = await credentialsOf(home, connection.name, key);
-			if (fits(credentials, connection) && credentials.generation === known[key]?.generation)
+			if (credentials !== undefined && !staleAt(credentials, connection, known[key]?.generation, now()))
 				held.set(key, credentials);
 		}
 		const on = [...held.keys()];
@@ -702,7 +717,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				refused:
 					granted.length === 0
 						? `the owner has not given you a ${connection.service} account: ask them to connect it (the connect card)`
-						: signInAgain(connection, "agent"),
+						: staleAsk(connection.service, connection.auth),
 			};
 		const notYours = (words: string) => ({ refused: `${words} is not an account you may use: ${labels.join(", ")}` });
 		let key: string;
@@ -839,8 +854,29 @@ export function openCapabilities(options: CapabilityOptions) {
 		);
 	}
 
+	/**
+	 * Whether account `account` of connection `name` must sign in again now, as Connections draws it (`AccountView.stale`):
+	 * its service and how it is given, for the one sentence (`staleWords`); undefined when it need not, or is no account.
+	 * Read each time it is asked, so it is true the moment the owner signs in.
+	 */
+	async function staleOf(name: string, account: string, ctx: Context = context) {
+		const found = await harness.commit(
+			async (tx) => ({
+				connection: await acceptedConnection(tx, name),
+				generation: (await tx.doc(Connected)).accounts?.[name]?.[account]?.generation,
+			}),
+			ctx,
+		);
+		if (found.connection === undefined || found.generation === undefined || !signsIn(found.connection))
+			return undefined;
+		const credentials = await credentialsOf(home, name, account);
+		return staleAt(credentials, found.connection, found.generation, now())
+			? { service: found.connection.service, auth: found.connection.auth }
+			: undefined;
+	}
+
 	/** A call that did not reach a server, in words for the model, scrubbed of `used`, what it was made with. */
-	const unreached = async (tool: InEffect, error: unknown, used: Iterable<string>) => {
+	const unreached = async (tool: InEffect, error: unknown, used: Iterable<string>, account?: PreparedAccount) => {
 		if (error instanceof InsufficientScope) {
 			needs.set(tool.name, error.scopes);
 			options.changed?.();
@@ -857,6 +893,12 @@ export function openCapabilities(options: CapabilityOptions) {
 					`<result>\n${(await problemOf(error, used)).replaceAll("</result", "<\\/result")}\n</result>`,
 				true,
 			);
+		// refused because its account must sign in again: the sentence the call is refused with before it is made
+		const stale =
+			error instanceof Unauthorized && account !== undefined
+				? await staleOf(tool.connection.name, account.key)
+				: undefined;
+		if (stale !== undefined) return text(`${tool.name} did not run: ${staleAsk(stale.service, stale.auth)}.`, true);
 		return text(
 			error instanceof Unauthorized
 				? `${tool.connection.service} is not signed in: ${await problemOf(error, used)}. Tell the owner; they sign in from the app.`
@@ -969,7 +1011,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						usedSecrets,
 					);
 				} catch (error) {
-					return unreached(tool, error, usedSecrets);
+					return unreached(tool, error, usedSecrets, account);
 				}
 				fault("connection:answered");
 				return answered(api, tool, result, false, ctx, usedSecrets);
@@ -1767,8 +1809,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						.filter(([, on]) => (on[name] ?? []).includes(key))
 						.map(([agent]) => agent)
 						.sort(),
-					...(connection !== undefined &&
-					(!fits(credentials, connection) || credentials.generation !== account.generation || expired)
+					...(connection !== undefined && staleAt(credentials, connection, account.generation, now())
 						? { stale: true }
 						: {}),
 					...(expired ? { expired: true } : {}),
@@ -3277,9 +3318,10 @@ export function openCapabilities(options: CapabilityOptions) {
 				...(await secrets(home)),
 			]);
 			say(`${found.connection.service} ${tool}: ${why.slice(0, 300)}`);
-			// the account's sign-in no longer fits, ran out or was refused: the owner's to renew, as Connections says, not
-			// the service failing
-			if (error instanceof Unauthorized) return { failed: signInAgain(found.connection), signIn: true };
+			// refused because its account must sign in again: the owner's to do, as Connections says, not the service failing
+			const stale =
+				error instanceof Unauthorized && account !== undefined ? await staleOf(name, account, ctx) : undefined;
+			if (stale !== undefined) return { failed: staleWords(stale.service, stale.auth), signIn: true };
 			return {
 				failed:
 					error instanceof TakenBack ? "Its access was taken back." : `${found.connection.service} didn't answer.`,
@@ -3427,6 +3469,7 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	return {
 		readFor,
+		staleOf,
 		readAttachment,
 		readSlackFile,
 		listedSchema,
@@ -3491,15 +3534,6 @@ export const watchRead =
 			? Promise.resolve({ failed: "banda is still starting" })
 			: reader.readFor(name, account, tool, args, authority, "watch", ctx);
 	};
-
-/**
- * What an account of `connection` whose sign-in must be renewed says: to the owner, where to renew it; to an agent, whom
- * to ask. Connections draws the same fact as "Sign in again".
- */
-export const signInAgain = (connection: Pick<Connection, "service">, to: "owner" | "agent" = "owner") =>
-	to === "owner"
-		? `${connection.service} needs a new sign-in: sign in again in Connections.`
-		: `${connection.service} needs a new sign-in for the accounts you may use: ask the owner to sign in again`;
 
 /** A read stopped because the access it was made under was taken back meanwhile: banda's words, said as they are. */
 class TakenBack extends Error {}

@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { EmailCard as EmailObject } from "../../../src/core/objects.ts";
+import { staleFix } from "../../../src/core/stale.ts";
 import type { ObjectAsk, ObjectShown } from "../../../src/server/objects.ts";
 import { Tile } from "../chat/Cards.tsx";
 import { ObjectLoading, ObjectUnavailable } from "../chat/Loading.tsx";
@@ -35,10 +36,10 @@ import { failureWords } from "../lib/attempt.ts";
 import { followSays, msUntilOld, readAsks, readingOld } from "../lib/object-reading.ts";
 import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
-import { type Shell, useShellPick } from "../lib/shell.ts";
+import { type Shell, useShellPart, useShellPick } from "../lib/shell.ts";
 import { sizeOf } from "../lib/size.ts";
 import { ArtifactReference } from "./ArtifactPart.tsx";
-import { ConnectFlowCard } from "./ConnectFlow.tsx";
+import { ConnectFlow, ConnectFlowCard } from "./ConnectFlow.tsx";
 import { FilePart } from "./FilePart.tsx";
 import { watchActions } from "./watches.tsx";
 import { hrefOf } from "./where.ts";
@@ -288,7 +289,11 @@ function ReadObjects({
 	// a card of a kind that can be followed shows its newest reading and who follows it: a change a watch saw reads the
 	// kept reading again (from the daemon's store, not the service), so a card shown before never goes stale
 	const moved = useShellPick(watchesMoved);
-	const followable = shown?.some((one) => one.shown === "card" && one.follow !== undefined) === true;
+	// and one whose account must sign in again is read again when the connections change: it clears as the owner signs in
+	const followable =
+		shown?.some(
+			(one) => (one.shown === "card" && one.follow !== undefined) || (one.shown === "failed" && one.stale === true),
+		) === true;
 	const seenMoved = useRef(moved);
 	useEffect(() => {
 		if (seenMoved.current === moved) return;
@@ -382,7 +387,7 @@ function ReadObjects({
 							busy={busy !== undefined}
 							onRefresh={() => void refresh([index])}
 						/>
-						{one.shown === "card" || (one.shown === "failed" && one.off === true) ? null : (
+						{one.shown === "card" || (one.shown === "failed" && (one.off === true || one.stale === true)) ? null : (
 							<Button
 								variant="ghost"
 								size="sm"
@@ -426,6 +431,7 @@ export function ObjectReading({
 }) {
 	if (shown.shown === "link") return null;
 	if (shown.shown === "connect") return <ConnectFlowCard connection={shown.connection} agent={agent} />;
+	if (shown.shown === "failed" && shown.stale === true) return <StaleObject shown={shown} />;
 	if (shown.shown === "failed")
 		return (
 			<ObjectUnavailable
@@ -451,6 +457,34 @@ export function ObjectReading({
 		);
 	return (
 		<ReadingCard chat={chat} shown={shown} agent={agent} hideActions={hideActions} onRefresh={onRefresh} busy={busy} />
+	);
+}
+
+/**
+ * An object whose account must sign in again: Connections' sentence, and the act that ends it, which goes where
+ * Connections' own button does (the sign-in for that account; a key is given on its connection's page). Trying again
+ * could not work, so it is not offered.
+ */
+function StaleObject({ shown }: { shown: Extract<ObjectShown, { shown: "failed" }> }) {
+	const view = useShellPart("capabilities")?.connections.find((each) => each.name === shown.connection);
+	const auth = view?.accepted?.connection?.auth ?? "oauth";
+	const account = view?.accounts?.find((each) => each.account === shown.accountKey);
+	const [signing, setSigning] = useState(false);
+	return (
+		<>
+			<ObjectUnavailable
+				what={`Couldn't read ${shown.name}`}
+				why={shown.why}
+				fix={staleFix(auth)}
+				onFix={() => {
+					if (auth === "oauth" && account !== undefined) setSigning(true);
+					else location.hash = hrefOf({ name: "connections", connection: shown.connection });
+				}}
+			/>
+			{signing && account !== undefined ? (
+				<ConnectFlow connection={shown.connection} account={account} onClose={() => setSigning(false)} />
+			) : null}
+		</>
 	);
 }
 

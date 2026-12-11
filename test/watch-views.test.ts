@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { staleWords } from "../src/core/stale.ts";
 import type { Item, WatchView } from "../src/server/api.ts";
 import { type Live, shown, view, watchWords } from "../web/src/lib/chat.ts";
 import { watchCallWords } from "../web/src/lib/segments/watches.ts";
@@ -308,7 +309,7 @@ describe("watches in the app", () => {
 				NOW,
 			),
 		).toBe('Stopped: You turned off "issue read" for GitHub.');
-		// its account to sign in again: the owner's to renew, in Connections' words, never "can't reach", never in red
+		// its account to sign in again: the owner's to do, in Connections' sentence, never "can't reach", never in red
 		const signIn = {
 			agent: "mara",
 			id: "x",
@@ -319,11 +320,11 @@ describe("watches in the app", () => {
 			failed: {
 				at: NOW,
 				since: NOW,
-				signIn: true as const,
-				why: "GitHub needs a new sign-in: sign in again in Connections.",
+				stale: true as const,
+				why: staleWords("GitHub", "oauth"),
 			},
 		};
-		expect(sawWords(signIn, NOW)).toBe("GitHub needs a new sign-in: sign in again in Connections.");
+		expect(sawWords(signIn, NOW)).toBe("GitHub needs a new sign-in");
 		expect(watchCallWords({ state: "done", name: "x", watch: signIn }, "Mara")).toBe(
 			"Mara can't follow acme/banda #142: GitHub needs a new sign-in",
 		);

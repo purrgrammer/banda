@@ -841,6 +841,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							agents: listAgents,
 							memory: () => memory(desk, Date.now()),
 							capabilities: () => seedWorkspace().then(() => capabilitiesView()),
+							staleOf: capabilities.staleOf,
 							post,
 						}),
 					],

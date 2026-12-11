@@ -31,6 +31,7 @@ import {
 } from "../core/objects.ts";
 import { agentOfChat } from "../core/permissions.ts";
 import { MAX_SLACK_FILE_BYTES } from "../core/slack-rest.ts";
+import { staleWords } from "../core/stale.ts";
 import { context } from "../core/store.ts";
 import { parseWatch, Watches, watchAgent, watchRef } from "../core/watches.ts";
 import type { Capabilities } from "./capabilities.ts";
@@ -81,6 +82,12 @@ export type ObjectShown =
 			readonly why: string;
 			/** The owner's switch holds a read it needs off: nothing to try again, `why` says what to change. */
 			readonly off?: true;
+			/**
+			 * Its account must sign in again, as Connections draws it now (`AccountView.stale`): nothing to try again until
+			 * then; `why` is the one sentence, and `accountKey` the account to sign in as.
+			 */
+			readonly stale?: true;
+			readonly accountKey?: string;
 	  };
 type Known = Connection & { readonly accepted: boolean };
 type Attempt = {
@@ -101,7 +108,7 @@ export function openObjects({
 }: {
 	harness: Harness;
 	capabilities: Pick<Capabilities, "readFor" | "listedSchema" | "shipped"> &
-		Partial<Pick<Capabilities, "readAttachment" | "readSlackFile">>;
+		Partial<Pick<Capabilities, "readAttachment" | "readSlackFile" | "staleOf">>;
 	blobs?: BlobStore;
 	now?: () => number;
 	fault?: (point: string) => void;
@@ -270,8 +277,18 @@ export function openObjects({
 		};
 		if ((await harness.commit((tx) => objectAccess(tx, chat, ref, account), ctx))?.stamp !== stamp)
 			return { shown: "link" };
-		if (found.card === undefined)
+		if (found.card === undefined) {
+			// read from the account now, not from what the reading kept: true the moment the owner signs in again
+			const stale = account === "" ? undefined : await capabilities.staleOf?.(connection.name, account, ctx);
+			if (stale !== undefined)
+				return {
+					shown: "failed",
+					...base,
+					why: staleWords(stale.service, stale.auth),
+					stale: true,
+				};
 			return { shown: "failed", ...base, why: found.failed ?? "The object could not be read." };
+		}
 		let subject: ObjectShown | undefined;
 		if (found.card.card === "notification" && found.card.subject !== undefined && depth === 0) {
 			const named = recognise(found.card.subject, [connection]).filter((r) => kinds[r.kind]?.card !== "notification");

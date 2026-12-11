@@ -57,6 +57,10 @@ async function read(s: Opened, tool = "cal__list_events") {
 	return result;
 }
 
+/** What a call as an account that must sign in again is answered with: the one sentence, and whom to ask. */
+const SIGN_IN_AGAIN =
+	"cal__list_events did not run: Calendar needs a new sign-in: ask the owner to sign in again in Connections.";
+
 const shownAccount = async (s: Opened, name = "cal") =>
 	(await s.capabilities.view()).connections.find((c) => c.name === name)?.accounts?.[0];
 
@@ -292,10 +296,17 @@ describe("a refresh token", () => {
 		fake.tokens.clear();
 		const refused = await read(s);
 		expect(refused.error).toBe(true);
-		expect(refused.text).toContain("the sign-in ran out: the owner signs in again");
+		expect(refused.text).toBe(SIGN_IN_AGAIN);
 		expect(fake.refreshed).toHaveLength(1);
-		// what it held stays as it was, for the owner to sign in again; the other connection's account is untouched
-		expect(stored(s)).toEqual(kept);
+		// the refresh token the server refused for good is dropped and its access token run out, nothing else: the account
+		// is then one to sign in again, as Connections shows it, and the dead token is never sent again
+		const { refresh: _dropped, ...held } = kept.tokens;
+		expect(stored(s)).toEqual({ ...kept, tokens: { ...held, expires: expect.any(Number) } });
+		expect(stored(s).tokens.expires).toBeLessThanOrEqual(Date.now());
+		expect(await shownAccount(s)).toMatchObject({ stale: true });
+		expect((await read(s)).text).toBe(SIGN_IN_AGAIN);
+		expect(fake.refreshed).toHaveLength(1);
+		// the other connection's account is untouched
 		expect(stored(s, "work")).toEqual(otherKept);
 		expect((await read(s, "work__list_events")).error).toBe(false);
 		expect(other.refreshed).toHaveLength(0);
@@ -335,7 +346,7 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 		// it fits as it was; only its time says it ran out, and nothing renews it on its own
 		expect(await shownAccount(s)).toMatchObject({ stale: true, expired: true });
 		const result = await read(s);
-		expect(result.text).toContain("its sign-in expired, and the server gave no refresh token to renew it");
+		expect(result.text).toBe(SIGN_IN_AGAIN);
 		expect(fake.refreshed).toHaveLength(0);
 		expect(fake.scopesAsked).toHaveLength(1);
 		// the owner signs that account in again: this time it asks for offline_access and is given a refresh token
@@ -360,7 +371,7 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 		expect(fake.scopesAsked).toEqual([""]);
 		expect(await shownAccount(s)).toMatchObject({ stale: true, expired: true });
 		fake.tokens.clear();
-		expect((await read(s)).text).toContain("its sign-in expired, and the server gave no refresh token to renew it");
+		expect((await read(s)).text).toBe(SIGN_IN_AGAIN);
 		expect(fake.refreshed).toHaveLength(0);
 	});
 
@@ -369,13 +380,14 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 		expect(stored(s).tokens.refresh).toBeUndefined();
 		expect(await shownAccount(s)).toMatchObject({ stale: true, expired: true });
 		expect((await s.capabilities.view()).connections.find((c) => c.name === "cal")?.state).toBe("sign-in");
+		// refused by what Connections shows, before any request: though the server would still take its token
+		expect((await read(s)).text).toBe(SIGN_IN_AGAIN);
+		expect(fake.calls).toHaveLength(0);
 		const issued = [...fake.tokens];
 		fake.tokens.clear();
 		const result = await read(s);
 		expect(result.error).toBe(true);
-		expect(result.text).toContain(
-			"Calendar is not signed in: its sign-in expired, and the server gave no refresh token to renew it",
-		);
+		expect(result.text).toBe(SIGN_IN_AGAIN);
 		for (const token of issued) expect(result.text).not.toContain(token);
 		// nothing is tried on the owner's behalf: no refresh, no new sign-in, and what it held stays for them to replace
 		expect(fake.refreshed).toHaveLength(0);

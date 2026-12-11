@@ -1,6 +1,8 @@
 /** Empty and loading: every place that waits on the daemon, and every place that can have nothing in it yet. */
 import { useContext } from "react";
 import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
+import { staleWords } from "../../../../src/core/stale.ts";
+import { ObjectReading } from "../../app/Objects.tsx";
 import { firstStarters } from "../../app/starters.ts";
 import { Band } from "../../chat/Band.tsx";
 import { ComputerNotice } from "../../chat/ComputerNotice.tsx";
@@ -123,6 +125,24 @@ export function States() {
 							what="purrgrammer/banda #34"
 							why="Octo can't read it: @bandarra signed out of GitHub."
 							fix="Sign in again"
+						/>
+					</div>
+					<div className="w-[24rem] max-w-full">
+						{/* its account must sign in again: Connections' sentence and its act, never "Try again" */}
+						<ObjectReading
+							chat={0}
+							shown={{
+								shown: "failed",
+								key: "github:pull:purrgrammer/banda#34",
+								connection: "github",
+								service: "GitHub",
+								account: "@bandarra",
+								accountKey: "bandarra",
+								name: "purrgrammer/banda #34",
+								at: 0,
+								why: staleWords("GitHub", "oauth"),
+								stale: true,
+							}}
 						/>
 					</div>
 					<div className="w-[24rem] max-w-full">

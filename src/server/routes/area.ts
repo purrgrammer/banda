@@ -23,6 +23,7 @@ import type {
 	SeenBy,
 	ShellEvent,
 } from "../api.ts";
+import type { Capabilities } from "../capabilities.ts";
 import type { MemoryDesk } from "../memory.ts";
 
 /** What an area may use before the store opens. */
@@ -56,6 +57,8 @@ export type Deps = Boot & {
 	readonly agents: () => Promise<AgentView[]>;
 	readonly memory: () => Promise<MemoryView>;
 	readonly capabilities: () => Promise<CapabilitiesView>;
+	/** Whether an account of a connection must sign in again now, as Connections draws it (`AccountView.stale`). */
+	readonly staleOf: Capabilities["staleOf"];
 	/** A message as the owner, as `POST /api/messages` takes it; throws `BadRequest` with why it was refused. */
 	readonly post: (message: RoutedMessage) => Promise<Posted>;
 };

@@ -149,17 +149,21 @@ it("an account connected at the old endpoint signs in again after the upgrade, a
 	expect(await github()).toMatchObject({ state: "sign-in", accounts: [{ stale: true }] });
 	fake.calls.length = 0;
 	const look = () => after.core.lookWatch(after.harness, made.id, context);
-	const said = "GitHub needs a new sign-in: sign in again in Connections.";
+	const said = "GitHub needs a new sign-in";
 	expect(await look()).toEqual({ outcome: "failed", why: said });
 	expect(fake.calls).toEqual([]);
-	const row = (await watches(after.harness, after.workspace, context)).find((watch) => watch.id === made.id);
-	expect(row?.failed).toMatchObject({ why: said, signIn: true });
+	// its row reads the account as Connections draws it, each time it is read
+	const row = async () =>
+		(await watches(after.harness, after.workspace, context, after.capabilities.staleOf)).find(
+			(watch) => watch.id === made.id,
+		);
+	expect((await row())?.failed).toMatchObject({ why: said, stale: true });
 	expect(await signInAsOwner(after.capabilities, "github", { agent: "reader" })).toMatchObject({ ok: true });
 	const back = await github();
 	expect([back?.state, back?.accounts?.map((account) => account.stale)]).toEqual(["connected", [undefined]]);
+	// signed in: the row is clear before any look
+	expect((await row())?.failed).toBeUndefined();
+	expect(fake.calls).toEqual([]);
 	expect((await look()).outcome).not.toBe("failed");
 	expect(fake.calls.map((call) => call.tool)).toContain("pull_request_read");
-	expect(
-		(await watches(after.harness, after.workspace, context)).find((watch) => watch.id === made.id)?.failed,
-	).toBeUndefined();
 });

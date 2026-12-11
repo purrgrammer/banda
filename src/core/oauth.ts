@@ -101,6 +101,12 @@ export type Pending = {
 
 const base64url = (bytes: Buffer) => bytes.toString("base64url");
 
+/**
+ * The token endpoint refused the grant it was asked with (RFC 6749 §5.2, `invalid_grant`): a refresh token revoked,
+ * spent or run out. Asking again with it never works; only the owner signing in again does.
+ */
+export class GrantRefused extends Error {}
+
 function responseProblem(url: string, status: number, body: unknown): Error {
 	const code =
 		typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
@@ -120,7 +126,8 @@ function responseProblem(url: string, status: number, body: unknown): Error {
 		description === "client_secret is missing"
 			? ": client_secret is missing"
 			: "";
-	return new Error(`${new URL(url).host} answered ${status}${safeCode}${safeDescription}`);
+	const words = `${new URL(url).host} answered ${status}${safeCode}${safeDescription}`;
+	return code === "invalid_grant" ? new GrantRefused(words) : new Error(words);
 }
 
 /** A fetch that never follows a redirect, and an answer read as JSON, or why not. */
