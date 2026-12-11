@@ -4,8 +4,10 @@
  * its record changes; its environment the owner's and a few of the daemon's, never the daemon's keys; what it says
  * reaches the owner without its environment's values; and what a killed daemon left running is stopped at start.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { keepServerEnv } from "../src/core/connections.ts";
 import { LOCAL_MARKER, localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
@@ -74,7 +76,7 @@ it("gives the server the owner's variables and the few a command needs, never th
 it("records its marker before it is spawned, marks it, and a start kills it by its marker when no group was recorded", async () => {
 	const { home } = await servers();
 	const path = join(home, "run", "mcp", "alby.json");
-	const seen: { marker: string; groups: unknown[] }[] = [];
+	const seen: { home: string; marker: string; groups: unknown[] }[] = [];
 	const pool = openLocalServers({
 		home,
 		// as it is spawned, before its group is recorded: what a daemon killed at that moment leaves
@@ -86,7 +88,7 @@ it("records its marker before it is spawned, marks it, and a start kills it by i
 	);
 	const pid = pool.pids().alby as number;
 	orphans.push(pid);
-	expect(seen).toEqual([{ marker: expect.stringMatching(/^alby-/), groups: [] }]);
+	expect(seen).toEqual([{ home: resolve(home), marker: expect.stringMatching(/^alby-/), groups: [] }]);
 	expect(marked.text).toBe(`value: ${seen[0]?.marker}`);
 	// the daemon dies before its group is recorded: the record names the marker alone
 	writeFileSync(path, JSON.stringify(seen[0]));
@@ -191,6 +193,29 @@ it("records each running server's process group, forgets it when it closes, and 
 	// a record of a process that is gone, or whose number now names another process, kills nothing
 	await pool.close();
 	sweepLocalServers(home);
+});
+
+it("kills nothing in a copy of the home: its records name what the source's daemon runs, and that one still sweeps them", async () => {
+	const { home, started, call } = await servers();
+	await call("whoami", {}, "s1", ["--ignore-eof"]);
+	const pid = started[0] as number;
+	orphans.push(pid);
+	// the home copied by hand while its daemon runs, records and all
+	const parent = mkdtempSync(join(tmpdir(), "banda-copy-"));
+	try {
+		const copy = join(parent, "home");
+		execFileSync("cp", ["-a", home, copy]);
+		expect(readdirSync(join(copy, "run", "mcp"))).toEqual(["alby.json"]);
+		sweepLocalServers(copy);
+		// from the process table: a killed child shows as a zombie until this process reaps it, and kill(pid, 0) passes
+		const stat = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
+		expect(stat).not.toMatch(/^Z/);
+		expect(existsSync(join(copy, "run", "mcp", "alby.json"))).toBe(false);
+	} finally {
+		rmSync(parent, { recursive: true, force: true });
+	}
+	sweepLocalServers(home);
+	await until(() => !alive(pid));
 });
 
 it("closes a server that ignores its stdin closing, and forgets its record", async () => {
