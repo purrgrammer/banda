@@ -797,7 +797,8 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
   message, read only when the owner opens it and as it is then. A wake draws its line only when the run
   sent something or failed, so a quiet run leaves no trace in the chat. A run that failed, stalled or ran the most it
-  may today draws an error line and marks the chat unread. The panel's row says the rest ("last ran 8:00, nothing to
+  may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
+  marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").
 - **The owner's own edits take effect at once**: when a routine runs (picked from presets, or a cron line), pausing and
   deleting. A change rewrites only that line of the file, bound to the version the owner saw; the store accepts it
@@ -813,6 +814,14 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   computer's. Its words always say whose wall ("Weekdays at 08:00, Lisbon time").
 - **Runs a day** are per routine (`runs_a_day` in its file); one that runs that many times in a day pauses alone and
   says so.
+- **A routine that follows something with an end is ended by its run.** Following an object of a connection until it
+  changes (a pull request, an issue, a CI run, a thread, a file) is a watch, which ends on its own, and `schedule`
+  says so. A routine that follows something else with an end (a fix, a launch) is ended by its run once that end has
+  come, with `end_routine`, saying why in one sentence; every wake says it may. Only a routine's run is offered the
+  tool, and it ends only the routine that run is for: no chat ends one, and no run ends another. It takes effect at
+  once, unasked, since it only stops spending and Resume undoes it. The file stays as it is: the routine is held,
+  marked as ended by its run with why, distinct from a pause by the owner or by its runs a day; its row says so with
+  Resume, and a new version the owner allows runs again.
 
 ## Watches
 A watch follows one object outside, through a connection, and wakes its agent when it changes: a pull request until
