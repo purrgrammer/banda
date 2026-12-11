@@ -128,6 +128,7 @@ export async function chatReadScenario(home: string, faults: Faults, replies: re
 		const row = (await through((h) => chats(h))).find((row) => row.chat === Number(chat));
 		return {
 			unread: row?.unread,
+			reactions: row?.reactions,
 			cursor: (await harness!.snapshot(ChatReads, context))?.chats[chat],
 			commits: faults.hits("commit:before"),
 		};
