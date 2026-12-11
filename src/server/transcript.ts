@@ -46,7 +46,7 @@ import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { GREETING, isInputKind } from "../core/inputs.ts";
-import { type Credentialed, modelWords } from "../core/model-failure.ts";
+import { answerWords, modelWords } from "../core/model-failure.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -278,32 +278,7 @@ export function chatRunEntry(entry: EntryRecord): RunEntry | undefined {
 	return { starts: startsRun(item), calls: item.role === "assistant" ? (item.calls ?? []).map((call) => call.id) : [] };
 }
 
-/** No provider is known to lack a key or sign-in: a failure is worded from what the provider said alone. */
-const NONE_KEYLESS: ReadonlySet<string> = new Set();
-
-/**
- * The providers among `entries`' failed answers that have no key or sign-in in banda's credentials (`credentialed`):
- * their failures read as a key to fix, whatever the provider said. Asked only of providers that failed.
- */
-export async function keylessAmong(
-	entries: readonly EntryRecord[],
-	credentialed: Credentialed | undefined,
-): Promise<ReadonlySet<string>> {
-	if (credentialed === undefined) return NONE_KEYLESS;
-	const failed = new Set<string>();
-	for (const entry of entries) {
-		const message = entry.model?.[0];
-		if (message?.role === "assistant" && message.stopReason === "error") failed.add(message.provider);
-	}
-	if (failed.size === 0) return NONE_KEYLESS;
-	const checked = await Promise.all(
-		[...failed].map(async (provider) => [provider, await credentialed(provider)] as const),
-	);
-	return new Set(checked.flatMap(([provider, has]) => (has ? [] : [provider])));
-}
-
-/** `keyless`: the providers with no key or sign-in (`keylessAmong`), whose failures read as a key to fix. */
-export function itemOf(entry: EntryRecord, keyless: ReadonlySet<string> = NONE_KEYLESS): Item | undefined {
+export function itemOf(entry: EntryRecord): Item | undefined {
 	const id = Number(entry.id);
 	if (entry.kind === WAIT) {
 		const ended = entry.data as unknown as WaitEnded;
@@ -479,7 +454,7 @@ export function itemOf(entry: EntryRecord, keyless: ReadonlySet<string> = NONE_K
 			.join("\n\n");
 		const error =
 			message.stopReason === "error"
-				? modelWords(message.errorMessage, !keyless.has(message.provider))
+				? answerWords(message)
 				: message.stopReason === "aborted"
 					? "interrupted"
 					: undefined;
@@ -806,12 +781,11 @@ export async function item(
 	id: number,
 	entry: number,
 	ctx: Context = context,
-	credentialed?: Credentialed,
 ): Promise<Item | undefined> {
 	const chat = await harness.conversation(id as ConversationId, ctx);
 	const page = await chat?.entries({ minEntryId: entry as EntryId, maxEntryId: entry as EntryId }, 1, undefined, ctx);
 	const found = page?.items[0];
-	return found === undefined ? undefined : itemOf(found, await keylessAmong([found], credentialed));
+	return found === undefined ? undefined : itemOf(found);
 }
 
 export async function image(
@@ -1098,7 +1072,6 @@ export async function items(
 	id: number,
 	query: PageQuery,
 	ctx: Context = context,
-	credentialed?: Credentialed,
 ): Promise<ItemPage | undefined> {
 	const chat = await harness.conversation(id as ConversationId, ctx);
 	if (chat === undefined) return undefined;
@@ -1135,10 +1108,9 @@ export async function items(
 	// (`isInputKind`), drawn or not; for the oldest entry of a page cut inside a run, the entries before the page say
 	const first = read[0];
 	let greeting = first === undefined || isInputKind(first.kind) ? false : await greetingBefore(chat, first, ctx);
-	const keyless = await keylessAmong(read, credentialed);
 	for (const entry of read) {
 		if (isInputKind(entry.kind)) greeting = entry.kind === GREETING;
-		const item = itemOf(entry, keyless);
+		const item = itemOf(entry);
 		if (item === undefined) continue;
 		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
 		found.push(item);
@@ -1301,7 +1273,6 @@ export function follow(
 	write: (event: LiveEvent) => void,
 	inputEntry: (inputs: readonly SubmissionId[] | undefined) => Promise<number | undefined>,
 	clock: () => number = Date.now,
-	credentialed?: Credentialed,
 ) {
 	let partial: Block[] = [];
 	let seen: Snapshot = { tools: [], entries: [] };
@@ -1419,14 +1390,10 @@ export function follow(
 		}
 		// the entries, before the answer being generated: an assistant entry clears the client's answer, so the next
 		// answer's blocks follow it
-		const keyless = await keylessAmong(
-			now.entries.filter((entry) => Number(entry.id) > tail),
-			credentialed,
-		);
 		for (const entry of now.entries) {
 			if (Number(entry.id) <= tail) continue;
 			tail = Number(entry.id);
-			const item = itemOf(entry, keyless);
+			const item = itemOf(entry);
 			if (item !== undefined) write({ type: "entry", item });
 		}
 		if (runOf(now) !== runOf(was)) {
@@ -1469,7 +1436,6 @@ export async function live(
 	write: (event: LiveEvent) => void,
 	signal: AbortSignal,
 	ctx: Context = context,
-	credentialed?: Credentialed,
 ): Promise<boolean> {
 	const conversation = await harness.conversation(id as ConversationId, ctx);
 	if (conversation === undefined) return false;
@@ -1483,7 +1449,7 @@ export async function live(
 		const submission = await handle?.status(ctx);
 		return submission?.entry === undefined ? undefined : Number(submission.entry);
 	};
-	const following = follow(write, inputEntry, Date.now, credentialed);
+	const following = follow(write, inputEntry);
 	let inboxSeen = JSON.stringify(stream.value.docs[InboxDoc.definition.kind] ?? null);
 	await following.ready(stream.value);
 	// the open asks, from the task graph: written whole whenever they change

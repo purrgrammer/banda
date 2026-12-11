@@ -19,51 +19,13 @@ import { ProviderMark, ServerMark } from "../chat/ProviderMark.tsx";
 import { runsOnDevice } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
+import { keptWords, remedyWords } from "../lib/first-run-words.ts";
 import { useShellPart, useShellPick } from "../lib/shell.ts";
 import { computerLine, greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
 
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
 const FIRST = ["anthropic", "openai", "github-copilot", "google"];
-
-/** How the band's credential came, as its account says: a sign-in, the environment, a server of the owner's, or a key. */
-type Account = { readonly signedIn?: true; readonly ambient?: boolean; readonly source?: string } | undefined;
-const credentialOf = (account: Account, provider: string | undefined) =>
-	provider !== undefined && isCustomProvider(provider)
-		? "server"
-		: account?.signedIn === true
-			? "sign-in"
-			: account?.ambient === true
-				? "environment"
-				: "key";
-
-/** What stays after a failed greeting, as the credential came. */
-export function keptWords(account: Account, provider: string | undefined): string {
-	switch (credentialOf(account, provider)) {
-		case "server":
-			return "Your server is kept.";
-		case "sign-in":
-			return "Your sign-in is kept.";
-		case "environment":
-			return `The credential from ${account?.source ?? "your environment"} is kept.`;
-		default:
-			return "Your key is kept.";
-	}
-}
-
-/** What this screen offers for a credential the provider refused, as the credential came. */
-export function remedyWords(account: Account, provider: string | undefined): string {
-	switch (credentialOf(account, provider)) {
-		case "server":
-			return "Check the server above, or pick another provider.";
-		case "sign-in":
-			return "Sign in again above, or pick another provider.";
-		case "environment":
-			return "Pick another provider above.";
-		default:
-			return "Change the key above, or pick another provider.";
-	}
-}
 
 export function Onboarding() {
 	const { providers, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
@@ -154,9 +116,8 @@ export function Onboarding() {
 					: greeting?.state === "failed"
 						? {
 								state: "failed",
-								why: failureWords(
-									greeting.why,
-									remedyWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
+								why: failureWords(greeting.why, (fix) =>
+									remedyWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id, fix),
 								),
 								kept: keptWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
 							}

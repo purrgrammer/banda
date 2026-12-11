@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { LEAD } from "../src/core/agent-id.ts";
-import { modelWords, runFailureWords, sentence } from "../src/core/model-failure.ts";
+import { answerWords, modelWords, NO_CREDENTIAL, runFailureWords, sentence } from "../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { startDaemon } from "../src/daemon.ts";
@@ -49,14 +49,23 @@ describe("a model's failure in banda's words", () => {
 		])
 			expect(modelWords(said)).toBe(MODEL_WORDS.failed);
 		expect(modelWords(undefined)).toBe(MODEL_WORDS.failed);
-		// a provider with no key or sign-in in banda's credentials: the key is the fix, whatever the provider said
+		// a provider with no key or sign-in as it failed (recorded then): connecting it is the fix, whatever it said
+		const none = `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
 		for (const said of ["No API key for provider: faux", "Provider is not configured: faux", "fetch failed", undefined])
-			expect(modelWords(said, false)).toBe(`${MODEL_WORDS.key} ${MODEL_REMEDY.key}`);
-		expect(runFailureWords("model_error", "No API key for provider: faux", false)).toBe(
-			`${MODEL_WORDS.key} ${MODEL_REMEDY.key}`,
+			expect(modelWords(said, false)).toBe(none);
+		const failed = fauxAssistantMessage("", { stopReason: "error", errorMessage: "Provider is not configured: faux" });
+		expect(answerWords(failed)).toBe(MODEL_WORDS.failed);
+		expect(answerWords({ ...failed, diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] })).toBe(none);
+		expect(
+			runFailureWords("model_error", { answer: { ...failed, diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] } }),
+		).toBe(none);
+		expect(runFailureWords("model_error", { detail: "529 overloaded" })).toBe(MODEL_WORDS.busy);
+		// a model banda does not have: pi-durable's typed reason, by the id the chat asks for, and the fix
+		expect(runFailureWords("no_model", { model: "claude-x" })).toBe(
+			`banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`,
 		);
-		expect(runFailureWords("model_error", "529 overloaded")).toBe(MODEL_WORDS.busy);
-		expect(runFailureWords("no_model", "faux/x")).toBe("the request failed: no model.");
+		expect(runFailureWords("no_model")).toBe(`${MODEL_WORDS.noModel} ${MODEL_REMEDY.model}`);
+		expect(runFailureWords("turn_limit")).toBe("the request failed: turn limit.");
 	});
 
 	it("is one noun, never asks to try again, and ends on one full stop", () => {
@@ -104,10 +113,15 @@ type Reply = (request: {
 /** A daemon on faux on a throwaway home; `reply` answers each request; `log` keeps its lines. */
 async function daemon(
 	reply: Reply,
-	options: { credentials?: (store: CredentialStore) => void; oauth?: boolean; keyless?: boolean } = {},
+	options: {
+		credentials?: (store: CredentialStore) => void;
+		oauth?: boolean;
+		stored?: boolean;
+		model?: { provider: string; modelId: string };
+	} = {},
 ) {
 	const home = await tempHome();
-	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
+	await writeFile(join(home, "config.json"), JSON.stringify({ model: options.model ?? FAUX_MODEL }));
 	const web = join(home, "web");
 	await mkdir(web, { recursive: true });
 	await writeFile(join(web, "index.html"), "<!doctype html><title>banda</title>");
@@ -138,16 +152,27 @@ async function daemon(
 						},
 					},
 				}
-			: options.keyless === true
-				? // no key or sign-in: pi-ai finds the provider not configured, before any request
-					{ ...faux.provider, auth: { apiKey: { name: "Faux", resolve: async () => undefined } } }
+			: options.stored === true
+				? // a key from banda's credentials alone: with none stored, pi-ai finds the provider not configured
+					{
+						...faux.provider,
+						auth: {
+							apiKey: {
+								name: "Faux",
+								resolve: async ({ credential }: { credential?: { key?: string } }) =>
+									credential?.key === undefined ? undefined : { auth: { apiKey: credential.key } },
+							},
+						},
+					}
 				: faux.provider;
+	let made: ReturnType<typeof createModels> | undefined;
 	const started = await startDaemon({
 		home,
 		port: 0,
 		models: (credentials) => {
 			const models = createModels({ credentials });
 			models.setProvider(provider as typeof faux.provider);
+			made = models;
 			return models;
 		},
 		log: (line) => log.push(line),
@@ -171,7 +196,33 @@ async function daemon(
 			return state.state === "answered" || state.state === "failed" ? state : undefined;
 		});
 	};
-	return { home, api, log, greeted, requests: () => requests, close: () => started.close() };
+	/** The chat's failed answer's words, as `/items` reads them now. */
+	const errorIn = (chat: number) =>
+		until(async () => {
+			const page = await api<{ items: { role: string; error?: string }[] }>(`/chats/${chat}/items`);
+			return page.items.find((item) => item.role === "assistant" && item.error !== undefined)?.error;
+		});
+	const say = (text: string) =>
+		api<{ chat: number }>("/messages", {
+			method: "POST",
+			body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text }),
+		});
+	const key = (value: string | undefined) =>
+		new FileCredentialStore(home).modify("faux", async () =>
+			value === undefined ? undefined : { type: "api_key", key: value },
+		);
+	return {
+		home,
+		api,
+		log,
+		greeted,
+		errorIn,
+		say,
+		key,
+		models: () => made!,
+		requests: () => requests,
+		close: () => started.close(),
+	};
 }
 
 const hello = fauxAssistantMessage([fauxToolCall("message_user", { text: "hello" })], { stopReason: "toolUse" });
@@ -297,22 +348,55 @@ describe("a model's failure through the daemon", () => {
 			await d.close();
 		}
 	});
-	it("says a provider with no key or sign-in needs a key, from banda's credentials, in the greeting and the chat", async () => {
-		const d = await daemon(() => hello, { keyless: true });
+	it("says a provider had no key or sign-in when it failed, as recorded then, whatever its credentials are later", async () => {
+		const d = await daemon(() => hello, { stored: true });
 		try {
-			const key = `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
-			expect(await d.greeted()).toMatchObject({ state: "failed", why: key });
+			const none = `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
+			expect(await d.greeted()).toMatchObject({ state: "failed", why: none });
 			expect(d.requests()).toBe(0);
 			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
-			const posted = await d.api<{ chat: number }>("/messages", {
-				method: "POST",
-				body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text: "hi" }),
+			const { chat } = await d.say("hi");
+			expect(await d.errorIn(chat)).toBe(none);
+			// a key added since changes nothing said of a failure before it
+			await d.key("sk-faux-added-0123456789");
+			expect(await d.errorIn(chat)).toBe(none);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("says a failure with a key as it was, after the key is removed and after its provider is deleted", async () => {
+		const d = await daemon(
+			() =>
+				fauxAssistantMessage("", {
+					stopReason: "error",
+					errorMessage: '404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}',
+				}),
+			{ stored: true },
+		);
+		await d.key("sk-faux-held-0123456789");
+		try {
+			expect(await d.greeted()).toMatchObject({ state: "failed", why: MODEL_WORDS.failed });
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			const { chat } = await d.say("hi");
+			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
+			await d.key(undefined);
+			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
+			d.models().deleteProvider("faux");
+			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("names a model banda does not have, by pi-durable's own reason, with the fix", async () => {
+		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
+		try {
+			expect(await d.greeted()).toMatchObject({
+				state: "failed",
+				why: `banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`,
 			});
-			const error = await until(async () => {
-				const page = await d.api<{ items: { role: string; error?: string }[] }>(`/chats/${posted.chat}/items`);
-				return page.items.find((item) => item.role === "assistant" && item.error !== undefined)?.error;
-			});
-			expect(error).toBe(key);
+			expect(d.requests()).toBe(0);
 		} finally {
 			await d.close();
 		}

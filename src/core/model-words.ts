@@ -9,10 +9,16 @@ export const MODEL_WORDS = {
 	busy: "the model provider is busy.",
 	dropped: "the connection to the model provider was lost.",
 	failed: "the model provider returned an error.",
+	/** No key or sign-in for the provider when it failed, as banda's credentials said then. */
+	none: "the model provider has no key or sign-in yet.",
+	/** A model pi-durable's catalog lacks, with none set; with one, `noModelWords` names it. */
+	noModel: "no model is chosen yet.",
 } as const;
 
-/** The fix a chat names for a sign-in or a key: where it is, Settings. A screen that offers its own way replaces it. */
+/** The fix a chat names, where it is: Settings. A screen that offers its own way replaces it (`failureWords`). */
 export const MODEL_REMEDY = {
 	signIn: "Sign in again in Settings.",
 	key: "Sign in again or change the key in Settings.",
+	none: "Connect it in Settings.",
+	model: "Choose one in Settings.",
 } as const;

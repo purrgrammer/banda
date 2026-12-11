@@ -7,7 +7,7 @@
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
 
-import { MODEL_WORDS } from "../../../src/core/model-words.ts";
+import { MODEL_REMEDY } from "../../../src/core/model-words.ts";
 import { endedWords } from "../../../src/core/routine-title.ts";
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
@@ -325,14 +325,18 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 	};
 }
 
+/** Which of banda's fixes a failure names (`MODEL_REMEDY`): the one a screen with its own way replaces. */
+export type Fix = keyof typeof MODEL_REMEDY;
+
 /**
- * A failed turn in the owner's words: the daemon's own (`modelWords`), never a provider's, which is the log's. A key the
- * provider refused or a sign-in that expired names the fix as the screen that shows it offers: a chat's own words
- * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with).
+ * A failed turn in the owner's words: the daemon's own (`modelWords`), never a provider's, which is the log's. A fix
+ * it names (Settings, from a chat) becomes the way the screen that shows it offers, when `remedy` gives one for it
+ * (first run, for the credential the band thinks with).
  */
-export function failureWords(words: string, remedy?: string): string {
+export function failureWords(words: string, remedy?: (fix: Fix) => string): string {
 	if (remedy === undefined) return words;
-	for (const said of [MODEL_WORDS.signIn, MODEL_WORDS.key]) if (words.startsWith(said)) return `${said} ${remedy}`;
+	for (const fix of Object.keys(MODEL_REMEDY) as Fix[])
+		if (words.endsWith(` ${MODEL_REMEDY[fix]}`)) return `${words.slice(0, -MODEL_REMEDY[fix].length)}${remedy(fix)}`;
 	return words;
 }
 

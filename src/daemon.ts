@@ -56,7 +56,7 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
-import { credentialedIn, heard } from "./core/model-failure.ts";
+import { heard, noCredentialExtension } from "./core/model-failure.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -321,7 +321,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			workspace: () => agentBox.workspace,
 			// a model an agent names for an agent must be one this daemon can ask
 			knownModel: (model) => models.getModel(model.provider, model.modelId) !== undefined,
-			credentialed: (provider) => credentialedIn(models)(provider),
 			// what an agent's create_agent or update_agent put in effect is written to the box as the owner's save is
 			band: {
 				workingBase: (name, ctx) => agentWorkingBase(workspace, name, ctx),
@@ -354,6 +353,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		registry.install(core.extension);
 		registry.install(core.groupExtension);
 		registry.install(compactionExtension);
+		registry.install(noCredentialExtension);
 		registry.install(avatarInstructionsExtension);
 		registry.install(skillsExtension);
 		// what the proxy holds opens a release in the commit that stores it; only those releases send it
@@ -929,10 +929,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					},
 					chats: () => chats(open),
 					read: (chat, through) => readChat(open, chat, through),
-					items: (chat, query) => items(open, chat, query, context, credentialedIn(models)),
+					items: (chat, query) => items(open, chat, query),
 					context: (chat) => chatContext(open, chat, models),
 					prompt: (chat, at) => chatPrompt(open, chat, context, at),
-					live: (chat, write, signal) => live(open, chat, write, signal, context, credentialedIn(models)),
+					live: (chat, write, signal) => live(open, chat, write, signal),
 					post,
 					limits: () => ({ fileBytes: fileLimit }),
 					upload: (name, bytes) =>
@@ -1079,7 +1079,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							else await removeFact(desk, act.id);
 							return memory(desk, now);
 						}),
-					item: (chat, entry) => item(open, chat, entry, context, credentialedIn(models)),
+					item: (chat, entry) => item(open, chat, entry),
 					capabilities: () => capabilitiesView(),
 					addMcp: async (config, onDevice) => ({
 						name: await capabilities.addMcp(config, undefined, onDevice),

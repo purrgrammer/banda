@@ -10,7 +10,15 @@ import {
 	isRetryableAssistantError,
 	type MutableModels,
 } from "@earendil-works/pi-ai";
-import type { ConversationId, EntryId, Tx } from "@earendil-works/pi-durable";
+import {
+	AgentDoc,
+	type ConversationId,
+	defineExtension,
+	type EntryId,
+	GenerationTask,
+	hook,
+	type Tx,
+} from "@earendil-works/pi-durable";
 import { MODEL_REMEDY, MODEL_WORDS } from "./model-words.ts";
 
 /**
@@ -27,11 +35,43 @@ export const credentialedIn =
 			() => true,
 		);
 
+/** The diagnostic a failed answer carries when its provider had no key or sign-in as it failed. */
+export const NO_CREDENTIAL = "banda.no-credential";
+
 /**
- * The provider of the newest failed answer in conversation `chat`, from entry `from` on (a run's input): whose key or
- * sign-in a run's model error is about. Undefined when no answer failed there.
+ * Records, on each failed answer as it ends and before pi-durable stores it, whether its provider had no key or sign-in
+ * then: a fact of that moment, kept with the answer in pi-ai's own `diagnostics`, so every exit reads it from the store
+ * and a credential added or removed later changes nothing said of it. The provider's text stays untouched.
  */
-export async function failedProvider(tx: Tx, chat: number, from: EntryId | undefined): Promise<string | undefined> {
+export const noCredentialExtension = defineExtension({
+	name: "banda.no-credential",
+	hooks: [
+		hook(GenerationTask, {
+			afterResponse: async (message, api) => {
+				if (message.stopReason !== "error" || (await credentialedIn(api.models)(message.provider))) return;
+				message.diagnostics = [...(message.diagnostics ?? []), { type: NO_CREDENTIAL, timestamp: message.timestamp }];
+			},
+		}),
+	],
+});
+
+/** Whether `message` failed while its provider had no key or sign-in, as recorded when it failed. */
+export const hadNoCredential = (message: AssistantMessage): boolean =>
+	message.diagnostics?.some((diagnostic) => diagnostic.type === NO_CREDENTIAL) === true;
+
+/** A failed answer in banda's words: what its provider said, and what was recorded beside it as it failed. */
+export const answerWords = (message: AssistantMessage): string =>
+	modelWords(message.errorMessage, !hadNoCredential(message));
+
+/**
+ * The newest failed answer in conversation `chat`, from entry `from` on (a run's input): the answer a run's model error
+ * ended on. Undefined when none failed there.
+ */
+export async function failedAnswer(
+	tx: Tx,
+	chat: number,
+	from: EntryId | undefined,
+): Promise<AssistantMessage | undefined> {
 	const page = await tx.scanEntries(
 		{
 			conversationId: chat as ConversationId,
@@ -42,19 +82,24 @@ export async function failedProvider(tx: Tx, chat: number, from: EntryId | undef
 	);
 	for (const entry of page.items) {
 		const message = entry.model?.[0];
-		if (message?.role === "assistant" && message.stopReason === "error") return message.provider;
+		if (message?.role === "assistant" && message.stopReason === "error") return message;
 	}
 	return undefined;
 }
 
+/** The model conversation `chat` asks, by id, when one is set: what a `no_model` run did not find. */
+export async function modelOf(tx: Tx, chat: number): Promise<string | undefined> {
+	return (await tx.doc(AgentDoc, chat as ConversationId)).model?.modelId;
+}
+
 /**
- * What a provider said, in banda's words: no key or sign-in for it (`credentialed`, banda's own credentials) as a key to
- * fix; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds it worth
- * retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is worse than
- * none. Never the provider's text.
+ * What a provider said, in banda's words: a provider with no key or sign-in when it failed (`credentialed`, recorded
+ * then) as that; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds
+ * it worth retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is
+ * worse than none. Never the provider's text.
  */
 export function modelWords(said: string | undefined, credentialed = true): string {
-	if (!credentialed) return `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
+	if (!credentialed) return `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
 	if (said === undefined || said.trim() === "") return MODEL_WORDS.failed;
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(said))
 		return `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`;
@@ -70,12 +115,21 @@ export function modelWords(said: string | undefined, credentialed = true): strin
 	return isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.failed;
 }
 
+/** A model banda does not have (pi-durable's `no_model`, its catalog lacks it), by id when one was set, and the fix. */
+export const noModelWords = (model: string | undefined): string =>
+	`${model === undefined ? MODEL_WORDS.noModel : `banda doesn't have the model ${model}.`} ${MODEL_REMEDY.model}`;
+
 /**
- * Why a run ended unanswered (pi-durable's `RunFailureReason`), in words: a model's error as `modelWords` says what the
- * provider said; any other reason named, never its detail, which is the daemon's own.
+ * Why a run ended unanswered (pi-durable's `RunFailureReason`), in words: a model's error as its failed answer says
+ * (`answerWords`), else as `modelWords` says the detail; a model banda does not have by its id (`model`); any other
+ * reason named, never its detail, which is the daemon's own.
  */
-export function runFailureWords(reason: string, detail?: string, credentialed = true): string {
-	if (reason === "model_error") return modelWords(detail, credentialed);
+export function runFailureWords(
+	reason: string,
+	{ detail, answer, model }: { detail?: string; answer?: AssistantMessage; model?: string } = {},
+): string {
+	if (reason === "model_error") return answer === undefined ? modelWords(detail) : answerWords(answer);
+	if (reason === "no_model") return noModelWords(model);
 	return `the request failed: ${reason.replaceAll("_", " ")}.`;
 }
 

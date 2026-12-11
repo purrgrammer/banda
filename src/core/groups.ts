@@ -35,7 +35,7 @@ import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { inputKind } from "./inputs.ts";
-import { type Credentialed, failedProvider, modelWords, runFailureWords } from "./model-failure.ts";
+import { answerWords, modelOf, runFailureWords } from "./model-failure.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
@@ -83,7 +83,6 @@ async function endOf(
 	tx: Tx,
 	execution: number,
 	settled: SettledSubmissionRecord,
-	credentialed = true,
 ): Promise<{ readonly failed: string } | { readonly stopped: true } | undefined> {
 	if (settled.status === "unanswered") {
 		if (settled.reason === "aborted") return { stopped: true };
@@ -99,15 +98,16 @@ async function endOf(
 		for (const entry of newest.items) {
 			const message = entry.kind === AssistantEntry.kind ? entry.model?.[0] : undefined;
 			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage)
-				return { failed: modelWords(message.errorMessage, credentialed) };
+				return { failed: answerWords(message) };
 		}
-		return { failed: runFailureWords(settled.reason, undefined, credentialed) };
+		const model = settled.reason === "no_model" ? await modelOf(tx, execution) : undefined;
+		return { failed: runFailureWords(settled.reason, model === undefined ? {} : { model }) };
 	}
 	if (settled.status !== "done" || settled.type !== "input") return undefined;
 	const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];
 	if (message?.role !== "assistant") return undefined;
 	if (message.stopReason === "aborted") return { stopped: true };
-	if (message.stopReason === "error") return { failed: modelWords(message.errorMessage) };
+	if (message.stopReason === "error") return { failed: answerWords(message) };
 	if (cutOff(message)) return { failed: CUT_OFF };
 	return undefined;
 }
@@ -236,8 +236,6 @@ export type GroupPost = {
 
 export type GroupOptions = {
 	readonly model: () => ModelRef;
-	/** Whether a provider has a key or sign-in (`credentialedIn`): a member's model error from one with none reads as a key to fix. */
-	readonly credentialed?: Credentialed;
 	/** Every installed tool, used only when the permanent default agent joins a room. */
 	readonly tools?: () => readonly string[];
 	/**
@@ -654,20 +652,10 @@ export function defineGroups(options: GroupOptions) {
 					ran.push(settled);
 				}
 
-				// whose key a model error is about, asked before the commit: the credentials are not the store's
-				let provider: string | undefined;
-				if (settled.status === "unanswered" && settled.reason === "model_error" && options.credentialed !== undefined) {
-					const from = settled.entry;
-					await runtime.commit(async (tx) => {
-						provider = await failedProvider(tx, task.input.execution, from);
-						return undefined;
-					}, ctx);
-				}
-				const credentialed = provider === undefined || (await (options.credentialed?.(provider) ?? true));
 				await runtime.commit(async (tx) => {
 					// reads first: a transaction reads tables only until its first write
 					const execution = (await tx.doc(Groups)).groups[task.input.room]?.executions[task.input.agent];
-					const ended = await endOf(tx, task.input.execution, settled, credentialed);
+					const ended = await endOf(tx, task.input.execution, settled);
 					// its runs' stats (`run-stats.ts`): the input's under this turn's id, the nudged run's after it
 					const stats = await tx.doc(RunStats, task.input.execution as ConversationId);
 					const configured = options.model();

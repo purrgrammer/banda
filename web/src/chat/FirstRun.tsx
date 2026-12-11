@@ -53,7 +53,7 @@ const SEARCH_FROM = 6;
 export type GreetingShown =
 	/** `computer`: a line on the agents' computer getting ready, while a tool the lead reaches for would wait for it. */
 	| { readonly state: "running"; readonly computer?: string | undefined }
-	| { readonly state: "failed"; readonly why: string; readonly kept: string };
+	| { readonly state: "failed"; readonly why: string; readonly kept?: string | undefined };
 
 /** On a touch screen the screen's buttons reach 44px, as a finger needs. */
 const TOUCH = "pointer-coarse:h-11";
@@ -238,7 +238,9 @@ export function FirstRun({
 					<p className="text-body text-ink">
 						{name} couldn't greet you: {greeting.why}
 					</p>
-					<p className="text-meta text-ink-2">{greeting.kept} Try again, or go in without a greeting.</p>
+					<p className="text-meta text-ink-2">
+						{greeting.kept === undefined ? "" : `${greeting.kept} `}Try again, or go in without a greeting.
+					</p>
 					<div className="flex flex-wrap justify-center gap-2">
 						<Button type="button" className={TOUCH} onClick={onRetryGreeting}>
 							Try again
