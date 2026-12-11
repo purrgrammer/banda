@@ -6,6 +6,7 @@
  * talked with the owner never greets. And the greeting never waits for the agents' computer: the prompt reads no
  * memory from a computer that is not up, so a first run greets while the computer is still being built.
  */
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
@@ -362,6 +363,8 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 	await writeFile(join(web, "index.html"), "<!doctype html><title>banda</title>");
 	/** The inputs the model was asked to answer: one per turn, whatever its tools add. */
 	const inputs: string[] = [];
+	/** Each input's request as the provider got it: its messages, and the tools it offered. */
+	const requests: Request[] = [];
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
@@ -370,6 +373,7 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 			const last = [...request.messages].reverse().find((message) => message.role !== "system");
 			if (last?.role !== "user") return fauxAssistantMessage("done");
 			inputs.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
+			requests.push({ messages: request.messages, tools: toolsOf(request.messages) });
 			if (failFirst && inputs.length === 1)
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: `re: ${last.content}` })], {
@@ -398,10 +402,66 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
 		return (await response.json()) as T;
 	};
-	return { home, api, inputs, close: () => started.close() };
+	return { home, api, inputs, requests, close: () => started.close() };
+}
+
+type Request = { readonly messages: readonly { role: string; content: unknown }[]; readonly tools: readonly string[] };
+
+/** The tools a request offers: each system message's additions and removals, replayed in order. */
+function toolsOf(messages: readonly { role: string }[]): string[] {
+	const tools = new Set<string>();
+	for (const message of messages) {
+		if (message.role !== "system") continue;
+		for (const tool of (message as { toolsAdded?: { name: string }[] }).toolsAdded ?? []) tools.add(tool.name);
+		for (const tool of (message as { toolsRemoved?: { name: string }[] }).toolsRemoved ?? []) tools.delete(tool.name);
+	}
+	return [...tools];
+}
+
+/**
+ * The owner's rule for the greeting (DESIGN.md "The app"): the greeting's request and the owner's next turn in that
+ * chat share their prefix: the same system prompt, byte for byte, the same tools, and the next request only adds
+ * messages after the first's; the greeting's input is the owner's words alone.
+ */
+function expectSharedPrefix(greeting: Request, next: Request) {
+	const system = (request: Request) => JSON.stringify(request.messages.filter((m) => m.role === "system"));
+	expect(system(next)).toBe(system(greeting));
+	expect(next.tools).toEqual(greeting.tools);
+	expect(greeting.tools.length).toBeGreaterThan(5);
+	expect(JSON.stringify(next.messages.slice(0, greeting.messages.length))).toBe(JSON.stringify(greeting.messages));
+	expect(next.messages.length).toBeGreaterThan(greeting.messages.length);
+	const input = [...greeting.messages].reverse().find((m) => m.role === "user");
+	expect(input?.content).toBe(GREETING_TEXT);
 }
 
 describe("the greeting through the daemon", () => {
+	for (const held of [false, true]) {
+		it(`shares its prefix with the owner's next turn: same prompt, same tools, the input the owner's words${held ? ", the computer held" : ""}`, async () => {
+			let release = () => {};
+			const gate = held
+				? new Promise<void>((resolve) => {
+						release = resolve;
+					})
+				: undefined;
+			const d = await daemon(gate);
+			try {
+				await d.api<GreetingView>("/greeting", { method: "POST" });
+				await until(() => d.requests.length >= 1);
+				release();
+				await until(async () => (await d.api<GreetingView>("/greeting")).state === "answered");
+				await d.api("/messages", {
+					method: "POST",
+					body: JSON.stringify({ id: randomUUID(), thread: "main", text: "hi there" }),
+				});
+				await until(() => d.requests.length >= 2);
+				expectSharedPrefix(d.requests[0]!, d.requests[1]!);
+			} finally {
+				release();
+				await d.close();
+			}
+		});
+	}
+
 	it("greets before the agents' computer is up: a workspace never made holds no memory to wait for", async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => {
