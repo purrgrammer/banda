@@ -79,7 +79,7 @@ const scopeChoice = (label: string, ...scopes: readonly string[]) => ({ label, s
 const definition = {
 	service: "GitHub",
 	about: "Pull requests, issues, checks",
-	url: "https://api.githubcopilot.com/mcp/",
+	url: "https://api.githubcopilot.com/mcp/x/all",
 	auth: "oauth",
 	client: "Ov23liQCTpiVBm3fuBgj",
 	scopes: ["repo", "read:org"],

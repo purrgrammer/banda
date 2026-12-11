@@ -18,7 +18,7 @@ import { context, openStore } from "../../src/core/store.ts";
 import { defineCore } from "../../src/core/turn.ts";
 import { recoverAgentPublications } from "../../src/server/agent-publication.ts";
 import type { Workspace } from "../../src/server/agents.ts";
-import { type Capabilities, openCapabilities } from "../../src/server/capabilities.ts";
+import { type Capabilities, openCapabilities, watchRead } from "../../src/server/capabilities.ts";
 import { hostBox } from "./host-box.ts";
 import { FAUX_MODEL } from "./models.ts";
 
@@ -48,7 +48,10 @@ export async function openConnected({
 	opened,
 	port = 9,
 	registry = createRegistry(),
+	watchReads = false,
 }: {
+	/** Whether a watch looks with the connections' reads, as the daemon's do. */
+	watchReads?: boolean;
 	/** How long a local server stays up with no call, when a test says. */
 	idleMs?: number;
 	home: string;
@@ -81,7 +84,9 @@ export async function openConnected({
 			.snapshot()
 			.tools()
 			.map(({ tool }) => tool.name);
+	let capabilities: Capabilities | undefined;
 	const core = defineCore({
+		...(watchReads ? { read: watchRead(() => capabilities) } : {}),
 		blobs: new BlobStore(join(home, "blobs")),
 		gateway: () => gateway,
 		model: () => FAUX_MODEL,
@@ -106,7 +111,7 @@ export async function openConnected({
 		known: () => true,
 		...(fault === undefined ? {} : { publicationPoint: fault }),
 	};
-	const capabilities = openCapabilities({
+	capabilities = openCapabilities({
 		home,
 		harness,
 		workspace,

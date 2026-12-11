@@ -62,6 +62,11 @@ export type FakeMcp = {
 	readonly authorizations: string[];
 	/** The tools it lists; tests change them. */
 	tools: FakeTool[];
+	/**
+	 * The tools listed at an endpoint under `/mcp` other than `/mcp` itself (GitHub's `/mcp/x/all`): unset, it answers
+	 * at `/mcp` alone.
+	 */
+	toolsAt?: (path: string, tools: readonly FakeTool[]) => FakeTool[];
 	/** An optional service-specific answer, including delayed and failed reads. */
 	onCall?: (
 		tool: string,
@@ -236,7 +241,13 @@ export async function startFakeMcp({
 	const server: Server = createServer((req, res) => {
 		void (async () => {
 			const url = new URL(req.url ?? "/", origin);
-			if (url.pathname === "/mcp" && req.method === "POST") {
+			const offered =
+				url.pathname === "/mcp"
+					? state.tools
+					: url.pathname.startsWith("/mcp/")
+						? state.toolsAt?.(url.pathname, state.tools)
+						: undefined;
+			if (offered !== undefined && req.method === "POST") {
 				const text = await body(req);
 				if (!authorized(req)) {
 					await state.onUnauthorized?.();
@@ -269,7 +280,7 @@ export async function startFakeMcp({
 						res,
 						message.id,
 						{
-							tools: state.tools.map((tool) => ({
+							tools: offered.map((tool) => ({
 								name: tool.name,
 								description: tool.description,
 								inputSchema: tool.inputSchema,
