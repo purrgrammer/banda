@@ -720,6 +720,11 @@ export type RoutineView = {
 	readonly lastRun?: number;
 	/** Whether that run still goes. */
 	readonly running?: boolean;
+	/**
+	 * Its due run waits for the sign-in of the provider its agent thinks with, which fails to renew: that provider, by
+	 * the name the owner knows it by ("Anthropic"). It runs once that works, once for every due time that came meanwhile.
+	 */
+	readonly waits?: string;
 	/** The agent it belongs to, by id: its runs happen in that agent's chat. */
 	readonly agent: string;
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */
@@ -875,6 +880,12 @@ export type WatchView = {
 	readonly pages?: { readonly since: number };
 	/** Paused alone: by the owner, or by waking the most times a day it may (`limit`). */
 	readonly paused?: "owner" | "limit";
+	/**
+	 * It goes on looking, and waking its agent waits for the sign-in of the provider the agent's chat thinks with, which
+	 * fails to renew: that provider, by the name the owner knows it by ("Anthropic"). Once that works, what it saw
+	 * meanwhile wakes it once.
+	 */
+	readonly waits?: string;
 	/** Done: when, and what ended it; `authority` when it was its account or connection taken away. */
 	readonly done?: { readonly at: number; readonly why: string; readonly authority?: true };
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */

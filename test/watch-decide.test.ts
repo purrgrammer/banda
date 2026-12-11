@@ -54,6 +54,19 @@ const look = (over: Partial<Parameters<typeof decide>[0]> = {}) =>
 	});
 
 describe("what a look decides", () => {
+	it("a wake waits while its chat's provider cannot renew its sign-in, looking again at its cadence; Check now wakes", () => {
+		// past its settling time, a wake is said: unless the sign-in fails, and then it holds, the burst kept
+		const settled = { record: { burst: NOW - 60 * MINUTE } };
+		expect(look(settled)).toMatchObject({ does: "wake" });
+		expect(look({ ...settled, signIn: true })).toMatchObject({
+			does: "hold",
+			burst: NOW - 60 * MINUTE,
+			next: NOW + 5 * MINUTE,
+		});
+		// the owner's click is tried anyway
+		expect(look({ ...settled, signIn: true, click: true })).toMatchObject({ does: "wake" });
+	});
+
 	it("the first look is the baseline; a reading the same as the one seen is nothing", () => {
 		expect(look({ seen: undefined })).toEqual({ does: "baseline" });
 		expect(look({ kept: undefined })).toEqual({ does: "nothing" });

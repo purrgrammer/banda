@@ -13,6 +13,7 @@ import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { withFileLock } from "./file-lock.ts";
 import { MAX_LABEL } from "./provider-accounts.ts";
+import type { SignInSaid } from "./sign-in-trouble.ts";
 
 const pathOf = (home: string) => join(home, "auth", "providers.json");
 
@@ -90,16 +91,6 @@ export type FileCredentialStoreOptions = {
 	 */
 	readonly signIn?: (providerId: string, said: SignInSaid) => Promise<void>;
 };
-
-/**
- * What the store saw of a provider's sign-in: `broken`, its OAuth refresh threw (`refreshFailed`), on the credential
- * that expires at `expires`; else a credential was stored, kept or removed in a change (no `expires`), or a read holds a
- * sign-in that expires at `expires`, which is news only when it is newer than the one whose renewal failed (renewed
- * in another process, a fork, the CLI). Never a token.
- */
-export type SignInSaid =
-	| { readonly broken: true; readonly expires: number }
-	| { readonly broken: false; readonly expires?: number };
 
 export class FileCredentialStore implements CredentialStore {
 	readonly home: string;

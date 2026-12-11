@@ -290,11 +290,16 @@ export type RoutineRowView = {
 	readonly paused?: boolean | undefined;
 	/** A run of it ended it (it is paused): why, in the run's words. Resume brings it back. */
 	readonly ended?: string | undefined;
+	/** Its due run waits for the sign-in of this provider, which fails to renew: "Anthropic". */
+	readonly waits?: string | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
 	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
+
+/** What waits for a provider's sign-in says (DESIGN.md "The app"): "Waits for your Anthropic sign-in". */
+export const signInWaits = (provider: string) => `Waits for your ${provider} sign-in`;
 
 const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it", move: "Move it" } as const;
 
@@ -531,10 +536,13 @@ function RoutineRow({
 						? " · Ended"
 						: paused
 							? " · Paused"
-							: routine.next === undefined
+							: routine.waits !== undefined || routine.next === undefined
 								? null
 								: ` · Next ${routine.next}`}
 				</span>
+				{routine.waits === undefined || routine.ended !== undefined || paused ? null : (
+					<span className="break-words text-meta text-ink-2">{signInWaits(routine.waits)}</span>
+				)}
 				{routine.ended !== undefined ? (
 					<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
 				) : routine.last === undefined ? null : (
@@ -784,9 +792,13 @@ function WatchRow({
 						? "Followed twice"
 						: null;
 	const failing = watch.failing === true && watch.done !== true;
+	// it goes on looking; what waits is waking its agent, said whole
+	const waiting = !failing && !quiet && watch.waits !== undefined;
 	const subline = failing
 		? watch.saw
-		: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
+		: waiting && watch.waits !== undefined
+			? `Still looking · waking ${agent} ${signInWaits(watch.waits).replace(/^W/, "w")}`
+			: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
 	return (
 		<li className="group/watch relative flex items-center gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
 			<button
@@ -808,7 +820,7 @@ function WatchRow({
 					<span
 						className={cn(
 							"text-meta",
-							watch.stopped === true
+							watch.stopped === true || waiting
 								? "break-words text-ink-2"
 								: failing
 									? "truncate text-danger"

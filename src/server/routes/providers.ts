@@ -438,7 +438,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 							.map(([id]) => id),
 					},
 				],
-				own: [SignInTrouble],
+				// the control room's routines and the watches read it too: what waits for a sign-in
+				watch: [SignInTrouble],
 				route: async (request) => {
 					if (request.path === "/providers" && request.method === "GET")
 						return { body: await view(deps, pending, failures, adding) };

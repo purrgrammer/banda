@@ -24,8 +24,17 @@ import {
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import type { SignInSaid } from "./provider-credentials.ts";
 import { context } from "./store.ts";
+
+/**
+ * What the store saw of a provider's sign-in: `broken`, its OAuth refresh threw (`refreshFailed` in ./provider-credentials.ts), on the credential
+ * that expires at `expires`; else a credential was stored, kept or removed in a change (no `expires`), or a read holds a
+ * sign-in that expires at `expires`, which is news only when it is newer than the one whose renewal failed (renewed
+ * in another process, a fork, the CLI). Never a token.
+ */
+export type SignInSaid =
+	| { readonly broken: true; readonly expires: number }
+	| { readonly broken: false; readonly expires?: number };
 
 /** How long a renewal keeps failing before the owner is told its sign-in expired: a blip heals well within it. */
 export const CONFIRMED_MS = 15 * 60_000;
@@ -75,6 +84,15 @@ export const goesOn = (failing: Pick<SignInFailing, "since" | "last">, now: numb
 /** Since when `provider`'s sign-in expired, once its renewal has failed for `CONFIRMED_MS` without a break; else undefined. */
 export const expiredSince = (failing: Pick<SignInFailing, "since" | "last"> | undefined): number | undefined =>
 	failing !== undefined && failing.last - failing.since >= CONFIRMED_MS ? failing.since : undefined;
+
+/**
+ * Whether unattended work that thinks with `provider` waits (a routine's due run, a watch's wake): its renewal fails, so
+ * the run would only fail too. What waits is derived from this alone, never a state of its own: the owner's Run now and
+ * Check now are tried anyway, and their renewal working clears it. Reads only.
+ */
+export async function failingFor(tx: Tx, provider: string | undefined): Promise<SignInFailing | undefined> {
+	return provider === undefined ? undefined : (await tx.doc(SignInTrouble)).providers[provider];
+}
 
 export type SignInTroubleOptions = {
 	/**

@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { ModelsError } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, type Harness, type SetTimer, type TaskId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
-import { FileCredentialStore, type SignInSaid } from "../src/core/provider-credentials.ts";
+import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import {
 	CONFIRMED_MS,
 	defineSignInTrouble,
 	expiredSince,
 	nextCheck,
+	type SignInSaid,
 	SignInTrouble,
 } from "../src/core/sign-in-trouble.ts";
 import { context, openStore } from "../src/core/store.ts";

@@ -15,5 +15,13 @@ that ends says it), which counts as unread; Resume, or a version from the box th
 back, and the owner's own edit does not. Its fault point is `end:before`/`end:after` in test/fault/routine-worker.ts. Watches have
 their own section ([Watches](watches.md)).
 
+A due time whose agent thinks with a provider whose sign-in fails to renew (`SignInTrouble`) is held: the task's
+checkpoint is `held`, naming the provider, and it waits on that provider's check task (`waitOut` in
+../src/core/sign-in-waits.ts), so any clear (the check working, a sign-in, a renewal elsewhere, a sign-out) ends the wait
+with no clock; with no check alive it looks again hourly. Nothing is recorded meanwhile, and `fired` stays, so the run
+that follows is one for every due time that came. `reconcile` makes a held task again once its agent thinks with
+another provider (the daemon reconciles on every change of the companion's choice of models, and an agent's file on its
+acceptance). Run now goes around it.
+
 Entry points: ../src/core/routines.ts, ../src/core/schedule.ts, ../src/core/control.ts, ../src/server/routines.ts,
 ../web/src/app/routines.tsx and ../web/src/chat/RoutineEditor.tsx.

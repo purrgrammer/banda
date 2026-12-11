@@ -1,0 +1,38 @@
+/**
+ * Unattended work that waits for a provider's sign-in (DESIGN.md "The app"): a routine's due run and a watch's wake
+ * wait while the provider their agent thinks with fails to renew (`failingFor` in ./sign-in-trouble.ts), and go on once
+ * it works. Nothing here holds a state of its own: what waits is derived from the store. Kept apart from the
+ * credential store, so the web, which reads routines and watches, reads none of it.
+ */
+import type { NextTaskState, TaskId, Tx } from "@earendil-works/pi-durable";
+
+const HOUR = 60 * 60_000;
+
+/** A provider whose sign-in fails to renew, and the task that checks it until it works. */
+export type SignInFailing = { readonly provider: string; readonly check: number };
+
+/**
+ * A task's wait for `failing` to end, going on at `checkpoint`: on its check, which ends once a renewal works or
+ * anything clears it (a sign-in, a renewal elsewhere, a sign-out), so the wait ends with it, with no clock. While no
+ * check runs (a crash loop ended it) it looks again hourly: a start's reconcile, or the next failure, starts one.
+ * Reads only, before the caller's writes.
+ */
+export async function waitOut<S, R>(
+	tx: Tx,
+	failing: Pick<SignInFailing, "check">,
+	checkpoint: S,
+	now: number,
+): Promise<NextTaskState<S, R>> {
+	const check = await tx.task(failing.check as TaskId);
+	return check !== undefined && check.state.status !== "terminal"
+		? { status: "waiting", on: [check.id], policy: "any", checkpoint }
+		: { status: "sleeping", until: now + HOUR, checkpoint };
+}
+
+/** What the lists read to say what waits for a sign-in, from the store. */
+export type SignInWaits = {
+	/** The provider agent `agent`'s chat thinks with, the chat its watches wake; undefined before it has one. */
+	readonly chat: (agent: string) => Promise<string | undefined>;
+	/** The name the owner knows `provider` by: "Anthropic". */
+	readonly name: (provider: string) => string;
+};

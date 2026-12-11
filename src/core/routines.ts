@@ -28,7 +28,9 @@ import {
 	defineTool,
 	type Harness,
 	type JsonObject,
+	type RunningTask,
 	type TaskId,
+	type TaskRuntime,
 	type ToolRegistration,
 	type Tx,
 } from "@earendil-works/pi-durable";
@@ -49,6 +51,7 @@ import {
 	type When,
 	whenWords,
 } from "./schedule.ts";
+import { type SignInFailing, waitOut } from "./sign-in-waits.ts";
 import { context } from "./store.ts";
 import { END_ROUTINE } from "./toolsets.ts";
 import { newKey } from "./wait.ts";
@@ -518,9 +521,21 @@ export type RoutinesOptions = {
 	readonly agentChat: (tx: Tx, agent: string) => Promise<number | undefined>;
 	/** The workspace's root in the box, where the tools write routine files; none, and they cannot. */
 	readonly workspace?: () => string | undefined;
+	/**
+	 * The provider a run of agent `agent` started now would think with (its account's id, as pi-ai keys it) and its
+	 * check, while that provider's sign-in fails to renew; else undefined. Reads only.
+	 */
+	readonly signInFailing: (tx: Tx, agent: string) => Promise<SignInFailing | undefined>;
 };
 
-type RoutineState = { phase: "wait" } | { phase: "fire"; due: number };
+/**
+ * `held`: a due time whose run waits for the sign-in of `provider`, the one its agent thinks with, until that works again
+ * (`waitOut`); then it fires as `fire` does, once for every due time that came meanwhile.
+ */
+export type RoutineCheckpoint =
+	| { phase: "wait" }
+	| { phase: "fire"; due: number }
+	| { phase: "held"; due: number; provider: string };
 type RoutineEnd = { readonly ended: string };
 
 /**
@@ -542,7 +557,7 @@ export function defineRoutines(options: RoutinesOptions) {
 	};
 
 	/** Its input's `name` is the routine's id. */
-	const Routine = defineTask<{ name: string }, RoutineState, RoutineEnd>({
+	const Routine = defineTask<{ name: string }, RoutineCheckpoint, RoutineEnd>({
 		name: ROUTINE_TASK,
 		version: 1,
 		initial: () => ({ phase: "wait" }),
@@ -566,94 +581,8 @@ export function defineRoutines(options: RoutinesOptions) {
 						? { status: "sleeping", until: due, checkpoint: { phase: "fire", due } }
 						: { status: "sleeping", until: far, checkpoint: { phase: "wait" } };
 				}, ctx),
-			fire: async (task, runtime, ctx) => {
-				const { name } = task.input;
-				const id = Number(task.id);
-				const { due } = task.state.checkpoint;
-				// whether the first commit settled this due time: gone, paused, at its limit, or skipped for a run still going
-				let ended = false;
-				// first, whether it fires at all: its file, the pause, its newest run, its runs a day
-				await runtime.commit(async (tx) => {
-					const pre = (await tx.doc(Routines)).routines[name];
-					const prior = pre?.turn === undefined ? undefined : await tx.task(pre.turn as TaskId);
-					const runs = (await tx.doc(RoutineRuns)).runs;
-					const routine = await acceptedRoutine(tx, name);
-					const record = (await tx.doc(Routines)).routines[name];
-					const now = runtime.now();
-					const stop = (why: string) => {
-						ended = true;
-						return ending(tx, name, id, why);
-					};
-					if (routine === undefined || record === undefined || record.task !== id) return stop("gone");
-					if ((await tx.doc(Control)).paused !== undefined || record.paused !== undefined) return stop("paused");
-					if (prior !== undefined && prior.state.status !== "terminal") {
-						// its last run still goes: this due time is skipped, and the owner told once, in the chat it runs in
-						if (record.turn !== undefined && record.stalled !== record.turn) {
-							record.stalled = record.turn;
-							await log(tx, { at: now, routine: name, what: "skipped a turn: its last run is still going" });
-							// told in its agent's chat, not the conversation the run goes on in
-							const { chat: ran } = prior.input as { chat: number };
-							const chat = runs[ran]?.chat ?? ran;
-							addRun(record, { at: now, due, chat, skipped: "running" });
-							await troubleIn(tx, chat, {
-								routine: name,
-								description: routine.description,
-								at: now,
-								trouble: "stalled",
-								due,
-							});
-						}
-						record.fired = Math.max(due, now);
-						// and nothing more is done for it: the wake below is for a due time that fires
-						ended = true;
-						return { status: "running", checkpoint: { phase: "wait" } };
-					}
-					const wakes = (record.wakes ?? []).filter((at) => at > now - DAY);
-					record.wakes = wakes;
-					if (wakes.length >= routine.runsADay) {
-						record.paused = "limit";
-						await log(tx, { at: now, routine: name, what: "paused: it ran the most times a day it may" });
-						const chat = await options.agentChat(tx, routineAgent(record));
-						addRun(record, { at: now, due, ...(chat === undefined ? {} : { chat }), skipped: "limit" });
-						if (chat !== undefined)
-							await troubleIn(tx, chat, {
-								routine: name,
-								description: routine.description,
-								at: now,
-								trouble: "limit",
-								runsADay: routine.runsADay,
-							});
-						return stop("limit");
-					}
-					return undefined;
-				}, ctx);
-				if (ended) return;
-				await runtime.commit(async (tx) => {
-					const routine = await acceptedRoutine(tx, name);
-					const record = (await tx.doc(Routines)).routines[name];
-					if (routine === undefined || record === undefined || record.task !== id) return ending(tx, name, id, "gone");
-					const now = runtime.now();
-					const next = { status: "running" as const, checkpoint: { phase: "wait" as const } };
-					// every due time up to now comes in this one: those missed while it could not fire are not fired again
-					record.fired = Math.max(due, now);
-					const text = wakeText(routine, due);
-					const agent = routineAgent(record);
-					const chat = await options.agentChat(tx, agent);
-					if (chat === undefined) {
-						await log(tx, { at: now, routine: name, what: `skipped a turn: ${agent} is not active` });
-						addRun(record, { at: now, due, skipped: "inactive" });
-						return next;
-					}
-					const data: WakeData = { routine: name, due, description: routine.description };
-					const { run, turn } = await options.startRun(tx, chat, { key: `routine:${name}:${due}`, text, wake: data });
-					record.turn = turn;
-					record.wakes = [...(record.wakes ?? []), now];
-					record.last = now;
-					addRun(record, { at: now, due, chat, run, turn });
-					await log(tx, { at: now, routine: name, what: "ran" });
-					return next;
-				}, ctx);
-			},
+			fire: (task, runtime, ctx) => fire(task, runtime, ctx),
+			held: (task, runtime, ctx) => fire(task, runtime, ctx),
 		},
 		abort: (task, runtime, ctx) =>
 			runtime.commit(async (tx) => {
@@ -664,6 +593,110 @@ export function defineRoutines(options: RoutinesOptions) {
 	});
 
 	/**
+	 * A due time of the routine: whether it fires at all (gone, paused, waiting for its agent's sign-in, its last run
+	 * still going, its runs a day), then its one wake.
+	 */
+	async function fire(
+		task: RunningTask<{ name: string }, Extract<RoutineCheckpoint, { due: number }>, RoutineEnd>,
+		runtime: TaskRuntime<{ name: string }, RoutineCheckpoint, RoutineEnd, object>,
+		ctx: Context,
+	): Promise<void> {
+		const { name } = task.input;
+		const id = Number(task.id);
+		const { due } = task.state.checkpoint;
+		// whether the first commit settled this due time: gone, paused, at its limit, or skipped for a run still going
+		let ended = false;
+		// first, whether it fires at all: its file, the pause, its newest run, its runs a day
+		await runtime.commit(async (tx) => {
+			const pre = (await tx.doc(Routines)).routines[name];
+			const prior = pre?.turn === undefined ? undefined : await tx.task(pre.turn as TaskId);
+			const runs = (await tx.doc(RoutineRuns)).runs;
+			const routine = await acceptedRoutine(tx, name);
+			const record = (await tx.doc(Routines)).routines[name];
+			const now = runtime.now();
+			const stop = (why: string) => {
+				ended = true;
+				return ending(tx, name, id, why);
+			};
+			if (routine === undefined || record === undefined || record.task !== id) return stop("gone");
+			if ((await tx.doc(Control)).paused !== undefined || record.paused !== undefined) return stop("paused");
+			// its agent's provider cannot renew its sign-in: the due time waits, burning nothing and telling no chat,
+			// and fires once that works, for every due time that came meanwhile
+			const failing = await options.signInFailing(tx, routineAgent(record));
+			if (failing !== undefined) {
+				ended = true;
+				return waitOut(tx, failing, { phase: "held" as const, due, provider: failing.provider }, now);
+			}
+			if (prior !== undefined && prior.state.status !== "terminal") {
+				// its last run still goes: this due time is skipped, and the owner told once, in the chat it runs in
+				if (record.turn !== undefined && record.stalled !== record.turn) {
+					record.stalled = record.turn;
+					await log(tx, { at: now, routine: name, what: "skipped a turn: its last run is still going" });
+					// told in its agent's chat, not the conversation the run goes on in
+					const { chat: ran } = prior.input as { chat: number };
+					const chat = runs[ran]?.chat ?? ran;
+					addRun(record, { at: now, due, chat, skipped: "running" });
+					await troubleIn(tx, chat, {
+						routine: name,
+						description: routine.description,
+						at: now,
+						trouble: "stalled",
+						due,
+					});
+				}
+				record.fired = Math.max(due, now);
+				// and nothing more is done for it: the wake below is for a due time that fires
+				ended = true;
+				return { status: "running", checkpoint: { phase: "wait" } };
+			}
+			const wakes = (record.wakes ?? []).filter((at) => at > now - DAY);
+			record.wakes = wakes;
+			if (wakes.length >= routine.runsADay) {
+				record.paused = "limit";
+				await log(tx, { at: now, routine: name, what: "paused: it ran the most times a day it may" });
+				const chat = await options.agentChat(tx, routineAgent(record));
+				addRun(record, { at: now, due, ...(chat === undefined ? {} : { chat }), skipped: "limit" });
+				if (chat !== undefined)
+					await troubleIn(tx, chat, {
+						routine: name,
+						description: routine.description,
+						at: now,
+						trouble: "limit",
+						runsADay: routine.runsADay,
+					});
+				return stop("limit");
+			}
+			return undefined;
+		}, ctx);
+		if (ended) return;
+		await runtime.commit(async (tx) => {
+			const routine = await acceptedRoutine(tx, name);
+			const record = (await tx.doc(Routines)).routines[name];
+			if (routine === undefined || record === undefined || record.task !== id) return ending(tx, name, id, "gone");
+			const now = runtime.now();
+			const next = { status: "running" as const, checkpoint: { phase: "wait" as const } };
+			// every due time up to now comes in this one: those missed while it could not fire are not fired again
+			record.fired = Math.max(due, now);
+			const text = wakeText(routine, due);
+			const agent = routineAgent(record);
+			const chat = await options.agentChat(tx, agent);
+			if (chat === undefined) {
+				await log(tx, { at: now, routine: name, what: `skipped a turn: ${agent} is not active` });
+				addRun(record, { at: now, due, skipped: "inactive" });
+				return next;
+			}
+			const data: WakeData = { routine: name, due, description: routine.description };
+			const { run, turn } = await options.startRun(tx, chat, { key: `routine:${name}:${due}`, text, wake: data });
+			record.turn = turn;
+			record.wakes = [...(record.wakes ?? []), now];
+			record.last = now;
+			addRun(record, { at: now, due, chat, run, turn });
+			await log(tx, { at: now, routine: name, what: "ran" });
+			return next;
+		}, ctx);
+	}
+
+	/**
 	 * Bring the routines' tasks in line with the accepted files: one live task per accepted routine that is neither paused nor
 	 * done, made again when its file changed; none while everything is paused. Tasks no longer needed are aborted.
 	 */
@@ -672,10 +705,26 @@ export function defineRoutines(options: RoutinesOptions) {
 			// reads first: a transaction reads tables only until its first write
 			const { routines } = await tx.doc(Routines);
 			const live = new Map<string, boolean>();
+			// a task holding a due time for a sign-in that no longer holds it (its agent thinks with another provider now,
+			// or that provider's check is another): made again, so the due time fires or waits on what holds it now
+			const unheld = new Set<string>();
 			for (const [name, record] of Object.entries(routines))
 				if (record.task !== undefined) {
 					const found = await tx.task(record.task as TaskId);
 					live.set(name, found !== undefined && found.state.status !== "terminal");
+					if (found === undefined || found.state.status === "terminal") continue;
+					const state = found.state;
+					if (state.status !== "waiting" && state.status !== "sleeping") continue;
+					const held = state.checkpoint as RoutineCheckpoint;
+					if (held.phase !== "held") continue;
+					const failing = await options.signInFailing(tx, routineAgent(record));
+					if (
+						failing === undefined ||
+						failing.provider !== held.provider ||
+						state.status !== "waiting" ||
+						!state.on.includes(failing.check as TaskId)
+					)
+						unheld.add(name);
 				}
 			// an accepted routine file the store knows no routine for gets its record here: none runs unnamed
 			const names = Object.keys((await tx.doc(Accepted)).files)
@@ -709,6 +758,7 @@ export function defineRoutines(options: RoutinesOptions) {
 					drop(name, record);
 					continue;
 				}
+				if (unheld.has(name)) drop(name, record);
 				if (record.task !== undefined && live.get(name) === true) continue;
 				if (control.chat === undefined)
 					control.chat = Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id);

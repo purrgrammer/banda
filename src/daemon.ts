@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
+	AgentDoc,
 	type ConversationId,
 	defineExtension,
 	type Harness,
@@ -65,6 +66,7 @@ import { Search } from "./core/search.ts";
 import { searchService } from "./core/search-service.ts";
 import { searchExtension } from "./core/search-tools.ts";
 import { defineSignInTrouble, SignInTrouble } from "./core/sign-in-trouble.ts";
+import type { SignInWaits } from "./core/sign-in-waits.ts";
 import { skillsExtension } from "./core/skills.ts";
 import { status } from "./core/status.ts";
 import { context, openStore } from "./core/store.ts";
@@ -697,6 +699,16 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		open.resume();
 		// every accepted routine has its task, whatever a crash left between a change and its task
 		await core.reconcile(open);
+		// a routine waiting for its agent's provider's sign-in fires, or waits on the other's, once the choice of models
+		// moves that agent to another provider (an agent's own file moves it through its acceptance); what it waits on is
+		// derived again from the store, so a change a crash kept from this is taken by the start's reconcile above
+		const choice = await open.watchDoc(Companion, context);
+		choice?.start(async () => {
+			// not awaited: the watch's call only records it, and the commit comes after
+			setImmediate(() => {
+				void core.reconcile(open).catch((error: unknown) => log(`routines: ${(error as Error).message}`));
+			});
+		});
 		// an archived agent runs nothing, whatever a crash left between its archive and the stop that followed
 		await stopArchived(open);
 		// and an archived group, whatever a crash left between its archive and its stop
@@ -728,6 +740,18 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				log(`memory: ${(error as Error).message}`);
 			});
 		const listAgents = () => seedWorkspace().then(() => agents(open, workspace));
+		/** What the lists read to say what waits for a provider's sign-in. */
+		const signInWaits: SignInWaits = {
+			chat: async (agent) => {
+				const chat = await core.directChat(open, agent);
+				return chat === undefined
+					? undefined
+					: (await open.snapshot(AgentDoc, chat as ConversationId, context))?.model?.provider;
+			},
+			name: (provider) => models.getProvider(backendOf(provider))?.name ?? provider,
+		};
+		/** The control room, and the routines in it, as the app reads it. */
+		const room = (now: number) => control(open, workspace, now, context, signInWaits);
 		// the owner reaches a chat's tab, in the browser of the agent it runs; or signs an agent the store knows out of a site
 		const tabOf = async (all: Browsers, chat: number) => {
 			try {
@@ -837,7 +861,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							changed,
 							chats: () => chats(open),
 							companion: async () => companion(open),
-							control: async () => control(open, workspace, Date.now()),
+							control: async () => room(Date.now()),
+							signIns: signInWaits,
 							agents: listAgents,
 							memory: () => memory(desk, Date.now()),
 							capabilities: () => seedWorkspace().then(() => capabilitiesView()),
@@ -900,7 +925,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						// the proxy is told before the owner hears it is allowed; if it cannot be, it is tried again
 						// with every change, and a write there is held meanwhile, never sent unrecorded
 						await tellProxy().catch(() => undefined);
-						return control(open, workspace, now);
+						return room(now);
 					},
 					revoke: async (id) => {
 						const now = Date.now();
@@ -915,7 +940,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 									"there: banda keeps trying until it has told or stopped it",
 							);
 						}
-						return control(open, workspace, now);
+						return room(now);
 					},
 					chats: () => chats(open),
 					read: (chat, through) => readChat(open, chat, through),
@@ -969,7 +994,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 								api,
 								agents: listAgents,
 								memory: () => memory(desk, Date.now()),
-								control: () => control(open, workspace, Date.now()),
+								control: () => room(Date.now()),
 								capabilities: () => seedWorkspace().then(() => capabilitiesView()),
 								...(agentBrowsers === undefined ? {} : { browsers: () => agentBrowsers.views() }),
 								computer,
@@ -1023,11 +1048,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							await settleAgents();
 							return views;
 						}),
-					control: async () => control(open, workspace, Date.now()),
+					control: async () => room(Date.now()),
 					pause: async (paused) => {
 						if (paused) await pause(open, core.reconcile, Date.now());
 						else await resume(open, core.reconcile, Date.now());
-						return control(open, workspace, Date.now());
+						return room(Date.now());
 					},
 					routine: (path, act, api) =>
 						changingWorkspace(async () => {
@@ -1058,7 +1083,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 								);
 								if (!found) throw new BadRequest(`there is no routine named ${name}`, 404);
 							}
-							return control(open, workspace, now);
+							return room(now);
 						}),
 					memory: () => memory(desk, Date.now()),
 					fact: (act) =>

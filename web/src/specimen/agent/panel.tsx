@@ -62,6 +62,8 @@ import {
 	ROUTINES,
 	ROWS,
 	SANCHO,
+	SIGN_IN_ROUTINES,
+	SIGN_IN_WATCHES,
 	WATCH_CONTACT_VIEW,
 	WATCH_VIEW,
 	WATCHES,
@@ -329,6 +331,9 @@ export function PanelSections() {
 						<Panel name="Mara">
 							<Watching agent="Mara" watches={WATCHES} onFollow={async () => {}} />
 						</Panel>
+					</Specimen>
+					<Specimen label="Her Anthropic sign-in expired: the due routine waits for it, the watch looks on and waking her waits">
+						<AgentPanelOf who={MARA} tab="work" routines={SIGN_IN_ROUTINES} watches={SIGN_IN_WATCHES} />
 					</Specimen>
 					<Specimen label="Add, its first look running">
 						<Panel name="Octo">

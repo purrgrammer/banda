@@ -5,6 +5,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
+	AgentDoc,
 	AssistantEntry,
 	CompactionEntry,
 	type ConversationHandle,
@@ -42,6 +43,7 @@ import {
 	isArchived,
 	LEAD,
 	refreshAs,
+	runModel,
 	startAs,
 } from "./agents.ts";
 import { retire } from "./archive.ts";
@@ -105,6 +107,7 @@ import {
 	type WakeData,
 } from "./routines.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
+import { failingFor } from "./sign-in-trouble.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
 import { context } from "./store.ts";
@@ -1751,12 +1754,22 @@ export function defineCore(options: CoreOptions) {
 	const routines = defineRoutines({
 		startRun,
 		agentChat,
+		// the provider a run thinks with as `startRun` starts it: the agent's model, else its tier's
+		signInFailing: async (tx, name) => {
+			const agent = await acceptedAgent(tx, name);
+			if (agent === undefined) return undefined;
+			const { provider } = await runModel(tx, agent, options.model());
+			const failing = await failingFor(tx, provider);
+			return failing === undefined ? undefined : { provider, check: failing.check };
+		},
 
 		...(options.workspace === undefined ? {} : { workspace: options.workspace }),
 	});
 	const watches = defineWatches({
 		followUp,
 		agentChat,
+		signInFails: async (tx, chat) =>
+			(await failingFor(tx, (await tx.doc(AgentDoc, chat as ConversationId)).model?.provider)) !== undefined,
 		...(options.workspace === undefined ? {} : { workspace: options.workspace }),
 		...(options.read === undefined ? {} : { read: options.read }),
 		...(options.fault === undefined ? {} : { fault: options.fault }),

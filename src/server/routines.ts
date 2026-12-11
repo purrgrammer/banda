@@ -32,6 +32,7 @@ import {
 	onlyFound,
 	parseRoutine,
 	type Routine,
+	type RoutineCheckpoint,
 	type RoutineRecord,
 	type RoutineRef,
 	RoutineRefused,
@@ -47,6 +48,8 @@ import {
 	withWhen,
 } from "../core/routines.ts";
 import { isZone, nextRuns, parseSchedule, scheduleField, scheduleText, whenWords } from "../core/schedule.ts";
+import { SignInTrouble } from "../core/sign-in-trouble.ts";
+import type { SignInWaits } from "../core/sign-in-waits.ts";
 import { context } from "../core/store.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
 import type {
@@ -201,7 +204,9 @@ export async function routines(
 	workspace: Workspace,
 	now: number,
 	ctx: Context = context,
+	signIns?: Pick<SignInWaits, "name">,
 ): Promise<RoutineView[]> {
+	const failing = (await harness.snapshot(SignInTrouble, ctx))?.providers ?? {};
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	const paused = (await harness.snapshot(Control, ctx))?.paused !== undefined;
 	let boxed: Map<string, BoxFile> | undefined;
@@ -246,6 +251,14 @@ export async function routines(
 			const runs = scheduled ? nextRuns(routine.when, after, since, 3) : [];
 			const week = scheduled ? nextRuns(routine.when, after, since, WEEK_SHOWN, now + 7 * DAY) : [];
 			const turn = record.turn === undefined ? undefined : await harness.getTask(record.turn as TaskId, ctx);
+			// a due time its task holds for a sign-in that still fails: the run waits for it
+			const task = record.task === undefined ? undefined : await harness.getTask(record.task as TaskId, ctx);
+			const held =
+				task?.state.status === "terminal" ? undefined : (task?.state.checkpoint as RoutineCheckpoint | undefined);
+			const waits =
+				scheduled && held?.phase === "held" && failing[held.provider] !== undefined
+					? (signIns?.name(held.provider) ?? held.provider)
+					: undefined;
 			const last = lastRun(record.last ?? record.wakes?.at(-1), record.failed);
 			const view = {
 				id,
@@ -261,6 +274,7 @@ export async function routines(
 				...(record.done === undefined ? {} : { done: record.done }),
 				...(record.wakes?.length ? { lastRun: record.wakes.at(-1) } : {}),
 				...(turn !== undefined && turn.state.status !== "terminal" ? { running: true } : {}),
+				...(waits === undefined ? {} : { waits }),
 
 				agent: routineAgent(record),
 				...(ref.agent === undefined ? { shared: true as const } : {}),
@@ -802,6 +816,7 @@ export async function control(
 	workspace: Workspace,
 	now: number,
 	ctx: Context = context,
+	signIns?: Pick<SignInWaits, "name">,
 ): Promise<ControlView> {
 	const paused = (await harness.snapshot(Control, ctx))?.paused;
 	const activity = [...((await harness.snapshot(ActivityLog, ctx))?.events ?? [])].reverse();
@@ -825,7 +840,7 @@ export async function control(
 	const records = (await harness.snapshot(Routines, ctx))?.routines ?? {};
 	return {
 		...(paused === undefined ? {} : { paused }),
-		routines: await routines(harness, workspace, now, ctx),
+		routines: await routines(harness, workspace, now, ctx, signIns),
 		activity,
 		permissions,
 		removed: { ...removed },

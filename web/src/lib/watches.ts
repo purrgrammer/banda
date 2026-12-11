@@ -24,6 +24,8 @@ export type WatchRowView = {
 	/** What it last saw, or why it cannot look, in words. */
 	readonly saw?: string | undefined;
 	readonly paused?: boolean | undefined;
+	/** Waking its agent waits for the sign-in of this provider, which fails to renew: "Anthropic". It goes on looking. */
+	readonly waits?: string | undefined;
 	readonly done?: boolean | undefined;
 	/** Done because its account or connection was taken away, not by one of its ends. */
 	readonly ended?: boolean | undefined;
@@ -151,6 +153,7 @@ export function watchRows(
 					...(watch.next === undefined || waiting !== undefined ? {} : { next: near(watch.next, now) }),
 					...(saw === undefined ? {} : { saw }),
 					paused: watch.paused !== undefined,
+					...(watch.waits === undefined ? {} : { waits: watch.waits }),
 					done: watch.done !== undefined,
 					ended: watch.done?.authority === true,
 					failing: watch.done === undefined && watch.failed !== undefined,

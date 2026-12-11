@@ -171,6 +171,29 @@ export const ROUTINES: readonly RoutineRowView[] = [
 	},
 ];
 
+/** Mara's routines and watches while her Anthropic sign-in fails to renew: the due run waits, the watch looks on. */
+export const SIGN_IN_ROUTINES: readonly RoutineRowView[] = [
+	{
+		id: "pr-watch",
+		name: "PR watch",
+		when: "Every weekday at 8:00",
+		waits: "Anthropic",
+		last: "Last ran yesterday 08:00",
+	},
+	{ id: "deps", name: "Stale dependencies", when: "On the 1st of each month", next: "1 Dec", paused: true },
+];
+export const SIGN_IN_WATCHES: readonly WatchRowView[] = [
+	{
+		id: "banda-142",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: "Saw today 09:10: ana approved, lint failed",
+		waits: "Anthropic",
+	},
+];
+
 /**
  * What Mara watches: a pull request until it merges, one waiting for the owner, one waiting that she did not ask for,
  * a shared one following what her own does, one it cannot reach, one behind (its
