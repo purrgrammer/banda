@@ -18,6 +18,7 @@ import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
+import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
 import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
@@ -129,7 +130,15 @@ export function Shell() {
 	// first run until the band can think and the lead has answered the owner once (`first-run.ts`): a provider the
 	// owner picked, never a stale ANTHROPIC_API_KEY they never saw, and the greeting answered or gone in without
 	const step = firstRunStep(tiers, greeting);
-	if (step === "unknown") return <div className="h-svh bg-paper" />;
+	// not said yet: the chat's loading shapes, as a chat shows while its page comes
+	if (step === "unknown")
+		return (
+			<div className="flex h-svh justify-center bg-paper px-4 pt-4">
+				<div className="w-full max-w-[44rem]">
+					<ChatLoading />
+				</div>
+			</div>
+		);
 	if (step === "providers")
 		return (
 			<div className="h-svh bg-paper">

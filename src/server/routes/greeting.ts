@@ -3,7 +3,6 @@
  * one (nothing, when one runs, answered or was skipped), and `POST /api/greeting/skip` enters without one, stopping
  * the turn under way. The app reads it while first run shows, as it reads the providers.
  */
-import { LEAD } from "../../core/agent-id.ts";
 import { Companion, type CompanionDoc } from "../../core/companion.ts";
 import { greet, greetingOf, skipGreeting } from "../../core/greeting.ts";
 import { context } from "../../core/store.ts";
@@ -26,13 +25,9 @@ export const greetingArea = (options: { readonly fault?: (point: string) => void
 				return { body: state satisfies GreetingView };
 			}
 			if (request.path === "/greeting/skip") {
-				const before = await greetingOf(deps.harness);
-				await deps.harness.commit(skipGreeting, context);
-				// a greeting under way goes no further: the owner entered without it
-				if (before.state === "running") {
-					const chat = await deps.core.directChat(deps.harness, LEAD);
-					if (chat !== undefined) await stop(deps.harness, chat);
-				}
+				// the word and the turn to stop, decided in one commit: a greeting that lands between finds the word
+				const running = await deps.harness.commit(skipGreeting, context);
+				if (running !== undefined) await stop(deps.harness, running);
 				deps.changed();
 				return { body: (await greetingOf(deps.harness)) satisfies GreetingView };
 			}

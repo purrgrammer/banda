@@ -86,7 +86,7 @@ type Reads = {
 	/** Whether the home has any chat with a home origin: the owner's, by any gateway, or any agent's. */
 	readonly anyChat: boolean;
 	readonly task: (id: number) => Promise<Task | undefined>;
-	/** A page of `chat`'s entries, newest first. */
+	/** A page of `chat`'s entries, oldest first. */
 	readonly entries: (chat: number, cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>;
 };
 
@@ -120,20 +120,28 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 }
 
 /**
- * Whether the run of try `tries` spoke to the owner: newest first, from the chat's end to that try's input, an
- * assistant's speaking call that went through (as the nudge rule reads a chat, `unanswered.ts`).
+ * Whether the run of try `tries` spoke to the owner: from the chat's start, where the greeting's tries are (a chat
+ * with entries before them never greets), forward to that try's input and through its run, to the next input or the
+ * end: an assistant's speaking call that went through (as the nudge rule reads a chat, `unanswered.ts`). Reads the
+ * tries and that one run, never the chat's history, however long it grew since.
  */
 async function spokeIn(reads: Reads, chat: number, tries: number): Promise<boolean> {
-	const through = new Map<string, boolean>();
+	const calls = new Map<string, boolean>();
+	let inRun = false;
 	let cursor: Cursor | undefined;
 	do {
 		const page = await reads.entries(chat, cursor);
 		for (const entry of page.items) {
-			if (entry.kind === GREETING && (entry.data as { tries?: number } | undefined)?.tries === tries) return false;
+			if (entry.kind === GREETING && (entry.data as { tries?: number } | undefined)?.tries === tries) {
+				inRun = true;
+				continue;
+			}
+			if (!inRun) continue;
 			const row = rowOf(entry);
-			if (row?.role === "tool") through.set(row.call, !row.error);
+			if (row?.role === "user" || row?.role === "other") return false;
 			if (row?.role === "assistant")
-				for (const call of row.calls) if (isMessageTool(call.name) && through.get(call.id) === true) return true;
+				for (const call of row.calls) if (isMessageTool(call.name)) calls.set(call.id, false);
+			if (row?.role === "tool" && calls.has(row.call) && !row.error) return true;
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
@@ -144,7 +152,7 @@ const readsIn = (tx: Tx, doc: GreetingDoc, anyChat: boolean): Reads => ({
 	greeting: doc,
 	anyChat,
 	task: (id) => tx.task(id as TaskId),
-	entries: (id, cursor) => tx.scanEntries({ conversationId: id as ConversationId, order: "descending" }, 50, cursor),
+	entries: (id, cursor) => tx.scanEntries({ conversationId: id as ConversationId, order: "ascending" }, 50, cursor),
 });
 
 /** The greeting as it stands, read from the store as it is now. */
@@ -155,9 +163,7 @@ export async function greetingOf(harness: Harness, ctx: Context = context): Prom
 		task: (id) => harness.getTask(id as TaskId, ctx),
 		entries: async (id, cursor) => {
 			const conversation = await harness.conversation(id as ConversationId, ctx);
-			return conversation === undefined
-				? { items: [] }
-				: conversation.entries({ order: "descending" }, 50, cursor, ctx);
+			return conversation === undefined ? { items: [] } : conversation.entries({ order: "ascending" }, 50, cursor, ctx);
 		},
 	});
 }
@@ -200,7 +206,15 @@ export async function greet(
 	}, ctx);
 }
 
-/** The owner enters without a greeting: the word is kept, so first run never comes back for one. In the caller's commit. */
-export async function skipGreeting(tx: Tx): Promise<void> {
-	(await tx.doc(Greeting)).skipped = true;
+/**
+ * The owner enters without a greeting: the word is kept, so first run never comes back for one, and a greeting
+ * cannot start after it (`greet` reads it first). In the caller's commit; gives the chat of a greeting still under
+ * way, decided in the same commit, for the caller to stop once it is kept: none, when no turn runs.
+ */
+export async function skipGreeting(tx: Tx): Promise<number | undefined> {
+	const doc = await tx.doc(Greeting);
+	const task = doc.turn === undefined ? undefined : await tx.task(doc.turn as TaskId);
+	doc.skipped = true;
+	if (task === undefined || task.state.status === "terminal") return undefined;
+	return (task.input as { chat: number }).chat;
 }

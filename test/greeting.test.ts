@@ -236,6 +236,29 @@ describe("the lead's greeting", () => {
 		}
 	});
 
+	it("reads its answer from the chat's start, through the greeting's run alone, however long the chat grows", async () => {
+		const s = await setup();
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
+			// the owner talks on; a second greeting entry of another try never comes, and the state never re-reads history
+			for (const n of [1, 2, 3]) {
+				const got = await s.core.receive(s.harness, {
+					id: `m${n}`,
+					origin: { gateway: "web", peer: OWNER, thread: "main" },
+					text: `again ${n}`,
+				});
+				if (!("turn" in got)) throw new Error(JSON.stringify(got));
+				await s.harness.waitForTask(got.turn as TaskId<TurnResult>, context);
+			}
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "answered" });
+			expect((await s.greetings()).length).toBe(1);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
 	it("stays answered whatever the provider does later: forgetting it never greets again", async () => {
 		const s = await setup();
 		try {

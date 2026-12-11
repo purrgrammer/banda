@@ -1,10 +1,9 @@
 /**
  * The lead's greeting in the app (DESIGN.md "The app"): how it stands, read when first run shows it and again every two
- * seconds while it is not settled, as the providers are; asking for one, and entering without one. First run ends once
- * the daemon says it is answered or skipped.
+ * seconds while one runs, as the providers are read on that screen; asking for one, and entering without one. First
+ * run ends once the daemon says it is answered or skipped; a failure waits for the owner, with nothing to poll for.
  */
 import { useEffect, useSyncExternalStore } from "react";
-import { greetingSettled } from "../app/first-run.ts";
 import { api, type GreetingView } from "../lib/api.ts";
 
 let greeting: GreetingView | undefined;
@@ -32,15 +31,15 @@ function subscribe(listener: () => void) {
 	return () => listeners.delete(listener);
 }
 
-/** The greeting, once read; read again every two seconds while it is not settled, so a turn's end shows. */
+/** The greeting, once read; read again every two seconds while one runs, so its end shows. */
 export function useGreeting(): GreetingView | undefined {
 	const view = useSyncExternalStore(subscribe, () => greeting);
-	const settled = greetingSettled(view);
+	const running = view?.state === "running";
 	useEffect(() => {
-		if (settled) return;
+		if (!running) return;
 		const timer = setInterval(() => void readGreeting(), 2000);
 		return () => clearInterval(timer);
-	}, [settled]);
+	}, [running]);
 	return view;
 }
 
