@@ -168,7 +168,7 @@ function Chip({ chip }: { chip: RowChip }) {
 			return (
 				<span
 					aria-hidden="true"
-					className={cn(CHIP, "font-medium text-ink-2 ring-1 ring-line ring-inset")}
+					className={cn(CHIP, "font-medium text-ink-2 ring-1 ring-ink-2/50 ring-inset")}
 					title="Reacted to you"
 				>
 					<HeartIcon className="size-3.5" />
