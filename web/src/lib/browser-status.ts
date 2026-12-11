@@ -58,7 +58,11 @@ export function browserStatus(
 		available && browser.state === "preparing" && browser.phase === "downloading" ? browser : undefined;
 	const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 	return {
-		detail: available ? detailOf(browser) : "Waiting for the computer to start.",
+		detail: available
+			? detailOf(browser)
+			: computer.state === "offline"
+				? "Not available while the band's computer is off."
+				: "Waiting for the band's computer to start.",
 		download:
 			downloading === undefined
 				? undefined

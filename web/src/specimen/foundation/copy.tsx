@@ -24,12 +24,12 @@ export function Copy() {
 				<Line icon={CalendarClockIcon} time="8:00">
 					Morning brief ran
 				</Line>
-				<Line icon={MonitorIcon}>Mara's computer is starting…</Line>
+				<Line icon={MonitorIcon}>The band's computer is starting…</Line>
 				<Line icon={CircleAlertIcon} tone="danger" action={{ label: "Sign in again" }}>
 					Mara can't answer: your Anthropic sign-in expired
 				</Line>
 				<Line icon={MonitorOffIcon} tone="danger" action={{ label: "Start it" }}>
-					Mara's computer is off
+					The band's computer is off
 				</Line>
 				<Line icon={CircleAlertIcon} tone="danger" action={{ label: "Try again" }}>
 					Mara didn't answer

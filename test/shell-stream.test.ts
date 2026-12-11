@@ -117,6 +117,61 @@ describe("the shell stream", () => {
 		});
 	}
 
+	it("the computer's state is written at once, never behind a push still reading slow things", async () => {
+		const core = defineCore({ blobs: blobStore(), gateway: () => new FakeGateway(), model: () => FAUX_MODEL });
+		const registry = createRegistry();
+		registry.install(core.extension);
+		const harness = await openStore(await tempHome(), { models: echoModels().models, registry });
+		const stop = new AbortController();
+		let computer: ComputerView = {
+			state: "starting",
+			box: "container",
+			network: "guarded",
+			browser: { state: "idle" },
+		};
+		// after the first push, reading the agents hangs until released (a box that does not answer)
+		let first = true;
+		let release = () => {};
+		const hung = new Promise<void>((done) => {
+			release = done;
+		});
+		let notify: (scope: "all" | "computer" | "browsers") => void = () => {};
+		const events: ShellEvent[] = [];
+		const streaming = shell(
+			harness,
+			{
+				computer: () => computer,
+				agents: async () => {
+					if (!first) await hung;
+					first = false;
+					return [];
+				},
+				memory: async () => ({ facts: [] }),
+				control: async () => ({ routines: [], activity: [], permissions: [], removed: {} }),
+			},
+			(listener) => {
+				notify = listener;
+				return () => {};
+			},
+			(event) => events.push(event),
+			stop.signal,
+		);
+		try {
+			await waitUntil(() => events.some((event) => event.type === "memory"));
+			// a push that hangs reading the agents
+			notify("all");
+			await new Promise((done) => setTimeout(done, 300));
+			computer = { ...computer, state: "offline", problem: "docker-stopped", why: "x" };
+			notify("all");
+			await waitUntil(() => events.some((event) => event.type === "computer" && event.computer.state === "offline"));
+		} finally {
+			release();
+			stop.abort();
+			await streaming;
+			await harness.close(context);
+		}
+	});
+
 	it("a slow read never lands after a later one: the last thing written is the newest", async () => {
 		const core = defineCore({ blobs: blobStore(), gateway: () => new FakeGateway(), model: () => FAUX_MODEL });
 		const registry = createRegistry();

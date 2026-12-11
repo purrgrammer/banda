@@ -3,6 +3,7 @@
  * with an allow-listed environment, and the app is told; not asked for, no Docker means an offline box, never host mode.
  * The computer banda ships is never installed here, whatever this checkout prepared: its runtime is never started.
  */
+import { accessSync, constants } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,9 +18,23 @@ import { echoModels, tempHome, whenAsked } from "./helpers.ts";
 vi.mock("../src/box/microvm-assets.ts", async (original) => ({
 	...(await original<typeof import("../src/box/microvm-assets.ts")>()),
 	installedMicrovmAssets: async () => {
-		throw new Error("The bundled computer is missing. Reinstall banda, or prepare its development bundle.");
+		const { ComputerError } = await import("../src/box/problem.ts");
+		throw new ComputerError(
+			"bundle-missing",
+			"The bundled computer is missing. Reinstall banda, or prepare its development bundle.",
+		);
 	},
 }));
+
+/** Whether this account may use KVM, as the computer asks before anything else on Linux. */
+function kvm(): boolean {
+	try {
+		accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 const daemons: Daemon[] = [];
 afterEach(async () => {
@@ -137,7 +152,12 @@ describe("host mode", () => {
 			try {
 				const { computer } = await start({ models: echoModels().models }, logged);
 				const view = await computer((v) => v.state === "offline");
-				expect(view).toMatchObject({ box: "microvm", state: "offline" });
+				// on Linux without KVM for this account (a CI runner), it is off for that before it looks for a bundle
+				expect(view).toMatchObject({
+					box: "microvm",
+					state: "offline",
+					problem: process.platform === "linux" && !kvm() ? "no-kvm" : "bundle-missing",
+				});
 				expect(view.why).not.toMatch(/Docker/);
 				expect(logged.some((line) => /Docker/.test(line))).toBe(false);
 				expect(logged.some((line) => line.includes("no box"))).toBe(false);
@@ -156,8 +176,8 @@ describe("host mode", () => {
 			const { computer } = await start({ models: echoModels().models, boxKind: "container" }, logged);
 			const view = await computer((v) => v.state === "offline");
 			expect(view).toMatchObject({ box: "container", network: "guarded", state: "offline" });
-			// the app says why, in plain words
-			expect(view.why).toMatch(/^Docker isn't installed/);
+			// the app is told why by its code, the failure's own words kept for a developer
+			expect(view).toMatchObject({ problem: "docker-missing", why: expect.stringMatching(/^Docker isn't installed/) });
 			expect(logged.some((line) => line.startsWith("box: banda needs Docker: Docker isn't installed"))).toBe(true);
 			expect(logged.some((line) => line.includes("no box"))).toBe(false);
 		} finally {
