@@ -87,7 +87,7 @@ import {
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
 import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
-import { modelWords, runFailureWords } from "./model-failure.ts";
+import { type Credentialed, failedProvider, modelWords, runFailureWords } from "./model-failure.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -362,6 +362,8 @@ export type CoreOptions = {
 	readonly band?: BandPublication;
 	/** Whether a model `create_agent` or `update_agent` names exists on this daemon; unset, any well-formed one is taken. */
 	readonly knownModel?: (model: ModelRef) => boolean;
+	/** Whether a provider has a key or sign-in (`credentialedIn`): a model error from one with none reads as a key to fix. */
+	readonly credentialed?: Credentialed;
 };
 
 /** Where `chat` started: its home origin. */
@@ -870,6 +872,7 @@ export function defineCore(options: CoreOptions) {
 	 */
 	const groups = defineGroups({
 		model: options.model,
+		...(options.credentialed === undefined ? {} : { credentialed: options.credentialed }),
 		...(options.writeSkill === undefined ? {} : { writeSkill: options.writeSkill }),
 		...(options.registry === undefined ? {} : { registry: options.registry }),
 		...(options.tools === undefined ? {} : { tools: options.tools }),
@@ -1262,7 +1265,15 @@ export function defineCore(options: CoreOptions) {
 					const { reason, detail } = settled;
 					if (reason !== "model_error" && typeof detail === "string" && detail !== "")
 						options.log?.(`turn ${task.id} ended unanswered: ${reason}: ${detail}`);
-					result = { failed: runFailureWords(reason, typeof detail === "string" ? detail : undefined) };
+					// whose key the error is about, read in a commit of its own: the credentials are not the store's
+					let provider: string | undefined;
+					if (reason === "model_error" && options.credentialed !== undefined)
+						await runtime.commit(async (tx) => {
+							provider = await failedProvider(tx, task.input.chat, settled.entry);
+							return undefined;
+						}, ctx);
+					const credentialed = provider === undefined || (await (options.credentialed?.(provider) ?? true));
+					result = { failed: runFailureWords(reason, typeof detail === "string" ? detail : undefined, credentialed) };
 				}
 				options.fault?.("run:end");
 				await runtime.commit(async (tx) => {

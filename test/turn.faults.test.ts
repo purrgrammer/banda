@@ -45,7 +45,7 @@ describe("Turn under faults", () => {
 			["none"],
 			new Faults([{ point: "model", hit: 2, kind: "error" }]),
 		);
-		expect(summary.nudges.owner).toEqual([{ status: "completed", result: { failed: MODEL_WORDS.refused } }]);
+		expect(summary.nudges.owner).toEqual([{ status: "completed", result: { failed: MODEL_WORDS.failed } }]);
 		checkTurnInvariants(messages, sent, summary);
 		// Removing that exact failure notice still violates delivery: an unrelated notice cannot satisfy it.
 		expect(() =>

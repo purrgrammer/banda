@@ -44,7 +44,7 @@ import { BlobStore, Blobs, safeName } from "./core/blobs.ts";
 import { ChatReads, readChat } from "./core/chat-reads.ts";
 import { compactionExtension, compactionSettings } from "./core/compaction.ts";
 import { Companion } from "./core/companion.ts";
-import { Connected, scrub, secrets } from "./core/connections.ts";
+import { Connected, secrets } from "./core/connections.ts";
 import { pause, pauseRoutine, resume } from "./core/control.ts";
 import { registerCustomProviders } from "./core/custom-provider.ts";
 import { isCustomProvider } from "./core/custom-providers.ts";
@@ -56,12 +56,13 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
-import { heard } from "./core/model-failure.ts";
+import { credentialedIn, heard } from "./core/model-failure.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
 import { FileCredentialStore } from "./core/provider-credentials.ts";
 import { Control, RoutineRefused, Routines } from "./core/routines.ts";
+import { scrub } from "./core/scrub.ts";
 import { Search } from "./core/search.ts";
 import { searchService } from "./core/search-service.ts";
 import { searchExtension } from "./core/search-tools.ts";
@@ -320,6 +321,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			workspace: () => agentBox.workspace,
 			// a model an agent names for an agent must be one this daemon can ask
 			knownModel: (model) => models.getModel(model.provider, model.modelId) !== undefined,
+			credentialed: (provider) => credentialedIn(models)(provider),
 			// what an agent's create_agent or update_agent put in effect is written to the box as the owner's save is
 			band: {
 				workingBase: (name, ctx) => agentWorkingBase(workspace, name, ctx),
@@ -503,7 +505,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// owner reads banda's words where it leaves the daemon (`modelWords`)
 		const models = heard(cacheLong(timeThinking(dropEmptyReplies(made))), (provider, said) => {
 			void Promise.all([secrets(home), credentials.secrets()])
-				.then((held) => scrub(said, held.flat()))
+				.then((held) => scrub(said, held.flat(), { namedFields: true }))
 				.catch(() => "(its words could not be scrubbed, so they are not logged)")
 				.then((text) => log(`the model provider ${provider} failed: ${text.slice(0, 2000)}`));
 		});
@@ -927,10 +929,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					},
 					chats: () => chats(open),
 					read: (chat, through) => readChat(open, chat, through),
-					items: (chat, query) => items(open, chat, query),
+					items: (chat, query) => items(open, chat, query, context, credentialedIn(models)),
 					context: (chat) => chatContext(open, chat, models),
 					prompt: (chat, at) => chatPrompt(open, chat, context, at),
-					live: (chat, write, signal) => live(open, chat, write, signal),
+					live: (chat, write, signal) => live(open, chat, write, signal, context, credentialedIn(models)),
 					post,
 					limits: () => ({ fileBytes: fileLimit }),
 					upload: (name, bytes) =>
@@ -1077,7 +1079,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							else await removeFact(desk, act.id);
 							return memory(desk, now);
 						}),
-					item: (chat, entry) => item(open, chat, entry),
+					item: (chat, entry) => item(open, chat, entry, context, credentialedIn(models)),
 					capabilities: () => capabilitiesView(),
 					addMcp: async (config, onDevice) => ({
 						name: await capabilities.addMcp(config, undefined, onDevice),

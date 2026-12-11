@@ -51,7 +51,7 @@ describe("inference", () => {
 		const throwing = { completeSimple: () => Promise.reject(new Error("offline")) };
 		expect(await infer({ ...base, models: throwing, model })).toEqual({
 			ok: false,
-			why: sentence(MODEL_WORDS.refused),
+			why: sentence(MODEL_WORDS.failed),
 		});
 		const hanging = {
 			completeSimple: (_: unknown, __: unknown, options?: { signal?: AbortSignal }) =>

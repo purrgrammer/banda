@@ -237,7 +237,7 @@ describe("a routine's runs in its detail", () => {
 			}),
 		).toMatch(/^Failed: the model provider refused its key/);
 		expect(words({ state: "failed", why: modelWords('{"error":{"message":"Something odd"}}') })).toBe(
-			`Failed: ${MODEL_WORDS.refused.replace(/\.$/, "")}`,
+			`Failed: ${MODEL_WORDS.failed.replace(/\.$/, "")}`,
 		);
 		expect(words({ state: "running" })).toBe("Running now");
 		expect(words({ state: "waiting" })).toBe("Waiting its turn in the chat");

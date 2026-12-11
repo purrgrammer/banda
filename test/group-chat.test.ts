@@ -273,7 +273,7 @@ describe("groups", () => {
 				return view.notices.some((notice) => notice.failed !== undefined) ? view : undefined;
 			});
 			const failure = failed.notices.filter((notice) => notice.failed !== undefined);
-			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: MODEL_WORDS.refused })]);
+			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: MODEL_WORDS.failed })]);
 			expect(failed.latest).toBe(failure[0]?.entry);
 
 			// files: the owner's reach the asked agent's box before its turn, and the agent's own come back to the room

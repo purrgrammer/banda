@@ -8,7 +8,6 @@ export const MODEL_WORDS = {
 	key: "the model provider refused its key.",
 	busy: "the model provider is busy.",
 	dropped: "the connection to the model provider was lost.",
-	refused: "the model provider refused the request. Check the model and its account in Settings.",
 	failed: "the model provider returned an error.",
 } as const;
 

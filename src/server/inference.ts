@@ -9,7 +9,7 @@
 import type { Api, AssistantMessage, Message, Model, MutableModels, ThinkingLevel } from "@earendil-works/pi-ai";
 import type { Harness, ModelRef } from "@earendil-works/pi-durable";
 import { Companion, type CompanionDoc } from "../core/companion.ts";
-import { modelWords, sentence } from "../core/model-failure.ts";
+import { credentialedIn, modelWords, sentence } from "../core/model-failure.ts";
 import { context } from "../core/store.ts";
 import type { RecordUsage } from "../core/system-usage.ts";
 import { modelFor, type Tier } from "../core/tiers.ts";
@@ -60,7 +60,8 @@ export async function infer<T>({
 	reasoning,
 	signal,
 }: {
-	models: Pick<MutableModels, "completeSimple">;
+	/** With `checkAuth`, a failure from a provider with no key or sign-in reads as a key to fix (`credentialedIn`). */
+	models: Pick<MutableModels, "completeSimple"> & Partial<Pick<MutableModels, "checkAuth">>;
 	model: Model<Api>;
 	/** banda's own instructions: shipped text, never anything a box or a page wrote. */
 	system: string;
@@ -83,6 +84,10 @@ export async function infer<T>({
 		ok: false,
 		why: deadline.aborted ? "It took too long. Try again." : "Stopped.",
 	});
+	const credentialed = async () =>
+		models.checkAuth === undefined
+			? true
+			: credentialedIn({ checkAuth: models.checkAuth.bind(models) })(model.provider);
 	try {
 		const messages: Message[] = [{ role: "user", content: ask, timestamp: Date.now() }];
 		let errors: readonly string[] = [];
@@ -101,7 +106,7 @@ export async function infer<T>({
 			await record(answer);
 			if (aborted.aborted) return stopped();
 			if (answer.stopReason === "error" || answer.stopReason === "aborted")
-				return { ok: false, why: sentence(modelWords(answer.errorMessage)) };
+				return { ok: false, why: sentence(modelWords(answer.errorMessage, await credentialed())) };
 			const text = answer.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 			const got = await read(text);
 			if (got.ok) return { ok: true, value: got.value };
@@ -115,7 +120,10 @@ export async function infer<T>({
 		return { ok: false, why: `The answer didn't come out right (${errors[0] ?? "refused"}). Try again.` };
 	} catch (error) {
 		if (aborted.aborted) return stopped();
-		return { ok: false, why: sentence(modelWords(error instanceof Error ? error.message : String(error))) };
+		return {
+			ok: false,
+			why: sentence(modelWords(error instanceof Error ? error.message : String(error), await credentialed())),
+		};
 	} finally {
 		running--;
 	}

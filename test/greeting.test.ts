@@ -32,10 +32,23 @@ import { items } from "../src/server/transcript.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { blobStore, echoModels, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
 
-/** A core on `models`, with the greeting's area over it, as the daemon has them; `fault` is the area's point. */
-async function setup(models = echoModels().models, fault?: (point: string) => void) {
+/**
+ * A core on `models`, with the greeting's area over it, as the daemon has them; `fault` is the area's point, `turnFault`
+ * the turn's own (`run:end`).
+ */
+async function setup(
+	models = echoModels().models,
+	fault?: (point: string) => void,
+	turnFault?: (point: string) => void,
+) {
 	const gateway = new FakeGateway();
-	const core = defineCore({ blobs: blobStore(), gateway: () => gateway, model: () => FAUX_MODEL, retryDelay: () => 5 });
+	const core = defineCore({
+		blobs: blobStore(),
+		gateway: () => gateway,
+		model: () => FAUX_MODEL,
+		retryDelay: () => 5,
+		...(turnFault === undefined ? {} : { fault: turnFault }),
+	});
 	const registry = createRegistry();
 	registry.install(core.extension);
 	const harness = await openStore(await tempHome(), { models, registry });
@@ -133,6 +146,23 @@ describe("the lead's greeting", () => {
 			expect((await s.greetings()).map((entry) => entry.data)).toEqual([{ tries: 1 }, { tries: 2 }]);
 			// how the greeting ended is the screen's to say: no "The run failed" went to the owner, unlike any other run
 			expect(s.gateway.sent.map(({ out }) => out.text)).toEqual(["hello"]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("fails in its own words when the turn's task broke: what broke is the log's, never the screen's", async () => {
+		const s = await setup(undefined, undefined, (point) => {
+			if (point === "run:end") throw new Error("TypeError at turn.ts:1278 sk-greeting-secret");
+		});
+		try {
+			await s.call("POST", "/greeting");
+			const failed = await until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			expect(failed).toMatchObject({ state: "failed", why: "its turn broke off before it answered" });
+			expect(JSON.stringify(failed)).not.toMatch(/TypeError|sk-greeting-secret/);
 		} finally {
 			await s.harness.close(context);
 		}
@@ -516,7 +546,7 @@ describe("the greeting through the daemon", () => {
 				const state = await d.api<GreetingView>("/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.refused });
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.failed });
 			// any later turn: its answer's error, as the chat draws it, is the same words
 			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
 			const posted = await d.api<{ chat: number }>("/messages", {
@@ -532,7 +562,7 @@ describe("the greeting through the daemon", () => {
 					: undefined;
 			});
 			expect(items.find((item) => item.role === "assistant" && item.error !== undefined)?.error).toBe(
-				MODEL_WORDS.refused,
+				MODEL_WORDS.failed,
 			);
 			expect(JSON.stringify({ failed, items })).not.toContain("No more faux");
 			// the log has what the provider said, its credential hidden

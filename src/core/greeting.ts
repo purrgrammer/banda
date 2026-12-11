@@ -111,7 +111,8 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	if (task.state.status !== "terminal") return { state: "running" };
 	const { outcome } = task.state;
 	if (outcome.status === "aborted") return failed(STOPPED);
-	if (outcome.status === "failed") return failed(BROKE);
+	// failed, faulted (it threw) or orphaned: the task broke, and why is the daemon's log
+	if (outcome.status !== "completed") return failed(BROKE);
 	const result = outcome.result as TurnResult;
 	if ("failed" in result) return failed(result.failed);
 	if (result.ended === "stopped") return failed(STOPPED);

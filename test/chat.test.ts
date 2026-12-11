@@ -42,7 +42,7 @@ describe("the chat, derived", () => {
 		expect(segments.at(-1)).toMatchObject({
 			kind: "notice",
 			key: "2:error",
-			text: `Couldn't get a reply: ${MODEL_WORDS.refused}`,
+			text: `Couldn't get a reply: ${MODEL_WORDS.failed}`,
 		});
 		expect(
 			view(
@@ -68,7 +68,7 @@ describe("the chat, derived", () => {
 				'OAuth refresh failed for anthropic@personal: Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}; stack=Error: at postJson (file:///x/anthropic.js:81:15)',
 			),
 		).toBe("the sign-in to the model provider expired. Sign in again in Settings.");
-		expect(modelWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(MODEL_WORDS.refused);
+		expect(modelWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(MODEL_WORDS.failed);
 		expect(modelWords('{"error":{"code":500}}')).toBe(MODEL_WORDS.busy);
 		expect(view([{ id: 3, role: "assistant", text: "", error: "interrupted" }], [], IDLE)).toEqual([
 			{ kind: "notice", key: "3:stopped", text: "Stopped" },

@@ -10,14 +10,51 @@ import {
 	isRetryableAssistantError,
 	type MutableModels,
 } from "@earendil-works/pi-ai";
+import type { ConversationId, EntryId, Tx } from "@earendil-works/pi-durable";
 import { MODEL_REMEDY, MODEL_WORDS } from "./model-words.ts";
 
 /**
- * What a provider said, in banda's words: an expired sign-in, a refused key and a lost connection as providers word
- * them; anything else as pi-ai reads it, busy when it is worth retrying, refused when it is not. Never the provider's
- * text; with none, that it returned an error.
+ * Whether a provider has a key or a sign-in in banda's credentials, as Settings reads it (`checkAuth`). Unknown reads as
+ * yes: a credential that could not be checked is not said to be missing.
  */
-export function modelWords(said: string | undefined): string {
+export type Credentialed = (provider: string) => Promise<boolean>;
+
+export const credentialedIn =
+	(models: Pick<MutableModels, "checkAuth">): Credentialed =>
+	(provider) =>
+		models.checkAuth(provider).then(
+			(found) => found !== undefined,
+			() => true,
+		);
+
+/**
+ * The provider of the newest failed answer in conversation `chat`, from entry `from` on (a run's input): whose key or
+ * sign-in a run's model error is about. Undefined when no answer failed there.
+ */
+export async function failedProvider(tx: Tx, chat: number, from: EntryId | undefined): Promise<string | undefined> {
+	const page = await tx.scanEntries(
+		{
+			conversationId: chat as ConversationId,
+			order: "descending",
+			...(from === undefined ? {} : { minEntryId: from }),
+		},
+		20,
+	);
+	for (const entry of page.items) {
+		const message = entry.model?.[0];
+		if (message?.role === "assistant" && message.stopReason === "error") return message.provider;
+	}
+	return undefined;
+}
+
+/**
+ * What a provider said, in banda's words: no key or sign-in for it (`credentialed`, banda's own credentials) as a key to
+ * fix; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds it worth
+ * retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is worse than
+ * none. Never the provider's text.
+ */
+export function modelWords(said: string | undefined, credentialed = true): string {
+	if (!credentialed) return `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
 	if (said === undefined || said.trim() === "") return MODEL_WORDS.failed;
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(said))
 		return `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`;
@@ -30,15 +67,15 @@ export function modelWords(said: string | undefined): string {
 	)
 		return `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
 	const failed = { role: "assistant", stopReason: "error", errorMessage: said } as AssistantMessage;
-	return isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.refused;
+	return isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.failed;
 }
 
 /**
  * Why a run ended unanswered (pi-durable's `RunFailureReason`), in words: a model's error as `modelWords` says what the
  * provider said; any other reason named, never its detail, which is the daemon's own.
  */
-export function runFailureWords(reason: string, detail?: string): string {
-	if (reason === "model_error") return modelWords(detail);
+export function runFailureWords(reason: string, detail?: string, credentialed = true): string {
+	if (reason === "model_error") return modelWords(detail, credentialed);
 	return `the request failed: ${reason.replaceAll("_", " ")}.`;
 }
 
