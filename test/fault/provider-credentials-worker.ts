@@ -1,15 +1,17 @@
 /**
  * One process's OAuth refresh of a stored credential against the fake provider of test/fixtures/credential-refresh.ts,
  * under a fault schedule: it seeds an expired credential once, refreshes as pi-ai does, retries what a thrown fault cut
- * short, and stops at the provider's `invalid_grant`. Prints what the file holds and what the provider issued.
+ * short, and stops at the provider's `invalid_grant`. Prints what the file holds and what the provider issued. A
+ * fourth argument names a file to wait for before refreshing, so two workers contend for the lock at the same time.
  */
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FileCredentialStore } from "../../src/core/provider-credentials.ts";
 import { rotate } from "../fixtures/credential-refresh.ts";
 import { type Fault, Faults, InjectedFault } from "./faults.ts";
 
-const [home, schedule] = process.argv.slice(2) as [string, string];
+const [home, schedule, go] = process.argv.slice(2) as [string, string, string | undefined];
 const faults = new Faults(JSON.parse(schedule) as Fault[]);
 const provider = join(home, "provider");
 await mkdir(provider, { recursive: true });
@@ -19,6 +21,7 @@ if ((await seed.read("anthropic")) === undefined)
 // a dead holder's lock is taken over at once, not after a minute
 const store = new FileCredentialStore(home, { hit: (point) => faults.hit(point), waitMs: 5_000 });
 let rejected = false;
+if (go !== undefined) while (!existsSync(go)) await new Promise((resolve) => setTimeout(resolve, 5));
 for (;;) {
 	try {
 		await store.modify("anthropic", async (current) => {
@@ -50,6 +53,8 @@ console.log(
 		latest: last === undefined ? undefined : await readFile(join(provider, last), "utf8"),
 		rejected,
 		records,
-		left: (await readdir(join(home, "auth"))).filter((name) => name !== "providers.json" && name !== "refreshes.jsonl"),
+		left: (await readdir(join(home, "auth"))).filter(
+			(name) => !["providers.json", "providers.json.lock", "refreshes.jsonl"].includes(name),
+		),
 	}),
 );
