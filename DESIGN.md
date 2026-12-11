@@ -134,8 +134,9 @@ one that gives them one more thing to manage stays out.
   its excerpt reads the ask in ink ("Waiting: send the email to Ana?"), a dot marks its face, and
   the tab's title counts asks before unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
   no vendor, while a routine's message only badges. A harness's ask notifies with the harness and the kind of thing asked, never the
-  command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face moves while it works, a dot marks it while it waits
-  on the owner, and it dims while its routines are paused. The header
+  command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face says what it does: it works, looks up at the owner while something waits
+  on the owner, stops on a failure the owner must act on, celebrates a routine's word until it is read, and dims while
+  its routines are paused. The header
   holds the app's name, search (Cmd/Ctrl+K: with nothing typed, the band's rows, a switcher; typed, agents, skills and
   pages found in the app, then the chats' messages, each opening its chat scrolled to it) and a quiet
   "+" for a new agent or group, and one menu: Skills, Connections, Settings. A dot on the menu, and on its item, says
@@ -167,7 +168,7 @@ one that gives them one more thing to manage stays out.
   showed and after the owner answered an ask, and change as the work does; they never say a tool that ended or a
   step that did not happen. An agent that waits on the owner is off the line, as its ask says so; one at work beside
   an open ask it does not wait on stays. The line goes once no one is left on it. A tap opens their activity. The feed has no other
-  working sign, never a tool row, never typing dots, and a reply carries
+  working sign, never a tool row, never a typing indicator of its own (the faces on the line think, beside "Thinking…"), and a reply carries
   no face it did not have before. A page an agent read (`web_fetch`) or a search it made (`web_search`) is no row
   either, however many: the sources an answer rests on are in its words, as links, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
@@ -295,11 +296,17 @@ answered by a control, never by typing its id.
   faces carry the other colour on screen. Light and dark are designed, not inverted; every token passes the contrast audit.
 - Each agent has an open-bot-avatar face, never an emoji identity: 40px in rows, 28px beside a message group's name in a group
   (a 1:1 chat names no one above its messages: the header says who),
-  64px in the panel, 96px on the first-run screen. The face itself moves while its agent works, in the band's rows and
-  the working line: in a turn of its chat or in a routine's run apart from it, never for a coding session's work,
-  which is not the agent thinking. A subtle dot marks what waits on the owner, on a face at work too,
-  and paused routines dim it. There is no disc or working icon. In voice mode its states include listening, thinking
-  and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
+  64px in the panel, 96px on the first-run screen. The face itself says what its agent does, as open-bot-avatar's states:
+  working in a turn of its chat or in a routine's run apart from it, never for a coding session's work, which is not
+  the agent thinking; thinking on the working line alone, beside its words, where its body gives way to three dots in
+  its own colour; waiting, its head tilted and its eyes open on the owner, perking up now and then, while something waits on the owner
+  (an agent at work beside an ask keeps working, and its row's words say the ask); failed, a "!" for a moment and then
+  its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a routine's run spoke: it celebrates once and rests until the owner reads it. Glad is a mood on
+  any look, for one beat, after what the owner did that the agent would be glad of: approving its draft, choosing its
+  face, first run; never for its own words, which may be bad news. Paused routines dim it. Under reduced motion every
+  face is a still drawing of its look. There is no disc or
+  working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. In voice mode
+  its states include listening, thinking and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
 - Surfaces: one hairline border, the card radius, no shadow; the composer alone casts one. One primary button per
   card; the rest are quiet. Cards from connections carry the service's logo, from shipped assets, never fetched.
 - Geist for people, Geist Mono for machines; the scale as it stands; prose at the measure; numbers tabular.

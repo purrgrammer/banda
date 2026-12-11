@@ -29,7 +29,7 @@ import { desktop } from "../lib/desktop.ts";
 import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
-import { setTheme, useTheme } from "../lib/prefs.ts";
+import { setFinish, setTheme, useFinish, useTheme } from "../lib/prefs.ts";
 import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
@@ -155,6 +155,7 @@ function Main() {
 	);
 	const tiers = useTiers();
 	const theme = useTheme();
+	const finish = useFinish();
 	// Debounce typing, but submit identity picks at once. Each agent's saves use the newest accepted file.
 	const latest = useRef(shell);
 	latest.current = shell;
@@ -805,6 +806,7 @@ function Main() {
 										: new Date(each.at).toLocaleDateString([], { day: "numeric", month: "short" }),
 							})),
 							theme,
+							finish,
 							centred,
 							paused: shell.control?.paused !== undefined,
 							...(shell.computer === undefined ? {} : { computer: shell.computer }),
@@ -856,6 +858,7 @@ function Main() {
 						// a paired device is refused them: a backup is taken and restored on the computer banda runs on
 						backups={runsOnDevice ? undefined : <SettingsBackups />}
 						onTheme={setTheme}
+						onFinish={setFinish}
 						onCentred={centreBand}
 						onPause={(paused) => void setPaused(paused)}
 						onPrepareBrowser={prepareBrowser}

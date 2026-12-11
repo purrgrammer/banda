@@ -616,6 +616,8 @@ export type SettingsData = {
 	/** The owner's limits on every group; undefined until the daemon said. */
 	readonly groupLimits?: GroupLimits | undefined;
 	readonly theme: "system" | "light" | "dark";
+	/** The finish of every face on this device. */
+	readonly finish?: "flat" | "fluffy" | "glass";
 	/** The pinned agents' tiles sit in the middle of the band's top row while they fit in one; left-aligned otherwise. */
 	readonly centred?: boolean;
 	/** Every routine is paused. */
@@ -658,6 +660,7 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
+	readonly onFinish?: (finish: NonNullable<SettingsData["finish"]>) => void;
 	readonly onCentred?: (centred: boolean) => void;
 	readonly onPause?: (paused: boolean) => void;
 	readonly onConnect?: () => void;
@@ -957,6 +960,29 @@ export function AppSettings({
 								{one}
 							</button>
 						))}
+					</div>
+					<div className="flex flex-col gap-1.5">
+						<span className="text-ui text-ink">Faces</span>
+						<div role="radiogroup" aria-label="Faces" className="flex self-start rounded-field bg-paper-3 p-0.5">
+							{(["flat", "fluffy", "glass"] as const).map((one) => (
+								// biome-ignore lint/a11y/useSemanticElements: a segment of a segmented control
+								<button
+									key={one}
+									type="button"
+									role="radio"
+									aria-checked={(data.finish ?? "flat") === one}
+									onClick={() => act.onFinish?.(one)}
+									className={cn(
+										"rounded-[6px] px-3.5 py-1.5 text-ui text-ink-2 capitalize",
+										(data.finish ?? "flat") === one &&
+											"bg-paper font-medium text-ink shadow-[0_0_0_1px_var(--line-soft)]",
+									)}
+								>
+									{one}
+								</button>
+							))}
+						</div>
+						<span className="text-meta text-ink-2">Every agent's face, on this device.</span>
 					</div>
 					<Rows>
 						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
