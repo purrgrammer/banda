@@ -60,7 +60,7 @@ export function BandSection() {
 						rows={ROWS}
 						selected="octo"
 						className="rounded-tile"
-						waiting={{ skills: true }}
+						waiting={{ skills: true, settings: true }}
 						notice={<BandNotice>Your computer is starting…</BandNotice>}
 					/>
 					<Band rows={ROWS} selected="octo" collapsed className="rounded-tile" />

@@ -44,6 +44,7 @@ import type { DevicesShellEvent } from "./api/devices.ts";
 import type { GroupsShellEvent } from "./api/groups.ts";
 import type { HarnessesShellEvent } from "./api/harnesses.ts";
 import type { RoutineRun, RoutineState } from "./api/routines.ts";
+import type { ProvidersShellEvent } from "./api/tiers.ts";
 
 /**
  * The API this build speaks (DESIGN.md "Clients"). The app sends it on every request (`x-banda-api`) and the daemon
@@ -596,7 +597,8 @@ export type ShellEvent =
 	| BandShellEvent
 	| DevicesShellEvent
 	| GroupsShellEvent
-	| HarnessesShellEvent;
+	| HarnessesShellEvent
+	| ProvidersShellEvent;
 
 /**
  * A saved fact and its audience; no workspace path on consumer screens. `from` is the owner's metadata alone:

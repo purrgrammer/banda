@@ -8,6 +8,7 @@ import { appendFile, mkdir, open, readdir, readFile, readlink, realpath, rename,
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { ModelsError } from "@earendil-works/pi-ai/models";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { withFileLock } from "./file-lock.ts";
@@ -83,6 +84,12 @@ export type FileCredentialStoreOptions = {
 	readonly hit?: (point: CredentialPoint) => void;
 	/** How long a change waits for another process's (default a minute: pi-ai bounds a refresh at 15 s). */
 	readonly waitMs?: number;
+	/**
+	 * Told, once the change has let go of the lock, whether `providerId`'s sign-in is `broken`: true when its OAuth
+	 * refresh threw (`refreshFailed`); false when a credential was stored or kept for it, or it was removed. A failure of
+	 * its own (the lock, the disk) says nothing. What it throws is not the change's.
+	 */
+	readonly signIn?: (providerId: string, broken: boolean) => Promise<void>;
 };
 
 export class FileCredentialStore implements CredentialStore {
@@ -105,10 +112,30 @@ export class FileCredentialStore implements CredentialStore {
 		}));
 	}
 
-	modify(
+	async modify(
 		providerId: string,
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
 		options?: AuthOperationOptions,
+	): Promise<Credential | undefined> {
+		let refused = false;
+		let changed: Credential | undefined;
+		try {
+			changed = await this.change(providerId, fn, options, () => {
+				refused = true;
+			});
+		} catch (error) {
+			if (refused) await this.tell(providerId, true);
+			throw error;
+		}
+		await this.tell(providerId, false);
+		return changed;
+	}
+
+	private change(
+		providerId: string,
+		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
+		options: AuthOperationOptions | undefined,
+		refused: () => void,
 	): Promise<Credential | undefined> {
 		return this.exclusive(options?.signal, async (path) => {
 			const saved = await this.load();
@@ -131,6 +158,7 @@ export class FileCredentialStore implements CredentialStore {
 				next = await fn(before);
 			} catch (error) {
 				await record(failureOf(error));
+				if (refreshFailed(error)) refused();
 				throw error;
 			}
 			if (next === undefined) {
@@ -153,8 +181,8 @@ export class FileCredentialStore implements CredentialStore {
 	}
 
 	/** Forget `providerId`'s credential, and its label with it. */
-	delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
-		return this.exclusive(options?.signal, async (path) => {
+	async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
+		await this.exclusive(options?.signal, async (path) => {
 			const saved = await this.load();
 			if (saved.credentials[providerId] === undefined && saved.accounts?.[providerId] === undefined) return;
 			const { [providerId]: _, ...credentials } = saved.credentials;
@@ -165,6 +193,7 @@ export class FileCredentialStore implements CredentialStore {
 				await syncDirectory(join(this.home, "auth"));
 			} else await this.save(path, { credentials, ...(Object.keys(accounts).length === 0 ? {} : { accounts }) });
 		});
+		await this.tell(providerId, false);
 	}
 
 	/** The labels the owner gave accounts, by provider id. */
@@ -178,6 +207,13 @@ export class FileCredentialStore implements CredentialStore {
 			const saved = await this.load();
 			await this.save(path, { ...saved, accounts: { ...saved.accounts, [providerId]: { label } } });
 		});
+	}
+
+	/** Tell `signIn`, outside the lock: bookkeeping never fails a change. */
+	private async tell(providerId: string, broken: boolean): Promise<void> {
+		try {
+			await this.#options.signIn?.(providerId, broken);
+		} catch {}
 	}
 
 	/** Run `run` with the file's real path, alone among this process's changes and every other process's. */
@@ -290,6 +326,15 @@ async function sweepDrafts(path: string): Promise<void> {
 			await rm(join(dirname(path), entry), { force: true });
 	}
 }
+
+/**
+ * Whether `error`, thrown by a change's `fn`, is its provider's refresh failing: pi-ai wraps the provider's
+ * `oauth.refresh()`, and only that, in a `ModelsError` coded `oauth` inside `modify` (`refreshStoredOAuthCredential`). By
+ * where it failed, never by what it says: a lost network and a refused grant look alike here
+ * (`./sign-in-trouble.ts` tells them apart by time); an abort, a key or anything of the store's own is not this.
+ * test/sign-in-trouble.test.ts holds pi-ai to it.
+ */
+const refreshFailed = (error: unknown): boolean => error instanceof ModelsError && error.code === "oauth";
 
 /** Whether `theirs` is an OAuth credential that outlives `ours`: a newer token, kept over an older one. */
 function newer(theirs: Credential | undefined, ours: Credential): theirs is Credential {

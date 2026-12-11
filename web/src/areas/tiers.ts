@@ -7,7 +7,16 @@ import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
-export const shell: ShellHandlers = {};
+declare module "../lib/shell.ts" {
+	interface Shell {
+		/** The provider accounts whose sign-in expired, which light Settings in the menu; undefined until said. */
+		readonly expiredSignIns?: readonly string[];
+	}
+}
+
+export const shell: ShellHandlers = {
+	providers: (event) => ({ expiredSignIns: event.expired }),
+};
 
 let tiers: TiersView | undefined;
 let reading: Promise<void> | undefined;
@@ -57,6 +66,8 @@ export type ProviderAccountView = {
 	readonly connected: boolean;
 	/** Its credential came from a finished sign-in; a key or a cloud's settings is saved and not yet tried. */
 	readonly signedIn?: true;
+	/** Since when its sign-in stopped renewing, once that kept failing: signing in again puts it right. */
+	readonly expired?: number;
 	/** Connected by a credential from around the daemon, not one connected here: unverified, and not ours to forget. */
 	readonly ambient?: boolean;
 	/** What that credential came from ("ANTHROPIC_API_KEY"), as pi-ai names it. */
@@ -96,11 +107,19 @@ export function accountIn(providers: readonly ProviderView[], id: string | undef
 
 export const readProviders = () => api<ProviderView[]>("/providers");
 
-/** Connect with a key, or start a sign-in (`method` one of the provider's ways); a sign-in replaces one under way. */
-export const connectProvider = (id: string, type: "oauth" | "api_key", key?: string, method?: string) =>
+/**
+ * Connect with a key, or start a sign-in (`method` one of the provider's ways); a sign-in replaces one under way. `use`
+ * false leaves what the band thinks with as it is (a sign-in again).
+ */
+export const connectProvider = (id: string, type: "oauth" | "api_key", key?: string, method?: string, use?: false) =>
 	api<{ url?: string }>(`/providers/${encodeURIComponent(id)}`, {
 		method: "POST",
-		body: JSON.stringify({ type, ...(key === undefined ? {} : { key }), ...(method === undefined ? {} : { method }) }),
+		body: JSON.stringify({
+			type,
+			...(key === undefined ? {} : { key }),
+			...(method === undefined ? {} : { method }),
+			...(use === undefined ? {} : { use }),
+		}),
 	});
 
 /** Add another account to `provider`, named `label`: with a key, or a sign-in whose link comes back. */
@@ -153,6 +172,8 @@ export function useProviderConnect() {
 	const [waiting, setWaiting] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const pending = useRef<string | undefined>(undefined);
+	// a sign-in again of an account already connected: once it ends, what the band thinks with stays as it was
+	const again = useRef(false);
 	// reads are numbered: one that left before a sign-in started says nothing about how that sign-in ended
 	const reads = useRef(0);
 	const started = useRef(0);
@@ -172,6 +193,7 @@ export function useProviderConnect() {
 				} else if (picked.connected && !picked.connecting) {
 					pending.current = undefined;
 					setWaiting(undefined);
+					if (again.current) return;
 					await changeModels({ provider: picked.id }).catch(() => {});
 					await readTiers();
 				} else if (!picked.connecting) {
@@ -209,8 +231,9 @@ export function useProviderConnect() {
 		const { provider, account } = found;
 		setError(undefined);
 		// an ambient credential is already usable, so Use still works; Connect means connect over it, and must not
-		// fall through to using the very credential the owner is trying to replace
-		if (account.connected && account.ambient !== true) return use(id);
+		// fall through to using the very credential the owner is trying to replace; an expired sign-in signs in again
+		const renewing = account.connected && account.expired !== undefined;
+		if (account.connected && account.ambient !== true && !renewing) return use(id);
 		if (!provider.oauth) {
 			setOpen((was) => (was === id ? undefined : id));
 			return;
@@ -219,9 +242,10 @@ export function useProviderConnect() {
 		if (tab === undefined) return;
 		setWaiting(id);
 		try {
-			const link = await connectProvider(id, "oauth", undefined, method);
+			const link = await connectProvider(id, "oauth", undefined, method, renewing ? false : undefined);
 			if (link.url === undefined) throw new Error(`${provider.name} sent no sign-in link. Try again.`);
 			pending.current = id;
+			again.current = renewing;
 			started.current = reads.current;
 			tab.location.replace(link.url);
 			await refresh();
@@ -296,6 +320,7 @@ export function useProviderConnect() {
 			const link = await addProviderAccount(provider, label, "oauth");
 			if (link.url === undefined) throw new Error(`${found.name} sent no sign-in link. Try again.`);
 			pending.current = link.id;
+			again.current = false;
 			started.current = reads.current;
 			setWaiting(link.id);
 			tab.location.replace(link.url);

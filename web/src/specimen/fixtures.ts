@@ -595,6 +595,31 @@ export const TOGETHER_CATALOG: import("../areas/custom-providers.ts").ModelsList
 	],
 };
 
+/** Two sign-ins that stopped renewing (`expired`, since when): the one in use, and another account of the same provider. */
+export const EXPIRED_PROVIDERS: readonly import("../chat/Settings.tsx").ProviderRow[] = [
+	{
+		id: "anthropic",
+		name: "Anthropic",
+		provider: "anthropic",
+		label: "Personal",
+		by: "sign-in",
+		connected: true,
+		signedIn: true,
+		expired: new Date().setHours(3, 10, 0, 0),
+	},
+	{
+		id: "anthropic@work",
+		name: "Anthropic",
+		provider: "anthropic",
+		label: "Work",
+		by: "sign-in",
+		connected: true,
+		signedIn: true,
+		expired: new Date().setHours(3, 25, 0, 0) - 86_400_000,
+	},
+	{ id: "openai", name: "OpenAI", by: "sign-in", connected: true, signedIn: true },
+];
+
 export const SETTINGS_PROVIDERS: readonly import("../chat/Settings.tsx").ProviderRow[] = [
 	{ id: "anthropic", name: "Anthropic", provider: "anthropic", label: "Personal", by: "sign-in", connected: true },
 	{ id: "anthropic@work", name: "Anthropic", provider: "anthropic", label: "Work", by: "sign-in", connected: true },
