@@ -1,0 +1,41 @@
+language js
+
+// An answer the owner gave whose refusal nobody would hear (DESIGN.md "Copy": a tap says what it did): a write to the
+// daemon under `void`, under `void … .then(done)`, or with a rejection handler that does nothing. The writes are those
+// web/src/lib/api.ts and web/src/areas export (test/answers-lint.test.ts holds this list to them) and the panel's watch
+// actions. Say the refusal where the owner acted (`useAct`), or as a note (`attempt`).
+private pattern daemon_write() {
+	or {
+		`$callee($...)` where { $callee <: r"^acceptSkill$|^acceptSkills$|^actOnCapability$|^actOnFact$|^actOnProposal$|^actOnRoutine$|^actOnWatch$|^addHarness$|^addMcp$|^addProviderAccount$|^allowHost$|^answerAgent$|^answerSignIn$|^answerWait$|^approveDevice$|^archiveGroup$|^browserInput$|^cancelSignIn$|^changeCompanion$|^changeModels$|^chooseBring$|^chooseSearch$|^connectHarness$|^connectProvider$|^createAgent$|^createGroup$|^denyDevice$|^designFace$|^disconnectHarness$|^disconnectProvider$|^dismissQuestion$|^editArtifact$|^follow$|^holdBrowser$|^labelAccount$|^makeInvite$|^makeRoutine$|^objectAttachment$|^postMessage$|^postToGroup$|^prepareBrowser$|^refreshCatalog$|^refreshConnection$|^removeArtifact$|^removeCustomProvider$|^removeHarness$|^renameDevice$|^renameProviderAccount$|^restoreArtifact$|^retryAgentPublication$|^revokeDevice$|^revokePermission$|^saveAgent$|^saveSkill$|^setChatTier$|^setConnectionTools$|^setDefaultTier$|^setGroupLimits$|^setPaused$|^signIn$|^signOutAccount$|^signOutSite$|^stopChat$|^stopGroup$|^switchAccount$|^switchHarness$|^switchPublicConnection$|^upload$" },
+		`watchActions.$_($...)`
+	}
+}
+
+// a write, or the chain that goes on from it: what its rejection runs through
+private pattern from_write() {
+	or {
+		daemon_write(),
+		`$prior.then($...)` where { $prior <: from_write() },
+		`$prior.finally($...)` where { $prior <: from_write() }
+	}
+}
+
+private pattern nothing() {
+	or { `() => {}`, `() => undefined` }
+}
+
+or {
+	`void $sent` where { $sent <: daemon_write() },
+	`void $chain` where {
+		$chain <: `$sent.then($done)`,
+		$chain <: not `$_.then($_, $_)`,
+		$sent <: from_write()
+	},
+	`$sent.catch($lost)` where { $lost <: nothing(), $sent <: from_write() },
+	`$sent.then($done, $lost)` where { $lost <: nothing(), $sent <: from_write() }
+} as $lost_refusal where {
+	register_diagnostic(
+		span = $lost_refusal,
+		message = "The daemon may refuse this, and nobody would hear why: say it where the owner acted (useAct), or as a note (attempt)."
+	)
+}

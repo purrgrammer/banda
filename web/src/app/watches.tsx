@@ -40,10 +40,7 @@ export const watchActions = {
 
 /** Agent `agent`'s watches as its panel's rows, each answer wired to the daemon. */
 export const watchRows = (all: readonly WatchView[], agent: string, now: number): WatchRowView[] =>
-	rows(all, agent, now, {
-		allow: (id, sha) => void watchActions.allow(id, sha),
-		decline: (id) => void watchActions.decline(id),
-	});
+	rows(all, agent, now, { allow: watchActions.allow, decline: watchActions.decline });
 
 /**
  * A watch's words as its editor holds them: what ends it (null: any of its ends), the most times it may wake in a day
@@ -279,11 +276,13 @@ export function WatchDetail({
 							</Button>
 						)}
 						{watch.done !== undefined ? null : (
+							// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 							<Button variant="outline" size="sm" onClick={() => void watchActions.check(watch.id)}>
 								Check now
 							</Button>
 						)}
 						{watch.done !== undefined ? null : (
+							// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 							<Button variant="outline" size="sm" onClick={() => void watchActions.pause(watch.id, !paused)}>
 								{paused ? "Resume" : "Pause"}
 							</Button>
@@ -296,6 +295,7 @@ export function WatchDetail({
 								action="Stop"
 								keep="Keep following"
 								onConfirm={() =>
+									// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 									void watchActions.remove(watch.id).then(() => {
 										onDone();
 									})
@@ -310,6 +310,7 @@ export function WatchDetail({
 								variant="destructive"
 								size="sm"
 								onClick={() =>
+									// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 									void watchActions.remove(watch.id).then(() => {
 										onDone();
 									})

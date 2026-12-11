@@ -1185,7 +1185,11 @@ export function apiOf(header: string | string[] | undefined): number {
 	return typeof header === "string" && /^\d{1,9}$/.test(header) ? Number(header) : 0;
 }
 
-/** A request the daemon refuses, with why; `status` 400 unless said otherwise (413 for a body too large). */
+/**
+ * A request the daemon refuses, with why, in words for the owner; `status` 400 unless said otherwise (413 for a body too
+ * large, 502 for a service that would not answer), never 500: that is every error it did not mean, whose words the app
+ * keeps from the owner.
+ */
 export class BadRequest extends Error {
 	readonly status: number;
 	constructor(message: string, status = 400) {

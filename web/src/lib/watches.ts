@@ -45,8 +45,11 @@ export type WatchRowView = {
 	readonly shared?: boolean | undefined;
 	/** The change waiting would make it follow another object or account: what it follows now, and what it would. */
 	readonly retarget?: { readonly from: string; readonly to: string } | undefined;
-	readonly onAllow?: (() => void) | undefined;
-	readonly onDecline?: (() => void) | undefined;
+	/** The change waiting, by its sha ("" for a removal): a refusal is of the change it answered. */
+	readonly sha?: string | undefined;
+	/** Allow the change waiting; a promise that rejects is the daemon's refusal, said on the row. */
+	readonly onAllow?: (() => Promise<unknown>) | undefined;
+	readonly onDecline?: (() => Promise<unknown>) | undefined;
 };
 
 /** A time near `now`, lowercase where a sentence goes on: "today 09:00", "Fri 09:00". */
@@ -109,7 +112,10 @@ export function watchRows(
 	all: readonly WatchView[],
 	agent: string,
 	now: number,
-	act?: { readonly allow: (name: string, sha: string | null) => void; readonly decline: (name: string) => void },
+	act?: {
+		readonly allow: (name: string, sha: string | null) => Promise<unknown>;
+		readonly decline: (name: string) => Promise<unknown>;
+	},
 ): WatchRowView[] {
 	return all
 		.filter((watch) => watch.agent === agent)
@@ -157,6 +163,7 @@ export function watchRows(
 						? {}
 						: {
 								waiting,
+								sha: change.kind === "removed" ? "" : (change.sha ?? ""),
 								...(change.kind === "removed" || change.asked !== true ? { unasked: true } : {}),
 								...(act === undefined
 									? {}

@@ -136,7 +136,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 	const response = await call(path, init);
 	if (!response.ok) {
 		const refused = (await response.json().catch(() => ({}))) as { error?: string };
-		throw new Refused(refused.error ?? `HTTP ${response.status}`, response.status);
+		throw typeof refused.error === "string"
+			? new Refused(refused.error, response.status)
+			: new Refused(`HTTP ${response.status}`, response.status, false);
 	}
 	return (await response.json()) as T;
 }

@@ -33,6 +33,7 @@ import { cn } from "@/lib/cn";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
+import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Face, FaceStack, type FaceState } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
@@ -670,7 +671,8 @@ export function Watching({
 				<ul className="-mx-2 flex flex-col">
 					{watches.map((watch) => (
 						<WatchRow
-							key={watch.id}
+							// a refusal is of the change it answered: another written since is drawn afresh
+							key={`${watch.id}\n${watch.sha ?? ""}`}
 							watch={watch}
 							agent={agent}
 							{...(inline === undefined ? {} : { inline })}
@@ -710,8 +712,11 @@ function WatchRow({
 }) {
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
+	const act = useAct();
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
-	if (watch.waiting !== undefined)
+	if (watch.waiting !== undefined) {
+		const did = WATCH_ALLOW[watch.waiting].toLowerCase();
+		const no = watch.waiting === "stop" ? "keep it" : "decline it";
 		return (
 			<li className="flex flex-col gap-2 rounded-field px-2 py-2">
 				<span className="flex min-w-0 flex-col">
@@ -733,16 +738,25 @@ function WatchRow({
 						</span>
 					) : null}
 				</span>
+				<ActProblem act={act} />
 				<span className="flex gap-1.5">
-					<Button variant={watch.waiting === "stop" ? "destructive" : "default"} size="xs" onClick={watch.onAllow}>
+					<Button
+						variant={watch.waiting === "stop" ? "destructive" : "default"}
+						size="xs"
+						{...answering(act, did)}
+						onClick={() => act.run(did, watch.onAllow)}
+					>
+						<Going act={act} what={did} />
 						{WATCH_ALLOW[watch.waiting]}
 					</Button>
-					<Button variant="ghost" size="xs" onClick={watch.onDecline}>
+					<Button variant="ghost" size="xs" {...answering(act, no)} onClick={() => act.run(no, watch.onDecline)}>
+						<Going act={act} what={no} />
 						Don't
 					</Button>
 				</span>
 			</li>
 		);
+	}
 	const quiet = paused || watch.done === true;
 	// one line for the object, one beneath for what ends it and what holds it; the rest is in the menu
 	const state =

@@ -556,8 +556,11 @@ function Main() {
 					)}
 					onOpen={(id) => setEditing({ agent: where.id, watch: id })}
 					onFollow={(link) => watchActions.follow({ agent: where.id, object: link })}
+					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					onCheck={(id) => void watchActions.check(id)}
+					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					onPause={(id, paused) => void watchActions.pause(id, paused)}
+					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					onRemove={(id) => void watchActions.remove(id)}
 				/>
 			);
@@ -595,6 +598,7 @@ function Main() {
 												routines={routines}
 												allPaused={shell.control?.paused !== undefined}
 												watching={watches.length > 0}
+												// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 												onAllPaused={(paused) => void setPaused(paused).then(showControl)}
 												onAdd={() => setEditing({ agent: where.id })}
 												onOpen={(id) => setEditing({ agent: where.id, routine: id })}
@@ -875,9 +879,11 @@ function Main() {
 						onTheme={setTheme}
 						onFinish={setFinish}
 						onCentred={centreBand}
+						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 						onPause={(paused) => void setPaused(paused)}
 						onPrepareBrowser={prepareBrowser}
 						onConnect={() => go({ name: "connections" })}
+						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 						onSignOut={(agent, site) => void signOutSite(agent, site).then(showCapabilities)}
 						onDetails={(connection) => go({ name: "connections", connection })}
 						onRestore={(who) => (who.id === undefined ? undefined : restore(who.id))}

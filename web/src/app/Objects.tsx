@@ -723,6 +723,7 @@ function ReadingCard({
 			: {
 					ends: shown.follow.ends,
 					onFollow: (until?: string) =>
+						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 						void watchActions.follow({ agent: agent.id, object: shown.key, ...(until === undefined ? {} : { until }) }),
 					says: followSays(card, agent.name),
 				};

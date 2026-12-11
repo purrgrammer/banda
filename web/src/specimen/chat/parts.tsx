@@ -55,6 +55,7 @@ import { WorkingLine } from "../../chat/WorkingLine.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { SourceAgents, SourceLabels } from "../../components/SourceLink.tsx";
 import { watchWords } from "../../lib/chat.ts";
+import { Refused } from "../../lib/refusals.ts";
 import { PLANNING } from "../connections/calendar.tsx";
 import { ANA } from "../connections/contacts.tsx";
 import { PLAN } from "../connections/drive.tsx";
@@ -886,6 +887,26 @@ export function Parts() {
 								account: "@bandarra",
 								ask: "Tell me when it is approved or a check fails. If Ana asks for changes, summarise what she wants.",
 							}}
+						/>
+						{/* press Follow it: the daemon refuses (its first look failed), and the card says why beside its buttons */}
+						<WatchProposal
+							watch={{
+								agent: "Mara",
+								title: "acme/banda · Release run 20",
+								kind: "new",
+								until: "it ends",
+								account: "@bandarra",
+								ask: "Tell me if the run fails, and why.",
+							}}
+							onAllow={() =>
+								Promise.reject(
+									new Refused(
+										'it could not be read: GitHub here has no "actions get" tool, so a workflow run cannot be followed through it',
+										502,
+									),
+								)
+							}
+							onDecline={() => Promise.resolve()}
 						/>
 						<WatchProposal
 							watch={{
