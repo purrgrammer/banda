@@ -19,6 +19,8 @@ export type RoutineDetailView = {
 	readonly paused: boolean;
 	/** Why it is paused, when not by the owner: "it ran the most times a day it may". */
 	readonly pausedWhy?: string | undefined;
+	/** A run of it ended it: why, in the run's words ("PR #142 merged."). Resume brings it back. */
+	readonly ended?: string | undefined;
 	/**
 	 * Routines are off for every agent (the list's switch): nothing runs, and its own Pause waits until they are on
 	 * again, as the list's rows do.
@@ -83,6 +85,8 @@ export function RoutineDetail({
 							<span className="text-meta font-medium text-ink">
 								Paused: routines are off. Turn them on in the list to run it.
 							</span>
+						) : routine.ended !== undefined ? (
+							<span className="text-meta font-medium text-ink">Ended: {routine.ended}</span>
 						) : routine.paused ? (
 							<span className="text-meta font-medium text-ink">
 								{routine.pausedWhy === undefined ? "Paused" : `Paused: ${routine.pausedWhy}`}

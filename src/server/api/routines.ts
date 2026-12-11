@@ -5,10 +5,10 @@
 
 /**
  * How a routine stands, in one word the card shows: waiting for the owner to allow a change the box made, running on
- * schedule, paused by the owner, paused for running the most times a day it may, failing (its last run failed, or its check keeps failing), or a
- * one-time routine that ran.
+ * schedule, paused by the owner, paused for running the most times a day it may, ended by a run of it (what it
+ * followed is over), failing (its last run failed, or its check keeps failing), or a one-time routine that ran.
  */
-export type RoutineState = "allow" | "active" | "paused" | "limit" | "failing" | "done";
+export type RoutineState = "allow" | "active" | "paused" | "limit" | "ended" | "failing" | "done";
 
 /** Its newest run: when, and whether it failed; what it said is in its chat. */
 export type RoutineRun = {

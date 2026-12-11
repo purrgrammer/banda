@@ -13,7 +13,7 @@ import {
 	renderAvatarSvg,
 } from "open-bot-avatar";
 import { type AvatarMaterial, mountAvatar } from "open-bot-avatar/dom";
-import type { Drawn } from "./states.ts";
+import { type Drawn, OWN_BEAT_MS } from "./states.ts";
 
 export type FaceView = {
 	readonly definition: AvatarDefinition;
@@ -53,7 +53,10 @@ type Look = { readonly state: Drawn; readonly mood: AvatarMood };
 
 /** How long a look holds before another may replace it: its state's beat (none for banda's own), or happy's when longer. */
 export const beatOf = (look: Look): number =>
-	Math.max(typeof look.state === "string" ? STATE_BEAT_MS[look.state] : 0, look.mood === "happy" ? HAPPY_BEAT_MS : 0);
+	Math.max(
+		typeof look.state === "string" ? STATE_BEAT_MS[look.state] : (OWN_BEAT_MS.get(look.state) ?? 0),
+		look.mood === "happy" ? HAPPY_BEAT_MS : 0,
+	);
 
 const same = (a: Look, b: Look) => a.state === b.state && a.mood === b.mood;
 

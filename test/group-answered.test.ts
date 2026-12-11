@@ -18,7 +18,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
-import type { GroupView } from "../src/server/api.ts";
+import type { GroupRow, GroupView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { tempHome, until } from "./helpers.ts";
 
@@ -120,6 +120,10 @@ describe("a group member the owner asked", () => {
 			await settled(room);
 			expect(requests.filter((request) => request.agent === "writer" && request.nudge)).toHaveLength(1);
 			expect((await view(room)).notices.some((notice) => notice.unanswered)).toBe(false);
+			// the reaction is never news: not unread, a reaction of its own, and the row still words the owner's message
+			const [row] = await api<GroupRow[]>("/groups");
+			expect(row).toMatchObject({ unread: 0, reactions: 1, last: { entry: asked, author: { owner: true } } });
+			expect(await view(room)).toMatchObject({ unread: 0, reactions: 1, last: { entry: asked } });
 
 			// still nothing when nudged: one nudge, then the room says so
 			const before = requests.length;

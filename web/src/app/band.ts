@@ -5,6 +5,7 @@
 
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import type { ChatRow, GroupRow, HarnessSessionView } from "../../../src/server/api.ts";
+import { asksIn, chipCount } from "../chat/face-words.ts";
 import type { FaceState, RowView, Who } from "../chat/types.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
@@ -26,13 +27,15 @@ export function rowTime(at: number | undefined, now: number): string {
  * A chat's face, from its row: at work, then waiting on the owner, then stopped by a failure, then a routine's run that
  * spoke and is unread, else idle. Each says more than the ones after it, and one that ends gives way to the next.
  */
-export const stateOf = (row: Pick<ChatRow, "state" | "look"> | undefined): FaceState | undefined =>
+export const stateOf = (row: Pick<ChatRow, "state" | "look" | "question"> | undefined): FaceState | undefined =>
 	row === undefined
 		? undefined
 		: row.state === "running"
 			? "working"
 			: row.state === "waiting"
-				? "waiting"
+				? row.question === true
+					? "question"
+					: "waiting"
 				: row.look === "failed"
 					? "failed"
 					: row.look === "said"
@@ -84,18 +87,20 @@ export function bandRows(
 			time: rowTime(main?.said, now),
 			at,
 			unread: main?.unread ?? 0,
+			reactions: main?.reactions ?? 0,
 			...(main?.ask !== undefined
-				? { ask: main.ask }
+				? { ask: main.ask, asks: 1 }
 				: (() => {
 						if (delegated.waiting) {
 							const notice = askNotice(delegated.sessions);
 							return {
 								ask: `${delegated.sessions.length} coding session${delegated.sessions.length === 1 ? "" : "s"}`,
+								asks: delegated.sessions.length,
 								...(notice === undefined ? {} : { notice }),
 							};
 						}
 						const change = waiting.find((each) => each.agent === agent.id);
-						return change === undefined ? {} : { ask: change.words };
+						return change === undefined ? {} : { ask: change.words, asks: 1 };
 					})()),
 			// the face says what the agent's own turn does: a coding session at work is not the agent thinking, and one
 			// that asks waits on the owner beside whatever the agent does (the row's ask says so)
@@ -124,27 +129,28 @@ export function bandRows(
 							? { state: "failed" as const }
 							: {}),
 				})),
-				excerpt:
-					last === undefined
-						? "Say hello to everyone"
-						: last.text.trim() === "" && last.reaction !== undefined
-							? `Reacted ${last.reaction.emoji}`
-							: last.text.replace(/\s+/g, " ").slice(0, 160),
+				// the daemon's `last` is its newest message with words: a reaction alone neither words nor moves the row
+				excerpt: last === undefined ? "Say hello to everyone" : last.text.replace(/\s+/g, " ").slice(0, 160),
 				...(by === undefined ? {} : { by }),
 				time: rowTime(at, now),
 				at,
 				unread: group.unread,
+				reactions: group.reactions,
 				...(group.asking.length === 0
 					? delegated.waiting
 						? {
 								ask: `${delegated.sessions.length} coding session${delegated.sessions.length === 1 ? "" : "s"}`,
+								asks: delegated.sessions.length,
 								...(() => {
 									const notice = askNotice(delegated.sessions);
 									return notice === undefined ? {} : { notice };
 								})(),
 							}
 						: {}
-					: { ask: `${group.asking.length === 1 ? "a member asks" : `${group.asking.length} asks`}` }),
+					: {
+							ask: `${group.asking.length === 1 ? "a member asks" : `${group.asking.length} asks`}`,
+							asks: group.asking.length,
+						}),
 			};
 		});
 	return [...agentRows, ...groupRows].sort((a, b) => b.at - a.at);
@@ -153,7 +159,8 @@ export function bandRows(
 /** What waits on the owner: chats with an open ask, and unread messages. */
 export function attentionOf(rows: readonly BandRow[]): { asks: number; unread: number } {
 	return {
-		asks: rows.filter((row) => row.ask !== undefined).length,
+		// the chats the ✋ chip marks, counted as the chip counts them
+		asks: rows.filter((row) => asksIn(row) > 0).length,
 		unread: rows.reduce((total, row) => total + (row.unread ?? 0), 0),
 	};
 }
@@ -161,8 +168,9 @@ export function attentionOf(rows: readonly BandRow[]): { asks: number; unread: n
 /** The tab's title: asks first, then unread, then the app's name. */
 export function titleOf(rows: readonly BandRow[]): string {
 	const { asks, unread } = attentionOf(rows);
-	const counts = [asks === 0 ? undefined : `${asks} waiting`, unread === 0 ? undefined : `${unread} unread`].filter(
-		Boolean,
-	);
+	const counts = [
+		asks === 0 ? undefined : `${chipCount(asks)} waiting`,
+		unread === 0 ? undefined : `${chipCount(unread)} unread`,
+	].filter(Boolean);
 	return counts.length === 0 ? "banda" : `(${counts.join(", ")}) banda`;
 }

@@ -13,6 +13,7 @@ import { PanelSections } from "./agent/panel.tsx";
 import { SettingsSections } from "./agent/settings.tsx";
 import { SkillsSection } from "./agent/skills.tsx";
 import { ToolsetsSection } from "./agent/toolsets.tsx";
+import { ComposerEdge } from "./chat/composer-edge.tsx";
 import { DoneSection } from "./chat/done.tsx";
 import { LongTextSection } from "./chat/long-text.tsx";
 import { Parts } from "./chat/parts.tsx";
@@ -51,6 +52,7 @@ export const CONTENTS: Readonly<Record<GroupId, readonly (readonly [string, Comp
 		["parts", Parts],
 		["done", DoneSection],
 		["long-text", LongTextSection],
+		["composer-edge", ComposerEdge],
 	],
 	screens: [
 		["screens", Screens],

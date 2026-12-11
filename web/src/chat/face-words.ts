@@ -1,9 +1,10 @@
 /**
- * What an agent's face says, and what a row or a pinned tile says of it: what it does (its look, in banda's words) and
- * whether it is glad, and the words a screen reader hears for both. Pure: no DOM.
+ * What an agent's face says, and what a row or a pinned tile says of it: what it does (its look, in banda's words),
+ * whether it is glad, and what waits on the owner (the ask's chip and the words), told apart so neither hides the
+ * other. Pure: no DOM.
  */
 import type { AvatarMood } from "open-bot-avatar";
-import { ASKING, type Drawn, SLUMPED } from "../avatar/states.ts";
+import { ASKING, DOZING, type Drawn, NOD, QUESTION, SLUMPED } from "../avatar/states.ts";
 import type { FaceState, RowView } from "./types.ts";
 
 /**
@@ -27,18 +28,24 @@ export const LOOKS: readonly {
 	{ look: "thinking", label: "Thinking", drawn: "thinking" },
 	{ look: "working", label: "Working", drawn: "working" },
 	{ look: "waiting", label: "Waiting on you", drawn: ASKING },
+	{ look: "question", label: "Asks you", drawn: QUESTION, rest: ASKING },
 	{ look: "failed", label: "Failed", drawn: "blocked", rest: SLUMPED },
 	{ look: "said", label: "Said something", drawn: "done", rest: "idle" },
+	{ look: "dozing", label: "Routines paused", drawn: DOZING },
 ];
 
 const BY_LOOK = Object.fromEntries(LOOKS.map((each) => [each.look, each])) as Record<FaceState, (typeof LOOKS)[number]>;
+
+/** Glad or not; `nod`: glad, after a yes of the owner's, nodding once before the look it has. */
+export type Glad = boolean | "nod";
 
 /**
  * How a look is drawn, glad or not: gladness is the library's happy mood, on any state. No look is glad by itself: a
  * routine's words can be bad news, so `said` is glad only when something else makes it so.
  */
-export const lookOf = (look: FaceState | undefined, glad = false): FaceLook => {
+export const lookOf = (look: FaceState | undefined, glad: Glad = false): FaceLook => {
 	const each = BY_LOOK[look ?? "idle"];
+	if (glad === "nod") return { state: NOD, mood: "happy", rest: each.rest ?? each.drawn };
 	const mood = glad ? "happy" : "neutral";
 	return each.rest === undefined ? { state: each.drawn, mood } : { state: each.drawn, mood, rest: each.rest };
 };
@@ -56,13 +63,14 @@ export const drawnName = (drawn: Drawn): string => (typeof drawn === "string" ? 
 export const moves = (look: FaceLook): boolean => look.state !== "idle" || look.mood === "happy";
 
 const atWork = (state: FaceState | undefined) => state === "working" || state === "thinking";
+const asks = (state: FaceState | undefined) => state === "waiting" || state === "question";
 
 /** A face's words for assistive technology: its name, then only what the owner must know. */
 export function faceLabel(name: string, state: FaceState, waiting: boolean, paused: boolean): string {
 	return [
 		name,
 		atWork(state) ? "working" : "",
-		waiting || state === "waiting" ? "waiting on you" : "",
+		waiting || asks(state) ? "waiting on you" : "",
 		state === "failed" ? "failed" : "",
 		state === "said" ? "said something new" : "",
 		paused ? "routines paused" : "",
@@ -80,33 +88,81 @@ export const stackOrder = <T extends Member>(faces: readonly T[]): T[] =>
 /** A group's stack in words: its members, who works, whether it waits on the owner, whose routines are paused. */
 export function stackLabel(name: string, faces: readonly Member[], awaiting: boolean): string {
 	const working = faces.filter((who) => atWork(who.state));
-	const waiting = awaiting || faces.some((who) => who.state === "waiting");
+	const waiting = awaiting || faces.some((who) => asks(who.state));
 	const paused = faces.filter((who) => who.paused);
 	return `${name}: ${faces.map((who) => who.name).join(", ")}${working.length ? `; ${working.map((who) => who.name).join(" and ")} working` : ""}${waiting ? "; waiting on you" : ""}${paused.length ? `; ${paused.map((who) => who.name).join(" and ")} routines paused` : ""}`;
 }
 
 /**
  * What a row's face says: whether its agent works, and whether something of its waits on the owner. An agent at work
- * with an ask open, or a change of its own waiting to be allowed, keeps working; the row's words say the ask.
+ * with an ask open, or a change of its own waiting to be allowed, keeps working, and its row carries the ask's chip.
  */
 export function faceOf(row: Pick<RowView, "ask" | "state">): { readonly state: FaceState; readonly waiting: boolean } {
-	const waiting = row.ask !== undefined || row.state === "waiting";
-	return { state: row.state === "working" ? "working" : waiting ? "waiting" : (row.state ?? "idle"), waiting };
+	const waiting = row.ask !== undefined || asks(row.state);
+	const state =
+		row.state === "working"
+			? "working"
+			: waiting
+				? row.state === "question"
+					? "question"
+					: "waiting"
+				: (row.state ?? "idle");
+	return { state, waiting };
 }
 
-/** A row's or a pinned tile's words: its name, then what waits on the owner and what is unread. */
-export function rowLabel(row: Pick<RowView, "name" | "ask" | "unread">, pinned: boolean): string {
+/**
+ * A row's or a pinned tile's words, for a screen reader, which hears them in place of what the row draws: its name,
+ * what waits on the owner, the newest words and when, then the counts.
+ */
+export function rowLabel(
+	row: Pick<RowView, "name" | "ask" | "unread" | "reactions"> & Partial<Pick<RowView, "excerpt" | "by" | "time">>,
+	pinned: boolean,
+): string {
+	const reactions = row.reactions ?? 0;
 	return [
 		row.name,
 		pinned ? "pinned" : undefined,
 		row.ask === undefined ? undefined : `waiting on you: ${row.ask}`,
+		// an agent's newest words are often its ask itself: said once
+		row.excerpt === undefined || row.excerpt === "" || row.excerpt === row.ask
+			? undefined
+			: `${row.by === undefined ? "" : `${row.by}: `}${row.excerpt}`,
+		row.time === undefined || row.time === "" ? undefined : row.time,
 		(row.unread ?? 0) > 0 ? `${row.unread} unread` : undefined,
+		reactions > 0 ? `${reactions} reaction${reactions === 1 ? "" : "s"}` : undefined,
 	]
 		.filter(Boolean)
 		.join(", ");
 }
 
-/** What a pinned tile shows at its face's foot: the unread count, else nothing; its face itself says it waits. */
-export function tileMark(row: Pick<RowView, "unread">): "unread" | undefined {
-	return (row.unread ?? 0) > 0 ? "unread" : undefined;
+/** What a row says waits on it: an ask (its count drawn from two), a reaction (likewise), or the unread count. */
+export type RowChip = { readonly kind: "ask" | "reaction" | "unread"; readonly count?: string };
+
+type Counted = Pick<RowView, "ask" | "asks" | "state" | "reactions" | "unread">;
+
+/** A count as a chip draws it: past 99, "99+". */
+export const chipCount = (n: number): string => (n > 99 ? "99+" : String(n));
+
+/** How many asks wait on the owner in a row: none unless one is open, or its agent waits on the owner. */
+export const asksIn = (row: Counted): number => (faceOf(row).waiting ? Math.max(1, row.asks ?? 1) : 0);
+
+const counts = (row: Counted) => ({ ask: asksIn(row), reaction: row.reactions ?? 0, unread: row.unread ?? 0 });
+
+const chipOf = (kind: RowChip["kind"], n: number): RowChip =>
+	kind === "unread" || n > 1 ? { kind, count: chipCount(n) } : { kind };
+
+/**
+ * A row's chips at the end of its excerpt: each kind present, drawn ask, reaction, then the unread count last, where
+ * the eye looks for it. An ask's and a reaction's count shows from two; the unread count always.
+ */
+export function chipsOf(row: Counted): readonly RowChip[] {
+	const n = counts(row);
+	return (["ask", "reaction", "unread"] as const).filter((kind) => n[kind] > 0).map((kind) => chipOf(kind, n[kind]));
+}
+
+/** A pinned tile's one mark at its face's foot: an ask, else the unread count, else a reaction; else none. */
+export function tileMark(row: Counted): RowChip | undefined {
+	const n = counts(row);
+	const kind = (["ask", "unread", "reaction"] as const).find((each) => n[each] > 0);
+	return kind === undefined ? undefined : chipOf(kind, n[kind]);
 }

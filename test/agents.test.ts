@@ -80,8 +80,8 @@ describe("agent files", () => {
 			"tool_search",
 			"search",
 		];
-		const group = chatTools({ id: "helper", tools: [] }, [], [], true) ?? [];
-		const direct = chatTools({ id: "helper", tools: [] }, [], [], false) ?? [];
+		const group = chatTools({ id: "helper", tools: [] }, [], [], "group") ?? [];
+		const direct = chatTools({ id: "helper", tools: [] }, [], [], "direct") ?? [];
 		for (const tool of base) expect(group, tool).toContain(tool);
 		expect(group).toContain("message_group");
 		expect(group).not.toContain("message_user");

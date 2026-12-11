@@ -34,6 +34,7 @@ const row = (chat: number, agent: string, at: number, more: Partial<ChatRow> = {
 	origin: { gateway: "web", peer: "owner", thread: `thread-${chat}` },
 	state: "idle",
 	unread: 0,
+	reactions: 0,
 	read: 0,
 	unanswered: 0,
 	...more,

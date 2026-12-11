@@ -57,6 +57,7 @@ export const ROWS: readonly RowView[] = [
 		excerpt: "Found three under €300.",
 		time: "10:42",
 		ask: "book the 9:15 to Lisbon?",
+		asks: 1,
 		state: "waiting",
 	},
 	{
@@ -75,7 +76,9 @@ export const ROWS: readonly RowView[] = [
 		excerpt: "Saturday works for both.",
 		by: "Sancho",
 		time: "9:58",
-		unread: 5,
+		unread: 120,
+		ask: "2 asks",
+		asks: 2,
 	},
 	{
 		id: "sancho",
@@ -84,6 +87,7 @@ export const ROWS: readonly RowView[] = [
 		excerpt: "Thanks, that's all for today.",
 		by: "You",
 		time: "Yesterday",
+		reactions: 1,
 	},
 	{
 		id: "atlas",
@@ -92,6 +96,10 @@ export const ROWS: readonly RowView[] = [
 		excerpt: "Morning brief: three things today.",
 		time: "Mon",
 		paused: true,
+		ask: "skip tomorrow's brief?",
+		asks: 1,
+		reactions: 2,
+		unread: 1,
 	},
 	{ id: "desk", name: "Desk", faces: [SANCHO, OCTO, ATLAS], excerpt: "Merged.", by: "Octo", time: "Sun" },
 ];
@@ -154,6 +162,13 @@ export const ROUTINES: readonly RoutineRowView[] = [
 		last: "Last ran Fri 09:00",
 	},
 	{ id: "deps", name: "Stale dependencies", when: "On the 1st of each month", next: "1 Dec", paused: true },
+	{
+		id: "pr-142",
+		name: "PR 142 check",
+		when: "Every 10 minutes",
+		paused: true,
+		ended: "PR #142 merged this morning.",
+	},
 ];
 
 /**

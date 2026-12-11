@@ -6,16 +6,12 @@
 
 import { SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import {
-	Conversation,
-	ConversationContent,
-	ConversationScrollButton,
-	useConversation,
-} from "@/components/ai-elements/conversation";
+import { Conversation, ConversationContent, useConversation } from "@/components/ai-elements/conversation";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
-import { WaitingPill } from "../chat/Approval.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
+import { Floats } from "../chat/Floats.tsx";
+import { arrivalsOf, openAskWords } from "../chat/floats.ts";
 import { Header } from "../chat/Header.tsx";
 import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
@@ -306,14 +302,21 @@ function Timeline({
 		};
 	}, [chat, transcript.loaded, through]);
 
-	const ask = segments.find(
-		(segment) => (segment.kind === "question" || segment.kind === "approval") && segment.open !== undefined,
-	);
+	// the oldest open ask, as its card is first in the feed
+	const ask = useMemo(() => {
+		for (const segment of segments) {
+			const words = openAskWords(segment);
+			if (words !== undefined && "open" in segment && segment.open !== undefined)
+				return { wait: segment.open.wait, words };
+		}
+		return undefined;
+	}, [segments]);
+	const arrivals = useMemo(() => arrivalsOf(segments), [segments]);
 	return (
 		<Conversation className="flex flex-col">
 			<ConversationContent
 				scrollClassName="min-h-0 flex-1 overflow-y-auto"
-				className="w-full px-4 pt-4 pb-5 [&>[data-compact-agent-run]]:-ms-2"
+				className="w-full px-4 pt-4 pb-[calc(1.25rem+var(--floats,0px))] [&>[data-compact-agent-run]]:-ms-2"
 			>
 				{transcript.older ? (
 					<button
@@ -370,16 +373,11 @@ function Timeline({
 				older={transcript.older}
 				loadOlder={transcript.loadOlder}
 			/>
-			<div className="relative">
-				<ConversationScrollButton className="-top-11 bottom-auto" />
-			</div>
+			<Floats ask={ask} arrivals={arrivals} />
 			<FollowingFoot
 				agent={agent}
 				who={who}
 				mentionables={mentionables}
-				{...(ask === undefined
-					? {}
-					: { ask: ask.kind === "question" ? ask.ask.question : ask.kind === "approval" ? ask.label : "" })}
 				onSend={async (text, files) => {
 					const id: string = crypto.randomUUID();
 					const pending = { id, text, files, state: "sending" as const };
@@ -467,47 +465,20 @@ function FollowingFoot(props: Parameters<typeof Foot>[0]) {
 	);
 }
 
-/** The pill, only while the open ask is out of view; a tap shows it. */
-function AskPill({ ask }: { ask: string }) {
-	const [hidden, setHidden] = useState(false);
-	useEffect(() => {
-		const target = document.querySelector("[data-open-ask]");
-		if (target === null) {
-			setHidden(false);
-			return;
-		}
-		const watch = new IntersectionObserver(([entry]) => setHidden(entry !== undefined && !entry.isIntersecting));
-		watch.observe(target);
-		return () => {
-			watch.disconnect();
-		};
-	});
-	if (!hidden) return null;
-	return (
-		<WaitingPill
-			ask={ask}
-			onClick={() => document.querySelector("[data-open-ask]")?.scrollIntoView({ block: "center", behavior: "smooth" })}
-		/>
-	);
-}
-
 function Foot({
 	agent,
 	who,
 	mentionables,
-	ask,
 	onSend,
 }: {
 	agent: string;
 	who: Who;
 	mentionables: readonly Who[];
-	ask?: string;
 	onSend: (text: string, files: readonly File[]) => Promise<void>;
 }) {
 	const { list } = useSkills();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
-			{ask === undefined ? null : <AskPill ask={ask} />}
 			<Composer
 				skills={list.flatMap(({ accepted }) =>
 					accepted === undefined ? [] : [{ name: accepted.name, description: accepted.description }],
