@@ -245,14 +245,16 @@ describe("Brave Search's API", () => {
 		const fake = await brave();
 		expect(await braveCheck(KEY, undefined, fake.fetch)).toBeUndefined();
 		expect(fake.requests[0]?.query.count).toBe("1");
-		// said to the owner, who gave it
-		expect(await braveCheck("BSA-wrong-key-0123456789", undefined, fake.fetch)).toBe(
-			"it does not know that key (HTTP 422)",
-		);
+		// said to the owner, who gave it, in words; what Brave answered is the log's
+		expect(await braveCheck("BSA-wrong-key-0123456789", undefined, fake.fetch)).toEqual({
+			words: "it does not know that key",
+			detail: expect.stringMatching(/^HTTP 422: /),
+		});
 		fake.refuse({ status: 503 });
-		expect(await braveCheck(KEY, undefined, fake.fetch)).toBe(
-			"it is not answering (HTTP 503, REFUSED): try again later",
-		);
+		expect(await braveCheck(KEY, undefined, fake.fetch)).toEqual({
+			words: "it did not answer: try again later",
+			detail: expect.stringMatching(/^HTTP 503: /),
+		});
 	});
 
 	it("ships as a connection that takes a key and names no tool", () => {
@@ -641,6 +643,21 @@ describe("Brave Search as a connection", () => {
 		return { ...opened, fake, duck, model, settings, search, searches, settingLogs: logs };
 	}
 
+	it("a key whose check Brave refuses repeating it: the log has the refusal, never the key; the owner neither", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		// Brave's error code is the one thing of its answer the log keeps: here it is the key itself
+		const echoed = "BANDA_ECHOED_KEY";
+		s.fake.accept(echoed);
+		s.fake.refuse({ status: 422, code: echoed });
+		const refused = await s.capabilities.setKey("brave", echoed).catch((error: Error) => error.message);
+		expect(refused).toBe("Brave Search did not take the key: it did not answer: try again later");
+		const logged = s.logs.find((line) => line.startsWith("Brave Search key check:"));
+		expect(logged).toContain("[a credential, hidden]");
+		expect(s.logs.join("\n")).not.toContain(echoed);
+		expect(JSON.stringify(await s.capabilities.view())).not.toContain(echoed);
+	});
+
 	it("keeps a key the owner gives, offers the model no tool, and searches with it once the owner chooses it", async () => {
 		const s = await world();
 		// shipped, not yet added: nothing to choose, one to connect
@@ -658,7 +675,7 @@ describe("Brave Search as a connection", () => {
 		// a key Brave does not take is not kept, and the refusal does not repeat it
 		const wrong = "BSA-wrong-key-0123456789";
 		const refused = await s.capabilities.setKey("brave", wrong).catch((error: Error) => error.message);
-		expect(refused).toBe("Brave Search did not take it: it does not know that key (HTTP 422)");
+		expect(refused).toBe("Brave Search did not take the key: it does not know that key");
 		expect((await shown())?.state).toBe("key");
 		expect((await s.settings.view()).connect).toEqual([{ id: "brave", name: "Brave Search" }]);
 		// the right one is kept, as its one account, after one search for one result proved it

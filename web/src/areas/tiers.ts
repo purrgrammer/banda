@@ -194,6 +194,7 @@ export function useProviderConnect() {
 					pending.current = undefined;
 					setWaiting(undefined);
 					if (again.current) return;
+					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					await changeModels({ provider: picked.id }).catch(() => {});
 					await readTiers();
 				} else if (!picked.connecting) {

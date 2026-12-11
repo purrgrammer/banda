@@ -7,6 +7,7 @@
 import { EyeOffIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Facts } from "./Approval.tsx";
 import { Tile } from "./Cards.tsx";
 import { Line } from "./Line.tsx";
@@ -89,11 +90,15 @@ export function WatchProposal({
 	onDecline,
 }: {
 	watch: WatchProposalView;
-	onAllow?: () => void;
-	onDecline?: () => void;
+	/** Allow it; a promise that rejects is the daemon's refusal, said on the card, whose buttons answer again. */
+	onAllow?: () => Promise<unknown>;
+	onDecline?: () => Promise<unknown>;
 }) {
 	const { kind } = watch;
 	const card = watchCard(watch);
+	const act = useAct();
+	const did = card.allow.toLowerCase();
+	const no = kind === "removed" ? "keep it" : "decline it";
 	return (
 		<Tile className="flex flex-col gap-3 p-4">
 			<span className="flex flex-col gap-0.5">
@@ -121,11 +126,18 @@ export function WatchProposal({
 				/>
 			)}
 			<p className="text-meta text-ink-2">{card.does}</p>
+			<ActProblem act={act} />
 			<span className="flex items-center gap-2">
-				<Button variant={kind === "removed" ? "destructive" : "default"} onClick={onAllow}>
+				<Button
+					variant={kind === "removed" ? "destructive" : "default"}
+					{...answering(act, did)}
+					onClick={() => act.run(did, onAllow)}
+				>
+					<Going act={act} what={did} />
 					{card.allow}
 				</Button>
-				<Button variant="ghost" onClick={onDecline}>
+				<Button variant="ghost" {...answering(act, no)} onClick={() => act.run(no, onDecline)}>
+					<Going act={act} what={no} />
 					{card.keep}
 				</Button>
 			</span>

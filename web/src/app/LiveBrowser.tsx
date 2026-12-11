@@ -76,6 +76,7 @@ export function LiveView({ chat, who }: { chat: number; who: Who }) {
 			onOpen={() => setBrowserOpen(chat)}
 			onTakeOver={() => {
 				setBrowserOpen(chat);
+				// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 				void holdBrowser(chat, true).then(
 					(next) => showBrowser(chat, next),
 					() => {},
@@ -161,6 +162,7 @@ export function BrowserDialog({ who }: { who: (chat: number) => Who }) {
 					}
 					onTakeOver={() => hold(true)}
 					onGiveBack={() => hold(false)}
+					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					onStop={() => void stopChat(chat)}
 					onClose={() => close()}
 				/>

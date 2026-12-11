@@ -200,12 +200,15 @@ green. A change that fits several kinds takes the strictest.
   something ran, no usage or cost figure, no line of a log or a transcript. Say what was found in general words ("a
   routine's run started a session", "the report fell short by its runs"), give numbers only from a throwaway home or
   a test, and read the message again for these before every commit and before every post.
-- An upgrade keeps the owner's home: a home made by 0.1.0-alpha.14 (format 3) or any later build opens in every later
-  one. A stored shape (a doc, a task's input or checkpoint, a file in the home, what a pinned dependency keeps there)
-  changes only together with three things: a step appended to `MIGRATIONS` in src/core/format.ts, which moves the
-  home's format (a doc may convert through its definition's `version` and `migrate`, and the step then does nothing
-  more: the format still moves, so an earlier build refuses the home plainly instead of failing on a doc it cannot
-  read); the step's kills and thrown faults under `test/fault/` (principle 10: it can stop anywhere and run again);
-  and a home of the new format kept under test/fixtures/homes/ (test/home-upgrade.test.ts says how). A released step
-  and a kept home never change, and a kept home that stops opening means a missing step, never a fixture to redo.
-  A shape nothing released has stored yet changes in place. test/stored-shapes.test.ts covers the shapes doc by doc.
+- An upgrade keeps the owner's home: a home any release made opens in every later one. Format 3, the floor, holds every
+  release from 0.1.0-alpha.1 to 0.1.0-alpha.14, so test/fixtures/homes/ keeps a home for each distinct shape a release
+  stored, not one per format. A doc's shape (a field `initial` has, a field's type, a field of its records) changes only
+  with its `version` and a `migrate` from every earlier version. A stored shape (a doc, a task's input or checkpoint, a
+  file in the home, what a pinned dependency keeps there) changes only together with three things: a step appended to
+  `MIGRATIONS` in src/core/format.ts, which moves the home's format (a doc may convert through its definition's
+  `version` and `migrate`, and the step then does nothing more: the format still moves, so an earlier build refuses the
+  home plainly instead of failing on a doc it cannot read); the step's kills and thrown faults under `test/fault/`
+  (principle 10: it can stop anywhere and run again); and a home of the new format kept under test/fixtures/homes/
+  (test/home-upgrade.test.ts says how). A released step and a kept home never change, and a kept home that stops opening
+  means a missing step, never a fixture to redo. A shape nothing released has stored yet changes in place.
+  test/stored-shapes.test.ts covers the shapes doc by doc.

@@ -24,7 +24,6 @@ import { cn } from "@/lib/cn";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
 import { actOnRoutine, movedAway, movedFrom } from "../areas/routines.ts";
-import { actOnWatch } from "../areas/watches.ts";
 import { AvatarCandidateMessage } from "../avatar/CandidateMessage.tsx";
 import { AgentMessage } from "../chat/AgentMessage.tsx";
 import { ChangeCard } from "../chat/Approval.tsx";
@@ -54,7 +53,7 @@ import { bandWords } from "../lib/segments/band.ts";
 import { changeNoun, changeWords } from "../lib/segments/changes.ts";
 import { skillChangeWords } from "../lib/segments/skill-changes.ts";
 import { watchCallWords, watchObject } from "../lib/segments/watches.ts";
-import { showAgents, showControl, showWatching, useShell } from "../lib/shell.ts";
+import { showAgents, showControl, useShell } from "../lib/shell.ts";
 import { AgentPreview } from "./AgentPreview.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
 import { ConnectFlowCard } from "./ConnectFlow.tsx";
@@ -70,6 +69,7 @@ import { RunLine } from "./RunLine.tsx";
 import { AskRef, sawFold, sawOpen, wasOpen } from "./Settled.tsx";
 import { approvalState, questionState } from "./settled-states.ts";
 import { routineTitle } from "./titles.ts";
+import { watchActions } from "./watches.tsx";
 
 export const day = (at: number) => new Date(at).toDateString();
 export const time = (at: number | undefined) =>
@@ -401,6 +401,8 @@ function WatchCallLine({
 		const shown = change.kind === "removed" ? watch.accepted?.watch : change.watch;
 		return (
 			<WatchProposal
+				// a refusal is of the change it answered: another written since is drawn afresh
+				key={change.kind === "removed" ? "" : (change.sha ?? "")}
 				watch={{
 					agent: who.name,
 					...watchScope(watch, (id) => agentNameOf(shell, id)),
@@ -419,14 +421,9 @@ function WatchCallLine({
 					ask: shown?.ask ?? "",
 				}}
 				onAllow={() =>
-					void actOnWatch(id, {
-						action: "accept",
-						sha: change.kind === "removed" ? null : (change.sha ?? null),
-					})
-						.then(gladOnYes(who.id))
-						.then(showWatching)
+					watchActions.allow(id, change.kind === "removed" ? null : (change.sha ?? null)).then(gladOnYes(who.id))
 				}
-				onDecline={() => void actOnWatch(id, { action: "decline" }).then(showWatching)}
+				onDecline={() => watchActions.decline(id)}
 			/>
 		);
 	}

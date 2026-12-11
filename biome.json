@@ -1,6 +1,6 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-	"plugins": ["./biome/effects.grit"],
+	"plugins": ["./biome/effects.grit", { "path": "./biome/answers.grit", "includes": ["**/web/src/**"] }],
 	"files": {
 		"includes": [
 			"src/**",

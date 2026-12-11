@@ -107,7 +107,7 @@ import { readDefinitions, setDefinitions } from "../core/definitions.ts";
 import { followWords, kindLabel } from "../core/follow.ts";
 import { gmailAttachment, MAX_GMAIL_ATTACHMENT_BYTES, MAX_GMAIL_SEND_ATTACHMENT_BYTES } from "../core/gmail-rest.ts";
 import { InsufficientScope, type McpResult, type McpTool, notesOf, Unauthorized } from "../core/mcp.ts";
-import { commandLineOf } from "../core/mcp-command.ts";
+import { commandLineOf, SECRET_MIN } from "../core/mcp-command.ts";
 import {
 	connectionWord,
 	type LocalMcpConfig,
@@ -130,6 +130,7 @@ import {
 	pollDevice,
 	refresh,
 	register,
+	SignInEnded,
 	startDevice,
 } from "../core/oauth.ts";
 import { objectAccess } from "../core/object-access.ts";
@@ -729,9 +730,54 @@ export function openCapabilities(options: CapabilityOptions) {
 		return generation === undefined ? { refused: changedSignIn } : { account: { key, generation } };
 	}
 
+	/**
+	 * The credentials a call was made with that may not be kept yet (a key being given, tokens being traded for), on what
+	 * it threw: whatever tells that error scrubs them, as it scrubs those kept, whichever words it tells it in.
+	 */
+	const tried = new WeakMap<object, readonly string[]>();
+	/** Run `call` with `inPlay`, its credentials not kept yet: what it throws carries them, for `hidden`. */
+	async function trying<T>(inPlay: readonly (string | undefined)[], call: () => Promise<T>): Promise<T> {
+		try {
+			return await call();
+		} catch (error) {
+			const thrown = typeof error === "object" && error !== null ? error : new Error(String(error));
+			const secrets = inPlay.filter((each): each is string => each !== undefined && each.length >= SECRET_MIN);
+			tried.set(thrown, [...(tried.get(thrown) ?? []), ...secrets]);
+			throw thrown;
+		}
+	}
+	/** Every secret `credentials` hold. */
+	const secretsIn = (credentials: Credentials) =>
+		"key" in credentials
+			? [credentials.key]
+			: [credentials.oauth.tokens.access, credentials.oauth.tokens.refresh, credentials.oauth.client.secret];
+	/** `text` of `error`, scrubbed of `used`, the credentials it was made with and every credential kept. */
+	const hidden = async (text: string, error: unknown, used: Iterable<string> = []) =>
+		scrub(text, [
+			...used,
+			...((typeof error === "object" && error !== null && tried.get(error)) || []),
+			...(await secrets(home)),
+		]);
+
 	/** What a server's error says, in words, its credentials never among them. */
-	const problemOf = async (error: unknown) =>
-		scrub(error instanceof Error ? error.message : String(error), await secrets(home));
+	const problemOf = async (error: unknown) => hidden(error instanceof Error ? error.message : String(error), error);
+
+	/**
+	 * A service's failure as the owner is told it: banda's `words`, naming the service and what failed, and banda's own
+	 * reason when it has one (a `BadRequest`, or access taken back meanwhile). What the service or its process said (a
+	 * page of HTML, a stack) goes to the log alone, scrubbed of `used` and every credential.
+	 */
+	const serviceWords = async (words: string, error: unknown, used: Iterable<string> = []) => {
+		// banda's own words for why (a key Brave does not know, a connection changed meanwhile) are the owner's
+		if (error instanceof BadRequest || error instanceof TakenBack || error instanceof SignInEnded)
+			return `${words.replace(/\.$/, "")}: ${error.message}`;
+		const said = error instanceof Error ? error.message : String(error);
+		say(`${words} ${(await hidden(said, error, used)).slice(0, 2000)}`);
+		return words;
+	};
+	/** The same, as the daemon's refusal: a 502 in banda's words. */
+	const serviceFailed = async (words: string, error: unknown, used: Iterable<string> = []) =>
+		new BadRequest(await serviceWords(words, error, used), 502);
 
 	// ---- what is in effect, as tools
 
@@ -1445,10 +1491,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);
 			return false;
 		} catch (error) {
-			problems.set(
-				name,
-				scrub(error instanceof Error ? error.message : String(error), [...used, ...(await secrets(home))]),
-			);
+			problems.set(name, await serviceWords(`${connection.service} didn't list its tools.`, error, used));
 			options.changed?.();
 			retryListing(name);
 			return true;
@@ -2124,6 +2167,15 @@ export function openCapabilities(options: CapabilityOptions) {
 		credentials: Credentials,
 		ctx: Context,
 	): Promise<{ readonly id: string; readonly numbered?: true }> {
+		// the one place credentials not kept yet are sent: what it throws carries them, so no teller can leak them
+		return trying(secretsIn(credentials), () => readAccountWith(connection, credentials, ctx));
+	}
+
+	async function readAccountWith(
+		connection: Connection,
+		credentials: Credentials,
+		ctx: Context,
+	): Promise<{ readonly id: string; readonly numbered?: true }> {
 		const read = connection.account;
 		const url = connection.url as string;
 		const bearer = "key" in credentials ? credentials.key : credentials.oauth.tokens.access;
@@ -2135,7 +2187,10 @@ export function openCapabilities(options: CapabilityOptions) {
 				const refused = await counted(connection, undefined, "check", "sign-in", () =>
 					builtIn.check(bearer, ctx.abortSignal, fetcher),
 				)(undefined);
-				if (refused !== undefined) throw new Error(refused);
+				if (refused !== undefined) {
+					say(`${connection.service} key check: ${scrub(refused.detail, [bearer])}`);
+					throw new BadRequest(refused.words);
+				}
 				return { id: builtIn.account };
 			}
 			const { tool, field } = read ?? builtIn.account;
@@ -2148,8 +2203,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				id = plainId(parsed[field]);
 			} catch {}
 			// a built-in adapter's error words hold no URL, body or token, and say why Google refused
-			if (answer.isError) throw new Error(`${connection.service} did not say who you are: ${plainLine(answer.text)}`);
-			if (id === "") throw new Error(`${connection.service} did not say who you are`);
+			if (answer.isError || id === "") {
+				// what the service said (a Node error's message, say) is the log's
+				if (answer.isError) say(`${connection.service} sign-in read: ${plainLine(scrub(answer.text, [bearer]))}`);
+				throw new BadRequest(`${connection.service} did not say who you are`);
+			}
 			return { id };
 		}
 		if (read === undefined) {
@@ -2187,7 +2245,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		try {
 			id = plainId((JSON.parse(answer.text) as { [field: string]: unknown })[read.field]);
 		} catch {}
-		if (answer.isError || id === "") throw new Error(`${connection.service} did not say who you are`);
+		if (answer.isError || id === "") throw new BadRequest(`${connection.service} did not say who you are`);
 		return { id };
 	}
 
@@ -2204,7 +2262,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		expected?: string,
 	): Promise<Finished> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
-		if (connection?.url !== credentials.url) throw new Error("that connection changed while you signed in");
+		if (connection?.url !== credentials.url) throw new BadRequest("that connection changed while you signed in");
 		// a search provider has no tools for an agent to use: its key is web_search's, whoever the owner gave it for
 		const searchOnly = searchApiNamed(connection.api) !== undefined;
 		const { id, account, known } = await withCredentials(home, name, async (locked) => {
@@ -2213,13 +2271,13 @@ export function openCapabilities(options: CapabilityOptions) {
 			fault("account:read");
 			const account = accountKey(id);
 			const current = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
-			if (current?.version !== connection.version) throw new Error("that connection changed while you signed in");
+			if (current?.version !== connection.version) throw new BadRequest("that connection changed while you signed in");
 			// signing one account in again came back as another the owner already has: its access was chosen for the
 			// first, so neither changes
 			if (expected !== undefined && expected !== account) {
 				const other = await harness.commit(async (tx) => (await tx.doc(Connected)).accounts?.[name]?.[account], ctx);
 				if (other !== undefined)
-					throw new Error(
+					throw new BadRequest(
 						`that was ${accountLabel({ id })}, not ${labelOf(name, expected)}: nothing changed. Sign in again and choose ${labelOf(name, expected)}`,
 					);
 			}
@@ -2228,7 +2286,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			fault("oauth:kept");
 			const { known } = await harness.commit(async (tx) => {
 				if ((await acceptedConnection(tx, name))?.version !== connection.version)
-					throw new Error("that connection changed while you signed in");
+					throw new BadRequest("that connection changed while you signed in");
 				const doc = await tx.doc(Connected);
 				doc.accounts ??= {};
 				doc.accounts[name] ??= {};
@@ -2387,7 +2445,11 @@ export function openCapabilities(options: CapabilityOptions) {
 			return { url: started.url };
 		} catch (error) {
 			if (error instanceof BadRequest) throw error;
-			throw new BadRequest(`could not start signing in to ${connection.service}: ${await problemOf(error)}`, 502);
+			throw await serviceFailed(
+				`${connection.service} didn't answer, so signing in could not start.`,
+				error,
+				connection.client === undefined ? [] : [oauthClient(connection).secret ?? ""],
+			);
 		}
 	}
 
@@ -2534,7 +2596,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				await pause(wait);
 				if (signal.aborted) return;
 				if (now() >= device.expires) return finish("the code expired before it was typed: sign in again");
-				const asked = await pollDevice(server, client, device, resource, now(), fetcher);
+				const asked = await trying([device.deviceCode, client.secret], () =>
+					pollDevice(server, client, device, resource, now(), fetcher),
+				);
 				if (signal.aborted) return;
 				if ("wait" in asked) {
 					wait = asked.wait;
@@ -2549,7 +2613,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				return;
 			}
 		} catch (error) {
-			finish(`signing in did not finish: ${await problemOf(error)}`);
+			finish(await serviceWords("signing in did not finish.", error));
 		}
 	}
 
@@ -2584,9 +2648,12 @@ export function openCapabilities(options: CapabilityOptions) {
 		const client = shipped === undefined ? pending.client : oauthClient(connection);
 		let tokens: Awaited<ReturnType<typeof exchange>>;
 		try {
-			tokens = await exchange({ ...pending, client }, query.code, now(), fetcher);
+			const code = query.code;
+			tokens = await trying([code, pending.verifier, client.secret], () =>
+				exchange({ ...pending, client }, code, now(), fetcher),
+			);
 		} catch (error) {
-			return { ok: false, words: `Signing in did not finish: ${await problemOf(error)}` };
+			return { ok: false, words: await serviceWords(`Signing in to ${connection.service} did not finish.`, error) };
 		}
 		fault("oauth:exchanged");
 		let done: Finished;
@@ -2606,7 +2673,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				pending.account,
 			);
 		} catch (error) {
-			const why = `Signing in did not finish: ${await problemOf(error)}`;
+			const why = await serviceWords(`Signing in to ${connection.service} did not finish.`, error);
 			problems.set(pending.connection, why);
 			options.changed?.();
 			return { ok: false, words: why };
@@ -2776,7 +2843,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			anonymous = true;
 		} catch (error) {
 			if (!(error instanceof Unauthorized))
-				throw new BadRequest(`${host} did not answer as an MCP server: ${await problemOf(error)}`, 502);
+				throw await serviceFailed(`${host} did not answer as an MCP server.`, error);
 		}
 		let auth = config.auth;
 		if (auth === "auto" && anonymous && config.client === undefined && config.scopes === undefined) auth = "none";
@@ -2888,7 +2955,10 @@ export function openCapabilities(options: CapabilityOptions) {
 		} catch (error) {
 			await local.stop(name);
 			await forgetServerEnv(home, name);
-			throw new BadRequest(`${config.service} did not answer as an MCP server: ${await problemOf(error)}`, 502);
+			throw await serviceFailed(
+				`${config.service} did not start as an MCP server: what it said is in banda's log.`,
+				error,
+			);
 		}
 		fault("local:started");
 		const version = await harness.commit(async (tx) => {
@@ -3002,10 +3072,10 @@ export function openCapabilities(options: CapabilityOptions) {
 		try {
 			await signedIn(name, { url: connection.url, key: key.trim() }, agent, ctx);
 		} catch (error) {
-			throw new BadRequest(`${connection.service} did not take it: ${await problemOf(error)}`, 502);
+			throw await serviceFailed(`${connection.service} did not take the key.`, error);
 		}
 		const problem = problems.get(name);
-		if (problem !== undefined) throw new BadRequest(`${connection.service} did not take it: ${problem}`, 502);
+		if (problem !== undefined) throw new BadRequest(problem, 502);
 	}
 
 	/**
@@ -3170,7 +3240,7 @@ export function openCapabilities(options: CapabilityOptions) {
 					(tx) => objectAccess(tx, authority.chat, authority.ref, account ?? ""),
 					ctx,
 				);
-				if (access?.stamp !== authority.stamp) throw new Error("Object access was taken back.");
+				if (access?.stamp !== authority.stamp) throw new TakenBack("its access was taken back");
 			};
 			const answer = await withServer(
 				found.connection,
@@ -3191,19 +3261,23 @@ export function openCapabilities(options: CapabilityOptions) {
 				usedSecrets,
 			);
 			const said = scrub(answer.text, [...usedSecrets, ...(await secrets(home))]);
-			return answer.isError
-				? {
-						failed: `${found.connection.service} said: ${said.slice(0, 300)}`,
-						...(answer.retryAt === undefined ? {} : { until: answer.retryAt }),
-					}
-				: { text: said };
+			if (!answer.isError) return { text: said };
+			// what the service said is its own text (a page of HTML, say): the log has it, the owner banda's words
+			say(`${found.connection.service} refused ${tool}: ${said.slice(0, 300)}`);
+			return {
+				failed: `${found.connection.service} refused to read it.`,
+				...(answer.retryAt === undefined ? {} : { until: answer.retryAt }),
+			};
 		} catch (error) {
 			const later = retryOf(error).retryAt;
+			const why = scrub(error instanceof Error ? error.message : String(error), [
+				...usedSecrets,
+				...(await secrets(home)),
+			]);
+			say(`${found.connection.service} ${tool}: ${why.slice(0, 300)}`);
 			return {
-				failed: scrub(error instanceof Error ? error.message : String(error), [
-					...usedSecrets,
-					...(await secrets(home)),
-				]).slice(0, 300),
+				failed:
+					error instanceof TakenBack ? "Its access was taken back." : `${found.connection.service} didn't answer.`,
 				...(later === undefined ? {} : { until: later }),
 			};
 		}
@@ -3240,7 +3314,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		try {
 			const check = async () => {
 				const access = await harness.commit((tx) => objectAccess(tx, authority.chat, authority.ref, account), ctx);
-				if (access?.stamp !== authority.stamp) throw new Error("Object access was taken back.");
+				if (access?.stamp !== authority.stamp) throw new TakenBack("its access was taken back");
 			};
 			const bytes = await withServer(
 				found.connection,
@@ -3259,12 +3333,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 			return { bytes };
 		} catch (error) {
-			return {
-				failed: scrub(error instanceof Error ? error.message : String(error), [
-					...usedSecrets,
-					...(await secrets(home)),
-				]).slice(0, 300),
-			};
+			// a clause after "… could not open that attachment": the service's own text is the log's
+			return { failed: await serviceWords("it did not answer", error, usedSecrets) };
 		}
 	}
 
@@ -3289,7 +3359,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		try {
 			const check = async () => {
 				const access = await harness.commit((tx) => objectAccess(tx, authority.chat, authority.ref, account), ctx);
-				if (access?.stamp !== authority.stamp) throw new Error("Object access was taken back.");
+				if (access?.stamp !== authority.stamp) throw new TakenBack("its access was taken back");
 			};
 			const file = await withServer(
 				found.connection,
@@ -3308,12 +3378,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 			return { bytes: file.bytes, name: file.name };
 		} catch (error) {
-			return {
-				failed: scrub(error instanceof Error ? error.message : String(error), [
-					...usedSecrets,
-					...(await secrets(home)),
-				]).slice(0, 300),
-			};
+			// a clause after "… could not open that attachment": the service's own text is the log's
+			return { failed: await serviceWords("it did not answer", error, usedSecrets) };
 		}
 	}
 
@@ -3420,3 +3486,6 @@ export const watchRead =
 			? Promise.resolve({ failed: "banda is still starting" })
 			: reader.readFor(name, account, tool, args, authority, "watch", ctx);
 	};
+
+/** A read stopped because the access it was made under was taken back meanwhile: banda's words, said as they are. */
+class TakenBack extends Error {}

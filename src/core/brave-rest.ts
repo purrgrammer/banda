@@ -189,15 +189,18 @@ async function ask(
 
 /**
  * Whether Brave takes `key`, asked the only way it can be: one search for one result. Undefined when it does; else
- * why not, as a clause for the owner who gave it ("it does not know that key (HTTP 422, …)").
+ * why not, as a clause for the owner who gave it ("it does not know that key"), and what Brave answered, for the log.
  */
 export async function braveCheck(
 	key: string,
 	signal?: AbortSignal,
 	fetcher: typeof fetch = fetch,
-): Promise<string | undefined> {
+): Promise<{ readonly words: string; readonly detail: string } | undefined> {
 	const { searched, status } = await ask(key, { query: "banda", count: 1 }, signal, fetcher);
 	if (!("failed" in searched)) return undefined;
-	// said to the owner, who is the one giving the key
-	return searched.keyRefused === true ? `it does not know that key (HTTP ${status})` : `it ${searched.failed}`;
+	const detail = `HTTP ${status}: ${searched.failed}`;
+	// said to the owner, who is the one giving the key: what it means, never a status
+	return searched.keyRefused === true
+		? { words: "it does not know that key", detail }
+		: { words: "it did not answer: try again later", detail };
 }

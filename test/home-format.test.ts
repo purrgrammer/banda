@@ -61,7 +61,7 @@ describe("home format", () => {
 		const other = await tempHome();
 		await writeFile(join(other, "format"), `${FORMAT_FLOOR - 1}\n`);
 		await expect(open(other)).rejects.toThrow(OldHome);
-		await expect(open(other, { migrations: steps(2, () => {}) })).rejects.toThrow(/before 0\.1\.0-alpha\.14/);
+		await expect(open(other, { migrations: steps(2, () => {}) })).rejects.toThrow(/before its first release/);
 		expect(await markOf(other)).toBe(`${FORMAT_FLOOR - 1}\n`);
 		expect(existsSync(join(other, "durable.db"))).toBe(false);
 		const unmarked = await tempHome();
