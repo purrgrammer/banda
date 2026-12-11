@@ -3,7 +3,7 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { AvatarRenderer } from "../avatar/Renderer.tsx";
-import { faceLabel, lookOf, moves, stackLabel, stackOrder } from "./face-words.ts";
+import { faceLabel, type Glad, lookOf, moves, stackLabel, stackOrder } from "./face-words.ts";
 import type { FaceState, Who } from "./types.ts";
 
 export type { FaceState } from "./types.ts";
@@ -27,7 +27,7 @@ export function Face({
 	size?: FaceSize;
 	state?: FaceState;
 	/** Glad, whatever it does: a reply of its just landed, the owner approved its draft, its face was just chosen. */
-	glad?: boolean;
+	glad?: Glad;
 	/** Something of its waits on the owner, whatever its state says: a face at work keeps moving, and carries the dot. */
 	waiting?: boolean;
 	paused?: boolean;
@@ -35,7 +35,8 @@ export function Face({
 }) {
 	const text = size === "text";
 	const words = faceLabel(name, state, waiting, paused);
-	const look = lookOf(state, glad);
+	// a paused agent with nothing going dozes; at work, it shows its work, dimmed
+	const look = lookOf(paused && state === "idle" ? "dozing" : state, glad);
 	return (
 		<span
 			role="img"

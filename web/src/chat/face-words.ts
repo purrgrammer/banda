@@ -4,7 +4,7 @@
  * other. Pure: no DOM.
  */
 import type { AvatarMood } from "open-bot-avatar";
-import { ASKING, type Drawn, SLUMPED } from "../avatar/states.ts";
+import { ASKING, DOZING, type Drawn, NOD, QUESTION, SLUMPED } from "../avatar/states.ts";
 import type { FaceState, RowView } from "./types.ts";
 
 /**
@@ -28,18 +28,24 @@ export const LOOKS: readonly {
 	{ look: "thinking", label: "Thinking", drawn: "thinking" },
 	{ look: "working", label: "Working", drawn: "working" },
 	{ look: "waiting", label: "Waiting on you", drawn: ASKING },
+	{ look: "question", label: "Asks you", drawn: QUESTION, rest: ASKING },
 	{ look: "failed", label: "Failed", drawn: "blocked", rest: SLUMPED },
 	{ look: "said", label: "Said something", drawn: "done", rest: "idle" },
+	{ look: "dozing", label: "Routines paused", drawn: DOZING },
 ];
 
 const BY_LOOK = Object.fromEntries(LOOKS.map((each) => [each.look, each])) as Record<FaceState, (typeof LOOKS)[number]>;
+
+/** Glad or not; `nod`: glad, after a yes of the owner's, nodding once before the look it has. */
+export type Glad = boolean | "nod";
 
 /**
  * How a look is drawn, glad or not: gladness is the library's happy mood, on any state. No look is glad by itself: a
  * routine's words can be bad news, so `said` is glad only when something else makes it so.
  */
-export const lookOf = (look: FaceState | undefined, glad = false): FaceLook => {
+export const lookOf = (look: FaceState | undefined, glad: Glad = false): FaceLook => {
 	const each = BY_LOOK[look ?? "idle"];
+	if (glad === "nod") return { state: NOD, mood: "happy", rest: each.rest ?? each.drawn };
 	const mood = glad ? "happy" : "neutral";
 	return each.rest === undefined ? { state: each.drawn, mood } : { state: each.drawn, mood, rest: each.rest };
 };
@@ -57,13 +63,14 @@ export const drawnName = (drawn: Drawn): string => (typeof drawn === "string" ? 
 export const moves = (look: FaceLook): boolean => look.state !== "idle" || look.mood === "happy";
 
 const atWork = (state: FaceState | undefined) => state === "working" || state === "thinking";
+const asks = (state: FaceState | undefined) => state === "waiting" || state === "question";
 
 /** A face's words for assistive technology: its name, then only what the owner must know. */
 export function faceLabel(name: string, state: FaceState, waiting: boolean, paused: boolean): string {
 	return [
 		name,
 		atWork(state) ? "working" : "",
-		waiting || state === "waiting" ? "waiting on you" : "",
+		waiting || asks(state) ? "waiting on you" : "",
 		state === "failed" ? "failed" : "",
 		state === "said" ? "said something new" : "",
 		paused ? "routines paused" : "",
@@ -81,7 +88,7 @@ export const stackOrder = <T extends Member>(faces: readonly T[]): T[] =>
 /** A group's stack in words: its members, who works, whether it waits on the owner, whose routines are paused. */
 export function stackLabel(name: string, faces: readonly Member[], awaiting: boolean): string {
 	const working = faces.filter((who) => atWork(who.state));
-	const waiting = awaiting || faces.some((who) => who.state === "waiting");
+	const waiting = awaiting || faces.some((who) => asks(who.state));
 	const paused = faces.filter((who) => who.paused);
 	return `${name}: ${faces.map((who) => who.name).join(", ")}${working.length ? `; ${working.map((who) => who.name).join(" and ")} working` : ""}${waiting ? "; waiting on you" : ""}${paused.length ? `; ${paused.map((who) => who.name).join(" and ")} routines paused` : ""}`;
 }
@@ -91,8 +98,16 @@ export function stackLabel(name: string, faces: readonly Member[], awaiting: boo
  * with an ask open, or a change of its own waiting to be allowed, keeps working, and its row carries the ask's chip.
  */
 export function faceOf(row: Pick<RowView, "ask" | "state">): { readonly state: FaceState; readonly waiting: boolean } {
-	const waiting = row.ask !== undefined || row.state === "waiting";
-	return { state: row.state === "working" ? "working" : waiting ? "waiting" : (row.state ?? "idle"), waiting };
+	const waiting = row.ask !== undefined || asks(row.state);
+	const state =
+		row.state === "working"
+			? "working"
+			: waiting
+				? row.state === "question"
+					? "question"
+					: "waiting"
+				: (row.state ?? "idle");
+	return { state, waiting };
 }
 
 /**

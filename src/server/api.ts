@@ -378,6 +378,8 @@ export type ChatRow = {
 	readonly said?: number;
 	/** An ask open in it, in a few words: the row's excerpt says it. */
 	readonly ask?: string;
+	/** That ask is a question for the owner, not a permission: its agent's face asks with a "?". */
+	readonly question?: true;
 	/**
 	 * Its face's look once nothing runs or waits, in banda's words: `failed` while its newest turn failed (a provider's
 	 * error, a sign-in that expired, a reply cut off mid tool call), one of its routines keeps failing, or a task of it

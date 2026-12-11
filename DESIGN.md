@@ -304,10 +304,12 @@ answered by a control, never by typing its id.
   working in a turn of its chat or in a routine's run apart from it, never for a coding session's work, which is not
   the agent thinking; thinking on the working line alone, beside its words, where its body gives way to three dots in
   its own colour; waiting, its head tilted and its eyes open on the owner, perking up now and then, while something waits on the owner
-  (an agent at work beside an ask keeps working, and its row's words say the ask); failed, a "!" for a moment and then
+  (an agent at work beside an ask keeps working, and its row's words say the ask); a question for the owner, apart
+  from a permission, gives way to a "?" for a moment and then waits so; failed, a "!" for a moment and then
   its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a routine's run spoke: it celebrates once and rests until the owner reads it. Glad is a mood on
-  any look, for one beat, after what the owner did that the agent would be glad of: approving its draft, choosing its
-  face, first run; never for its own words, which may be bad news. Paused routines dim it. Under reduced motion every
+  any look, for one beat, after what the owner did that the agent would be glad of: a yes of the owner's, with one nod,
+  choosing its face, first run; never for its own words, which may be bad news. Paused routines dim it, and an agent
+  with nothing going while its routines are paused dozes, eyes closed. Under reduced motion every
   face is a still drawing of its look. There is no disc or
   working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. In voice mode
   its states include listening, thinking and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
