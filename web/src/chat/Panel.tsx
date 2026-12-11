@@ -288,6 +288,8 @@ export type RoutineRowView = {
 	/** The last run and what came of it, in words: "Last ran today 08:00", "Last run failed today 08:00". */
 	readonly last?: string | undefined;
 	readonly paused?: boolean | undefined;
+	/** A run of it ended it (it is paused): why, in the run's words. Resume brings it back. */
+	readonly ended?: string | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
 	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
@@ -525,9 +527,19 @@ function RoutineRow({
 				<span className={cn("truncate text-ui font-medium", paused ? "text-ink-2" : "text-ink")}>{routine.name}</span>
 				<span className="truncate text-meta text-ink-2">
 					{routine.when}
-					{paused ? " · Paused" : routine.next === undefined ? null : ` · Next ${routine.next}`}
+					{routine.ended !== undefined
+						? " · Ended"
+						: paused
+							? " · Paused"
+							: routine.next === undefined
+								? null
+								: ` · Next ${routine.next}`}
 				</span>
-				{routine.last === undefined ? null : <span className="truncate text-meta text-ink-2">{routine.last}</span>}
+				{routine.ended !== undefined ? (
+					<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
+				) : routine.last === undefined ? null : (
+					<span className="truncate text-meta text-ink-2">{routine.last}</span>
+				)}
 			</button>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>

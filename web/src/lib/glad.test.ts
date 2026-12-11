@@ -11,8 +11,8 @@ describe("gladness", () => {
 	it("holds from the moment until one beat later, for that agent alone", () => {
 		fc.assert(
 			fc.property(fc.nat(10_000), fc.integer({ min: -100, max: HAPPY_BEAT_MS + 100 }), (at, after) => {
-				const moments = new Map([["mara", at + HAPPY_BEAT_MS]]);
-				expect(gladAt(moments, "mara", at + after)).toBe(after < HAPPY_BEAT_MS);
+				const moments = new Map([["mara", { at: at + HAPPY_BEAT_MS, glad: "nod" as const }]]);
+				expect(gladAt(moments, "mara", at + after)).toBe(after < HAPPY_BEAT_MS ? "nod" : false);
 				expect(gladAt(moments, "otto", at + after)).toBe(false);
 				expect(gladAt(moments, undefined, at + after)).toBe(false);
 			}),

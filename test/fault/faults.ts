@@ -20,6 +20,9 @@ export type FaultPoint =
 	| import("./format-scenario.ts").StepPoint
 	| "commit:before"
 	| "commit:after"
+	/** A routine's run ending its routine (`end_routine`): before its call, and once it returned. */
+	| "end:before"
+	| "end:after"
 	| "send:before"
 	| "send:after"
 	| "model"

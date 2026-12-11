@@ -15,7 +15,7 @@
 			}
 		},
 		"tools": {
-			"total": 24957,
+			"total": 25177,
 			"tools": {
 				"message_user": 2247,
 				"ask_user": 1550,
@@ -34,7 +34,7 @@
 				"create_agent": 1973,
 				"create_group": 555,
 				"update_agent": 1917,
-				"schedule": 1978,
+				"schedule": 2198,
 				"watch": 1770,
 				"remember": 1505,
 				"recall": 606,
@@ -60,7 +60,7 @@
 			}
 		},
 		"tools": {
-			"total": 24957,
+			"total": 25177,
 			"tools": {
 				"message_user": 2247,
 				"ask_user": 1550,
@@ -79,7 +79,7 @@
 				"create_agent": 1973,
 				"create_group": 555,
 				"update_agent": 1917,
-				"schedule": 1978,
+				"schedule": 2198,
 				"watch": 1770,
 				"remember": 1505,
 				"recall": 606,
@@ -103,7 +103,7 @@
 			}
 		},
 		"tools": {
-			"total": 19354,
+			"total": 19574,
 			"tools": {
 				"message_group": 2228,
 				"ask_user": 1550,
@@ -117,7 +117,7 @@
 				"edit": 1148,
 				"bash": 520,
 				"skill": 368,
-				"schedule": 1978,
+				"schedule": 2198,
 				"watch": 1770,
 				"remember": 1505,
 				"recall": 606,

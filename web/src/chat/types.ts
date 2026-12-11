@@ -2,10 +2,10 @@
 
 /**
  * What an agent's face says it does, in banda's words: at work, thinking (on the working line alone, beside its words),
- * waiting on the owner, its newest turn failed, a routine's run said something unread, or none of these. Whether it is
+ * waiting on the owner (a permission, or a question), its newest turn failed, a routine's run said something unread, or none of these. Whether it is
  * glad is apart: any look can be. face-words.ts says how each is drawn.
  */
-export type FaceState = "idle" | "thinking" | "working" | "waiting" | "failed" | "said";
+export type FaceState = "idle" | "thinking" | "working" | "waiting" | "question" | "failed" | "said" | "dozing";
 
 export type Who = {
 	readonly face: import("../../../src/core/avatar-face.ts").AvatarFace;

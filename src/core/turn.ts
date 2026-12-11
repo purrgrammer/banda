@@ -1587,6 +1587,9 @@ export function defineCore(options: CoreOptions) {
 		const agent = name === undefined ? undefined : await acceptedAgent(tx, name);
 		if (agent === undefined) throw new Error(`chat ${chat} runs no active agent`);
 		const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
+		const run = Number(created.id);
+		// recorded first: its tools are a run's, `end_routine` among them
+		(await tx.doc(RoutineRuns)).runs[run] = { agent: agent.id, routine: wake.routine, chat, wake };
 		const named = await nameOf(tx);
 		await startAs(tx, created.id, agent, {
 			model: options.model(),
@@ -1594,8 +1597,6 @@ export function defineCore(options: CoreOptions) {
 			...(named === undefined ? {} : { name: named }),
 			connected: await connectionToolsOf(tx, agent),
 		});
-		const run = Number(created.id);
-		(await tx.doc(RoutineRuns)).runs[run] = { agent: agent.id, routine: wake.routine, chat, wake };
 		const entry = { kind: WAKE, data: wake as unknown as JsonObject };
 		const input: Input = { chat: run, origin: home.origin, message: { id: key, text }, internal: entry };
 		const placement = { ownership: { kind: "conversation" }, background: true, conversationId: created.id } as const;

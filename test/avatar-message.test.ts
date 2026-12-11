@@ -67,8 +67,8 @@ describe("generated face message parts", () => {
 		expect(proposeAvatarTool(speaking).parameters).toHaveProperty("properties.body");
 		expect(messageTool(speaking).parameters).not.toHaveProperty("properties.avatar");
 		expect(groupMessageTool(speaking).parameters).not.toHaveProperty("properties.avatar");
-		expect(chatTools({ id: "mira", tools: [] }, undefined, [], false)).toContain("propose_avatar");
-		expect(chatTools({ id: "mira", tools: [] }, undefined, [], true)).not.toContain("propose_avatar");
+		expect(chatTools({ id: "mira", tools: [] }, undefined, [], "direct")).toContain("propose_avatar");
+		expect(chatTools({ id: "mira", tools: [] }, undefined, [], "group")).not.toContain("propose_avatar");
 		expect(AVATAR_INSTRUCTIONS).toContain("propose_avatar's arguments");
 		expect(AVATAR_INSTRUCTIONS).toContain("never as JSON in text");
 		expect(AVATAR_INSTRUCTIONS).not.toContain("as text or a JSON file");
