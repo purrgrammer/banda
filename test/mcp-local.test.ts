@@ -7,9 +7,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { keepServerEnv } from "../src/core/connections.ts";
+import { homeIdentity } from "../src/core/home-identity.ts";
 import { LOCAL_MARKER, localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
 import { remoteCall, remoteListing } from "../src/core/mcp-remote.ts";
 import { tempHome, until } from "./helpers.ts";
@@ -88,7 +89,7 @@ it("records its marker before it is spawned, marks it, and a start kills it by i
 	);
 	const pid = pool.pids().alby as number;
 	orphans.push(pid);
-	expect(seen).toEqual([{ home: resolve(home), marker: expect.stringMatching(/^alby-/), groups: [] }]);
+	expect(seen).toEqual([{ home: homeIdentity(home), marker: expect.stringMatching(/^alby-/), groups: [] }]);
 	expect(marked.text).toBe(`value: ${seen[0]?.marker}`);
 	// the daemon dies before its group is recorded: the record names the marker alone
 	writeFileSync(path, JSON.stringify(seen[0]));
@@ -214,6 +215,18 @@ it("kills nothing in a copy of the home: its records name what the source's daem
 	} finally {
 		rmSync(parent, { recursive: true, force: true });
 	}
+	sweepLocalServers(home);
+	await until(() => !alive(pid));
+});
+
+it("stops what a record from before records named their home left: it is this home's", async () => {
+	const { home, started, call } = await servers();
+	await call("whoami", {}, "s1", ["--ignore-eof"]);
+	const pid = started[0] as number;
+	orphans.push(pid);
+	const path = join(home, "run", "mcp", "alby.json");
+	const { home: _identity, ...earlier } = JSON.parse(readFileSync(path, "utf8")) as { home?: string };
+	writeFileSync(path, JSON.stringify(earlier));
 	sweepLocalServers(home);
 	await until(() => !alive(pid));
 });

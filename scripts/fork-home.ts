@@ -19,7 +19,6 @@ import { parseArgs } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { containerName, dockerAvailable, VOLUMES } from "../src/box/container.ts";
-import { Harnesses } from "../src/core/harness.ts";
 import { Control } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { resolveHome } from "../src/home.ts";
@@ -86,13 +85,11 @@ export async function forkHome(from: string, to: string, options: ForkOptions = 
 		await harness.commit(async (tx) => {
 			const control = await tx.doc(Control);
 			control.paused ??= Date.now();
-			// no coding-agent session starts here: the fork's harness folders are the source's own
-			(await tx.doc(Harnesses)).forkOf = from;
 		}, context);
 	} finally {
 		await harness.close(context);
 	}
-	done.push("routines paused", "coding agents off");
+	done.push("routines paused");
 
 	const computer = join(from, "computer");
 	if (options.volumes !== false && (await exists(join(computer, "workspace")))) {
@@ -180,7 +177,6 @@ async function main() {
 		`run it: BANDA_HOME=${to} node dist/cli/index.js serve --port 0${done.includes("computer workspace") ? " --box microvm" : ""}`,
 	);
 	console.log("routines are paused there; resume them in the app if you want them to run");
-	console.log("coding agents do not run there: their folders are this computer's, the same as the source's");
 	console.log(`provider sign-ins are shared with ${from}: a refresh or a sign-out there is one here too`);
 }
 

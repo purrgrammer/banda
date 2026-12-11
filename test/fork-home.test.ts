@@ -4,21 +4,32 @@
  * volumes need Docker and are left out here.
  */
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { forkHome } from "../scripts/fork-home.ts";
+import { backupHome, restoreHome } from "../src/core/backup.ts";
+import { HOME_FORMAT } from "../src/core/format.ts";
 import {
 	answerAsk,
 	defineHarnesses,
 	HARNESS_ELSEWHERE,
-	HARNESS_IN_FORK,
 	type HarnessDefinition,
 	Harnesses,
 } from "../src/core/harness.ts";
+import { homeIdentity } from "../src/core/home-identity.ts";
 import { MARKER, marked, treeGroups } from "../src/core/processes.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Control } from "../src/core/routines.ts";
@@ -35,15 +46,6 @@ const dir = (prefix: string) => {
 afterEach(() => {
 	for (const next of dirs.splice(0)) rmSync(next, { recursive: true, force: true });
 });
-
-const forkedFrom = async (home: string) => {
-	const harness = await openStore(home, { models: createModels(), registry: createRegistry() });
-	try {
-		return (await harness.snapshot(Harnesses, context))?.forkOf;
-	} finally {
-		await harness.close(context);
-	}
-};
 
 const control = async (home: string) => {
 	const harness = await openStore(home, { models: createModels(), registry: createRegistry() });
@@ -101,18 +103,14 @@ it("forks a home's store and setup, pauses its routines, and leaves the source a
 			"auth/egress.json",
 			"auth/providers.json (linked)",
 			"routines paused",
-			"coding agents off",
 		]);
 		expect(await control(to)).toMatchObject({ chat: 7, paused: expect.any(Number) });
 		expect(readFileSync(join(to, "blobs", "ab", "abcd"), "utf8")).toBe("bytes");
 		expect(readFileSync(join(to, "auth", "token"), "utf8")).toBe("owner-token");
 		// the proxy's key is the fork's own, made by its daemon
 		expect(() => lstatSync(join(to, "auth", "egress.key"))).toThrow();
-		// the fork knows it is one, so no coding agent starts there; the source does not
-		expect(await forkedFrom(to)).toBe(resolve(from));
-		// the source: still running, not paused, no fork
+		// the source: still running, not paused
 		expect((await harness.snapshot(Control, context))?.paused).toBeUndefined();
-		expect((await harness.snapshot(Harnesses, context))?.forkOf).toBeUndefined();
 		await expect(forkHome(from, to, { volumes: false })).rejects.toThrow("is not empty");
 		await expect(forkHome(from, from, { volumes: false })).rejects.toThrow("onto itself");
 
@@ -275,7 +273,7 @@ describe("the processes a forked store remembers", () => {
 							notes: [],
 						}),
 						prompted: true,
-						home: from,
+						home: homeIdentity(from),
 						marker,
 						groups,
 					};
@@ -313,7 +311,7 @@ describe("the processes a forked store remembers", () => {
 		});
 	}
 
-	for (const route of ["forked", "copied by hand"] as const)
+	for (const route of ["forked", "copied by hand", "restored from a backup"] as const)
 		it(`starts nothing of its source's sessions in a home ${route}: each ends there with its line, and wakes nobody`, async () => {
 			const from = dir("banda-main-");
 			const folder = dir("banda-folder-");
@@ -346,7 +344,14 @@ describe("the processes a forked store remembers", () => {
 			})();
 			let to = join(dir("banda-copy-"), "home");
 			if (route === "forked") to = await forkOf(from);
-			else execFileSync("cp", ["-a", from, to]);
+			else if (route === "copied by hand") execFileSync("cp", ["-a", from, to]);
+			else {
+				writeFileSync(join(from, "format"), String(HOME_FORMAT));
+				const backup = join(dir("banda-backup-"), "backup");
+				await backupHome(from, backup, { computer: false });
+				await restoreHome(backup, to, { format: HOME_FORMAT });
+			}
+			expect(homeIdentity(to)).not.toBe(homeIdentity(from));
 
 			const copy = await open(to, launches);
 			try {
@@ -404,7 +409,7 @@ describe("the processes a forked store remembers", () => {
 			}
 		});
 
-	it("goes on with sessions recorded before they named their home, in that home only: a fork of it starts none", async () => {
+	it("goes on with sessions recorded before they named their home: they are this home's", async () => {
 		const from = dir("banda-main-");
 		const folder = dir("banda-folder-");
 		const launches = join(dir("banda-launches-"), "launches");
@@ -434,20 +439,6 @@ describe("the processes a forked store remembers", () => {
 			}
 		})();
 
-		const fork = await open(await forkOf(from), launches);
-		try {
-			await fork.made.reconcile(fork.harness, context);
-			fork.harness.resume();
-			const ended = await until(async () => {
-				const sessions = await fork.sessions();
-				return [waiting, sent].every((task) => sessions[task]?.ended !== undefined) ? sessions : undefined;
-			});
-			expect([ended[waiting]?.outcome, ended[sent]?.outcome]).toEqual([HARNESS_IN_FORK, HARNESS_IN_FORK]);
-		} finally {
-			await fork.harness.close(context);
-		}
-		expect({ launched: launched(), woken: fork.woken }).toEqual({ launched: 0, woken: [] });
-
 		const source = await open(from, launches);
 		try {
 			await source.made.reconcile(source.harness, context);
@@ -470,6 +461,38 @@ describe("the processes a forked store remembers", () => {
 			expect((await source.sessions())[next]?.resume).toBe("its-own");
 		} finally {
 			await source.harness.close(context);
+		}
+	});
+
+	it("goes on with its sessions in a home moved within its volume, as the same home it is", async () => {
+		const parent = dir("banda-moved-");
+		const from = join(parent, "before");
+		mkdirSync(from);
+		const folder = dir("banda-folder-");
+		const launches = join(dir("banda-launches-"), "launches");
+		const main = await open(from, launches);
+		const waiting = await (async () => {
+			try {
+				const chat = await main.chat();
+				return await main.harness.commit(
+					(tx) => main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "ask npm test" }),
+					context,
+				);
+			} finally {
+				await main.harness.close(context);
+			}
+		})();
+		const to = join(parent, "after");
+		const before = homeIdentity(from);
+		renameSync(from, to);
+		expect(homeIdentity(to)).toBe(before);
+		const moved = await open(to, launches);
+		try {
+			moved.harness.resume();
+			await until(async () => (await moved.sessions())[waiting]?.asks?.[0]);
+			expect(readFileSync(launches, "utf8")).toBe("launched\n");
+		} finally {
+			await moved.harness.close(context);
 		}
 	});
 });

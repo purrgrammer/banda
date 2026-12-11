@@ -22,7 +22,6 @@ import {
 	disconnectHarness,
 	folderPath,
 	foldersIn,
-	HARNESS_IN_FORK,
 	HARNESS_UNAVAILABLE,
 	type HarnessAccount,
 	type HarnessDefinition,
@@ -172,8 +171,6 @@ function workTool(name: string, folder: string | undefined): ToolRegistration {
 				const doc = await tx.doc(Harnesses);
 				const begun = Object.entries(doc.sessions).find(([, one]) => one.chat === chat && one.call === api.callId);
 				if (begun !== undefined) return { begun: Number(begun[0]), folder: begun[1].folder };
-				// a fork's folders are its source's: nothing starts on them from here, nor takes a note
-				if (doc.forkOf !== undefined) return { refused: HARNESS_IN_FORK };
 				const agent = (await tx.doc(AgentChats)).chats[chat];
 				if (agent === undefined) return { refused: "this chat has no agent" };
 				const account = doc.accounts[name];

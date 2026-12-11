@@ -135,11 +135,11 @@ A banda daemon may be running from another checkout, possibly the one you are ru
   the live daemon, and each refresh lands in the source home's `auth/refreshes.jsonl`). A source daemon built before
   that lock takes none: restart it first. Signing a provider out in a fork signs it out of the source home too
   (the last one only drops the fork's link). `--browser` also copies signed-in sites.
-- What a fork does on its own: routines and watches are paused, and no coding-agent session starts there, new or
-  copied. The source's sessions end there unstarted and wake nobody, as in any copy of a home (a backup restored
-  elsewhere, a `cp -a`). An agent that asks for a new one is told the home is a fork. Everything else the store held
-  goes on in the fork: chats' turns resume, call models through the shared sign-in, and run tools. Serve a fork with no
-  message to its agents that you would not send to the live ones.
+- What a fork does on its own: routines and watches are paused. The source's coding-agent sessions and local servers
+  are not taken up, as in any copy of a home: a home is known by its folder's identity (device, inode, birth time),
+  which a copy never shares. Everything else the store held goes on in the fork: turns under way or queued resume,
+  call models through the shared sign-in, and run tools, which may start new coding-agent sessions in the owner's real
+  folders. Serve a fork with no message to its agents that you would not send to the live ones.
 - `npm run cache:audit -- --home <fork>` reports how a fork's real history used the prompt cache; `npm run cache:probe`
   sends invented text through a fork's sign-ins and spends real tokens, so it runs only when needed. Both refuse the live
   home. `test/cache-prefix.test.ts` guards the request's cached prefix offline.

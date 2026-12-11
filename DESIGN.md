@@ -528,7 +528,7 @@ Settings, never as a screen of its own.
   server. What its process says on stderr reaches the model only as foreign data, framed
   as its answers are. Its environment is bound to its record, not carried to another command: there is no edit, and
   removing it forgets the environment with it. One process serves each connection's calls; before it is spawned a
-  marker is recorded under `run/mcp/` with the home that spawned it, and set in its environment, which what it
+  marker is recorded under `run/mcp/` with the identity of the home that spawned it, and set in its environment, which what it
   starts inherits, so a start after a daemon of that home died kills what carries the marker, and the process group
   it recorded while a member is still the process it was; another home's record, copied with the folder, kills nothing.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
@@ -622,13 +622,14 @@ naming one that is not there answers with those that are.
   daemon dies; a later daemon uses the session marker and groups still anchored by a recorded process identity; a reused group number
   alone never authorizes a kill, nor does a record that another home's daemon wrote: a copied store (a fork) names processes that
   are not its own.
-- **A session belongs to the home that opened it.** Each records its home when it begins. In a copied store (a fork, a
-  backup restored at another path, the folder copied by hand), a daemon never starts, kills or follows up natively on a session that
-  another home opened. It ends the session failed, saying it belongs to the copy of banda it was started in, without
-  touching the computer and without waking its agent, which would take the work up again. A follow-up there opens a
-  new session with a recap, never the harness's own session, which is live in the source. A session stored before
-  sessions recorded their home is its home's. A fork (`home:fork`) holds a mark in its store that it is one. Its folders are
-  the source's, on the same computer, so no session starts there, new or copied: the agent's call is refused and says why.
+- **A session belongs to the home that opened it.** A home's identity is its folder's device, inode and birth time, read
+  from the file system and never written. A copy of the folder has another (a fork, a backup restored anywhere, a
+  `cp -a`, a copy moved back in place); a move within its volume, or a link, keeps it. Each session records its home's
+  identity when it begins. A daemon never starts, kills or follows up natively on a session that another home opened.
+  It ends the session failed, saying it belongs to the copy of banda it was started in, without touching the computer
+  and without waking its agent, which would take the work up again. A follow-up opens a new session with a recap,
+  never the harness's own session, which is live in the source. A session that records no identity (stored by an
+  earlier build) is its home's.
 - **The agent knows what it has.** It gets a tool per harness turned on for it (`harness__claude_code(prompt,
   project?, session?)`), whose description says where it works and the projects there, rebuilt when that changes.
   A call starts a session at once and answers with its number. Given an earlier `session`, it follows up: a running

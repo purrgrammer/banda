@@ -19,9 +19,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { type LocalCommand, scrub, secrets, serverEnvOf } from "./connections.ts";
+import { homeIdentity } from "./home-identity.ts";
 import { changesWhatRuns, expandArgs } from "./mcp-command.ts";
 import { killGroups, killMarked, type ProcessGroup, treeGroups } from "./processes.ts";
 
@@ -64,10 +65,11 @@ export function localEnv(
 }
 
 /**
- * What `run/mcp/<connection>.json` says: the home whose daemon spawned it (a copy of the home carries the file, never
- * the processes), the marker its processes carry, and the groups they were seen in.
+ * What `run/mcp/<connection>.json` says: the identity of the home whose daemon spawned it (`homeIdentity`: a copy of
+ * the home carries the file, never the processes; none from a build before records said it), the marker its
+ * processes carry, and the groups they were seen in.
  */
-type Recorded = { readonly home: string; readonly marker: string; readonly groups: readonly ProcessGroup[] };
+type Recorded = { readonly home?: string; readonly marker: string; readonly groups: readonly ProcessGroup[] };
 
 const runDir = (home: string) => join(home, "run", "mcp");
 
@@ -106,14 +108,15 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 		return;
 	}
 	const found: Recorded[] = [];
+	const identity = homeIdentity(home);
 	for (const file of files) {
 		const path = join(runDir(home), file);
 		try {
 			if (file.endsWith(".json")) {
 				const recorded = JSON.parse(readFileSync(path, "utf8")) as Recorded;
 				// another home's record (this home is a copy of it) names processes that daemon runs: never killed here
-				if (recorded.home === resolve(home) && typeof recorded.marker === "string" && Array.isArray(recorded.groups))
-					found.push(recorded);
+				const own = recorded.home === undefined || recorded.home === identity;
+				if (own && typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
 			}
 		} catch {
 			// a temporary file a killed daemon left: the record it was to replace, if any, is read on its own
@@ -227,11 +230,11 @@ export function openLocalServers(options: LocalServersOptions) {
 		const hidden = await secrets(home);
 		// recorded before it is spawned: a daemon killed at any moment after leaves a marker the next start finds
 		const marker = `${name}-${randomUUID()}`;
-		record(home, name, { home: resolve(home), marker, groups: [] });
+		record(home, name, { home: homeIdentity(home), marker, groups: [] });
 		options.fault?.("local:marked");
 		const keep = (pid: number) => {
 			const groups = treeGroups(pid).filter((group) => group.id === pid);
-			if (groups.length > 0) record(home, name, { home: resolve(home), marker, groups });
+			if (groups.length > 0) record(home, name, { home: homeIdentity(home), marker, groups });
 		};
 		const transport = new RecordedTransport(
 			(pid) => {
