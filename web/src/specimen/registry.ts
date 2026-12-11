@@ -190,7 +190,7 @@ export const SECTIONS: readonly Entry[] = [
 	},
 	{
 		id: "composer-edge",
-		title: "The composer's edge: replies and jumps",
+		title: "A chat's attention: the list and the open chat",
 		group: "chat",
 		status: "proposal",
 		sources: ["web/src/chat/Composer.tsx", "web/src/chat/Feed.tsx"],
