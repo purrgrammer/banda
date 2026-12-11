@@ -35,7 +35,7 @@ import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { inputKind } from "./inputs.ts";
-import { MODEL_WORDS, runFailureWords } from "./model-words.ts";
+import { modelWords, runFailureWords } from "./model-failure.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
@@ -98,7 +98,7 @@ async function endOf(
 		for (const entry of newest.items) {
 			const message = entry.kind === AssistantEntry.kind ? entry.model?.[0] : undefined;
 			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage)
-				return { failed: message.errorMessage };
+				return { failed: modelWords(message.errorMessage) };
 		}
 		return { failed: runFailureWords(settled.reason) };
 	}
@@ -106,7 +106,7 @@ async function endOf(
 	const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];
 	if (message?.role !== "assistant") return undefined;
 	if (message.stopReason === "aborted") return { stopped: true };
-	if (message.stopReason === "error") return { failed: message.errorMessage ?? MODEL_WORDS.failed };
+	if (message.stopReason === "error") return { failed: modelWords(message.errorMessage) };
 	if (cutOff(message)) return { failed: CUT_OFF };
 	return undefined;
 }

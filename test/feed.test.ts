@@ -416,7 +416,7 @@ describe("reading the web", () => {
 			],
 			["owner-message", "And the one after?"],
 			// a reply that failed still says so: only the reads' own rows are gone
-			["notice", "Couldn't get a reply: the model provider is busy or out of quota. Try again in a moment."],
+			["notice", `Couldn't get a reply: ${MODEL_WORDS.busy}`],
 		]);
 	});
 

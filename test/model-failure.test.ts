@@ -1,0 +1,283 @@
+/**
+ * A model's failure (DESIGN.md "Copy"): the store keeps what the provider said, so pi-durable retries and compacts on
+ * it; every exit toward the owner says it in banda's words; the log hears the provider once, scrubbed.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+	type AssistantMessage,
+	type CredentialStore,
+	createModels,
+	fauxAssistantMessage,
+	fauxProvider,
+	fauxToolCall,
+	type OAuthCredential,
+} from "@earendil-works/pi-ai";
+import { describe, expect, it } from "vitest";
+import { LEAD } from "../src/core/agent-id.ts";
+import { modelWords, runFailureWords, sentence } from "../src/core/model-failure.ts";
+import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
+import { FileCredentialStore } from "../src/core/provider-credentials.ts";
+import { startDaemon } from "../src/daemon.ts";
+import { readDaemonFile } from "../src/home.ts";
+import type { GreetingView } from "../src/server/api.ts";
+import { infer } from "../src/server/inference.ts";
+import { hostBox } from "./fixtures/host-box.ts";
+import { FAUX_MODEL, tempHome, until } from "./helpers.ts";
+
+describe("a model's failure in banda's words", () => {
+	it("keeps the classes banda had, and asks pi-ai whether the rest is worth retrying", () => {
+		expect(modelWords("OAuth refresh failed for anthropic: invalid_grant")).toBe(
+			`${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`,
+		);
+		expect(modelWords("401 invalid x-api-key")).toBe(`${MODEL_WORDS.key} ${MODEL_REMEDY.key}`);
+		expect(modelWords("fetch failed")).toBe(MODEL_WORDS.dropped);
+		// retryable for pi-ai: busy
+		for (const said of ["529 overloaded_error", "429 Too Many Requests", "503 Service Unavailable"])
+			expect(modelWords(said)).toBe(MODEL_WORDS.busy);
+		// not retryable: refused, with where to look; out of credit is not "busy"
+		for (const said of [
+			'404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}',
+			'429 {"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}',
+			"No more faux responses queued",
+		])
+			expect(modelWords(said)).toBe(MODEL_WORDS.refused);
+		expect(modelWords(undefined)).toBe(MODEL_WORDS.failed);
+		expect(runFailureWords("model_error", "529 overloaded")).toBe(MODEL_WORDS.busy);
+		expect(runFailureWords("no_model", "faux/x")).toBe("the request failed: no model.");
+	});
+
+	it("is one noun, never asks to try again, and ends on one full stop", () => {
+		for (const words of [...Object.values(MODEL_WORDS), ...Object.values(MODEL_REMEDY)]) {
+			expect(words).not.toMatch(/try again/i);
+			expect(words).not.toMatch(/model's provider|\.\.$/);
+			expect(words).toMatch(/[^.]\.$/);
+		}
+		expect(sentence(MODEL_WORDS.busy)).toBe("The model provider is busy.");
+	});
+
+	it("says it in words where an inference ends: a failed answer or a throw", async () => {
+		const answer = (message: AssistantMessage) => ({
+			models: { completeSimple: async () => message },
+		});
+		const base = {
+			model: { provider: "faux", id: "faux-1" } as never,
+			system: "s",
+			ask: "a",
+			read: () => ({ ok: true as const, value: 1 }),
+			record: async () => {},
+		};
+		const failed = await infer({
+			...base,
+			...answer(fauxAssistantMessage("", { stopReason: "error", errorMessage: "No more faux responses queued" })),
+		});
+		expect(failed).toEqual({ ok: false, why: sentence(MODEL_WORDS.refused) });
+		const thrown = await infer({
+			...base,
+			models: {
+				completeSimple: async () => {
+					throw new Error("OAuth refresh failed for faux: invalid_grant bob@example.com");
+				},
+			},
+		});
+		expect(thrown).toEqual({ ok: false, why: `${sentence(MODEL_WORDS.signIn)} ${MODEL_REMEDY.signIn}` });
+	});
+});
+
+type Reply = (request: {
+	messages: readonly { role: string; content: unknown }[];
+	systemPrompt?: string;
+}) => AssistantMessage;
+
+/** A daemon on faux on a throwaway home; `reply` answers each request; `log` keeps its lines. */
+async function daemon(reply: Reply, options: { credentials?: (store: CredentialStore) => void; oauth?: boolean } = {}) {
+	const home = await tempHome();
+	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
+	const web = join(home, "web");
+	await mkdir(web, { recursive: true });
+	await writeFile(join(web, "index.html"), "<!doctype html><title>banda</title>");
+	const log: string[] = [];
+	let requests = 0;
+	const faux = fauxProvider();
+	faux.setResponses(
+		Array.from({ length: 50 }, () => (request: Parameters<Reply>[0]) => {
+			requests++;
+			return reply(request);
+		}),
+	);
+	const provider =
+		options.oauth === true
+			? {
+					...faux.provider,
+					auth: {
+						...faux.provider.auth,
+						oauth: {
+							name: "Faux sign-in",
+							login: async () => {
+								throw new Error("no login here");
+							},
+							refresh: async () => {
+								throw new Error('400 {"error":"invalid_grant","error_description":"bob@example.com sk-faux-refresh"}');
+							},
+							toAuth: async (credential: OAuthCredential) => ({ apiKey: credential.access }),
+						},
+					},
+				}
+			: faux.provider;
+	const started = await startDaemon({
+		home,
+		port: 0,
+		models: (credentials) => {
+			const models = createModels({ credentials });
+			models.setProvider(provider as typeof faux.provider);
+			return models;
+		},
+		log: (line) => log.push(line),
+		box: hostBox(home),
+		web,
+		settings: { retry: { baseDelayMs: 5, maxAgentDelayMs: 20 } },
+	});
+	const token = (await readDaemonFile(home))!.token!;
+	const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
+		const response = await fetch(`http://127.0.0.1:${started.port}/api${path}`, {
+			...init,
+			headers: { authorization: `Bearer ${token}`, ...init.headers },
+		});
+		if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
+		return (await response.json()) as T;
+	};
+	const greeted = async () => {
+		await api<GreetingView>("/greeting", { method: "POST" });
+		return until(async () => {
+			const state = await api<GreetingView>("/greeting");
+			return state.state === "answered" || state.state === "failed" ? state : undefined;
+		});
+	};
+	return { home, api, log, greeted, requests: () => requests, close: () => started.close() };
+}
+
+const hello = fauxAssistantMessage([fauxToolCall("message_user", { text: "hello" })], { stopReason: "toolUse" });
+const lastRole = (request: Parameters<Reply>[0]) => request.messages.at(-1)?.role;
+
+describe("a model's failure through the daemon", () => {
+	it("is retried as the provider said it: overloaded, then the greeting answers on the second request", async () => {
+		let n = 0;
+		const d = await daemon((request) => {
+			if (lastRole(request) === "toolResult") return fauxAssistantMessage("done");
+			n++;
+			return n === 1 ? fauxAssistantMessage("", { stopReason: "error", errorMessage: "529 overloaded_error" }) : hello;
+		});
+		try {
+			expect(await d.greeted()).toEqual({ state: "answered" });
+			expect(n).toBe(2);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("compacts a context that overflowed, as the provider said it, and answers", async () => {
+		let overflowed = false;
+		let summarized = false;
+		const d = await daemon((request) => {
+			const text = JSON.stringify(request.messages);
+			if (text.includes("context checkpoint summary")) {
+				summarized = true;
+				return fauxAssistantMessage("## Goal\nSay hello.");
+			}
+			if (lastRole(request) === "toolResult") return fauxAssistantMessage("done");
+			if (text.includes("ZZSECOND") && !overflowed) {
+				overflowed = true;
+				return fauxAssistantMessage("", {
+					stopReason: "error",
+					errorMessage: "prompt is too long: 250000 tokens > 200000 maximum",
+				});
+			}
+			return hello;
+		});
+		try {
+			expect(await d.greeted()).toEqual({ state: "answered" });
+			// enough before it to compact: more than the newest turns a compaction keeps
+			let chat = 0;
+			for (const [text, words] of [
+				["ZZONE", 8000],
+				["ZZTWO", 8000],
+				["ZZTHREE", 8000],
+				["ZZSECOND", 10],
+			] as const)
+				({ chat } = await d.api<{ chat: number }>("/messages", {
+					method: "POST",
+					body: JSON.stringify({
+						id: randomUUID(),
+						thread: `agent:${LEAD}`,
+						text: `${text} ${"words ".repeat(words)}`,
+					}),
+				}));
+			// the overflow compacted the chat, and the run answered after it
+			const items = await until(async () => {
+				const page = await d.api<{ items: { role: string; reason?: string; text?: string }[] }>(`/chats/${chat}/items`);
+				const at = page.items.findIndex((item) => item.role === "compaction" && item.reason === "overflow");
+				return at >= 0 && page.items.slice(at).some((item) => item.text === "done") ? page.items : undefined;
+			});
+			expect(summarized).toBe(true);
+			// what the provider said is the store's and the log's, never the chat's
+			expect(JSON.stringify(items)).not.toContain("prompt is too long");
+			expect(d.log.some((line) => line.includes("prompt is too long"))).toBe(true);
+			expect(overflowed).toBe(true);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("says a sign-in that could not be renewed in words, and logs what the provider said, scrubbed", async () => {
+		const d = await daemon(() => hello, { oauth: true });
+		await new FileCredentialStore(d.home).modify("faux", async () => ({
+			type: "oauth",
+			access: "sk-faux-access",
+			refresh: "sk-faux-refresh",
+			expires: 1,
+		}));
+		try {
+			const failed = await d.greeted();
+			expect(failed).toMatchObject({ state: "failed", why: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` });
+			expect(JSON.stringify(failed)).not.toMatch(/invalid_grant|bob@example|sk-faux/);
+			const lines = await until(async () => {
+				const found = d.log.filter((line) => line.includes("OAuth refresh failed"));
+				return found.length > 0 ? found : undefined;
+			});
+			expect(lines.join("\n")).toContain("[a credential, hidden]");
+			expect(d.log.join("\n")).not.toContain("sk-faux-refresh");
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("says a model the provider does not know is refused, in every exit, and the log has the provider's words", async () => {
+		const said = '404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}';
+		const d = await daemon(() => fauxAssistantMessage("", { stopReason: "error", errorMessage: said }));
+		try {
+			// the greeting
+			const failed = await d.greeted();
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.refused });
+			// a chat's turn: its answer as the chat draws it
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			const posted = await d.api<{ chat: number }>("/messages", {
+				method: "POST",
+				body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text: "hi" }),
+			});
+			const items = await until(async () => {
+				const page = await d.api<{ items: { role: string; error?: unknown }[] }>(`/chats/${posted.chat}/items`);
+				return page.items.some((item) => item.role === "assistant" && item.error !== undefined)
+					? page.items
+					: undefined;
+			});
+			expect(items.find((item) => item.role === "assistant" && item.error !== undefined)?.error).toBe(
+				MODEL_WORDS.refused,
+			);
+			expect(JSON.stringify({ failed, items })).not.toContain("claude-x");
+			await until(async () => d.log.some((line) => line.includes("claude-x")));
+		} finally {
+			await d.close();
+		}
+	});
+});

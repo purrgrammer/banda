@@ -35,7 +35,6 @@ import {
 	originOf,
 	problemsOf,
 } from "../../core/custom-providers.ts";
-import { providerSaid } from "../../core/model-failure.ts";
 import { listModels, Unreadable } from "../../core/model-listing.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
@@ -531,10 +530,7 @@ export const customProviders: AreaModule = {
 								...(last?.status === undefined ? {} : { status: last.status }),
 								detail: deadline.aborted
 									? `no answer in ${CHECK_MS / 1000} seconds`
-									: redact(
-											[last?.code, providerSaid(answer) ?? answer.errorMessage].filter(Boolean).join(": ") ||
-												"no detail",
-										),
+									: redact([last?.code, answer.errorMessage].filter(Boolean).join(": ") || "no detail"),
 							}
 						: {
 								ok: true,

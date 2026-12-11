@@ -23,7 +23,7 @@ function invariant(state: State) {
 	expect(state.outcome.state.status).toBe("terminal");
 	expect(state.outcome.state.outcome.status).toBe("completed");
 	if (state.outcome.state.outcome.result.failed) {
-		expect(state.outcome.state.outcome.result.failed).toBe(MODEL_WORDS.failed);
+		expect(state.outcome.state.outcome.result.failed).toBe(MODEL_WORDS.refused);
 		expect(state.searches).toBeLessThanOrEqual(1);
 		expect(state.calls).toBeLessThanOrEqual(state.searches);
 		expect(state.loaded).toEqual(state.searches === 1 ? { add: ["lookup"] } : undefined);

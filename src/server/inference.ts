@@ -9,6 +9,7 @@
 import type { Api, AssistantMessage, Message, Model, MutableModels, ThinkingLevel } from "@earendil-works/pi-ai";
 import type { Harness, ModelRef } from "@earendil-works/pi-durable";
 import { Companion, type CompanionDoc } from "../core/companion.ts";
+import { modelWords, sentence } from "../core/model-failure.ts";
 import { context } from "../core/store.ts";
 import type { RecordUsage } from "../core/system-usage.ts";
 import { modelFor, type Tier } from "../core/tiers.ts";
@@ -100,7 +101,7 @@ export async function infer<T>({
 			await record(answer);
 			if (aborted.aborted) return stopped();
 			if (answer.stopReason === "error" || answer.stopReason === "aborted")
-				return { ok: false, why: `The model couldn't answer: ${answer.errorMessage ?? "it failed"}.` };
+				return { ok: false, why: sentence(modelWords(answer.errorMessage)) };
 			const text = answer.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 			const got = await read(text);
 			if (got.ok) return { ok: true, value: got.value };
@@ -114,7 +115,7 @@ export async function infer<T>({
 		return { ok: false, why: `The answer didn't come out right (${errors[0] ?? "refused"}). Try again.` };
 	} catch (error) {
 		if (aborted.aborted) return stopped();
-		return { ok: false, why: `The model couldn't answer: ${error instanceof Error ? error.message : String(error)}.` };
+		return { ok: false, why: sentence(modelWords(error instanceof Error ? error.message : String(error))) };
 	} finally {
 		running--;
 	}

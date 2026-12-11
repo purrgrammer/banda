@@ -87,7 +87,7 @@ import {
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
 import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
-import { MODEL_WORDS, runFailureWords } from "./model-words.ts";
+import { modelWords, runFailureWords } from "./model-failure.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -1251,14 +1251,14 @@ export function defineCore(options: CoreOptions) {
 					const message = (await runtime.entry(AssistantEntry, settled.answer, ctx))?.model?.[0];
 					const stop = message?.role === "assistant" ? message.stopReason : undefined;
 					if (stop === "error")
-						result = { failed: (message?.role === "assistant" && message.errorMessage) || MODEL_WORDS.failed };
+						result = { failed: modelWords(message?.role === "assistant" ? message.errorMessage : undefined) };
 					else if (message?.role === "assistant" && cutOff(message)) result = { failed: CUT_OFF };
 					else if (stop !== "aborted") {
 						result = { ended: "answered" };
 						answer = Number(settled.answer);
 					}
 				} else if (settled?.status === "unanswered" && settled.reason !== "aborted") {
-					// a model's error is in banda's words (`failInWords`); any other reason is named, its detail the log's
+					// a model's error in banda's words (the log heard the provider); any other reason named, its detail the log's
 					const { reason, detail } = settled;
 					if (reason !== "model_error" && typeof detail === "string" && detail !== "")
 						options.log?.(`turn ${task.id} ended unanswered: ${reason}: ${detail}`);

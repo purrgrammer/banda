@@ -1,73 +1,85 @@
 /**
- * A model's failure in banda's words (DESIGN.md "Copy"): what a provider said is the log's, never the owner's. Every
- * provider's stream passes through `failInWords`, so the error a response carries is banda's sentence before
- * pi-durable stores it: a turn's result, a group's notice, the chat's history and a routine's run all read the same
- * words, and the provider's own text, scrubbed, is a log line.
+ * Where a model's failure meets the owner (DESIGN.md "Copy"): the store keeps what the provider said, untouched, so
+ * pi-durable retries what is transient and compacts what overflowed; every exit toward the owner, a paired device, a
+ * gateway or another agent's model says it in banda's words (`modelWords`), and the log hears the provider once, as
+ * every request fails (`heard`).
  */
-import type {
-	AssistantMessageEvent,
-	AssistantMessageEventStream,
-	MutableModels,
-	Provider,
+import {
+	type AssistantMessage,
+	type AssistantMessageEventStream,
+	isRetryableAssistantError,
+	type MutableModels,
 } from "@earendil-works/pi-ai";
-import { createAssistantMessageEventStream } from "@earendil-works/pi-ai";
-import { inWords, modelWords } from "./model-words.ts";
+import { MODEL_REMEDY, MODEL_WORDS } from "./model-words.ts";
 
 /**
- * Every provider's failures in banda's words, in place: those registered now and those set later (an account, a custom
- * provider). `told` hears what the provider said, once per failure, for the log.
+ * What a provider said, in banda's words: an expired sign-in, a refused key and a lost connection as providers word
+ * them; anything else as pi-ai reads it, busy when it is worth retrying, refused when it is not. Never the provider's
+ * text; with none, that it returned an error.
  */
-export function failInWords(models: MutableModels, told: (provider: string, said: string) => void): MutableModels {
-	for (const provider of models.getProviders()) models.setProvider(worded(provider, told));
-	const set = models.setProvider.bind(models);
-	models.setProvider = (provider: Provider) => set(worded(provider, told));
-	return models;
+export function modelWords(said: string | undefined): string {
+	if (said === undefined || said.trim() === "") return MODEL_WORDS.failed;
+	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(said))
+		return `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`;
+	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(said))
+		return MODEL_WORDS.dropped;
+	if (
+		/API[_ ]?KEY[_ ]?INVALID|api key not valid|invalid (x-)?api[- ]key|incorrect api key|\b401\b|unauthori[sz]ed/i.test(
+			said,
+		)
+	)
+		return `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
+	const failed = { role: "assistant", stopReason: "error", errorMessage: said } as AssistantMessage;
+	return isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.refused;
 }
 
-function worded(provider: Provider, told: (provider: string, said: string) => void): Provider {
-	return new Proxy(provider, {
-		get(target, key, receiver) {
-			const value = Reflect.get(target, key, receiver);
-			if ((key !== "stream" && key !== "streamSimple") || typeof value !== "function") return value;
-			return (...args: unknown[]) =>
-				reworded(value.apply(target, args) as AssistantMessageEventStream, (said) => told(target.id, said));
+/**
+ * Why a run ended unanswered (pi-durable's `RunFailureReason`), in words: a model's error as `modelWords` says what the
+ * provider said; any other reason named, never its detail, which is the daemon's own.
+ */
+export function runFailureWords(reason: string, detail?: string): string {
+	if (reason === "model_error") return modelWords(detail);
+	return `the request failed: ${reason.replaceAll("_", " ")}.`;
+}
+
+/** `words` as a sentence of its own: its first letter capital. */
+export const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+
+/**
+ * `models`, whose every failed request `told` hears, as the provider said it: an error response, a stream or a call
+ * that threw, and a credential that failed before any provider was asked (`Models.stream` resolves auth first).
+ * Nothing it hands on changes.
+ */
+export function heard(models: MutableModels, told: (provider: string, said: string) => void): MutableModels {
+	const failed = (provider: string) => (message: AssistantMessage) => {
+		if (message.stopReason === "error") told(provider, message.errorMessage ?? "");
+	};
+	const threw = (provider: string) => (error: unknown) => {
+		told(provider, error instanceof Error ? error.message : String(error));
+		throw error;
+	};
+	return new Proxy(models, {
+		get(target, key) {
+			const value = Reflect.get(target, key, target);
+			if (typeof value !== "function") return value;
+			if (key === "stream" || key === "streamSimple" || key === "streamDeferred")
+				return (model: { provider: string }, ...rest: unknown[]) => {
+					let stream: AssistantMessageEventStream;
+					try {
+						stream = value.call(target, model, ...rest);
+					} catch (error) {
+						return threw(model.provider)(error);
+					}
+					void stream.result().then(failed(model.provider), () => {});
+					return stream;
+				};
+			if (key === "complete" || key === "completeSimple" || key === "fetchDeferred")
+				return (model: { provider: string }, ...rest: unknown[]) =>
+					(value.call(target, model, ...rest) as Promise<AssistantMessage>).then((message) => {
+						failed(model.provider)(message);
+						return message;
+					}, threw(model.provider));
+			return value.bind(target);
 		},
 	});
-}
-
-function reworded(inner: AssistantMessageEventStream, told: (said: string) => void): AssistantMessageEventStream {
-	const outer = createAssistantMessageEventStream();
-	void (async () => {
-		try {
-			for await (const event of inner) outer.push(rewordedEvent(event, told));
-		} finally {
-			outer.end();
-		}
-	})();
-	return outer;
-}
-
-function rewordedEvent(event: AssistantMessageEvent, told: (said: string) => void): AssistantMessageEvent {
-	if (event.type !== "error") return event;
-	const said = event.error.errorMessage ?? "";
-	if (inWords(said)) return event;
-	told(said);
-	const kept = { type: SAID_DIAGNOSTIC, timestamp: Date.now(), details: { said } };
-	return {
-		...event,
-		error: { ...event.error, errorMessage: modelWords(said), diagnostics: [...(event.error.diagnostics ?? []), kept] },
-	};
-}
-
-/**
- * What the provider said of a failed response, kept beside banda's words: only a check of the owner's own server
- * shows it, redacted, in its details; everything else reads `errorMessage`.
- */
-export const SAID_DIAGNOSTIC = "banda.provider-said";
-
-/** What the provider said of `message`'s failure, when the stream kept it. */
-export function providerSaid(message: { readonly diagnostics?: readonly { type: string; details?: unknown }[] }) {
-	const details = message.diagnostics?.find((each) => each.type === SAID_DIAGNOSTIC)?.details;
-	const said = (details as { said?: unknown } | undefined)?.said;
-	return typeof said === "string" ? said : undefined;
 }

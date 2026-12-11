@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { MODEL_WORDS, modelWords } from "../src/core/model-words.ts";
+import { modelWords } from "../src/core/model-failure.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { Item, ShownWait } from "../src/server/api.ts";
 import { argList, failureWords, type Live, type Segment, shown, view } from "../web/src/lib/chat.ts";
 import { pbtRuns } from "./pbt.ts";
@@ -41,7 +42,7 @@ describe("the chat, derived", () => {
 		expect(segments.at(-1)).toMatchObject({
 			kind: "notice",
 			key: "2:error",
-			text: `Couldn't get a reply: ${MODEL_WORDS.failed}`,
+			text: `Couldn't get a reply: ${MODEL_WORDS.refused}`,
 		});
 		expect(
 			view(
@@ -56,7 +57,7 @@ describe("the chat, derived", () => {
 				[],
 				IDLE,
 			),
-		).toMatchObject([{ kind: "notice", text: "Couldn't get a reply: the connection to the model dropped." }]);
+		).toMatchObject([{ kind: "notice", text: `Couldn't get a reply: ${MODEL_WORDS.dropped}` }]);
 		// a provider's words are never shown (the daemon words them, `modelWords`): a refused key says what to do
 		const google = `{"error":{"message":"{\\n \\"error\\": {\\n \\"code\\": 400,\\n \\"message\\": \\"API key not valid. Please pass a valid API key.\\",\\n \\"status\\": \\"INVALID_ARGUMENT\\"}}","code":400}}`;
 		expect(failureWords(modelWords(google))).toBe(
@@ -67,8 +68,8 @@ describe("the chat, derived", () => {
 				'OAuth refresh failed for anthropic@personal: Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}; stack=Error: at postJson (file:///x/anthropic.js:81:15)',
 			),
 		).toBe("the sign-in to the model provider expired. Sign in again in Settings.");
-		expect(modelWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(MODEL_WORDS.failed);
-		expect(modelWords('{"error":{"code":500}}')).toBe(MODEL_WORDS.failed);
+		expect(modelWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(MODEL_WORDS.refused);
+		expect(modelWords('{"error":{"code":500}}')).toBe(MODEL_WORDS.busy);
 		expect(view([{ id: 3, role: "assistant", text: "", error: "interrupted" }], [], IDLE)).toEqual([
 			{ kind: "notice", key: "3:stopped", text: "Stopped" },
 		]);

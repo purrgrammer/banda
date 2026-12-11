@@ -1,6 +1,8 @@
 import { createModels, fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { sentence } from "../src/core/model-failure.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { SystemUsage, usageRecorder } from "../src/core/system-usage.ts";
 import { answerJson, INFERENCES, infer, type Read } from "../src/server/inference.ts";
@@ -44,12 +46,12 @@ describe("inference", () => {
 
 	it("says why when the model fails or throws, the deadline passes or the caller stops", async () => {
 		const failed = scripted(fauxAssistantMessage("", { stopReason: "error", errorMessage: "rate limited" }));
-		expect(await infer({ ...base, ...failed })).toEqual({ ok: false, why: "The model couldn't answer: rate limited." });
+		expect(await infer({ ...base, ...failed })).toEqual({ ok: false, why: sentence(MODEL_WORDS.busy) });
 		const { model } = scripted();
 		const throwing = { completeSimple: () => Promise.reject(new Error("offline")) };
 		expect(await infer({ ...base, models: throwing, model })).toEqual({
 			ok: false,
-			why: "The model couldn't answer: offline.",
+			why: sentence(MODEL_WORDS.refused),
 		});
 		const hanging = {
 			completeSimple: (_: unknown, __: unknown, options?: { signal?: AbortSignal }) =>

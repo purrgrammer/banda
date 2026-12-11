@@ -92,6 +92,8 @@ type Reads = {
 /** The words for a turn the owner stopped before it answered, and for one that ended without a word to them. */
 const STOPPED = "it was stopped before it answered";
 const SILENT = "it ended its turn without saying anything";
+/** The words for a turn that broke before it ended: what broke is the daemon's log, never the screen's. */
+const BROKE = "its turn broke off before it answered";
 
 async function stateOf(reads: Reads): Promise<GreetingState> {
 	const doc = reads.greeting;
@@ -109,7 +111,7 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	if (task.state.status !== "terminal") return { state: "running" };
 	const { outcome } = task.state;
 	if (outcome.status === "aborted") return failed(STOPPED);
-	if (outcome.status === "failed") return failed(outcome.error.message);
+	if (outcome.status === "failed") return failed(BROKE);
 	const result = outcome.result as TurnResult;
 	if ("failed" in result) return failed(result.failed);
 	if (result.ended === "stopped") return failed(STOPPED);

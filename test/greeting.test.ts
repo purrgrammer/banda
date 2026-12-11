@@ -313,7 +313,8 @@ describe("the lead's greeting", () => {
 			const page = await items(s.harness, chat, {});
 			const errored = page?.items.filter((item) => item.role === "assistant" && item.error !== undefined) ?? [];
 			expect(errored.length).toBe(1);
-			expect(errored[0]?.role === "assistant" && errored[0].error).toContain("401");
+			// in banda's words, the provider's "401" the store's and the log's
+			expect(errored[0]?.role === "assistant" && errored[0].error).toBe(`${MODEL_WORDS.key} ${MODEL_REMEDY.key}`);
 		} finally {
 			await s.harness.close(context);
 		}
@@ -504,7 +505,7 @@ describe("the greeting through the daemon", () => {
 
 	it("a turn the model fails says so in banda's words, and what the provider said is the log's, scrubbed", async () => {
 		const key = "sk-ant-not-a-real-key";
-		const said = `internal_error: No more faux responses queued (x-api-key ${key})`;
+		const said = `No more faux responses queued (x-api-key ${key})`;
 		const log: string[] = [];
 		const d = await daemon(undefined, false, { said, log });
 		await new FileCredentialStore(d.home).modify("anthropic", async () => ({ type: "api_key", key }));
@@ -515,7 +516,7 @@ describe("the greeting through the daemon", () => {
 				const state = await d.api<GreetingView>("/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.failed });
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.refused });
 			// any later turn: its answer's error, as the chat draws it, is the same words
 			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
 			const posted = await d.api<{ chat: number }>("/messages", {
@@ -531,7 +532,7 @@ describe("the greeting through the daemon", () => {
 					: undefined;
 			});
 			expect(items.find((item) => item.role === "assistant" && item.error !== undefined)?.error).toBe(
-				MODEL_WORDS.failed,
+				MODEL_WORDS.refused,
 			);
 			expect(JSON.stringify({ failed, items })).not.toContain("No more faux");
 			// the log has what the provider said, its credential hidden

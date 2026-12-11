@@ -8,7 +8,8 @@ import { type ConversationId, createRegistry, type Harness, type SetTimer } from
 import { describe, expect, it } from "vitest";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { MODEL_WORDS, modelWords } from "../src/core/model-words.ts";
+import { modelWords } from "../src/core/model-failure.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import {
 	addRun,
 	type RoutineRecord,
@@ -236,7 +237,7 @@ describe("a routine's runs in its detail", () => {
 			}),
 		).toMatch(/^Failed: the model provider refused its key/);
 		expect(words({ state: "failed", why: modelWords('{"error":{"message":"Something odd"}}') })).toBe(
-			"Failed: the model's provider didn't answer. Try again",
+			`Failed: ${MODEL_WORDS.refused.replace(/\.$/, "")}`,
 		);
 		expect(words({ state: "running" })).toBe("Running now");
 		expect(words({ state: "waiting" })).toBe("Waiting its turn in the chat");

@@ -46,7 +46,7 @@ import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { GREETING, isInputKind } from "../core/inputs.ts";
-import { MODEL_WORDS } from "../core/model-words.ts";
+import { modelWords } from "../core/model-failure.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -454,7 +454,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			.join("\n\n");
 		const error =
 			message.stopReason === "error"
-				? (message.errorMessage ?? MODEL_WORDS.failed)
+				? modelWords(message.errorMessage)
 				: message.stopReason === "aborted"
 					? "interrupted"
 					: undefined;
