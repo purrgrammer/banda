@@ -932,6 +932,8 @@ export function microvmBox(input: string): BoxSetup {
 			// are stopped first, and only they (their names are this daemon's alone)
 			if (error instanceof StaleRuntime) {
 				if (computer !== undefined) kill(machinesOf(computer.cache, Object.values(names)));
+				// its browser's machine among them: ready no more, it is prepared again on its next use
+				if (browserState.state === "ready") browserSet({ state: "idle" });
 				loading = undefined;
 			}
 			throw error;

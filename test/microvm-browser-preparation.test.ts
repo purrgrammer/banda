@@ -370,12 +370,23 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 			}
 		});
 		it("a start mends a runtime whose files went, stopping this generation's machines first and no other's", async () => {
-			const { home, cache, ensure, vmNames, close } = await fixture(true);
+			const { home, cache, browser, ensure, vmNames, close } = await fixture(true);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn<typeof fetch>().mockImplementation(async () => new Response(bytes)),
+			);
 			const files = join(home, "cache", "computer", "msb");
 			try {
 				await ensure();
+				await browser.prepare();
+				expect(browser.state()).toEqual({ state: "ready" });
 				const box = await boxOf(vmNames);
-				const own = await machine(cache, box);
+				// this generation's three machines, and another generation's
+				const own = [
+					await machine(cache, box),
+					await machine(cache, `${box}-proxy`),
+					await machine(cache, `${box}-browser`),
+				];
 				const other = await machine(cache, otherGeneration(box));
 				// the runtime's files gone from under the opened runtime (a cleaner, a hand)
 				await rm(files, { recursive: true, force: true });
@@ -384,12 +395,15 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 					message: expect.not.stringMatching(/restart/i),
 				});
 				await new Promise((done) => setTimeout(done, 300));
-				// this generation's machine, which no runtime knows now, would share its folders with the one made again
-				expect(own.ended).toBe("SIGKILL");
+				// this generation's machines, which no runtime knows now, would share their folders with those made again
+				expect(own.map((each) => each.ended)).toEqual(["SIGKILL", "SIGKILL", "SIGKILL"]);
 				expect(other.ended).toBeUndefined();
+				// its browser stopped with them: no longer ready, prepared again on its next use
+				expect(browser.state()).toEqual({ state: "idle" });
 				await ensure();
 				expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
 				expect(other.ended).toBeUndefined();
+				expect(browser.state()).toEqual({ state: "idle" });
 			} finally {
 				await close();
 			}
