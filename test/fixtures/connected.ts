@@ -14,6 +14,7 @@ import { BlobStore } from "../../src/core/blobs.ts";
 import { Connected as ConnectedDoc } from "../../src/core/connections.ts";
 import { readDefinition, type Shipped, shippedDefinitions } from "../../src/core/definitions.ts";
 import type { Gateway } from "../../src/core/gateway.ts";
+import { homeIdentity } from "../../src/core/home-identity.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore } from "../../src/core/turn.ts";
 import { recoverAgentPublications } from "../../src/server/agent-publication.ts";
@@ -108,6 +109,7 @@ export async function openConnected({
 	};
 	const capabilities = openCapabilities({
 		home,
+		identity: await harness.commit((tx) => homeIdentity(tx, home), context),
 		harness,
 		workspace,
 		registry,

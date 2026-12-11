@@ -100,7 +100,7 @@ const task = await harness.commit(async (tx) => {
 			notes: [],
 			sessionId: "earlier-session",
 			// this build stamps every session it opens with its home's identity
-			home: homeIdentity(home),
+			home: await homeIdentity(tx, home),
 		};
 	const begun = await made.begin(tx, {
 		chat,

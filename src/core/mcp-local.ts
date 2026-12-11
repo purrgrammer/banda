@@ -22,7 +22,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { type LocalCommand, secrets, serverEnvOf } from "./connections.ts";
-import { homeIdentity } from "./home-identity.ts";
 import { changesWhatRuns, expandArgs } from "./mcp-command.ts";
 import { killGroups, killMarked, type ProcessGroup, treeGroups } from "./processes.ts";
 import { scrub } from "./scrub.ts";
@@ -101,7 +100,7 @@ function unrecord(home: string, name: string, marker: string): void {
  * At start, before any local server runs: every process group a daemon of this home before this one recorded and did
  * not close (it was killed), killed while a recorded member is still the process it was, then the records forgotten.
  */
-export function sweepLocalServers(home: string, log: (line: string) => void = () => {}): void {
+export function sweepLocalServers(home: string, identity: string, log: (line: string) => void = () => {}): void {
 	let files: string[];
 	try {
 		files = readdirSync(runDir(home));
@@ -109,7 +108,6 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 		return;
 	}
 	const found: Recorded[] = [];
-	const identity = homeIdentity(home);
 	for (const file of files) {
 		const path = join(runDir(home), file);
 		try {
@@ -170,6 +168,8 @@ type Live = {
 
 export type LocalServersOptions = {
 	readonly home: string;
+	/** This home's identity (`homeIdentity`), read once as the daemon starts: what each server's record says. */
+	readonly identity: string;
 	/** How long a server stays up with no call. */
 	readonly idleMs?: number;
 	readonly log?: (line: string) => void;
@@ -185,9 +185,7 @@ export type LocalServers = ReturnType<typeof openLocalServers>;
 
 /** The live local servers of one daemon, by connection. */
 export function openLocalServers(options: LocalServersOptions) {
-	const { home } = options;
-	// read once, as the daemon starts under its lock, as the harness does: one identity for the daemon's life
-	const identity = homeIdentity(home);
+	const { home, identity } = options;
 	const idleMs = options.idleMs ?? IDLE_MS;
 	const say = options.log ?? (() => {});
 	const live = new Map<string, Live>();

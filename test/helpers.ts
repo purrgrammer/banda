@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, statSync } from "node:fs";
 import { cp, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { afterEach, onTestFinished } from "vitest";
 import { Accepted, agentPath, shaOf } from "../src/core/agents.ts";
 import { BlobStore } from "../src/core/blobs.ts";
 import { type Gateway, type Origin, type Outbound, PermanentSendError } from "../src/core/gateway.ts";
+import { formOf, identityOf } from "../src/core/home-identity.ts";
 import { context } from "../src/core/store.ts";
 import type { WatchView } from "../src/server/api.ts";
 
@@ -212,4 +213,13 @@ export async function shellWatches(base: string, token: string): Promise<WatchVi
 	} finally {
 		stop.abort();
 	}
+}
+
+/**
+ * The identity home `home` would decide now (`homeIdentity` without a store): what its store decides at its first
+ * commit, once its folder has files in it, as every test home has by then.
+ */
+export function folderIdentity(home: string): string {
+	const folder = statSync(home, { bigint: true });
+	return identityOf(folder, formOf(folder));
 }

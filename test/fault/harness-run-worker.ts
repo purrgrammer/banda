@@ -92,13 +92,13 @@ const chat = ran.chat;
 const agent = ran.agent;
 
 // what a killed daemon left, as its store holds it: seeded once, ended by `reconcile` at this start or a later one
-const left = (where: number) => ({
+const left = (where: number, identity: string) => ({
 	chat: where,
 	agent,
 	harness: "fake",
 	folder,
 	// this build stamps every session it opens with its home's identity
-	home: homeIdentity(home),
+	home: identity,
 	prompt: "say first",
 	state: "working" as const,
 	at: Date.now(),
@@ -107,10 +107,11 @@ const left = (where: number) => ({
 	notes: [],
 });
 await harness.commit(async (tx) => {
+	const identity = await homeIdentity(tx, home);
 	const doc = await tx.doc(Harnesses);
-	doc.sessions[LEFT.first] ??= left(chat);
-	doc.sessions[LEFT.second] ??= left(chat);
-	doc.sessions[LEFT.run] ??= left(Number(run));
+	doc.sessions[LEFT.first] ??= left(chat, identity);
+	doc.sessions[LEFT.second] ??= left(chat, identity);
+	doc.sessions[LEFT.run] ??= left(Number(run), identity);
 }, context);
 await made.reconcile(harness, context);
 

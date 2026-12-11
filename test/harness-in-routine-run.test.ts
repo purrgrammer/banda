@@ -15,7 +15,6 @@ import { LEAD } from "../src/core/agent-id.ts";
 import { Accepted, AgentChats, acceptedAgent, agentPath, agentText, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { connectHarness, defineHarnesses, HARNESS_ENDED, Harnesses } from "../src/core/harness.ts";
-import { homeIdentity } from "../src/core/home-identity.ts";
 import { inputKind } from "../src/core/inputs.ts";
 import { RoutineRuns, Routines, routinePath } from "../src/core/routines.ts";
 import { Search } from "../src/core/search.ts";
@@ -24,7 +23,7 @@ import { context, openStore } from "../src/core/store.ts";
 import { defineCore } from "../src/core/turn.ts";
 import { harnessesArea } from "../src/server/routes/harnesses.ts";
 import { FAUX_MODEL } from "./fixtures/models.ts";
-import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
+import { blobStore, FakeGateway, folderIdentity, tempHome, until } from "./helpers.ts";
 
 /** A wake of the test's own: named as an input's kind, as every kind a core submits is. */
 const NOTE = inputKind("test.note");
@@ -260,7 +259,7 @@ describe("a start after a daemon died", () => {
 			agent,
 			harness: "fake",
 			folder,
-			home: homeIdentity(home),
+			home: folderIdentity(home),
 			prompt: "say first",
 			state: "working" as const,
 			at: Date.now(),
@@ -290,7 +289,7 @@ describe("a start after a daemon died, one of the sessions it left failing to en
 		agent,
 		harness: "fake",
 		folder,
-		home: homeIdentity(home),
+		home: folderIdentity(home),
 		prompt: "say first",
 		state: "working" as const,
 		at: Date.now(),

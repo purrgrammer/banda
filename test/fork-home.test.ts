@@ -12,6 +12,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,13 +32,13 @@ import {
 	Harnesses,
 	type HarnessSession,
 } from "../src/core/harness.ts";
-import { homeIdentity } from "../src/core/home-identity.ts";
+import { HomeIdentity, identityOf } from "../src/core/home-identity.ts";
 import { MARKER, marked, treeGroups } from "../src/core/processes.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Control } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { until } from "./helpers.ts";
+import { folderIdentity, until } from "./helpers.ts";
 
 const dirs: string[] = [];
 const dir = (prefix: string) => {
@@ -275,7 +276,7 @@ describe("the processes a forked store remembers", () => {
 							notes: [],
 						}),
 						prompted: true,
-						home: homeIdentity(from),
+						home: folderIdentity(from),
 						marker,
 						groups,
 					};
@@ -353,7 +354,7 @@ describe("the processes a forked store remembers", () => {
 				await backupHome(from, backup, { computer: false });
 				await restoreHome(backup, to, { format: HOME_FORMAT });
 			}
-			expect(homeIdentity(to)).not.toBe(homeIdentity(from));
+			expect(folderIdentity(to)).not.toBe(folderIdentity(from));
 
 			const copy = await open(to, launches);
 			try {
@@ -390,7 +391,7 @@ describe("the processes a forked store remembers", () => {
 					context,
 				);
 				const begun = (await again.sessions())[next];
-				expect({ resume: begun?.resume, home: begun?.home }).toEqual({ resume: undefined, home: homeIdentity(to) });
+				expect({ resume: begun?.resume, home: begun?.home }).toEqual({ resume: undefined, home: folderIdentity(to) });
 				again.harness.resume();
 				await until(async () => (await again.sessions())[next]?.asks?.[0]);
 				expect(readFileSync(theirs, "utf8")).toBe("launched\n");
@@ -433,7 +434,7 @@ describe("the processes a forked store remembers", () => {
 		// the store as main left it: the path from a launch (sent, its harness's process alive), none before or after
 		const left = sleeper({ [MARKER]: marker });
 		const main = await open(from, launches);
-		const { chat, sent, waiting, ended } = await (async () => {
+		const { chat, sent, waiting, ended, stamped } = await (async () => {
 			try {
 				const chat = await main.chat();
 				return await main.harness.commit(async (tx) => {
@@ -441,6 +442,7 @@ describe("the processes a forked store remembers", () => {
 					const sent = await begin("say hi");
 					const waiting = await begin("ask npm test");
 					const ended = await begin("say first");
+					const stamped = await begin("say again");
 					const sessions = (await tx.doc(Harnesses)).sessions;
 					const shaped = (task: number, as: Partial<HarnessSession>) => {
 						const one = sessions[task];
@@ -451,7 +453,15 @@ describe("the processes a forked store remembers", () => {
 					shaped(sent, { home: resolve(from), prompted: true, state: "working", marker, sessionId: "sent-own" });
 					shaped(waiting, {});
 					shaped(ended, { state: "done", ended: 2, sessionId: "ended-own" });
-					return { chat, sent, waiting, ended };
+					// as an earlier commit of this change stamped it: inode and birth time, before any form was decided
+					shaped(stamped, {
+						home: identityOf(statSync(from, { bigint: true }), "birth"),
+						prompted: true,
+						state: "working",
+					});
+					// and no decision in the store, as every build before this one left it
+					await tx.retireDoc(HomeIdentity);
+					return { chat, sent, waiting, ended, stamped };
 				}, context);
 			} finally {
 				await main.harness.close(context);
@@ -475,9 +485,13 @@ describe("the processes a forked store remembers", () => {
 			copy.harness.resume();
 			const sessions = await until(async () => {
 				const all = await copy.sessions();
-				return [sent, waiting].every((task) => all[task]?.ended !== undefined) ? all : undefined;
+				return [sent, waiting, stamped].every((task) => all[task]?.ended !== undefined) ? all : undefined;
 			});
-			expect([sessions[sent]?.outcome, sessions[waiting]?.outcome]).toEqual([HARNESS_ELSEWHERE, HARNESS_EARLIER]);
+			expect([sessions[sent]?.outcome, sessions[waiting]?.outcome, sessions[stamped]?.outcome]).toEqual([
+				HARNESS_ELSEWHERE,
+				HARNESS_EARLIER,
+				HARNESS_ELSEWHERE,
+			]);
 			expect({ launched: launched(), woken: copy.woken, alive: running(left.pid) }).toEqual({
 				launched: 0,
 				woken: [],
@@ -501,18 +515,23 @@ describe("the processes a forked store remembers", () => {
 			source.harness.resume();
 			const sessions = await until(async () => {
 				const all = await source.sessions();
-				return [sent, waiting].every((task) => all[task]?.ended !== undefined) ? all : undefined;
+				return [sent, waiting, stamped].every((task) => all[task]?.ended !== undefined) ? all : undefined;
 			});
 			expect(await left.exit).toBe("SIGKILL");
+			// the form decided at this first start, after the store's files: on a file system with birth times, the one
+			// the records already carry, so the stamped one is this home's
+			const form = (await source.harness.snapshot(HomeIdentity, context))?.form;
+			if (statSync(from, { bigint: true }).birthtimeNs > 0n) expect(form).toBe("birth");
+			expect(sessions[stamped]?.state).toBe("interrupted");
 			expect({
 				sent: [sessions[sent]?.state, sessions[sent]?.home],
 				waiting: [sessions[waiting]?.state, sessions[waiting]?.outcome],
 				woken: source.woken,
 				launched: launched(),
 			}).toEqual({
-				sent: ["interrupted", homeIdentity(from)],
+				sent: ["interrupted", folderIdentity(from)],
 				waiting: ["failed", HARNESS_EARLIER],
-				woken: [chat],
+				woken: [chat, chat],
 				launched: 0,
 			});
 			expect(await followUps(source)).toEqual(["sent-own", undefined]);
@@ -539,9 +558,9 @@ describe("the processes a forked store remembers", () => {
 			}
 		})();
 		const to = join(parent, "after");
-		const before = homeIdentity(from);
+		const before = folderIdentity(from);
 		renameSync(from, to);
-		expect(homeIdentity(to)).toBe(before);
+		expect(folderIdentity(to)).toBe(before);
 		const moved = await open(to, launches);
 		try {
 			moved.harness.resume();

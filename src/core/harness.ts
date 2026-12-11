@@ -803,8 +803,15 @@ class Stopped extends Error {}
 export function defineHarnesses(options: HarnessOptions) {
 	const now = () => options.now?.() ?? Date.now();
 	const fault = (point: string) => options.fault?.(point);
-	// read once, as the daemon starts under its lock: a home's folder does not change identity while it runs
-	const identity = homeIdentity(options.home);
+	/**
+	 * This home's identity, in the form its store decided (`homeIdentity`): read in the first commit that needs it, then
+	 * kept for the daemon's life, as its local servers keep theirs. Every use below reads it in its commit first.
+	 */
+	let identity: string | undefined;
+	const identify = async (tx: Tx) => {
+		identity ??= await homeIdentity(tx, options.home);
+		return identity;
+	};
 	/** What an earlier build recorded as a session's home: its path, set when its harness was launched. */
 	const path = resolve(options.home);
 
@@ -824,7 +831,7 @@ export function defineHarnesses(options: HarnessOptions) {
 
 	/** An earlier build's record of this home, by its path, takes its identity: a copy of it later is then another's. */
 	const stamp = (session: HarnessSession) => {
-		if (session.home === path) session.home = identity;
+		if (session.home === path && identity !== undefined) session.home = identity;
 	};
 
 	function killLeftovers(session: HarnessSession | undefined) {
@@ -863,6 +870,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				.trim()
 				.slice(0, 300);
 		// one that may not run here wakes nobody: its agent, a copy too, would take the work up again on this computer
+		await identify(tx);
 		if (!own(session)) return prune(doc);
 		const woke = await options.followUp(tx, session.chat, {
 			key: `harness:${task}`,
@@ -938,6 +946,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				// first, whether it may start at all: a restart past the ask never sends it again
 				let start: HarnessSession | undefined;
 				await runtime.commit(async (tx) => {
+					await identify(tx);
 					const doc = await tx.doc(Harnesses);
 					const session = doc.sessions[id];
 					if (session === undefined || session.ended !== undefined) return terminal;
@@ -1571,6 +1580,7 @@ export function defineHarnesses(options: HarnessOptions) {
 		},
 		abort: (task, runtime, ctx) =>
 			runtime.commit(async (tx) => {
+				await identify(tx);
 				const session = (await tx.doc(Harnesses)).sessions[Number(runtime.taskId)];
 				killLeftovers(session);
 				await ending(tx, Number(runtime.taskId), "stopped", task.input.harness);
@@ -1607,6 +1617,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				{ ownership: { kind: "conversation" }, background: true, conversationId: chat as ConversationId },
 			),
 		);
+		const home = await identify(tx);
 		const doc = await tx.doc(Harnesses);
 		const earlier = continues === undefined ? undefined : doc.sessions[continues];
 		doc.sessions[task] = {
@@ -1623,7 +1634,7 @@ export function defineHarnesses(options: HarnessOptions) {
 			agent,
 			harness,
 			folder,
-			home: identity,
+			home,
 			prompt: ask,
 			state: "starting",
 			at: now(),
@@ -1653,6 +1664,7 @@ export function defineHarnesses(options: HarnessOptions) {
 		for (const task of open)
 			try {
 				ended += await harness.commit(async (tx) => {
+					await identify(tx);
 					const doc = await tx.doc(Harnesses);
 					const session = doc.sessions[task];
 					if (session === undefined || session.ended !== undefined) return 0;

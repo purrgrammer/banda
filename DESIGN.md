@@ -630,17 +630,22 @@ naming one that is not there answers with those that are.
   daemon dies; a later daemon uses the session marker and groups still anchored by a recorded process identity; a reused group number
   alone never authorizes a kill, nor does a record that another home's daemon wrote: a copied store (a fork) names processes that
   are not its own.
-- **A session belongs to the home that opened it.** A home's identity is its folder's inode and birth time (the device
-  and inode where the file system keeps no birth time), read from the file system and never written. A copy of the
-  folder has another identity: a fork, a backup restored anywhere, a `cp -a`, a copy moved back in place. A move within
-  its volume, a link, or its volume mounted again keeps it. A copy made below the file system keeps it: a clone of the
-  whole volume, a cloned machine, a Docker image's directory. Such a copy is taken for the home itself. On APFS,
-  setting the folder's times to an older date (`touch -t`) moves its birth time, so the home reads as another from
-  then on. Where the file system reports the change time as its birth time (Linux without statx), the home reads as
-  another after its folder changes, which every daemon start does. Both fail safe: what it left running is not killed, and native resume is lost
-  once. Each session
+- **A session belongs to the home that opened it.** A home's identity is read from its folder and never written: its
+  inode and birth time, or its device and inode where no birth time can be trusted. Which of the two is decided once,
+  in the home's store, at its first start, after the store's own files are in the folder. A birth time that is 0, or
+  equal to the change time, is not trusted: that is what a file system without birth times reports. A copy of the
+  folder carries the decision with its store and has other values: a fork, a backup restored anywhere, a `cp -a`, a
+  copy moved back in place. A move within its volume, a link, or (in the birth form) its volume mounted again keeps
+  the identity. Known limits:
+  - A copy made below the file system keeps the identity, so it is taken for the home itself: a clone of the whole
+    volume, a cloned machine, a Docker image's directory.
+  - On APFS, setting the folder's times to an older date (`touch -t`) moves its birth time, so the home reads as
+    another from then on.
+  - A home in the device form reads as another if its volume is numbered anew when mounted again (some removable disks).
+
+  The last two fail safe: what the home left running is not killed, and native resume is lost once. Each session
   records its home's identity when it begins. A daemon never starts, kills or follows up natively on a session that
-  another home opened. It ends the session failed, saying it belongs to the copy of banda it was started in, without
+  another home opened. It ends the session failed, saying it was started by banda in another home, without
   touching the computer and without waking its agent, which would take the work up again. A follow-up opens a new
   session with a recap, never the harness's own session, which is live in the source. Earlier builds recorded a
   session's home as its path, when its harness launched, and dropped it when the session ended. A session with this
