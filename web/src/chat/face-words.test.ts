@@ -70,6 +70,9 @@ describe("a row and a pinned tile", () => {
 				// a screen reader hears the label in place of the row: it must still say the newest words and when
 				expect(words).toContain("Sancho: Saturday works, 9:58");
 				expect(words.includes(`waiting on you: ${one.ask}`)).toBe(one.ask !== undefined);
+				// the ask's words once, even when they are also the newest words
+				if (one.ask !== undefined)
+					expect(rowLabel({ ...one, excerpt: one.ask }, pinned).split(one.ask).length - 1).toBe(1);
 				expect(words.includes("unread")).toBe((one.unread ?? 0) > 0);
 				expect(words.includes("reaction")).toBe((one.reactions ?? 0) > 0);
 				expect(words.includes("pinned")).toBe(pinned);

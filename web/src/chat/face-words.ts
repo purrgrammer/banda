@@ -57,7 +57,8 @@ export function rowLabel(
 		row.name,
 		pinned ? "pinned" : undefined,
 		row.ask === undefined ? undefined : `waiting on you: ${row.ask}`,
-		row.excerpt === undefined || row.excerpt === ""
+		// an agent's newest words are often its ask itself: said once
+		row.excerpt === undefined || row.excerpt === "" || row.excerpt === row.ask
 			? undefined
 			: `${row.by === undefined ? "" : `${row.by}: `}${row.excerpt}`,
 		row.time === undefined || row.time === "" ? undefined : row.time,
