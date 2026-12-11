@@ -411,6 +411,8 @@ export function memorySection(files: Pick<MemoryFiles, "read">): PromptSection {
 
 export type MemoryOptions = {
 	readonly files: MemoryFiles;
+	/** What the prompt's section reads memory through, when not `files`: a read that never waits for the computer. */
+	readonly prompt?: Pick<MemoryFiles, "read">;
 	readonly search: Search;
 	readonly lock: MemoryLock;
 	/** Told when memory changed, so the app shows it. */
@@ -477,7 +479,7 @@ async function mutate(
 }
 
 /** The memory tools (`remember`, `recall`, `forget`) and the `memory` section. */
-export function memoryExtension({ files, search, lock, changed }: MemoryOptions): Extension {
+export function memoryExtension({ files, prompt, search, lock, changed }: MemoryOptions): Extension {
 	const said = (text: string, isError = false, fact?: Pick<Fact, "id" | "text">) => ({
 		output: [{ type: "text" as const, text }],
 		...(isError ? { isError: true } : {}),
@@ -673,6 +675,6 @@ export function memoryExtension({ files, search, lock, changed }: MemoryOptions)
 	return defineExtension({
 		name: "banda.memory",
 		tools: [remember, recall, forget],
-		sections: [memorySection(files)],
+		sections: [memorySection(prompt ?? files)],
 	});
 }
