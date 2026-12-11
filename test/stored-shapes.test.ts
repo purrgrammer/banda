@@ -13,6 +13,7 @@ import { EffectRun } from "../src/core/ask.ts";
 import { ConnectionCalls } from "../src/core/connection-calls.ts";
 import { acceptedNames, Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
+import { Tickets } from "../src/core/egress.ts";
 import { HOME_FORMAT } from "../src/core/format.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
@@ -962,6 +963,46 @@ it("reopens connection calls as stored, by connection, account, tool and source,
 	const after = await open(home);
 	try {
 		expect((await after.snapshot(ConnectionCalls, context))?.connections).toEqual(connections);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reads tickets 0.1.0-alpha.11 and earlier kept (Tickets version 1, no `kept`) as kept from when they were held", async () => {
+	const home = await tempHome();
+	const v1 = defineDoc<{ tickets: { [ticket: string]: JsonObject } }>({
+		kind: "banda.tickets",
+		version: 1,
+		scope: "session",
+		initial: () => ({ tickets: {} }),
+		checkpointWhen: () => true,
+	});
+	const held = {
+		ticket: "t1",
+		chat: 7,
+		at: 1_700_000_000_000,
+		method: "POST",
+		scheme: "https",
+		host: "api.example",
+		port: 443,
+		path: "/send",
+		headers: [["content-type", "application/json"]],
+		body: "e30=",
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		// alpha.9 to alpha.11 also marked a request over the limit `unasked`; nothing reads it now, and it stays
+		(await tx.doc(v1)).tickets = { t1: held, t2: { ...held, ticket: "t2", unasked: true } };
+	}, context);
+	await before.close(context);
+
+	const after = await open(home);
+	try {
+		// kept from when the proxy held it: the retention clock runs, so it goes once its week is over
+		expect((await after.snapshot(Tickets, context))?.tickets).toEqual({
+			t1: { ...held, kept: held.at },
+			t2: { ...held, ticket: "t2", unasked: true, kept: held.at },
+		});
 	} finally {
 		await after.close(context);
 	}

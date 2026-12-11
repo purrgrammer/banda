@@ -135,9 +135,17 @@ export type HoldingEgress = EgressControl & { readonly retain: Retain };
  */
 export const Tickets = defineDoc<{ tickets: { [ticket: string]: KeptTicket } }>({
 	kind: "banda.tickets",
-	version: 1,
+	// 2: every ticket has `kept`; 0.1.0-alpha.11 and earlier kept none, so theirs were never let go: each is kept from
+	// when the proxy held it, which a ticket is never kept before
+	version: 2,
 	scope: "session",
 	initial: () => ({ tickets: {} }),
+	migrate: (value) => {
+		const tickets: { [ticket: string]: KeptTicket } = {};
+		const old = value as { tickets: { [ticket: string]: HeldRequest & { kept?: number } } };
+		for (const [id, ticket] of Object.entries(old.tickets)) tickets[id] = { ...ticket, kept: ticket.kept ?? ticket.at };
+		return { tickets };
+	},
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 16,
 });
 
