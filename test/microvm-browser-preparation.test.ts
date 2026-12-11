@@ -244,6 +244,38 @@ if (args[0] === "image" && args[1] === "inspect") {
 	};
 }
 
+/**
+ * A machine as the runtime runs one, `msb machine --name <name>` under the link `cache` (node, as the runtime's own fake
+ * is: a system shell's environment is not readable on a Mac), and how it ended, once it has.
+ */
+async function machine(cache: string, name: string) {
+	const bin = await mkdtemp(join(tmpdir(), "banda-machine-"));
+	roots.push(bin);
+	await writeFile(join(bin, "msb"), `#!${process.execPath}\nsetTimeout(() => {}, 60_000);\n`, { mode: 0o755 });
+	const child = spawn(join(bin, "msb"), ["machine", "--name", name], {
+		stdio: "ignore",
+		env: { ...process.env, MSB_HOME: cache },
+	});
+	onTestFinished(() => void child.kill("SIGKILL"));
+	const state: { ended?: NodeJS.Signals | null } = {};
+	child.once("exit", (_, signal) => {
+		state.ended = signal;
+	});
+	await new Promise((done) => setTimeout(done, 300));
+	return state;
+}
+
+/** The name of this generation's box, of the fixture's machines. */
+const boxOf = async (vmNames: () => Promise<string[]>) => {
+	const box = (await vmNames())
+		.map((file) => file.slice(0, -".json".length))
+		.find((name) => !name.endsWith("-proxy") && !name.endsWith("-browser"));
+	if (box === undefined) throw new Error("Missing fixture box");
+	return box;
+};
+/** A name of the same home's computer from another generation. */
+const otherGeneration = (box: string) => box.replace(/-[a-f0-9]{12}$/, "-0123456789ab");
+
 describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 	"native shared browser preparation without a VM",
 	() => {
@@ -337,19 +369,27 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await barrier.close();
 			}
 		});
-		it("a start mends a runtime whose files went, as a restart would", async () => {
-			const { home, ensure, close } = await fixture(true);
+		it("a start mends a runtime whose files went, stopping this generation's machines first and no other's", async () => {
+			const { home, cache, ensure, vmNames, close } = await fixture(true);
 			const files = join(home, "cache", "computer", "msb");
 			try {
 				await ensure();
+				const box = await boxOf(vmNames);
+				const own = await machine(cache, box);
+				const other = await machine(cache, otherGeneration(box));
 				// the runtime's files gone from under the opened runtime (a cleaner, a hand)
 				await rm(files, { recursive: true, force: true });
 				await expect(ensure()).rejects.toMatchObject({
 					problem: "failed",
 					message: expect.not.stringMatching(/restart/i),
 				});
+				await new Promise((done) => setTimeout(done, 300));
+				// this generation's machine, which no runtime knows now, would share its folders with the one made again
+				expect(own.ended).toBe("SIGKILL");
+				expect(other.ended).toBeUndefined();
 				await ensure();
 				expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
+				expect(other.ended).toBeUndefined();
 			} finally {
 				await close();
 			}
@@ -359,25 +399,7 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 			const { cache, ensure, vmNames, close } = await fixture(true);
 			try {
 				await ensure();
-				const box = (await vmNames())
-					.map((file) => file.slice(0, -".json".length))
-					.find((name) => !name.endsWith("-proxy") && !name.endsWith("-browser"));
-				if (box === undefined) throw new Error("Missing fixture box");
-				// this generation's box, running as the runtime runs a machine: `msb machine --name`, under the link
-				const bin = await mkdtemp(join(tmpdir(), "banda-machine-"));
-				roots.push(bin);
-				// node, as the runtime's own fake is: a system shell's environment is not readable on a Mac
-				await writeFile(join(bin, "msb"), `#!${process.execPath}\nsetTimeout(() => {}, 60_000);\n`, { mode: 0o755 });
-				const machine = spawn(join(bin, "msb"), ["machine", "--name", box], {
-					stdio: "ignore",
-					env: { ...process.env, MSB_HOME: cache },
-				});
-				onTestFinished(() => void machine.kill("SIGKILL"));
-				let ended: NodeJS.Signals | null | undefined;
-				machine.once("exit", (_, signal) => {
-					ended = signal;
-				});
-				await new Promise((done) => setTimeout(done, 300));
+				const own = await machine(cache, await boxOf(vmNames));
 				// another build of banda put a real folder where this home's link belongs
 				await rm(cache);
 				await mkdir(cache);
@@ -387,8 +409,29 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				];
 				await new Promise((done) => setTimeout(done, 300));
 				// still running: nothing stopped this generation's machine
-				expect(ended).toBeUndefined();
+				expect(own.ended).toBeUndefined();
 				for (const tried of tries) expect(tried).toMatchObject({ problem: "restart" });
+				expect((await lstat(cache)).isDirectory()).toBe(true);
+			} finally {
+				await close();
+			}
+		});
+
+		it("a runtime opened again after its files went retires no earlier version's folder: that asks for a restart", async () => {
+			const { home, cache, ensure, vmNames, close } = await fixture(true);
+			try {
+				await ensure();
+				const other = await machine(cache, otherGeneration(await boxOf(vmNames)));
+				await rm(join(home, "cache", "computer", "msb"), { recursive: true, force: true });
+				await expect(ensure()).rejects.toMatchObject({ problem: "failed" });
+				// then another build of banda put a real folder where the link belongs
+				await rm(cache);
+				await mkdir(cache);
+				const tried = await ensure().catch((error: unknown) => error);
+				await new Promise((done) => setTimeout(done, 300));
+				// retiring would have stopped every machine under the link, whatever its generation
+				expect(other.ended).toBeUndefined();
+				expect(tried).toMatchObject({ problem: "restart" });
 				expect((await lstat(cache)).isDirectory()).toBe(true);
 			} finally {
 				await close();

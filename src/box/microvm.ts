@@ -115,10 +115,7 @@ export class StaleRuntime extends ComputerError {
 export class EarlierRuntimeFiles extends ComputerError {
 	readonly path: string;
 	constructor(path: string) {
-		super(
-			"restart",
-			`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`,
-		);
+		super("restart", `An earlier version of banda kept the computer's files in ${path}. Restart banda to retire them.`);
 		this.path = path;
 	}
 }
@@ -254,7 +251,7 @@ type Runtime = ReturnType<typeof runtime>;
  * the link's name is retired first (`retireEarlier`), except by a command `launching` in a machine: that one runs
  * from the folder as it is, which the daemon retires when it next opens the computer.
  */
-async function openRuntime(home: string, { launching = false } = {}): Promise<Runtime> {
+async function openRuntime(home: string, { launching = false, retire = true } = {}): Promise<Runtime> {
 	// asked before the bundle is verified: a computer offline for this is tried again now and then, and each try
 	// would hash the whole bundle to say the same thing
 	if (process.platform === "linux") {
@@ -290,6 +287,8 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	} catch (error) {
 		if (!(error instanceof EarlierRuntimeFiles)) throw error;
 		if (launching) return runtime(assets, home, true);
+		// only a daemon's first opening retires: by a later one this generation's machines run under the link too
+		if (!retire) throw error;
 		await retireEarlier(home);
 		linked(home);
 	}
@@ -340,13 +339,17 @@ async function retireEarlier(home: string): Promise<void> {
 	const entry = await lstat(folder);
 	if (!entry.isDirectory() || entry.uid !== uid)
 		throw new Error(`The computer directory must be your own directory, not a link: ${folder}`);
-	for (const pid of machinesOf(folder))
+	kill(machinesOf(folder));
+	await rm(folder, { recursive: true, force: true });
+}
+
+function kill(pids: readonly number[]): void {
+	for (const pid of pids)
 		try {
 			process.kill(pid, "SIGKILL");
 		} catch {
 			// gone already
 		}
-	await rm(folder, { recursive: true, force: true });
 }
 
 /**
@@ -682,7 +685,8 @@ export function microvmBox(input: string): BoxSetup {
 	};
 	const loaded = () =>
 		(loading ??= canonicalHome(homeArg)
-			.then(openRuntime)
+			// opened again (its files went), it retires nothing: an opened one has machines of its own running
+			.then((home) => openRuntime(home, { retire: computer === undefined }))
 			.then((value) => (computer = value))
 			.catch((error: unknown) => {
 				loading = undefined;
@@ -923,8 +927,13 @@ export function microvmBox(input: string): BoxSetup {
 		if (shutdown?.aborted) abort();
 		else shutdown?.addEventListener("abort", abort, { once: true });
 		const work = prepare(building).catch((error: unknown) => {
-			// the runtime's files went from under it: the next start opens it again, as a restart would
-			if (error instanceof StaleRuntime) loading = undefined;
+			// the runtime's files went from under it: the next start opens it again, as a restart would. Its machines
+			// of this generation run on with no runtime that knows them, over the same folders the new ones mount: they
+			// are stopped first, and only they (their names are this daemon's alone)
+			if (error instanceof StaleRuntime) {
+				if (computer !== undefined) kill(machinesOf(computer.cache, Object.values(names)));
+				loading = undefined;
+			}
 			throw error;
 		});
 		baseWork.add(work);
@@ -1186,14 +1195,15 @@ export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly s
 /**
  * The machines the runtime started with `link` as their MSB_HOME: processes carrying it in their environment, each
  * running the runtime's `machine` for one of banda's computers. A command line that only mentions the link is not one.
+ * With `named`, only the machines of those names.
  */
-function machinesOf(link: string): number[] {
+function machinesOf(link: string, named?: readonly string[]): number[] {
 	return marked(link, "MSB_HOME").filter((pid) => {
 		try {
 			const args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim();
-			return /(?:^|\/)msb machine --name banda-microvm-[a-f0-9]{10}-[a-f0-9]{12}(?:-proxy|-browser)?(?:\s|$)/.test(
-				args,
-			);
+			const machine =
+				/(?:^|\/)msb machine --name (banda-microvm-[a-f0-9]{10}-[a-f0-9]{12}(?:-proxy|-browser)?)(?:\s|$)/.exec(args);
+			return machine !== null && (named === undefined || named.includes(machine[1] ?? ""));
 		} catch {
 			return false;
 		}

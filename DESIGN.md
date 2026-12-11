@@ -1171,7 +1171,9 @@ a Mac, so it is given a short name in the temporary folder that is only a link t
 before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
 all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
 app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
-app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+app's verified copy and the machine made, once; a second refusal is the owner's to read. Files gone from under a running daemon are made again at its next start:
+first its own generation's machines, which no runtime knows then and which mount the same folders, are stopped,
+and no other's; only a daemon's first opening retires an earlier version's folder. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
 started with. The files say which home they were made for: those that came with a copied or moved home are another
 home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
 `cache/` is left out of Time Machine too.
