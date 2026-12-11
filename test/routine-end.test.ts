@@ -263,9 +263,9 @@ describe("which chats are offered end_routine", () => {
 		const all = ["schedule", "end_routine", "watch"];
 		expect(chatTools({ id: "sancho", tools: [] }, all, [])).not.toContain("end_routine");
 		expect(chatTools({ id: "mara", tools: ["end_routine"] }, all, [])).not.toContain("end_routine");
-		expect(chatTools({ id: "mara", tools: ["end_routine"] }, all, [], true)).not.toContain("end_routine");
-		expect(chatTools({ id: "sancho", tools: [] }, all, [], false, true)).toContain("end_routine");
-		expect(chatTools({ id: "mara", tools: [] }, all, [], false, true)).toContain("end_routine");
+		expect(chatTools({ id: "mara", tools: ["end_routine"] }, all, [], "group")).not.toContain("end_routine");
+		expect(chatTools({ id: "sancho", tools: [] }, all, [], "run")).toContain("end_routine");
+		expect(chatTools({ id: "mara", tools: [] }, all, [], "run")).toContain("end_routine");
 	});
 });
 

@@ -40,8 +40,8 @@ describe("speaking tools", () => {
 	});
 
 	it("come with every chat; a group's has no face to propose and no message_user", () => {
-		const direct = chatTools({ id: "mira", tools: [] }, undefined, [], false) ?? [];
-		const group = chatTools({ id: "mira", tools: [] }, undefined, [], true) ?? [];
+		const direct = chatTools({ id: "mira", tools: [] }, undefined, [], "direct") ?? [];
+		const group = chatTools({ id: "mira", tools: [] }, undefined, [], "group") ?? [];
 		expect(direct).toEqual(expect.arrayContaining(["message_user", ...OWNER_ACTS]));
 		expect(group).toEqual(expect.arrayContaining(["message_group", "ask_user", "react", "publish", "connect"]));
 		expect(group).not.toContain("propose_avatar");

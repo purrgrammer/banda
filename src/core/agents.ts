@@ -402,16 +402,17 @@ export function toolsOf(agent: Pick<Agent, "id" | "tools">, all: readonly string
  * The tools a chat of `agent` is sent now, derived from what is in effect, never kept as the truth: another agent's are what
  * every agent gets, its file's and those of the connections it names (`connected`); the lead's, every tool installed
  * (`all`) but the connections' (`<connection>__<tool>`) it was given no account of, which only `connected` names; or
- * none to write when `all` is unknown, which leaves the harness offering whatever is installed. A routine's run (`run`)
- * is offered `end_routine` besides, and nothing else is, whatever its file or the tools installed say.
+ * none to write when `all` is unknown, which leaves the harness offering whatever is installed. A group member's chat
+ * (`group`) speaks with `message_group` alone; a routine's run (`run`) is offered `end_routine` besides, and nothing
+ * else is, whatever its file or the tools installed say.
  */
 export function chatTools(
 	agent: Pick<Agent, "id" | "tools">,
 	all: readonly string[] | undefined,
 	connected: readonly string[],
-	group = false,
-	run = false,
+	kind: ConversationKind = "direct",
 ): string[] | undefined {
+	const group = kind === "group";
 	const tools =
 		agent.id !== LEAD
 			? [...new Set([...toolsOf(agent, []), ...connected])]
@@ -428,8 +429,25 @@ export function chatTools(
 	const speaking = tools.filter(
 		(tool) => tool !== MESSAGE_USER && tool !== MESSAGE_GROUP && tool !== END_ROUTINE && (!group || inGroupChat(tool)),
 	);
-	const own = run ? [...speaking, END_ROUTINE] : speaking;
+	const own = kind === "run" ? [...speaking, END_ROUTINE] : speaking;
 	return group ? [MESSAGE_GROUP, ...own] : [MESSAGE_USER, ...own];
+}
+
+/** What a conversation an agent works in is, for its tools: its one chat, a group member's chat, or a routine's run. */
+export type ConversationKind = "direct" | "group" | "run";
+
+/**
+ * What `chat` is, from what is stored, never a copy: a run is one `RoutineRuns` records (`startRun` records it before it
+ * starts the agent), a group member's chat selects the group's extensions. Read wherever its tools are written again,
+ * at the daemon's start and after a definition changes, so a run keeps `end_routine` across those too.
+ */
+async function kindOf(
+	tx: Tx,
+	chat: ConversationId,
+	state: { readonly extensions?: unknown },
+): Promise<ConversationKind> {
+	if ((await tx.doc(RoutineRuns)).runs[Number(chat)] !== undefined) return "run";
+	return inGroup(state) ? "group" : "direct";
 }
 
 /** Whether `chat`'s stored agent selects the group extensions: whether it is a group member's chat. */
@@ -463,9 +481,8 @@ export async function applyTools(
 	all: readonly string[] | undefined,
 	connected: readonly string[],
 ): Promise<void> {
-	const run = (await tx.doc(RoutineRuns)).runs[Number(chat)] !== undefined;
 	const state = await tx.doc(AgentDoc, chat);
-	const tools = chatTools(agent, all, connected, inGroup(state), run);
+	const tools = chatTools(agent, all, connected, await kindOf(tx, chat, state));
 	if (tools === undefined) return;
 	const was = state.tools;
 	if (Array.isArray(was) && was.length === tools.length && was.every((tool, i) => tool === tools[i])) return;
