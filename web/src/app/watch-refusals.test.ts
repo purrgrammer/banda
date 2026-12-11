@@ -23,6 +23,8 @@ vi.mock("../lib/shell.ts", () => ({ showWatching: () => {}, useShellPick: () => 
 const UNREADABLE = "it could not be read: GitHub refused to read it.";
 /** Paths the daemon refuses once, in its words, then answers. */
 const refusing = vi.hoisted(() => new Set<string>());
+/** Checks whose look comes to this once: the daemon takes the check (200), and its look could not read. */
+const looks = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("../lib/transport.ts", () => ({
 	pickTransport: () => ({
 		identified: false,
@@ -31,6 +33,13 @@ vi.mock("../lib/transport.ts", () => ({
 				new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 			const key = path === "/api/watches" ? `follow ${JSON.parse(String(init?.body)).object}` : path;
 			if (refusing.delete(key)) return json(502, { error: UNREADABLE });
+			const looked = looks.get(key);
+			if (looked !== undefined) {
+				looks.delete(key);
+				return json(200, { looked, control: {}, watches: [] });
+			}
+			if (key.endsWith("/check"))
+				return json(200, { looked: { outcome: "looked", changes: [] }, control: {}, watches: [] });
 			return json(200, { control: {}, watches: [], id: "mara/pr", name: "PR" });
 		},
 		stream: async () => new Response(null, { status: 200 }),
@@ -46,12 +55,13 @@ import { WatchControls, watchDetailAnswers, watchRowAnswers } from "./watches.ts
 afterEach(() => {
 	toasted.mockClear();
 	refusing.clear();
+	looks.clear();
 });
 
 const said = `I${UNREADABLE.slice(1)}`;
 
 /** The owner presses a site's button twice: what the line said after each press, as `useAct` holds it. */
-const pressTwice = async (what: string, run: () => unknown) => {
+const pressTwice = async (what: string, run: () => Promise<unknown>) => {
 	const seen: Acted[] = [];
 	const press = oneAtATime((acted) => seen.push(acted));
 	const settled = () => vi.waitFor(() => expect(seen.at(-1)?.busy).toBeUndefined());
@@ -65,7 +75,7 @@ const pressTwice = async (what: string, run: () => unknown) => {
 };
 
 /** A site refused once, then answered: its line says the daemon's words, no toast, and the retry clears it. */
-const refusedThenCleared = async (path: string, what: string, run: () => unknown) => {
+const refusedThenCleared = async (path: string, what: string, run: () => Promise<unknown>) => {
 	refusing.add(path);
 	const { first, retry } = await pressTwice(what, run);
 	expect(first).toEqual({ problem: `Couldn't ${what}. ${said}` });
@@ -85,13 +95,14 @@ const described = (markup: string) => {
 
 const PR = "https://github.com/purrgrammer/banda/pull/142";
 
-describe("a watch's row in the agent's panel", () => {
-	const row = {
-		id: "mara%2Fpr",
-		name: "purrgrammer/banda #142",
-		until: "until merged",
-	} as Parameters<typeof Watching>[0]["watches"][number];
+/** A watch the agent follows, as its panel row. */
+const row = {
+	id: "mara%2Fpr",
+	name: "purrgrammer/banda #142",
+	until: "until merged",
+} as Parameters<typeof Watching>[0]["watches"][number];
 
+describe("a watch's row in the agent's panel", () => {
 	it("says the daemon's refusal of Check now beneath the row, and the next try clears it", async () => {
 		await refusedThenCleared("/api/watches/mara%2Fpr/check", "check it", () => watchRowAnswers.onCheck("mara%2Fpr"));
 	});
@@ -153,7 +164,15 @@ describe("a watch's detail", () => {
 	it("draws the line above its buttons, read out, describing each, which keep the focus", () => {
 		const draw = (acted: Acted) =>
 			renderToStaticMarkup(
-				createElement(WatchControls, { agent: "Mara", title: "PR", paused: false, done: false, answers, acted }),
+				createElement(WatchControls, {
+					version: "s1",
+					agent: "Mara",
+					title: "PR",
+					paused: false,
+					done: false,
+					answers,
+					acted,
+				}),
 			);
 		const markup = draw({ problem: `Couldn't pause it. ${said}` });
 		const line = described(markup);
@@ -163,6 +182,44 @@ describe("a watch's detail", () => {
 		const going = draw({ busy: "pause it" });
 		expect(going).not.toMatch(/disabled=""/);
 		expect(going).toMatch(/aria-disabled="true" aria-busy="true"[^>]*>.*Pause/);
+	});
+});
+
+describe("Check now whose look could not read", () => {
+	const REFUSED = "GitHub refused to read it.";
+
+	it("is said where it was pressed, on the row and in the detail, in banda's words; the next look that reads clears it", async () => {
+		for (const check of [
+			() => watchRowAnswers.onCheck("mara%2Fpr"),
+			watchDetailAnswers("mara%2Fpr", false, () => {}).check,
+		]) {
+			looks.set("/api/watches/mara%2Fpr/check", { outcome: "failed", why: REFUSED });
+			const { first, retry } = await pressTwice("check it", check);
+			expect(first).toEqual({ problem: `Couldn't check it. ${REFUSED}` });
+			expect(retry.at(-1)).toEqual({});
+		}
+		looks.set("/api/watches/mara%2Fpr/check", { outcome: "gone" });
+		const { first } = await pressTwice("check it", () => watchRowAnswers.onCheck("mara%2Fpr"));
+		expect(first).toEqual({ problem: "Couldn't check it. It is gone" });
+		expect(toasted).not.toHaveBeenCalled();
+	});
+
+	it("says why once on the row: its failing subline gives way to the line while it shows", () => {
+		const failing = { ...row, failing: true, saw: `Can't reach GitHub since 09:10: ${REFUSED}` };
+		const quiet = renderToStaticMarkup(
+			createElement(Watching, { agent: "Mara", watches: [failing], ...watchRowAnswers }),
+		);
+		expect(quiet.split(REFUSED).length - 1).toBe(1);
+		const pressed = renderToStaticMarkup(
+			createElement(Watching, {
+				agent: "Mara",
+				watches: [failing],
+				...watchRowAnswers,
+				acted: { [row.id]: { problem: `Couldn't check it. ${REFUSED}` } },
+			}),
+		);
+		expect(pressed.split(REFUSED).length - 1).toBe(1);
+		expect(described(pressed).words).toBe(`Couldn't check it. ${REFUSED}`);
 	});
 });
 

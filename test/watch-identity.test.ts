@@ -7,6 +7,7 @@
  * three Slack channels, each "a channel in Slack": each write landed on `watches/a-channel-in-slack.md`, the last over
  * the others, and their cards and approvals folded into one.
  */
+
 import { randomUUID } from "node:crypto";
 import { chmod, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -42,6 +43,7 @@ import {
 } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import type { WatchView } from "../src/server/api.ts";
+import type { BadRequest } from "../src/server/http.ts";
 import { control } from "../src/server/routines.ts";
 import {
 	accept,
@@ -850,6 +852,45 @@ describe("a watch's folder that is a link, or cannot be looked at", () => {
 			else expect(await readdir(join(box.workspace, "agents/curro"))).toEqual([]);
 		} finally {
 			await restore();
+			await close();
+		}
+	});
+
+	it("the owner's follow says banda's words, never what the box said: that is the refusal's detail, for the log", async () => {
+		const { harness, workspace, box, close } = await setUp(await tempHome());
+		const [a] = CHANNELS;
+		const follow = () =>
+			createWatch(
+				harness,
+				workspace,
+				reconcile,
+				baseline,
+				{ agent: "curro", object: `slack/${a}`, account: WORK },
+				NOW,
+				context,
+			);
+		// its folder cannot be looked at, then it is a folder that cannot be listed
+		const folder = join(box.workspace, "agents/curro/watches");
+		await mkdir(folder, { recursive: true });
+		await chmod(join(box.workspace, "agents/curro"), 0o000);
+		try {
+			const looked = await follow().catch((error: unknown) => error);
+			expect(looked).toMatchObject({
+				status: 409,
+				message: "agents/curro/watches cannot be looked at: fix it in the workspace",
+			});
+			expect((looked as BadRequest).detail).toMatch(/EACCES|permission/i);
+			await chmod(join(box.workspace, "agents/curro"), 0o755);
+			await chmod(folder, 0o000);
+			const listed = await follow().catch((error: unknown) => error);
+			expect(listed).toMatchObject({
+				status: 409,
+				message: "agents/curro/watches cannot be read: fix it in the workspace",
+			});
+			expect((listed as BadRequest).detail).toMatch(/EACCES|permission/i);
+		} finally {
+			await chmod(join(box.workspace, "agents/curro"), 0o755);
+			await chmod(folder, 0o755);
 			await close();
 		}
 	});

@@ -685,9 +685,12 @@ function wakeText(
 /** Why a watch could not look, or be made, in the daemon's words. */
 export class WatchRefused extends Error {
 	readonly status: number;
-	constructor(message: string, status = 400) {
+	/** What the box said, for the log alone: never the owner's or the agent's words. */
+	readonly detail: string | undefined;
+	constructor(message: string, status = 400, detail?: string) {
 		super(message);
 		this.status = status;
+		this.detail = detail;
 	}
 }
 
@@ -1053,12 +1056,13 @@ export async function folderState(
 	root: string,
 	ref: Pick<WatchRef, "agent">,
 	ctx: Context,
-): Promise<"ok" | "missing" | { readonly trouble: string; readonly link?: true }> {
+): Promise<"ok" | "missing" | { readonly trouble: string; readonly detail?: string; readonly link?: true }> {
 	for (const folder of watchFolders(ref)) {
 		const info = await env.fileInfo(`${root}/${folder}`, ctx);
 		if (!info.ok) {
 			if (info.error.code === "not_found") return "missing";
-			return { trouble: `${folder} cannot be looked at (${info.error.message})` };
+			// banda's words for the owner; what the box said is the log's
+			return { trouble: `${folder} cannot be looked at`, detail: info.error.message };
 		}
 		if (info.value.kind !== "directory")
 			return { trouble: `${folder} is not a folder (a link, or a file)`, link: true };
@@ -1084,11 +1088,11 @@ export async function boxWatchTexts(
 		// a folder that is a link is read as nothing; one that cannot be looked at is refused, never taken for empty
 		const state = await folderState(env, root, ref, ctx);
 		if (state === "missing" || (typeof state === "object" && state.link === true)) continue;
-		if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}.`);
+		if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}.`, 400, state.detail);
 		const listed = await env.listDir(`${root}/${folder}`, ctx);
 		if (!listed.ok) {
 			if (listed.error.code === "not_found") continue;
-			throw new WatchRefused(`Not written: ${folder} cannot be read (${listed.error.message}).`);
+			throw new WatchRefused(`Not written: ${folder} cannot be read.`, 400, listed.error.message);
 		}
 		for (const entry of listed.value) {
 			const name = /^(.+)\.md$/.exec(entry.name)?.[1];

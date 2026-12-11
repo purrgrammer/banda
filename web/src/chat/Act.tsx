@@ -7,7 +7,7 @@
  */
 
 import { Loader2Icon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { failureWords } from "../lib/attempt.ts";
 
 /** What an answer that did not happen says: what did not happen, and the daemon's words for why. */
@@ -34,8 +34,11 @@ export function answer(what: string, run: () => unknown, set: (acted: Acted) => 
 export type Act = Acted & {
 	/** The problem line's id, which the buttons are described by while it shows. */
 	readonly id: string;
-	/** Answer, unless one is under way. */
-	readonly run: (what: string, run: (() => unknown) | undefined) => void;
+	/**
+	 * Answer, unless one is under way. `run` returns the daemon's promise, so nothing can answer without its refusal
+	 * being heard: a handler that drops it does not type-check.
+	 */
+	readonly run: (what: string, run: (() => Promise<unknown>) | undefined) => void;
 };
 
 /**
@@ -59,6 +62,20 @@ export function useAct(): Act {
 	const [run] = useState(() => oneAtATime(setActed));
 	const id = useId();
 	return { ...acted, id, run };
+}
+
+/**
+ * `useAct` on what a card shows (`about`: its version, its state): a problem is of what was shown when it came, and
+ * goes once that changes, with nothing remounted, so the focus stays on the button the owner pressed.
+ */
+export function useActOn(about: string): Act {
+	const act = useAct();
+	// what was shown when the current problem came, noted as it first renders
+	const came = useRef<{ readonly problem: string | undefined; readonly about: string }>({ problem: undefined, about });
+	if (came.current.problem !== act.problem) came.current = { problem: act.problem, about };
+	if (act.problem === undefined || came.current.about === about) return act;
+	const { problem: _stale, ...rest } = act;
+	return rest;
 }
 
 /**

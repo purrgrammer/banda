@@ -795,7 +795,8 @@ function WatchRow({
 					: watch.twins !== undefined
 						? "Followed twice"
 						: null;
-	const failing = watch.failing === true && watch.done !== true;
+	// a look that could not read says why once on the row: in the line beneath it while that shows, else in its subline
+	const failing = watch.failing === true && watch.done !== true && act.problem === undefined;
 	const subline = failing
 		? watch.saw
 		: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");

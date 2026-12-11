@@ -13,11 +13,12 @@ import { DEFAULT_WAKES_A_DAY, MAX_WAKES_A_DAY } from "../../../src/core/watch-li
 import type { WatchView } from "../../../src/server/api.ts";
 import { clickKey } from "../areas/routines.ts";
 import { actOnWatch, follow } from "../areas/watches.ts";
-import { type Acted, ActProblem, answering, Going, useAct } from "../chat/Act.tsx";
+import { type Acted, ActProblem, answering, Going, useActOn } from "../chat/Act.tsx";
 import { Facts } from "../chat/Approval.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { PanelBar, type WatchRowView } from "../chat/Panel.tsx";
 import { Field } from "../chat/RoutineEditor.tsx";
+import { NotRead } from "../lib/refusals.ts";
 import { showWatching } from "../lib/shell.ts";
 import { near, watchRows as rows, sawWords, untilWords, wakesADay, watchTitle } from "../lib/watches.ts";
 import { ObjectPreviews } from "./Objects.tsx";
@@ -27,7 +28,13 @@ import { hrefOf } from "./where.ts";
 export const watchActions = {
 	allow: (id: string, sha: string | null) => actOnWatch(id, { action: "accept", sha }).then(showWatching),
 	decline: (id: string) => actOnWatch(id, { action: "decline" }).then(showWatching),
-	check: (id: string) => actOnWatch(id, { action: "check", key: clickKey() }).then(showWatching),
+	// a look that could not read is said where Check now was pressed: what the owner asked for did not happen
+	check: (id: string) =>
+		actOnWatch(id, { action: "check", key: clickKey() }).then((answer) => {
+			showWatching(answer);
+			if (answer.looked?.outcome === "failed") throw new NotRead(answer.looked.why || "it could not be read");
+			if (answer.looked?.outcome === "gone") throw new NotRead("it is gone");
+		}),
 	pause: (id: string, paused: boolean) => actOnWatch(id, { action: paused ? "pause" : "resume" }).then(showWatching),
 	remove: (id: string) => actOnWatch(id, { action: "remove" }).then(showWatching),
 	edit: (
@@ -278,9 +285,9 @@ export function WatchDetail({
 					</form>
 				)}
 				{edit.step !== "closed" ? null : (
-					// keyed by what it answers about: a refusal is of the version shown, and goes while the editor is open
+					// gone while the editor is open, and with it a refusal; never remounted otherwise, so the focus stays
 					<WatchControls
-						key={`${sha ?? ""}\n${paused}`}
+						version={sha ?? ""}
 						agent={agent.name}
 						title={title}
 						paused={paused}
@@ -318,7 +325,10 @@ export function WatchControls({
 	answers,
 	acted,
 	onEdit,
+	version,
 }: {
+	/** The version of its file shown: a refusal is of it and of how it stood (paused, done), and goes once either changes. */
+	version: string;
 	/** The agent's name, whose watch it is. */
 	agent: string;
 	title: string;
@@ -335,7 +345,7 @@ export function WatchControls({
 	/** Open the editor; none when it cannot be edited. */
 	onEdit?: (() => void) | undefined;
 }) {
-	const own = useAct();
+	const own = useActOn(`${version}\n${paused}\n${done}`);
 	const act = acted === undefined ? own : { ...own, ...acted };
 	const check = "check it";
 	const pause = paused ? "resume it" : "pause it";

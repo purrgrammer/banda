@@ -770,7 +770,7 @@ export function PanelSections() {
 								chat={undefined}
 								watch={WATCH_VIEW}
 								now={SPECIMEN_NOW}
-								acted={{ problem: "Couldn't pause it. There is no watch named mara/banda-142" }}
+								acted={{ problem: "Couldn't pause it. That watch is gone" }}
 								onDone={() => {}}
 							/>
 						</Panel>

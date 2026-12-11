@@ -25,7 +25,7 @@ describe("a refusal in the owner's words", () => {
 		expect(failureWords(new Refused("Slack file storage is unavailable.", 503))).toBe(
 			"Slack file storage is unavailable.",
 		);
-		expect(failureWords(new Refused("there is no watch named w1", 404))).toBe("There is no watch named w1");
+		expect(failureWords(new Refused("that watch is gone", 404))).toBe("That watch is gone");
 	});
 
 	it("is the generic fault for an answer without words, whatever its status", () => {

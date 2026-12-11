@@ -1214,9 +1214,12 @@ export function apiOf(header: string | string[] | undefined): number {
  */
 export class BadRequest extends Error {
 	readonly status: number;
-	constructor(message: string, status = 400) {
+	/** What the box or a service said about it, for the log alone (scrubbed where it is logged), never the answer. */
+	readonly detail: string | undefined;
+	constructor(message: string, status = 400, detail?: string) {
 		super(message);
 		this.status = status;
+		this.detail = detail;
 	}
 }
 
