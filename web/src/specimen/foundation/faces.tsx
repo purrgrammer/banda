@@ -45,7 +45,7 @@ export function Faces() {
 	return (
 		<Section
 			id="faces"
-			note="Each agent has a shape and colour. The face says what it does, in banda's looks: works, waits on you, failed, said something (a routine's run). Thinking is the working line's alone. Glad rides on any look."
+			note="Each agent has a shape and colour. The face says what it does, in banda's looks: works, waits on you, asks you a question, failed, said something (a routine's run), dozes while its routines are paused. Thinking is the working line's alone. Glad rides on any look, and a yes of the owner's nods."
 		>
 			<Group label="Sizes: hero 96 · panel 64 · row 40 · message 28 · mention 20">
 				<Face {...SANCHO} size="hero" />
