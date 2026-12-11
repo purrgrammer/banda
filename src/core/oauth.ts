@@ -525,9 +525,12 @@ export async function pollDevice(
 	if (body.error === "authorization_pending") return { wait: device.interval };
 	if (body.error === "slow_down")
 		return { wait: typeof body.interval === "number" ? Math.min(body.interval, 60) : device.interval + 5 };
-	if (body.error === "access_denied") throw new Error("the sign-in was declined");
-	if (body.error === "expired_token") throw new Error("the code expired before it was typed");
+	if (body.error === "access_denied") throw new SignInEnded("the sign-in was declined");
+	if (body.error === "expired_token") throw new SignInEnded("the code expired before it was typed");
 	throw new Error(
 		`${new URL(server.token).host} answered ${typeof body.error === "string" ? body.error : response.status}`,
 	);
 }
+
+/** A sign-in that ended for a reason the owner acts on (declined, its code expired), in banda's words for them. */
+export class SignInEnded extends Error {}

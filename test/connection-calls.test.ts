@@ -187,6 +187,44 @@ describe("connection calls", () => {
 		});
 	});
 
+	it("a sign-in whose account the service cannot say ends in banda's words; the error is the log's", async () => {
+		const gmail = fakeGmail();
+		const failing = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			if (url.includes("/profile")) throw new TypeError("getaddrinfo ENOTFOUND gmail.googleapis.com");
+			return gmail.fetch(input, init);
+		}) as typeof fetch;
+		const s = await shippedWith("gmail", failing);
+		const started = await s.capabilities.signIn("gmail", context, LEAD, {
+			scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+		});
+		if (!("url" in started)) throw new Error("a sign-in opens a page");
+		const state = new URL(started.url).searchParams.get("state") ?? "";
+		expect(await s.capabilities.callback({ state, code: "one-use-code" })).toEqual({
+			ok: false,
+			words: "Signing in to Gmail did not finish: Gmail did not say who you are",
+		});
+		expect(s.logs.some((line) => line.includes("ENOTFOUND"))).toBe(true);
+	});
+
+	it("an attachment the service fails to give says so in banda's words; what it answered is the log's", async () => {
+		const gmail = fakeGmail();
+		const page = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>";
+		const failing = (async (input: string | URL | Request, init?: RequestInit) => {
+			const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+			return url.includes("/attachments/")
+				? new Response(page, { status: 502, headers: { "content-type": "text/html" } })
+				: gmail.fetch(input, init);
+		}) as typeof fetch;
+		const s = await shippedWith("gmail", failing);
+		const account = await signIn(s, "gmail", ["https://www.googleapis.com/auth/gmail.readonly"]);
+		const ref: ObjectRef = { connection: "gmail", kind: "email", values: { id: "m_1" } };
+		const authority = await authorityOver(s, ref, account);
+		const read = await s.capabilities.readAttachment("gmail", account, "m_1", "att_1", authority);
+		expect(read).toEqual({ failed: "it did not answer" });
+		expect(s.logs.some((line) => line.startsWith("it did not answer") && line.includes("502"))).toBe(true);
+	});
+
 	it("count a Slack sign-in's read of whom it is for, and a file's bytes as a card's", async () => {
 		process.env.BANDA_SLACK_CLIENT_ID = "dev.slack";
 		const slack = fakeSlack();

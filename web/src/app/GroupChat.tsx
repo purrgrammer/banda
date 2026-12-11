@@ -164,6 +164,7 @@ export function GroupChat({
 				onAdd={(who) => (who.id === undefined ? undefined : change({ add: [who.id] }))}
 				onRemove={(who) => (who.id === undefined ? undefined : change({ remove: [who.id] }))}
 				most={shell.groupLimits?.members}
+				// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 				onArchive={() => void archiveGroup(room, true).then(onArchived, () => {})}
 			/>
 		</Panel>

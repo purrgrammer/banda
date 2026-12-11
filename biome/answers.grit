@@ -1,0 +1,92 @@
+language js
+
+// An answer the owner gave whose refusal nobody would hear (DESIGN.md "Copy"): a write to the daemon whose rejection is
+// dropped. A write is a call of a function imported from web/src/lib/api.ts or web/src/areas that the test holds to
+// what they export that writes (test/answers-lint.test.ts), called by name or through its module, or one of the
+// panel's watch actions. Dropped is: under `void` (also `void … .then(done)`); a statement of its own; with a
+// rejection handler that does nothing (`() => {}`, `() => undefined`, `console.error`); the value of an event
+// handler whose caller ignores it (`onClick={() => write()}`); or awaited, outside a try, in such a handler. What it
+// cannot see: a write passed on through a function of the file's own, or one in a variable. Say the refusal where the
+// owner acted (`useAct`), or as a note (`attempt`).
+private pattern write_name() {
+	r"^acceptSkill$|^acceptSkills$|^actOnCapability$|^actOnFact$|^actOnProposal$|^actOnRoutine$|^actOnWatch$|^addHarness$|^addMcp$|^addProviderAccount$|^allowHost$|^answerAgent$|^answerSignIn$|^answerWait$|^approveDevice$|^archiveGroup$|^browserInput$|^cancelSignIn$|^changeCompanion$|^changeModels$|^chooseBring$|^chooseSearch$|^connectHarness$|^connectProvider$|^createAgent$|^createGroup$|^denyDevice$|^designFace$|^disconnectHarness$|^disconnectProvider$|^dismissQuestion$|^editArtifact$|^follow$|^holdBrowser$|^labelAccount$|^makeInvite$|^makeRoutine$|^objectAttachment$|^postMessage$|^postToGroup$|^prepareBrowser$|^refreshCatalog$|^refreshConnection$|^removeArtifact$|^removeCustomProvider$|^removeHarness$|^renameDevice$|^renameProviderAccount$|^requestGreeting$|^restoreArtifact$|^retryAgentPublication$|^revokeDevice$|^revokePermission$|^saveAgent$|^saveSkill$|^setChatTier$|^setConnectionTools$|^setDefaultTier$|^setGroupLimits$|^setPaused$|^signIn$|^signOutAccount$|^signOutSite$|^skipGreeting$|^stopChat$|^stopGroup$|^switchAccount$|^switchHarness$|^switchPublicConnection$|^upload$"
+}
+
+private pattern write_source() {
+	r"[\s\S]*lib/api\.ts[\s\S]*|[\s\S]*areas/[a-z-]+\.ts[\s\S]*|[\s\S]*\"\./api\.ts\"[\s\S]*"
+}
+
+private pattern daemon_write() {
+	or {
+		`$callee($...)` as $call where {
+			$callee <: write_name(),
+			$call <: within JsModule() as $module,
+			$module <: contains JsImport() as $import where { $import <: contains $callee, $import <: write_source() }
+		},
+		`$space.$callee($...)` as $call where {
+			$callee <: write_name(),
+			$call <: within JsModule() as $module,
+			$module <: contains JsImport() as $import where { $import <: contains $space, $import <: write_source() }
+		},
+		`$callee($...)` as $call where {
+			$callee <: write_name(),
+			$call <: within JsModule() as $module,
+			$module <: contains or {
+				`export const $callee = $_`,
+				`export async function $callee($...) { $_ }`,
+				`export async function $callee($...): $_ { $_ }`,
+				`export function $callee($...): $_ { $_ }`
+			}
+		},
+		`watchActions.$_($...)`
+	}
+}
+
+// a write, or the chain that goes on from it: what its rejection runs through, until a \`.then\` that takes it
+private pattern from_write() {
+	or {
+		daemon_write(),
+		`$prior.then($done)` as $chain where { $prior <: from_write(), $chain <: not `$_.then($_, $_)` },
+		`$prior.finally($...)` where { $prior <: from_write() }
+	}
+}
+
+private pattern nothing() {
+	or { `() => {}`, `() => undefined`, `console.error`, `console.warn`, `console.log` }
+}
+
+// the arrow an event handler is given, whose value its caller drops: the DOM's, Radix's and banda's own Confirm
+private pattern dropping_handler($body) {
+	JsxAttribute(
+		name = $name,
+		initializer = JsxAttributeInitializerClause(
+			value = JsxExpressionAttributeValue(expression = JsArrowFunctionExpression(body = $body))
+		)
+	) where {
+		$name <: r"^onClick$|^onSelect$|^onCheckedChange$|^onValueChange$|^onSubmit$|^onKeyDown$|^onConfirm$"
+	}
+}
+
+private pattern unheard() {
+	$sent where { $sent <: from_write(), $sent <: not `$_.then($_, $_)` }
+}
+
+or {
+	`void $sent` where { $sent <: unheard() },
+	JsExpressionStatement(expression = $sent) where { $sent <: unheard() },
+	`$sent.catch($lost)` where { $lost <: nothing(), $sent <: from_write() },
+	`$sent.then($done, $lost)` where { $lost <: nothing(), $sent <: from_write() },
+	dropping_handler($sent) where { $sent <: unheard() },
+	dropping_handler($block) where {
+		$block <: contains `await $sent` as $awaited where {
+			$sent <: unheard(),
+			$awaited <: not within JsTryStatement(),
+			$awaited <: not within or { `attempt($...)`, `$_.run($...)` }
+		}
+	}
+} as $lost_refusal where {
+	register_diagnostic(
+		span = $lost_refusal,
+		message = "The daemon may refuse this, and nobody would hear why: say it where the owner acted (useAct), or as a note (attempt)."
+	)
+}

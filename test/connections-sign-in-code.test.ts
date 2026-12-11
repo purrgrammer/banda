@@ -177,6 +177,34 @@ describe("signing in by code, as a file's named client", () => {
 		expect(await signInAsOwner(s.capabilities, "cal", { fake })).toEqual({ ok: true, words: "connected" });
 	});
 
+	it("only banda's reasons reach the owner: a declined code says why, any other refusal from the server does not", async () => {
+		const fake = await startFakeMcp({ auth: "oauth", registeredClient: "banda-app", device: true });
+		fakes.push(fake);
+		const s = await open(fake);
+		await define(s, "cal", fileOf(fake));
+		// the server answers access_denied: banda's own reason, the owner's to read
+		expect(await signInAsOwner(s.capabilities, "cal", { fake, consent: false })).toEqual({
+			ok: false,
+			words: "signing in did not finish: the sign-in was declined",
+		});
+		expect((await shown(s))?.problem).toBe("signing in did not finish: the sign-in was declined");
+		// the server answers what banda has no words for (invalid_grant, a code it no longer pairs with this client): the
+		// owner reads only that it did not finish; what the server said is the log's
+		const { code } = (await s.capabilities.signIn("cal", context, "sancho")) as { code: string };
+		const waiting = fake.codes.get(code);
+		if (waiting === undefined) throw new Error("the fake server holds no such code");
+		waiting.client = "someone-else";
+		const problem = await until(async () => {
+			const now = await shown(s);
+			return now?.state === "problem" ? now.problem : undefined;
+		});
+		expect(problem).toBe("signing in did not finish.");
+		expect(JSON.stringify(await s.capabilities.view())).not.toContain("invalid_grant");
+		expect(s.logs.some((line) => line.startsWith("signing in did not finish.") && line.includes("invalid_grant"))).toBe(
+			true,
+		);
+	});
+
 	it("disconnecting while the code waits stops it: typed later, nothing is kept", async () => {
 		const fake = await startFakeMcp({ auth: "oauth", registeredClient: "banda-app", device: true });
 		fakes.push(fake);

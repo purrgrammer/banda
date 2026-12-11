@@ -10,7 +10,7 @@ import { CheckIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { whenWords } from "../../../src/core/schedule.ts";
-import { failureWords } from "../lib/attempt.ts";
+import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Facts } from "./Approval.tsx";
 import { Tile } from "./Cards.tsx";
 import { EditableText } from "./EditableText.tsx";
@@ -63,9 +63,6 @@ type Props = {
 	problem?: string | undefined;
 };
 
-/** What an answer that did not happen says on the card: what did not happen, and the daemon's words for why. */
-export const problemWords = (what: string, error: unknown): string => `Couldn't ${what}. ${failureWords(error)}`;
-
 /**
  * The owner's edit is of the words they were shown: when the agent writes the routine again while the card is open, the
  * card starts afresh from the new words, never carrying an edit of the old ones onto a version they did not edit.
@@ -82,22 +79,10 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 	const [ask, setAsk] = useState(routine.ask);
 	// an answer under way, and why the last one did not happen: the card stays as it was, its buttons with it, so the
 	// owner reads what the daemon said and answers again, or looks again
-	const [busy, setBusy] = useState(false);
-	const [failed, setFailed] = useState<string | undefined>(undefined);
-	const answer = (did: string, run: (() => unknown) | undefined) => {
-		setFailed(undefined);
-		const result = run?.();
-		if (!(result instanceof Promise)) return;
-		setBusy(true);
-		result.then(
-			() => setBusy(false),
-			(error: unknown) => {
-				setBusy(false);
-				setFailed(problemWords(did, error));
-			},
-		);
-	};
-	const shown = problem ?? failed;
+	const answers = useAct();
+	// the specimen's problem stands in for one the daemon gave
+	const act = problem === undefined ? answers : { ...answers, problem };
+	const no = kind === "removed" ? "keep it" : "decline it";
 	const editable = routineEditable(kind, settled, onAllow !== undefined);
 	const hint = scheduleHint();
 	const { parsed, badWhen, badAsk, edit } = routineEdit(routine, when, ask, hint);
@@ -151,11 +136,7 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 				/>
 			)}
 			<p className="text-meta text-ink-2">{card.does}</p>
-			{shown === undefined || settled !== undefined ? null : (
-				<p role="alert" className="text-meta text-danger" data-routine-problem>
-					{shown}
-				</p>
-			)}
+			{settled !== undefined ? null : <ActProblem act={act} />}
 			{settled !== undefined ? (
 				<span className="flex min-h-9 items-center gap-1.5 text-ui text-ink-2">
 					<CheckIcon className="size-4 text-alive" />
@@ -165,16 +146,15 @@ function Proposed({ routine, onAllow, onDecline, settled, problem }: Props) {
 				<span className="flex items-center gap-2">
 					<Button
 						variant={kind === "removed" ? "destructive" : "default"}
-						disabled={busy || badWhen !== undefined || badAsk !== undefined}
-						onClick={() => answer(did, () => onAllow?.(edit))}
+						disabled={badWhen !== undefined || badAsk !== undefined}
+						{...answering(act, did)}
+						onClick={() => act.run(did, onAllow === undefined ? undefined : () => onAllow(edit))}
 					>
+						<Going act={act} what={did} />
 						{verb}
 					</Button>
-					<Button
-						variant="ghost"
-						disabled={busy}
-						onClick={() => answer(kind === "removed" ? "keep it" : "decline it", onDecline)}
-					>
+					<Button variant="ghost" {...answering(act, no)} onClick={() => act.run(no, onDecline)}>
+						<Going act={act} what={no} />
 						{kind === "removed" ? "Keep it" : "Don't"}
 					</Button>
 				</span>
