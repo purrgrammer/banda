@@ -44,33 +44,19 @@ async function fixture(success = false) {
 		await writeFile(
 			msb,
 			`#!${process.execPath}
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 const args = process.argv.slice(2);
 const path = (name) => join(process.env.MSB_HOME, name + ".json");
 const sha = (text) => "sha256:" + createHash("sha256").update(text).digest("hex");
-const safe = (digest) => digest.replace(":", "_");
-// an image's files, as the runtime lays them out: each layer and its metadata an EROFS image, its descriptions
-const store = (ref) => {
-  const cache = join(process.env.MSB_HOME, "cache");
-  const erofs = Buffer.alloc(4096);
-  erofs.writeUInt32LE(0xe0f5e1e2, 1024);
-  for (const directory of ["layers", "fsmeta", "vmdk", "manifests"]) mkdirSync(join(cache, directory), { recursive: true });
-  writeFileSync(join(cache, "layers", safe(sha("layer:" + ref)) + ".erofs"), erofs);
-  writeFileSync(join(cache, "fsmeta", safe(sha("manifest:" + ref)) + ".erofs"), erofs);
-  writeFileSync(join(cache, "vmdk", safe(sha("manifest:" + ref)) + ".vmdk"), "descriptor");
-  const named = createHash("sha256").update("docker.io/library/" + ref + ":latest").digest("hex");
-  writeFileSync(join(cache, "manifests", named + ".json"), "{}");
-};
 if (args[0] === "image" && args[1] === "inspect") {
   const ref = args[2];
   const digest = ref === "box" ? "base" : ref;
-  process.stdout.write(JSON.stringify({ reference: ref, digest: sha("manifest:" + ref), config: { digest }, layers: [{ diff_id: sha("layer:" + ref) }], architecture: "arm64", os: "linux" }));
+  process.stdout.write(JSON.stringify({ digest: sha("manifest:" + ref), config: { digest }, architecture: "arm64", os: "linux" }));
 } else if (args[0] === "image") {
 } else if (args[0] === "load") {
-  store(args[args.indexOf("--tag") + 1]);
   appendFileSync(join(process.env.MSB_HOME, "loads"), args[args.indexOf("--tag") + 1] + "\\n");
 } else if (args[0] === "list") {
   process.stdout.write("[]");
@@ -452,8 +438,8 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				try {
 					await refuseCreate(role, 1);
 					await ensure();
-					// each image loaded when first prepared, and the refused one once more
-					expect((await loads()).sort()).toEqual([role, "box", "proxy"].sort());
+					// the images there were used as they were, and the refused one was loaded again, once
+					expect(await loads()).toEqual([role]);
 					expect(await vmNames()).toHaveLength(2);
 				} finally {
 					await close();
@@ -471,7 +457,7 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await refuseCreate("browser", 1);
 				await browser.prepare();
 				expect(browser.state()).toEqual({ state: "ready" });
-				expect((await loads()).filter((ref) => ref === "browser")).toHaveLength(2);
+				expect(await loads()).toEqual(["browser"]);
 			} finally {
 				await close();
 			}
@@ -483,7 +469,7 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await expect(ensure()).rejects.toThrow(
 					"its image is missing from its runtime even after banda loaded it again from its own copy",
 				);
-				expect((await loads()).filter((ref) => ref === "proxy")).toHaveLength(2);
+				expect(await loads()).toEqual(["proxy"]);
 			} finally {
 				await close();
 			}

@@ -1083,10 +1083,10 @@ disks, its database) lives in the home's `cache/computer/msb`, beside the browse
 backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
 untouched for a few days. The runtime binds its sockets below the folder it is given, and a socket's path is short on
 a Mac, so it is given a short name in the temporary folder that is only a link to those files; the link is checked
-before every command and made again when a restart took it, never to a home that is gone. An image counts as there only
-when the files the runtime needs to start a machine of it are, not when its database says so; otherwise, or when the
-runtime still refuses it, it is loaded again from the app's verified copy, once, and a second refusal is the owner's
-to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
+all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
+app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
+app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
 started with.
 
 **Network.** The box has no network of its own: its one way out is a socket to the egress proxy, a machine of its

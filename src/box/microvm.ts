@@ -1,7 +1,7 @@
 import { type ChildProcessWithoutNullStreams, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, lstatSync, readlinkSync, symlinkSync } from "node:fs";
-import { access, chmod, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, readdir, readFile, readlink, realpath, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -30,12 +30,9 @@ const Inspection = Type.Object({
 });
 type Inspection = Static<typeof Inspection>;
 const Listing = Type.Array(Type.Object({ name: Type.String(), status: Type.String() }));
-const Digest = Type.String({ pattern: "^sha256:[a-f0-9]{64}$" });
 const Image = Type.Object({
-	reference: Type.String(),
-	digest: Digest,
+	digest: Type.String(),
 	config: Type.Object({ digest: Type.String() }),
-	layers: Type.Array(Type.Object({ diff_id: Digest })),
 	architecture: Type.Union([Type.Literal("arm64"), Type.Literal("amd64")]),
 	os: Type.Literal("linux"),
 });
@@ -271,62 +268,15 @@ async function retireEarlier(home: string): Promise<void> {
 	await rm(folder, { recursive: true, force: true });
 }
 
-const EROFS_MAGIC = 0xe0f5e1e2;
-
-/** A file the runtime would take for an EROFS image: a whole number of 4 KiB blocks, with the EROFS magic at 1 KiB. */
-async function erofs(path: string): Promise<boolean> {
-	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
-	if (file === undefined) return false;
-	try {
-		const info = await file.stat();
-		if (!info.isFile() || info.size === 0 || info.size % 4096 !== 0) return false;
-		const magic = Buffer.alloc(4);
-		const { bytesRead } = await file.read(magic, 0, 4, 1024);
-		return bytesRead === 4 && magic.readUInt32LE(0) === EROFS_MAGIC;
-	} finally {
-		await file.close();
-	}
-}
-
-/** The name the runtime keeps an image's description under: its reference spelled in full. */
-function fullReference(reference: string): string {
-	const [first = "", ...rest] = reference.split("/");
-	const named =
-		rest.length > 0 && /[.:]|^localhost$/.test(first)
-			? reference
-			: `docker.io/${rest.length > 0 ? "" : "library/"}${reference}`;
-	return /[:@][^/]*$/.test(named.slice(named.lastIndexOf("/"))) ? named : `${named}:latest`;
-}
-
-/**
- * Whether the files the runtime needs to make a machine of `image` are in its `cache/`: what it checks itself before it
- * makes one (msb 0.7.14's cached-pull check: each layer's EROFS image, the image's filesystem metadata and its disk
- * descriptor, and the image's description under its name). Its database alone says an image is there whatever is left of
- * those, and a cleaner or a hand can take them.
- */
-export async function intact(cache: string, present: Static<typeof Image>): Promise<boolean> {
-	const safe = (digest: string) => digest.replace(":", "_");
-	const images = [
-		...present.layers.map((layer) => join(cache, "layers", `${safe(layer.diff_id)}.erofs`)),
-		join(cache, "fsmeta", `${safe(present.digest)}.erofs`),
-	];
-	for (const path of images) if (!(await erofs(path))) return false;
-	const named = createHash("sha256").update(fullReference(present.reference)).digest("hex");
-	for (const path of [join(cache, "vmdk", `${safe(present.digest)}.vmdk`), join(cache, "manifests", `${named}.json`)]) {
-		const entry = await lstat(path).catch(absent);
-		if (entry === undefined || !entry.isFile() || entry.size === 0) return false;
-	}
-	return true;
-}
-
 /**
  * Make `asset` the image under its name, from its verified archive, and give its manifest digest. An image already
- * there is used only when its config is the bundle's and the runtime's files for it are all there: one an earlier
- * version loaded under the same name (built again from the same sources, with other bytes), or one whose files went, is
- * replaced from the archive, never refused for good and never trusted.
+ * there is used only when its config is the bundle's: one an earlier version loaded under the same name (built again
+ * from the same sources, with other bytes) is replaced from the archive, never refused for good and never trusted.
+ * Whether its files are all there is the runtime's to say, when a machine is made of it (`create`); with `reload` it
+ * is loaded again from the archive whatever it looks like.
  */
 export async function image(
-	computer: Pick<Runtime, "run" | "assets" | "files">,
+	computer: Pick<Runtime, "run" | "assets">,
 	asset: MicrovmAssets["box"],
 	building: () => void,
 	signal: AbortSignal,
@@ -342,9 +292,8 @@ export async function image(
 				throw error;
 			},
 		);
-	const cache = join(computer.files, "cache");
 	let present = await inspect();
-	if (reload || present?.config.digest !== asset.digest || !(await intact(cache, present))) {
+	if (reload || present?.config.digest !== asset.digest) {
 		building();
 		// The earlier version's sandboxes were retired before this, so nothing runs from this image. A machine running
 		// from another image that shares layers with it goes on working through its removal and load (as one from this
@@ -355,20 +304,22 @@ export async function image(
 	}
 	if (present === undefined || present.config.digest !== asset.digest)
 		throw new Error("The computer image differs from its verified bundle.");
-	if (!(await intact(cache, present)))
-		throw new Error("The computer image could not be stored: the runtime's files for it are missing after loading it.");
 	if (present.architecture !== (computer.assets.target === "linux-x64" ? "amd64" : "arm64"))
 		throw new Error("The computer image was built for a different CPU.");
 	return present.digest;
 }
 
 /**
- * Make the machine `name` of `asset`, whose manifest `image` gave, with `flags`. Should the runtime still say the image
- * is not cached (its files went after `image` looked), the image is loaded again from its verified archive and the
- * machine made once more; a second refusal is said to the owner as it is, never tried again here.
+ * Make the machine `name` of `asset`, whose manifest `image` gave, with `flags`. The runtime is the authority on
+ * whether an image's files are all there (its database says an image is there whatever is left of them): should it
+ * say the image is not cached, the image is loaded again from its verified archive and the machine made once more; a
+ * second refusal is said to the owner as it is, never tried again here.
+ *
+ * msb 0.7.14 says so only in words: `create` has no structured output and exits 1 for every error, and its message is
+ * `image not cached: <reference>` (ImageError::NotCached). This match is the one place banda depends on them.
  */
 export async function create(
-	computer: Pick<Runtime, "run" | "assets" | "files" | "inspect" | "remove">,
+	computer: Pick<Runtime, "run" | "assets" | "inspect" | "remove">,
 	asset: MicrovmAssets["box"],
 	manifest: string,
 	name: string,
