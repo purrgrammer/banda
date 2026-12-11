@@ -652,6 +652,13 @@ export const SECTIONS: readonly Entry[] = [
 		sources: [FIRST_RUN, "web/src/app/starters.ts"],
 	},
 	{
+		id: "computer-notice",
+		title: "The band's computer in the chat",
+		group: "states",
+		status: "app",
+		sources: ["web/src/chat/ComputerNotice.tsx", "web/src/lib/computer-notice.ts", "web/src/lib/computer-words.ts"],
+	},
+	{
 		id: "states",
 		title: "Empty and loading",
 		group: "states",

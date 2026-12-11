@@ -95,7 +95,14 @@ describe("pressing Start it", () => {
 			refused: "There is no computer to start here.",
 		});
 		expect(await pressStart(() => Promise.reject(new TypeError("Failed to fetch")))).toEqual({
-			refused: "banda did not answer. Try again.",
+			refused: "banda on this computer didn't answer. Check it's still running.",
 		});
+	});
+
+	it("says an answer without the daemon's words (its 500, a relay's 502) in banda's sentence, never its status", async () => {
+		for (const status of [500, 502]) {
+			const outcome = await pressStart(() => Promise.reject(new Refused(`HTTP ${status}`, status, false)));
+			expect(outcome).toEqual({ refused: "banda on this computer hit a problem. Try again in a moment." });
+		}
 	});
 });

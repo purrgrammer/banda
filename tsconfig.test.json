@@ -4,5 +4,6 @@
 		"rootDir": ".",
 		"jsx": "react-jsx"
 	},
-	"include": ["src", "test", "evals", "scripts"]
+	"include": ["src", "test", "evals", "scripts"],
+	"exclude": ["test/fixtures/computer-notice-page.ts"]
 }
