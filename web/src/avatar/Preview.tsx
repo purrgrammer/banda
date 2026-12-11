@@ -8,6 +8,8 @@ import {
 	CircleIcon,
 	HourglassIcon,
 	type LucideIcon,
+	MessageCircleQuestionIcon,
+	MoonIcon,
 	PartyPopperIcon,
 	SmileIcon,
 	WrenchIcon,
@@ -24,8 +26,10 @@ const ICONS: Readonly<Record<FaceState, LucideIcon>> = {
 	thinking: BrainIcon,
 	working: WrenchIcon,
 	waiting: HourglassIcon,
+	question: MessageCircleQuestionIcon,
 	failed: CircleAlertIcon,
 	said: PartyPopperIcon,
+	dozing: MoonIcon,
 };
 
 const isLook = (value: string): value is FaceState => LOOKS.some((each) => each.look === value);

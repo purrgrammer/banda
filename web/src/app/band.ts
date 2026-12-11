@@ -28,13 +28,15 @@ export function rowTime(at: number | undefined, now: number): string {
  * A chat's face, from its row: at work, then waiting on the owner, then stopped by a failure, then a routine's run that
  * spoke and is unread, else idle. Each says more than the ones after it, and one that ends gives way to the next.
  */
-export const stateOf = (row: Pick<ChatRow, "state" | "look"> | undefined): FaceState | undefined =>
+export const stateOf = (row: Pick<ChatRow, "state" | "look" | "question"> | undefined): FaceState | undefined =>
 	row === undefined
 		? undefined
 		: row.state === "running"
 			? "working"
 			: row.state === "waiting"
-				? "waiting"
+				? row.question === true
+					? "question"
+					: "waiting"
 				: row.look === "failed"
 					? "failed"
 					: row.look === "said"

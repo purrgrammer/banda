@@ -61,6 +61,8 @@ export async function pauseRoutine(
 		const agent = routineAgent(record);
 		if (!paused && (await isArchived(tx, agent)))
 			throw new RoutineRefused(`${await agentWords(tx, agent)} is archived: restore it from Settings first`, 409);
+		// the owner's own pause or resume answers a run's end too: its why goes with it
+		delete record.ended;
 		if (paused) record.paused = "owner";
 		else {
 			delete record.paused;

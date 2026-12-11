@@ -6,7 +6,7 @@ import fc from "fast-check";
 import { computePose } from "open-bot-avatar";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { ASKING, SLUMPED } from "./states.ts";
+import { ASKING, DOZING, NOD, QUESTION, SLUMPED } from "./states.ts";
 
 const numbers = (pose: object) => Object.values(pose).flatMap((value) => (typeof value === "number" ? [value] : []));
 
@@ -14,7 +14,7 @@ describe("banda's own states", () => {
 	it("draw a finite pose at any moment, glad or not", () => {
 		fc.assert(
 			fc.property(
-				fc.constantFrom(ASKING, SLUMPED),
+				fc.constantFrom(ASKING, SLUMPED, QUESTION, NOD, DOZING),
 				fc.nat(1_000),
 				fc.double({ min: 0, max: 600, noNaN: true }),
 				fc.constantFrom("neutral" as const, "happy" as const),
@@ -30,7 +30,7 @@ describe("banda's own states", () => {
 	it("hold one pose under less motion, whenever it is drawn", () => {
 		fc.assert(
 			fc.property(
-				fc.constantFrom(ASKING, SLUMPED),
+				fc.constantFrom(ASKING, SLUMPED, QUESTION, NOD, DOZING),
 				fc.nat(1_000),
 				fc.double({ min: 0, max: 600, noNaN: true }),
 				(state, seed, time) => {
