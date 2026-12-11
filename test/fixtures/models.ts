@@ -17,12 +17,16 @@ export const REACTION = "👍";
 /** Inputs that all start with this are answered in the final text alone, as a model that forgets `message_user` does. */
 export const SAY = "say ";
 
+/** An input holding this, then a sentence, also ends the routine its run is for, with that sentence as why. */
+export const END = "END: ";
+
 /**
  * pi-ai models whose faux provider answers each input it has not answered yet (the user messages at the end of the
  * context: one, or several that steered in together) by sending `re: <its text>` with `message_user` (or, for one
  * starting with `REACT`, the reaction `REACTION` alone, with `react`), then ends the run with the notes `sent: <what it sent>`. When
  * every one starts with `SAY`, it ends the run at once with `said: <its text>` for each in its notes, a line each; nudged
- * for that, it sends `re: <its text>` for each line, or, with none, the reaction alone. Each request passes the `model`
+ * for that, it sends `re: <its text>` for each line, or, with none, the reaction alone. One holding `END` and a sentence
+ * also calls `end_routine` with that sentence. Each request passes the `model`
  * point, and waits for `gate` first when given, so a run can be held going.
  */
 export function echoModels(faults?: Faults, options?: RegisterFauxProviderOptions, gate?: () => Promise<void>) {
@@ -59,10 +63,12 @@ export function echoModels(faults?: Faults, options?: RegisterFauxProviderOption
 					? [fauxToolCall("react", { reaction: REACTION })]
 					: meant.map((said) => fauxToolCall("message_user", { text: `re: ${said}` }));
 			// `react …` is answered with a reaction alone
+			const end = text.includes(END) ? /END: ([^\\\n"]+)/.exec(text)?.[1] : undefined;
 			return [
 				text.startsWith(REACT)
 					? fauxToolCall("react", { reaction: REACTION })
 					: fauxToolCall("message_user", { text: `re: ${text}` }),
+				...(end === undefined ? [] : [fauxToolCall("end_routine", { why: end })]),
 			];
 		});
 		return fauxAssistantMessage(calls, { stopReason: "toolUse" });
