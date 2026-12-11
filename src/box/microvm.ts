@@ -217,7 +217,12 @@ function runtime(assets: MicrovmAssets, home: string, earlier = false) {
 }
 type Runtime = ReturnType<typeof runtime>;
 
-async function openRuntime(home: string): Promise<Runtime> {
+/**
+ * Opens the runtime of `home`, making its files' folder and the link to it. An earlier version's runtime folder under
+ * the link's name is retired first (`retireEarlier`), except by a command `launching` in a machine: that one runs
+ * from the folder as it is, which the daemon retires when it next opens the computer.
+ */
+async function openRuntime(home: string, { launching = false } = {}): Promise<Runtime> {
 	// asked before the bundle is verified: a computer offline for this is tried again now and then, and each try
 	// would hash the whole bundle to say the same thing
 	if (process.platform === "linux") {
@@ -237,8 +242,47 @@ async function openRuntime(home: string): Promise<Runtime> {
 	const computer = runtime(assets, home);
 	// outside `computer/`, which the machines write: the runtime's files are the daemon's alone
 	for (const path of [join(home, "cache"), dirname(computer.files), computer.files]) await directory(path);
-	await linked(home);
+	try {
+		await linked(home);
+	} catch (error) {
+		if (!(error instanceof EarlierRuntimeFiles)) throw error;
+		if (launching) return runtime(assets, home, true);
+		await retireEarlier(runtime(assets, home, true));
+		await linked(home);
+	}
 	return computer;
+}
+
+/**
+ * The runtime folder an earlier version kept in /tmp, retired when the computer is opened: its machines are this home's
+ * earlier generations, which opening the computer retires anyway, and nothing of the owner's is in it (what the
+ * machines keep is the home's `computer/`, mounted in; a machine's own disk never outlives its generation). They are
+ * removed through the runtime, then the folder. A folder the runtime can no longer read (the cleaner took its
+ * database) has its machines stopped by their MSB_HOME, then goes. Its images are loaded again into the home, from the
+ * bundle and the browser's kept download, when the computer is next prepared.
+ */
+async function retireEarlier(earlier: Runtime): Promise<void> {
+	const entry = await lstat(earlier.cache);
+	if (!entry.isDirectory() || entry.uid !== uid)
+		throw new Error(`The computer directory must be your own directory, not a link: ${earlier.cache}`);
+	const readable = await earlier.run(["list", "--format", "json"]).then(
+		(text) => {
+			try {
+				return Value.Check(Listing, JSON.parse(text));
+			} catch {
+				return false;
+			}
+		},
+		() => false,
+	);
+	if (readable) return removeComputers(earlier);
+	for (const pid of machinesOf(earlier.cache))
+		try {
+			process.kill(pid, "SIGKILL");
+		} catch {
+			// gone already
+		}
+	await rm(earlier.cache, { recursive: true, force: true });
 }
 
 const EROFS_MAGIC = 0xe0f5e1e2;
@@ -985,7 +1029,7 @@ export async function launchMicrovm(argv: readonly string[]): Promise<void> {
 	if (homeArg === undefined || name === undefined || !VM_NAME.test(name) || name.endsWith("-proxy"))
 		throw new Error("Invalid computer command identifiers.");
 	const home = await canonicalHome(homeArg);
-	const computer = await openRuntime(home);
+	const computer = await openRuntime(home, { launching: true });
 	const vm = await computer.inspect(name);
 	if (vm === undefined || vm.status !== "Running") throw new Error("The computer is not running.");
 	const generation = VM_NAME.exec(name)?.[1];
