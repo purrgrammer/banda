@@ -1112,6 +1112,19 @@ and images ship in the app: the owner installs nothing, and Docker is never need
 in Docker brings those three folders out of Docker the first time it opens, once. Where banda ships no computer
 (Windows), the box is a container in Docker, as it is anywhere the owner asks for one by name (`serve --box container`).
 
+**Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
+disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
+backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
+untouched for a few days. The runtime binds its sockets below the folder it is given, and a socket's path is short on
+a Mac, so it is given a short name in the temporary folder that is only a link to those files; the link is checked
+before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
+all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
+app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
+app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+started with. The files say which home they were made for: those that came with a copied or moved home are another
+home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
+`cache/` is left out of Time Machine too.
+
 **Network.** The box has no network of its own: its one way out is a socket to the egress proxy, a machine of its
 own. It resolves no outside names and has no route out; only the proxy reaches the internet. The proxy terminates TLS with the app's own
 certificate authority, the only one the box trusts, and pins the address it resolves; a request whose Host or TLS name
