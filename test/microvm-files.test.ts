@@ -47,10 +47,12 @@ let files: string;
 let link: string;
 let asked: string;
 let msb: string;
+let bundle: string;
+const streamed = "banda-microvm-0123456789-0123456789ab";
 
 beforeEach(async () => {
 	home = await realpath(await mkdtemp(join(tmpdir(), "banda-microvm-files-")));
-	const bundle = await realpath(await mkdtemp(join(tmpdir(), "banda-microvm-files-bundle-")));
+	bundle = await realpath(await mkdtemp(join(tmpdir(), "banda-microvm-files-bundle-")));
 	files = join(home, "cache", "computer", "msb");
 	link = linkOf(home);
 	cleanup.push(home, bundle, link);
@@ -78,6 +80,8 @@ else {
     if (!machines.includes(args[1])) { process.stderr.write("sandbox not found: " + args[1]); process.exit(1); }
     process.stdout.write(JSON.stringify({ name: args[1], status: "Running", config: { labels: { "banda.home": ${JSON.stringify(home)}, "banda.runtime": "microvm" }, manifest_digest: "x", network: { ports: [] } } }));
   }
+  // the link went just after this answer (a cleaner, a restart): the next command finds none
+  if (args[0] === "inspect" && existsSync(${JSON.stringify(join(bundle, "drop-link"))})) require("node:fs").unlinkSync(home);
   if (args[0] === "remove") writeFileSync(home + "/machines.json", JSON.stringify(machines.filter((name) => name !== args.at(-1))));
 }
 `,
@@ -119,6 +123,19 @@ describe("the computer runtime's files", () => {
 		expect(await readlink(link)).toBe(files);
 		expect(await readFile(asked, "utf8")).toBe(`${link} list --format json\n`);
 		expect(await readFile(join(files, "asked"), "utf8")).toBe("list --format json\n");
+	});
+
+	it("make a link that went between two commands again before a stream to a machine starts", async () => {
+		const computers = await homeComputers(home);
+		await writeFile(join(files, "machines.json"), JSON.stringify([streamed]));
+		await writeFile(join(bundle, "drop-link"), "");
+		const child = await computers.stream(streamed, ["/bin/true"]);
+		await new Promise((done) => child.once("close", done));
+		// without the check, the runtime would have started where the link was missing, and made a folder there
+		expect(await readlink(link)).toBe(files);
+		expect(await readFile(join(files, "asked"), "utf8")).toBe(
+			`inspect ${streamed} --format json\nexec --require-running --stream --user 1000:1000 ${streamed} -- /bin/true\n`,
+		);
 	});
 
 	it("refuse a link to other files, and run nothing through it", async () => {

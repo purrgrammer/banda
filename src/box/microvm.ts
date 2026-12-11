@@ -1,19 +1,7 @@
 import { type ChildProcessWithoutNullStreams, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { constants } from "node:fs";
-import {
-	access,
-	chmod,
-	lstat,
-	mkdir,
-	open,
-	readdir,
-	readFile,
-	readlink,
-	realpath,
-	rm,
-	symlink,
-} from "node:fs/promises";
+import { constants, lstatSync, readlinkSync, symlinkSync } from "node:fs";
+import { access, chmod, lstat, mkdir, open, readdir, readFile, readlink, realpath, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -99,26 +87,31 @@ export class EarlierRuntimeFiles extends Error {
 }
 
 /**
- * Checks that the runtime's link is this user's link to exactly the home's runtime files, before every runtime command.
- * A link that is gone (a restart empties the temporary folder, a cleaner may take it) is made again, to files that are
- * there: nothing here makes a folder, so a home that is gone is never made again through its link.
+ * Checks that the runtime's link is this user's link to exactly the home's runtime files, before every runtime command,
+ * the streams to a machine included: a runtime started where the link is missing makes a real folder there, with a
+ * new database, and loses sight of every machine. A link that is gone (a restart empties the temporary folder, a
+ * cleaner may take it) is made again, to files that are there: nothing here makes a folder, so a home that is gone is
+ * never made again through its link. Synchronous, so a stream is checked as it starts.
  */
-async function linked(home: string): Promise<void> {
+function linked(home: string): void {
 	const link = linkPath(home);
 	const target = filesPath(home);
+	const entry = (path: string) => lstatSync(path, { throwIfNoEntry: false });
 	for (let made = false; ; made = true) {
-		const entry = await lstat(link).catch(absent);
-		if (entry?.isDirectory()) throw new EarlierRuntimeFiles(link);
-		if (entry !== undefined && (!entry.isSymbolicLink() || entry.uid !== uid || (await readlink(link)) !== target))
+		const found = entry(link);
+		if (found?.isDirectory()) throw new EarlierRuntimeFiles(link);
+		if (found !== undefined && (!found.isSymbolicLink() || found.uid !== uid || readlinkSync(link) !== target))
 			throw new Error(`The computer's runtime link must be your own link to its files: ${link}`);
-		const files = await lstat(target).catch(absent);
+		const files = entry(target);
 		if (files === undefined || !files.isDirectory() || files.uid !== uid)
 			throw new Error(`The computer's runtime files are missing from ${target}. Restart banda.`);
-		if (entry !== undefined) return;
+		if (found !== undefined) return;
 		if (made) throw new Error(`The computer's runtime link could not be made: ${link}`);
-		await symlink(target, link).catch((error: unknown) => {
+		try {
+			symlinkSync(target, link);
+		} catch (error) {
 			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-		});
+		}
 	}
 }
 
@@ -174,7 +167,7 @@ function runtime(assets: MicrovmAssets, home: string, earlier = false) {
 		timeoutMs = 60_000,
 		signal?: AbortSignal,
 	): Promise<string> => {
-		if (!earlier) await linked(home);
+		if (!earlier) linked(home);
 		return new Promise((yes, no) => {
 			const child = execFile(
 				assets.msb,
@@ -196,8 +189,10 @@ function runtime(assets: MicrovmAssets, home: string, earlier = false) {
 		execute(execution(command, "stream"), input, timeoutMs, signal);
 	const detach = (command: GuestCommand, signal?: AbortSignal) =>
 		execute(execution(command, "detach"), undefined, undefined, signal);
-	const stream = (command: GuestCommand) =>
-		spawn(assets.msb, execution(command, "stream"), { cwd: assets.root, env, stdio: ["pipe", "pipe", "pipe"] });
+	const stream = (command: GuestCommand) => {
+		if (!earlier) linked(home);
+		return spawn(assets.msb, execution(command, "stream"), { cwd: assets.root, env, stdio: ["pipe", "pipe", "pipe"] });
+	};
 	const inspect = async (name: string, signal?: AbortSignal): Promise<Inspection | undefined> => {
 		if (!VM_NAME.test(name)) throw new Error("Invalid computer identifier.");
 		try {
@@ -243,12 +238,12 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	// outside `computer/`, which the machines write: the runtime's files are the daemon's alone
 	for (const path of [join(home, "cache"), dirname(computer.files), computer.files]) await directory(path);
 	try {
-		await linked(home);
+		linked(home);
 	} catch (error) {
 		if (!(error instanceof EarlierRuntimeFiles)) throw error;
 		if (launching) return runtime(assets, home, true);
 		await retireEarlier(home);
-		await linked(home);
+		linked(home);
 	}
 	return computer;
 }
@@ -458,12 +453,19 @@ function forwarding(
 				socket.destroy();
 				return;
 			}
+			let child: ChildProcessWithoutNullStreams;
+			try {
+				child = computer.stream({
+					name: proxy,
+					user: "1000:1000",
+					argv: ["/usr/local/bin/python3", "/banda/connect.py"],
+				});
+			} catch {
+				// the runtime's link refused: this connection goes, and the next command says why
+				socket.destroy();
+				return;
+			}
 			sockets.add(socket);
-			const child = computer.stream({
-				name: proxy,
-				user: "1000:1000",
-				argv: ["/usr/local/bin/python3", "/banda/connect.py"],
-			});
 			children.add(child);
 			child.stderr.resume();
 			child.stdin.on("error", () => socket.destroy());
@@ -1156,7 +1158,7 @@ async function removeComputers(current: Runtime): Promise<void> {
 
 /**
  * The computers of `home`, which exists, for tests and diagnostics: those the runtime lists for it, a command run in
- * one as a user, one removed, or all of them with the cache (as `removeContainerBox` is to the container). It starts
+ * one as a user (to its end, or streamed), one removed, or all of them with the cache (as `removeContainerBox` is to the container). It starts
  * none, and reaches no other home's: each is checked as the home's own first.
  */
 export async function homeComputers(home: string) {
@@ -1174,6 +1176,10 @@ export async function homeComputers(home: string) {
 		exec: async (name: string, argv: readonly [string, ...string[]], user = "1000:1000", input?: string) => {
 			await own(name);
 			return current.exec({ name, user, argv }, input, 120_000);
+		},
+		stream: async (name: string, argv: readonly [string, ...string[]], user = "1000:1000") => {
+			await own(name);
+			return current.stream({ name, user, argv });
 		},
 		remove: async (name: string) => {
 			await own(name);
