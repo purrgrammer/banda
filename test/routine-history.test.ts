@@ -8,6 +8,7 @@ import { type ConversationId, createRegistry, type Harness, type SetTimer } from
 import { describe, expect, it } from "vitest";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
+import { MODEL_WORDS, modelWords } from "../src/core/model-words.ts";
 import {
 	addRun,
 	type RoutineRecord,
@@ -191,7 +192,7 @@ describe("a routine's history from the store", () => {
 		// a run that spoke opens its own wake in the chat; a quiet one opens nothing
 		expect(said.line).toEqual(wakes[0]);
 		expect(quiet.line).toBeUndefined();
-		expect(failed.why).toMatch(/overloaded/);
+		expect(failed.why).toBe(MODEL_WORDS.busy);
 		expect(failed.line).toEqual(wakes[1]);
 		await harness.close(context);
 	});
@@ -226,19 +227,16 @@ describe("a routine's runs in its detail", () => {
 		expect(words({ state: "said", said: "2 PRs need you" })).toBe("Said: 2 PRs need you");
 		expect(words({ state: "quiet" })).toBe("Said nothing");
 		expect(words({ state: "failed", why: "the run stalled" })).toBe("Failed: the run stalled");
-		// a provider's raw error reads as the feed says it
-		expect(words({ state: "failed", why: "overloaded" })).toMatch(/^Failed: the model provider is busy/);
+		// a model's failure reads as the daemon worded it (`modelWords`), never as the provider said it
+		expect(words({ state: "failed", why: modelWords("overloaded") })).toMatch(/^Failed: the model provider is busy/);
 		expect(
 			words({
 				state: "failed",
-				why: 'model_error: {"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}',
+				why: modelWords('{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}'),
 			}),
 		).toMatch(/^Failed: the model provider refused its key/);
-		expect(words({ state: "failed", why: 'model_error: {"error":{"message":"Something odd"}}' })).toBe(
-			"Failed: Something odd",
-		);
-		expect(words({ state: "failed", why: "model_error: Provider is not configured: anthropic" })).toBe(
-			"Failed: Provider is not configured: anthropic",
+		expect(words({ state: "failed", why: modelWords('{"error":{"message":"Something odd"}}') })).toBe(
+			"Failed: the model's provider didn't answer. Try again",
 		);
 		expect(words({ state: "running" })).toBe("Running now");
 		expect(words({ state: "waiting" })).toBe("Waiting its turn in the chat");

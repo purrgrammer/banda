@@ -3,6 +3,7 @@
  * workspace hold as the daemon reports them, never from a call's arguments; and the one line component they share.
  */
 import { describe, expect, it } from "vitest";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { FactView, Item, MemoryView, RoutineView } from "../src/server/api.ts";
 import { type Live, type Segment, view } from "../web/src/lib/chat.ts";
 import { artifactLine } from "../web/src/lib/segments/artifacts.ts";
@@ -405,7 +406,7 @@ describe("reading the web", () => {
 			{ id: 10, role: "user", text: "And the one after?" },
 			fetched(11, "d", "https://d.example/2028"),
 			read(12, "d"),
-			{ id: 13, role: "assistant", text: "", error: "overloaded" },
+			{ id: 13, role: "assistant", text: "", error: MODEL_WORDS.busy },
 		];
 		expect(shownOf(items)).toEqual([
 			["owner-message", "When is the next eclipse?"],

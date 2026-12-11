@@ -6,6 +6,7 @@ import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { pause, pauseRoutine, resume } from "../src/core/control.ts";
 import { OWNER } from "../src/core/gateway.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import {
 	Control,
 	failureKey,
@@ -309,7 +310,7 @@ describe("Routines", () => {
 		expect(told.filter((each) => each.routine === "flaky").map((each) => each.trouble)).toEqual(
 			expect.arrayContaining(["failed"]),
 		);
-		expect(told.find((each) => each.routine === "flaky")).toMatchObject({ why: expect.stringMatching(/overloaded/) });
+		expect(told.find((each) => each.routine === "flaky")).toMatchObject({ why: MODEL_WORDS.busy });
 		expect((await harness.snapshot(Routines, context))?.routines.flaky?.failed).toBeDefined();
 		// both woke the lead's one chat, whose unread is its trouble alone: the quiet runs left none
 		const [row, ...others] = await chats(harness, context);
@@ -330,7 +331,8 @@ describe("Routines", () => {
 			Array.from({ length: 50 }, () => async () => {
 				request++;
 				if (next === "ok") return fauxAssistantMessage("nothing to say");
-				const errorMessage = next === "rate" ? "rate limited" : `overloaded (request ${request})`;
+				// "socket hang up" is another reason in banda's words: the connection dropped, not a busy provider
+				const errorMessage = next === "rate" ? "socket hang up" : `overloaded (request ${request})`;
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage });
 			}),
 		);
@@ -348,7 +350,7 @@ describe("Routines", () => {
 		await fire(1);
 		// the same failure, its request number aside: the row moves on, the chat hears nothing new
 		await fire(2);
-		expect(await told()).toEqual([expect.stringMatching(/overloaded \(request 1\)/)]);
+		expect(await told()).toEqual([MODEL_WORDS.busy]);
 		expect(said()).toBe(1);
 		expect((await harness.snapshot(Routines, context))?.routines.flaky?.failed).toBe(s.clock.now);
 		next = "ok";
@@ -359,11 +361,7 @@ describe("Routines", () => {
 		await fire(4);
 		next = "rate";
 		await fire(5);
-		expect(await told()).toEqual([
-			expect.stringMatching(/overloaded/),
-			expect.stringMatching(/overloaded/),
-			expect.stringMatching(/rate limited/),
-		]);
+		expect(await told()).toEqual([MODEL_WORDS.busy, MODEL_WORDS.busy, MODEL_WORDS.dropped]);
 		expect(said()).toBe(3);
 		await harness.close(context);
 	});

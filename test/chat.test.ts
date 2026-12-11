@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MODEL_WORDS, modelWords } from "../src/core/model-words.ts";
 import type { Item, ShownWait } from "../src/server/api.ts";
 import { argList, failureWords, type Live, type Segment, shown, view } from "../web/src/lib/chat.ts";
 import { pbtRuns } from "./pbt.ts";
@@ -33,14 +34,14 @@ const kinds = (segments: Segment[]) => segments.map((s) => s.kind);
 describe("the chat, derived", () => {
 	it("shows provider failures without requiring the raw transcript", () => {
 		const segments = view(
-			[user(1, "Hello"), { id: 2, role: "assistant", text: "", error: "provider has no valid key" }],
+			[user(1, "Hello"), { id: 2, role: "assistant", text: "", error: modelWords("provider has no valid key") }],
 			[],
 			IDLE,
 		);
 		expect(segments.at(-1)).toMatchObject({
 			kind: "notice",
 			key: "2:error",
-			text: "Couldn't get a reply: provider has no valid key",
+			text: `Couldn't get a reply: ${MODEL_WORDS.failed}`,
 		});
 		expect(
 			view(
@@ -49,27 +50,25 @@ describe("the chat, derived", () => {
 						id: 4,
 						role: "assistant",
 						text: "",
-						error: "OpenAI Responses stream ended before a terminal response event",
+						error: modelWords("OpenAI Responses stream ended before a terminal response event"),
 					},
 				],
 				[],
 				IDLE,
 			),
 		).toMatchObject([{ kind: "notice", text: "Couldn't get a reply: the connection to the model dropped." }]);
-		// a provider's raw body is never shown: a refused key says what to do, anything else its message alone
+		// a provider's words are never shown (the daemon words them, `modelWords`): a refused key says what to do
 		const google = `{"error":{"message":"{\\n \\"error\\": {\\n \\"code\\": 400,\\n \\"message\\": \\"API key not valid. Please pass a valid API key.\\",\\n \\"status\\": \\"INVALID_ARGUMENT\\"}}","code":400}}`;
-		expect(failureWords(google)).toBe(
+		expect(failureWords(modelWords(google))).toBe(
 			"the model provider refused its key. Sign in again or change the key in Settings.",
 		);
 		expect(
-			failureWords(
+			modelWords(
 				'OAuth refresh failed for anthropic@personal: Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}; stack=Error: at postJson (file:///x/anthropic.js:81:15)',
 			),
 		).toBe("the sign-in to the model provider expired. Sign in again in Settings.");
-		expect(failureWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(
-			"model gpt-9 does not exist",
-		);
-		expect(failureWords('{"error":{"code":500}}')).toBe("the model provider sent an error it did not explain.");
+		expect(modelWords('{"error":{"message":"model gpt-9 does not exist","code":404}}')).toBe(MODEL_WORDS.failed);
+		expect(modelWords('{"error":{"code":500}}')).toBe(MODEL_WORDS.failed);
 		expect(view([{ id: 3, role: "assistant", text: "", error: "interrupted" }], [], IDLE)).toEqual([
 			{ kind: "notice", key: "3:stopped", text: "Stopped" },
 		]);

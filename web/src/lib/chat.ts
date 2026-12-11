@@ -7,6 +7,7 @@
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
 
+import { MODEL_WORDS } from "../../../src/core/model-words.ts";
 import { endedWords } from "../../../src/core/routine-title.ts";
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
@@ -325,34 +326,14 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 }
 
 /**
- * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a sign-in that expired says what to do, as the screen that shows it offers: a chat's own words
- * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with); any other failure
- * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
- * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
+ * A failed turn in the owner's words: the daemon's own (`modelWords`), never a provider's, which is the log's. A key the
+ * provider refused or a sign-in that expired names the fix as the screen that shows it offers: a chat's own words
+ * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with).
  */
-export function failureWords(error: string, remedy?: string): string {
-	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return `the sign-in to the model provider expired. ${remedy ?? "Sign in again in Settings."}`;
-	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
-		return "the connection to the model dropped.";
-	if (
-		/API[_ ]?KEY[_ ]?INVALID|api key not valid|invalid (x-)?api[- ]key|incorrect api key|\b401\b|unauthori[sz]ed/i.test(
-			error,
-		)
-	)
-		return `the model provider refused its key. ${remedy ?? "Sign in again or change the key in Settings."}`;
-	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
-		return "the model provider is busy or out of quota. Try again in a moment.";
-	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
-	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
-	// a bare code, as the daemon names a failure to itself (`no_model`, `model_error`): its words, never the code
-	if (/^[a-z][a-z0-9_]*$/i.test(error.trim())) return `the request failed: ${error.trim().replace(/_/g, " ")}.`;
-	if (!/^\s*[{[]/.test(body)) return error;
-	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
-	const words =
-		said === undefined ? "the model provider sent an error it did not explain." : said.replace(/\\(.)/g, "$1");
-	return words.length > 200 ? `${words.slice(0, 199)}…` : words;
+export function failureWords(words: string, remedy?: string): string {
+	if (remedy === undefined) return words;
+	for (const said of [MODEL_WORDS.signIn, MODEL_WORDS.key]) if (words.startsWith(said)) return `${said} ${remedy}`;
+	return words;
 }
 
 /**

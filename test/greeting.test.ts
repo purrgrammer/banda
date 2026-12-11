@@ -19,6 +19,7 @@ import { Companion } from "../src/core/companion.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { GREETING, GREETING_TEXT, Greeting } from "../src/core/greeting.ts";
 import { HARNESS_ENDED } from "../src/core/harness.ts";
+import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, type TurnResult } from "../src/core/turn.ts";
@@ -119,10 +120,10 @@ describe("the lead's greeting", () => {
 				const state = await s.call("GET", "/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			// the turn's words, as the chat's notice says them (the app's `failureWords` reads the provider's refusal in them)
+			// banda's words for the provider's refusal, never what the provider said (the app's `failureWords` names its fix)
 			expect(failed).toEqual({
 				state: "failed",
-				why: "model_error: 401 invalid x-api-key",
+				why: `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`,
 				provider: FAUX_MODEL.provider,
 			});
 			// the owner's move: asked again, a second try, in the same chat
@@ -355,7 +356,8 @@ describe("the lead's greeting", () => {
  * A daemon on a faux model and the host box; `gate` holds the box's bring-up until released; with `failFirst`, the
  * first input is answered with a refused key, the rest with a message.
  */
-async function daemon(gate?: Promise<void>, failFirst = false) {
+/** A daemon on faux; `failing` makes every request fail with the provider's words `said`, and keeps its log. */
+async function daemon(gate?: Promise<void>, failFirst = false, failing?: { said: string; log: string[] }) {
 	const home = await tempHome();
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
 	const web = join(home, "web");
@@ -374,6 +376,7 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 			if (last?.role !== "user") return fauxAssistantMessage("done");
 			inputs.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
 			requests.push({ messages: request.messages, tools: toolsOf(request.messages) });
+			if (failing !== undefined) return fauxAssistantMessage("", { stopReason: "error", errorMessage: failing.said });
 			if (failFirst && inputs.length === 1)
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: `re: ${last.content}` })], {
@@ -392,7 +395,7 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 						return box.ensure(building, shutdown);
 					},
 				};
-	const started = await startDaemon({ home, port: 0, models, log: () => {}, box: held, web });
+	const started = await startDaemon({ home, port: 0, models, log: (line) => failing?.log.push(line), box: held, web });
 	const token = (await readDaemonFile(home))!.token!;
 	const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
 		const response = await fetch(`http://127.0.0.1:${started.port}/api${path}`, {
@@ -494,6 +497,50 @@ describe("the greeting through the daemon", () => {
 			const page = await d.api<{ items: { role: string }[] }>(`/chats/${main!.chat}/items`);
 			expect(page.items[0]?.role).toBe("assistant");
 			expect(page.items.some((item) => item.role === "user")).toBe(false);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("a turn the model fails says so in banda's words, and what the provider said is the log's, scrubbed", async () => {
+		const key = "sk-ant-not-a-real-key";
+		const said = `internal_error: No more faux responses queued (x-api-key ${key})`;
+		const log: string[] = [];
+		const d = await daemon(undefined, false, { said, log });
+		await new FileCredentialStore(d.home).modify("anthropic", async () => ({ type: "api_key", key }));
+		try {
+			// the greeting, the first minute's turn
+			await d.api<GreetingView>("/greeting", { method: "POST" });
+			const failed = await until(async () => {
+				const state = await d.api<GreetingView>("/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.failed });
+			// any later turn: its answer's error, as the chat draws it, is the same words
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			const posted = await d.api<{ chat: number }>("/messages", {
+				method: "POST",
+				body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text: "hi" }),
+			});
+			const items = await until(async () => {
+				const page = await d.api<{ items: { role: string; text?: string; error?: unknown }[] }>(
+					`/chats/${posted.chat}/items`,
+				);
+				return page.items.some((item) => item.role === "assistant" && item.error !== undefined)
+					? page.items
+					: undefined;
+			});
+			expect(items.find((item) => item.role === "assistant" && item.error !== undefined)?.error).toBe(
+				MODEL_WORDS.failed,
+			);
+			expect(JSON.stringify({ failed, items })).not.toContain("No more faux");
+			// the log has what the provider said, its credential hidden
+			const lines = await until(async () => {
+				const found = log.filter((line) => line.includes("No more faux responses queued"));
+				return found.length >= 2 ? found : undefined;
+			});
+			expect(lines.join("\n")).toContain("[a credential, hidden]");
+			expect(log.join("\n")).not.toContain(key);
 		} finally {
 			await d.close();
 		}

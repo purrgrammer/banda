@@ -21,6 +21,7 @@ import { Accepted, agentPath, LEAD, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { GROUP_INPUT, GROUP_NUDGE, Groups } from "../src/core/groups.ts";
 import { HARNESS_ENDED } from "../src/core/harness.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { RELEASED } from "../src/core/release.ts";
 import { ROUTINE_SAID, RoutineRuns, Routines, routinePath, WAKE } from "../src/core/routines.ts";
 import { placedInput, type RunStat, RunStats, tallyRun } from "../src/core/run-stats.ts";
@@ -265,7 +266,7 @@ describe("a run's stats, written once when it ends", () => {
 			s.state.mode = "fail";
 			const failing = await s.say(harness, "break");
 			const { outcome } = (await harness.waitForTask(failing.turn, context)).state;
-			expect(outcome).toMatchObject({ status: "completed", result: { failed: expect.stringContaining("overloaded") } });
+			expect(outcome).toMatchObject({ status: "completed", result: { failed: MODEL_WORDS.busy } });
 			const failed = (await statsOf(harness, failing.chat))[failing.turn];
 			expect(failed).toMatchObject({ outcome: "failed", toolCalls: 0 });
 			expect(failed?.requests).toBeGreaterThanOrEqual(1);

@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { CUT_OFF } from "../src/core/cut-off.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { GroupRow, GroupView, SearchHit } from "../src/server/api.ts";
@@ -272,7 +273,7 @@ describe("groups", () => {
 				return view.notices.some((notice) => notice.failed !== undefined) ? view : undefined;
 			});
 			const failure = failed.notices.filter((notice) => notice.failed !== undefined);
-			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: "boom" })]);
+			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: MODEL_WORDS.failed })]);
 			expect(failed.latest).toBe(failure[0]?.entry);
 
 			// files: the owner's reach the asked agent's box before its turn, and the agent's own come back to the room
