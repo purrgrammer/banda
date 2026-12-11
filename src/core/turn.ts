@@ -1615,10 +1615,6 @@ export function defineCore(options: CoreOptions) {
 	const directChat = async (harness: Harness, name: string, ctx: Context = context): Promise<number | undefined> =>
 		(await harness.snapshot(Routes, ctx))?.routes[routeKey(agentHome(name))]?.chat;
 
-	/** `directChat`, read in the caller's transaction. */
-	const routedChat = async (tx: Tx, name: string): Promise<number | undefined> =>
-		(await tx.doc(Routes)).routes[routeKey(agentHome(name))]?.chat;
-
 	/**
 	 * Agent `name`'s one chat, where its routines wake: the chat routed at its home origin, or one made, routed and started
 	 * as that agent there, as the owner's first message would. Undefined when that agent is not active (archived or gone):
@@ -2004,7 +2000,6 @@ export function defineCore(options: CoreOptions) {
 		followUp,
 		/** An agent's one chat as routed now, read only; undefined before its first message. */
 		directChat,
-		routedChat,
 		/** An agent's one chat, made, routed and started as that agent if it is not; undefined when it is archived or gone. */
 		agentChat,
 		/** `followUp` for a chat that may be gone: nothing is queued when nobody is there to wake. */

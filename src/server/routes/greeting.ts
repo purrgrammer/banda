@@ -5,12 +5,11 @@
  */
 import { LEAD } from "../../core/agent-id.ts";
 import { Companion, type CompanionDoc } from "../../core/companion.ts";
-import { GreetingRefused, greet, greetingOf, skipGreeting } from "../../core/greeting.ts";
+import { greet, greetingOf, skipGreeting } from "../../core/greeting.ts";
 import { context } from "../../core/store.ts";
 import { providerOf } from "../../core/tiers.ts";
 import { stop } from "../../core/turn.ts";
 import type { GreetingView } from "../api.ts";
-import { BadRequest } from "../http.ts";
 import type { AreaModule } from "./area.ts";
 
 /** The area; `fault` is the fault suite's point inside the commit that greets (`test/fault/`). */
@@ -18,21 +17,16 @@ export const greetingArea = (options: { readonly fault?: (point: string) => void
 	start: (deps) => ({
 		route: async (request) => {
 			if (request.path === "/greeting" && request.method === "GET")
-				return { body: (await greetingOf(deps.harness, deps.core)) satisfies GreetingView };
+				return { body: (await greetingOf(deps.harness)) satisfies GreetingView };
 			if (request.method !== "POST") return undefined;
 			if (request.path === "/greeting") {
 				const choice: CompanionDoc = (await deps.harness.snapshot(Companion, context)) ?? {};
-				try {
-					const state = await greet(deps.harness, deps.core, providerOf(choice, deps.config.model), options.fault);
-					deps.changed();
-					return { body: state satisfies GreetingView };
-				} catch (error) {
-					if (error instanceof GreetingRefused) throw new BadRequest(error.message, 409);
-					throw error;
-				}
+				const state = await greet(deps.harness, deps.core, providerOf(choice, deps.config.model), options.fault);
+				deps.changed();
+				return { body: state satisfies GreetingView };
 			}
 			if (request.path === "/greeting/skip") {
-				const before = await greetingOf(deps.harness, deps.core);
+				const before = await greetingOf(deps.harness);
 				await deps.harness.commit(skipGreeting, context);
 				// a greeting under way goes no further: the owner entered without it
 				if (before.state === "running") {
@@ -40,7 +34,7 @@ export const greetingArea = (options: { readonly fault?: (point: string) => void
 					if (chat !== undefined) await stop(deps.harness, chat);
 				}
 				deps.changed();
-				return { body: (await greetingOf(deps.harness, deps.core)) satisfies GreetingView };
+				return { body: (await greetingOf(deps.harness)) satisfies GreetingView };
 			}
 			return undefined;
 		},

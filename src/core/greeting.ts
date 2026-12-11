@@ -27,7 +27,7 @@ import { Companion, nameOf } from "./companion.ts";
 import { inputKind } from "./inputs.ts";
 import { context } from "./store.ts";
 import { isMessageTool } from "./toolsets.ts";
-import { rowOf, type TurnResult, unansweredText } from "./turn.ts";
+import { Routes, rowOf, type TurnResult, unansweredText } from "./turn.ts";
 
 /** The greeting's input: nobody's words, placed once per try. */
 export const GREETING = inputKind("banda.greeting");
@@ -58,7 +58,8 @@ export const Greeting = defineDoc<GreetingDoc>({
 
 /**
  * The greeting as the app sees it: none yet; running; answered (the lead spoke to the owner: the greeting, or, in a
- * home from before greetings, any chat); failed, with the turn's words and the provider it tried; or skipped.
+ * home that already has any chat, whoever it ran and whichever way it came, so first run was over before greetings);
+ * failed, with the turn's words and the provider it tried; or skipped (the owner's word, or a lead that cannot greet).
  */
 export type GreetingState =
 	| { readonly state: "none" }
@@ -69,9 +70,7 @@ export type GreetingState =
 
 /** What the greeting needs of the core (`turn.ts`): the lead's chat, made if it is not, and a turn queued into it. */
 export type GreetingCore = {
-	/** An agent's one chat as routed now, read in a transaction, or from the store as it stands. */
-	readonly routedChat: (tx: Tx, name: string) => Promise<number | undefined>;
-	readonly directChat: (harness: Harness, name: string, ctx?: Context) => Promise<number | undefined>;
+	/** An agent's one chat, made if it is not; undefined when it is archived or gone. */
 	readonly agentChat: (tx: Tx, name: string) => Promise<number | undefined>;
 	readonly followUp: (
 		tx: Tx,
@@ -86,8 +85,8 @@ type Task = Pick<NonNullable<Awaited<ReturnType<Harness["getTask"]>>>, "input" |
 /** How the state is read, from a transaction or from the store as it stands. */
 type Reads = {
 	readonly greeting: GreetingDoc | undefined;
-	/** The lead's chat as routed, undefined before it exists. */
-	readonly chat: number | undefined;
+	/** Whether the home has any chat with a home origin: the owner's, by any gateway, or any agent's. */
+	readonly anyChat: boolean;
 	readonly task: (id: number) => Promise<Task | undefined>;
 	/** A page of `chat`'s entries, newest first. */
 	readonly entries: (chat: number, cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>;
@@ -100,12 +99,9 @@ const STOPPED = "it was stopped before it answered";
 async function stateOf(reads: Reads): Promise<GreetingState> {
 	const doc = reads.greeting;
 	if (doc?.skipped === true) return { state: "skipped" };
-	if (doc?.turn === undefined) {
-		// a home from before greetings, or an owner who wrote first: the lead has talked with them already
-		if (reads.chat !== undefined && (await reads.entries(reads.chat, undefined)).items.length > 0)
-			return { state: "answered" };
-		return { state: "none" };
-	}
+	// a home that has any chat (the owner's with any agent, by the web, the CLI or any gateway; an agent's for its
+	// routines) was set up before: first run is over, whatever the lead's web chat holds
+	if (doc?.turn === undefined) return reads.anyChat ? { state: "answered" } : { state: "none" };
 	const failed = (why: string): GreetingState => ({
 		state: "failed",
 		why,
@@ -148,23 +144,19 @@ async function spokeIn(reads: Reads, chat: number, tries: number): Promise<boole
 	return false;
 }
 
-const readsIn = (tx: Tx, doc: GreetingDoc, chat: number | undefined): Reads => ({
+const readsIn = (tx: Tx, doc: GreetingDoc, anyChat: boolean): Reads => ({
 	greeting: doc,
-	chat,
+	anyChat,
 	task: (id) => tx.task(id as TaskId),
 	entries: (id, cursor) => tx.scanEntries({ conversationId: id as ConversationId, order: "descending" }, 50, cursor),
 	name: async () => (await nameOf(tx)) ?? DEFAULT_NAME,
 });
 
 /** The greeting as it stands, read from the store as it is now. */
-export async function greetingOf(
-	harness: Harness,
-	core: Pick<GreetingCore, "directChat">,
-	ctx: Context = context,
-): Promise<GreetingState> {
+export async function greetingOf(harness: Harness, ctx: Context = context): Promise<GreetingState> {
 	return stateOf({
 		greeting: await harness.snapshot(Greeting, ctx),
-		chat: await core.directChat(harness, LEAD, ctx),
+		anyChat: Object.keys((await harness.snapshot(Routes, ctx))?.chats ?? {}).length > 0,
 		task: (id) => harness.getTask(id as TaskId, ctx),
 		entries: async (id, cursor) => {
 			const conversation = await harness.conversation(id as ConversationId, ctx);
@@ -177,10 +169,11 @@ export async function greetingOf(
 }
 
 /**
- * Greet, unless a greeting runs, answered or was skipped, or the lead's chat already has entries: then nothing is
- * started, and the state as it is comes back. One commit, so a request sent twice (two tabs, a double tap, a retry
- * after a crash) starts one turn: the lead's chat is made if it is not, and the turn queued as a wake is
- * (`followUp`), nobody's input. A failed greeting is tried again: a new try, on `provider`, which the band thinks with now.
+ * Greet, unless a greeting runs, answered or was skipped, or the home has any chat already: then nothing is started,
+ * and the state as it is comes back. One commit, so a request sent twice (two tabs, a double tap, a retry after a
+ * crash) starts one turn: the lead's chat is made if it is not, and the turn queued as a wake is (`followUp`),
+ * nobody's input. A failed greeting is tried again: a new try, on `provider`, which the band thinks with now. A lead
+ * that cannot greet (archived) skips the greeting: the owner goes in, never a screen with no way on.
  */
 export async function greet(
 	harness: Harness,
@@ -192,10 +185,14 @@ export async function greet(
 	return harness.commit(async (tx) => {
 		const doc = await tx.doc(Greeting);
 		// reads first: a transaction scans tables only until its first write
-		const current = await stateOf(readsIn(tx, doc, await core.routedChat(tx, LEAD)));
+		const anyChat = Object.keys((await tx.doc(Routes)).chats).length > 0;
+		const current = await stateOf(readsIn(tx, doc, anyChat));
 		if (current.state !== "none" && current.state !== "failed") return current;
 		const chat = await core.agentChat(tx, LEAD);
-		if (chat === undefined) throw new GreetingRefused(`${LEAD} is archived: restore it from Settings to greet`);
+		if (chat === undefined) {
+			doc.skipped = true;
+			return { state: "skipped" };
+		}
 		const tries = doc.tries + 1;
 		doc.turn = await core.followUp(tx, chat, {
 			key: `greeting:${tries}`,
@@ -213,6 +210,3 @@ export async function greet(
 export async function skipGreeting(tx: Tx): Promise<void> {
 	(await tx.doc(Greeting)).skipped = true;
 }
-
-/** Why a greeting could not be started, in the owner's words. */
-export class GreetingRefused extends Error {}

@@ -13,6 +13,8 @@ import { type ConversationId, createRegistry, type TaskId } from "@earendil-work
 import { describe, expect, it } from "vitest";
 import type { BoxSetup } from "../src/box/box.ts";
 import { LEAD } from "../src/core/agent-id.ts";
+import { Accepted, agentPath, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
+import { Companion } from "../src/core/companion.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { GREETING, GREETING_TEXT, Greeting } from "../src/core/greeting.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
@@ -191,6 +193,66 @@ describe("the lead's greeting", () => {
 		}
 	});
 
+	it("never greets a home that has any chat: one by the CLI, or with another agent", async () => {
+		for (const origin of [
+			{ gateway: "cli", peer: OWNER, thread: "terminal" },
+			{ gateway: "web", peer: OWNER, thread: "agent:reader" },
+		]) {
+			const s = await setup();
+			try {
+				await s.harness.commit(async (tx) => {
+					const text = "---\nname: Reader\ndescription: Reads for the owner.\n---\nYou read.\n";
+					(await tx.doc(Accepted)).files[agentPath("reader")] = { text, sha: shaOf(text), at: 1 };
+				}, context);
+				const got = await s.core.receive(s.harness, {
+					id: "m1",
+					origin,
+					text: "hi",
+					...(origin.thread === "agent:reader" ? { agent: "reader" } : {}),
+				});
+				if (!("turn" in got)) throw new Error(JSON.stringify(got));
+				await s.harness.waitForTask(got.turn as TaskId<TurnResult>, context);
+				expect(await s.call("GET", "/greeting")).toEqual({ state: "answered" });
+				expect(await s.call("POST", "/greeting")).toEqual({ state: "answered" });
+				expect(await s.greetings()).toEqual([]);
+			} finally {
+				await s.harness.close(context);
+			}
+		}
+	});
+
+	it("a lead that cannot greet (archived) skips the greeting: the owner goes in", async () => {
+		const s = await setup();
+		try {
+			await s.harness.commit(async (tx) => {
+				const text = LEAD_TEXT.replace("---\n", "---\nstate: archived\n");
+				(await tx.doc(Accepted)).files[agentPath(LEAD)] = { text, sha: shaOf(text), at: 1 };
+			}, context);
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "skipped" });
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "skipped" });
+			expect(await s.greetings()).toEqual([]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("stays answered whatever the provider does later: forgetting it never greets again", async () => {
+		const s = await setup();
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
+			await s.harness.commit(async (tx) => {
+				delete (await tx.doc(Companion)).provider;
+			}, context);
+			expect(await s.call("GET", "/greeting")).toEqual({ state: "answered" });
+			expect(await s.call("POST", "/greeting")).toEqual({ state: "answered" });
+			expect((await s.greetings()).length).toBe(1);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
 	it("is skipped at the owner's word, stopping one under way, and never asked for again", async () => {
 		// a model that never answers: the greeting runs until stopped
 		const { models } = echoModels(undefined, undefined, () => new Promise(() => {}));
@@ -271,7 +333,7 @@ async function daemon(gate?: Promise<void>) {
 }
 
 describe("the greeting through the daemon", () => {
-	it("greets before the agents' computer is up: the prompt reads no memory from a computer that is not", async () => {
+	it("greets before the agents' computer is up: a workspace never made holds no memory to wait for", async () => {
 		let release!: () => void;
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;
