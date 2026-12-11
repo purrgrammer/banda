@@ -3,6 +3,7 @@
  * composer. Before its first message there is no chat yet: the first message, to the agent alone, starts it.
  * What was rendered is read once the window has focus, so a row's unread follows what the owner saw.
  */
+
 import { SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -23,10 +24,12 @@ import { Mentionable } from "../components/MentionChip.tsx";
 import { type ChatRow, type Item, type Posted, postMessage, readChat, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
+import { useGlad } from "../lib/glad.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { useShell } from "../lib/shell.ts";
 import { useTranscript } from "../lib/transcript.ts";
 import { ActivitySheet } from "./Activity.tsx";
+import { stateOf } from "./band.ts";
 import { FeedView } from "./Feed.tsx";
 import { useHarnessMenu } from "./HarnessSession.tsx";
 import { harnessActivity } from "./harness-activity.ts";
@@ -102,6 +105,7 @@ export function AgentChat({
 	const [activity, setActivity] = useState<{ anchor?: number }>();
 	const shell = useShell();
 	const agents = shell.agents;
+	const glad = useGlad(who.id);
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], row === undefined ? [] : [row.chat]);
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
 	const accepted = agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent;
@@ -133,6 +137,8 @@ export function AgentChat({
 			<Header
 				name={who.name}
 				face={who.face}
+				state={stateOf(row)}
+				glad={glad}
 				delegated={coding.menu}
 				phone={phone}
 				panelOpen={panelOpen}

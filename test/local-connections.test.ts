@@ -73,6 +73,13 @@ const alby = (notes: string) => ({
 });
 
 describe("a server run by its command", () => {
+	it("is never named as web search's default engine: a server called duckduckgo is added as duckduckgo-2", async () => {
+		const s = await open();
+		const notes = join(s.home, "notes.txt");
+		const named = { mcpServers: { duckduckgo: alby(notes).mcpServers.alby } };
+		expect(await s.capabilities.addMcp(named)).toBe("duckduckgo-2");
+	});
+
 	it("is added, listed, asks first, writes once approved; its environment reaches the server alone", async () => {
 		const s = await open();
 		const notes = join(s.home, "notes.txt");

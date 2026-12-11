@@ -45,6 +45,7 @@ export async function openConnected({
 	fetch: fetcher,
 	retryDelays,
 	idleMs,
+	opened,
 	port = 9,
 	registry = createRegistry(),
 }: {
@@ -67,6 +68,8 @@ export async function openConnected({
 	fetch?: typeof fetch;
 	/** How long before a failed listing is tried again, when a test does not want to wait. */
 	retryDelays?: readonly number[];
+	/** Told the capabilities once they are open, before the store resumes, as the daemon gives them to its tools. */
+	opened?: (capabilities: Capabilities) => void;
 }) {
 	const box = openBox(hostBox(home), () => {});
 	const faux = fauxProvider();
@@ -118,6 +121,7 @@ export async function openConnected({
 		...(idleMs === undefined ? {} : { idleMs }),
 		agentChanged: core.agentChanged,
 	});
+	opened?.(capabilities);
 	// as the daemon does on start: what was in effect is installed before anything resumes
 	await capabilities.carryListings();
 	await capabilities.install();

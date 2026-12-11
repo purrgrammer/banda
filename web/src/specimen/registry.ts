@@ -115,6 +115,20 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "motion", title: "Motion", group: "foundation", status: "app", sources: [TOKENS, FACE] },
 	{ id: "faces", title: "Faces", group: "foundation", status: "app", sources: [FACE] },
 	{
+		id: "face-states",
+		title: "Face states",
+		group: "foundation",
+		status: "app",
+		sources: [FACE, "web/src/chat/face-words.ts", "web/src/app/band.ts", "src/server/row-state.ts"],
+	},
+	{
+		id: "face-playground",
+		title: "Face playground",
+		group: "foundation",
+		status: "app",
+		sources: ["web/src/avatar/Preview.tsx", "web/src/avatar/Renderer.tsx", "web/src/avatar/scene.ts"],
+	},
+	{
 		id: "controls",
 		title: "Controls",
 		group: "foundation",
@@ -388,6 +402,13 @@ export const SECTIONS: readonly Entry[] = [
 		group: "agent",
 		status: "app",
 		sources: [SETTINGS, "web/src/chat/Usage.tsx", "web/src/chat/ModelPicker.tsx"],
+	},
+	{
+		id: "settings-web-search",
+		title: "Settings, web search",
+		group: "agent",
+		status: "app",
+		sources: ["web/src/chat/WebSearchSetting.tsx", "web/src/chat/web-search-setting.ts"],
 	},
 	{
 		id: "settings-usage",

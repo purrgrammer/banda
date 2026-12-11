@@ -22,8 +22,22 @@ export function rowTime(at: number | undefined, now: number): string {
 	return when.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-const stateOf = (row: ChatRow | undefined): FaceState | undefined =>
-	row === undefined ? undefined : row.state === "running" ? "working" : row.state === "waiting" ? "waiting" : "idle";
+/**
+ * A chat's face, from its row: at work, then waiting on the owner, then stopped by a failure, then a routine's run that
+ * spoke and is unread, else idle. Each says more than the ones after it, and one that ends gives way to the next.
+ */
+export const stateOf = (row: Pick<ChatRow, "state" | "look"> | undefined): FaceState | undefined =>
+	row === undefined
+		? undefined
+		: row.state === "running"
+			? "working"
+			: row.state === "waiting"
+				? "waiting"
+				: row.look === "failed"
+					? "failed"
+					: row.look === "said"
+						? "said"
+						: "idle";
 
 /** An agent's face and name, as the band shows it; a member no longer in the band keeps its id as its name. */
 export const whoOf = (agents: readonly ChatAgent[], id: string): Who & { readonly id: string } => {
@@ -104,7 +118,11 @@ export function bandRows(
 				faces: group.members.map((member) => ({
 					...whoOf(known, member),
 					paused: paused || archived.some((agent) => agent.id === member),
-					...(group.working.includes(member) ? { state: "working" as const } : {}),
+					...(group.working.includes(member)
+						? { state: "working" as const }
+						: (group.failed ?? []).includes(member)
+							? { state: "failed" as const }
+							: {}),
 				})),
 				excerpt:
 					last === undefined

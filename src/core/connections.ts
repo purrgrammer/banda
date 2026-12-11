@@ -16,6 +16,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { defineDoc, type JsonObject, type Tx } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from "./agents.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
@@ -23,7 +25,8 @@ import { harnessToolsOf } from "./harness.ts";
 import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
-import { REST_APIS, type RestApiName, restApiNamed } from "./rest.ts";
+import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
+import { DEFAULT_SEARCH, SEARCH_NAME } from "./search-names.ts";
 import type { Said } from "./tool-kinds.ts";
 
 /** What a definition banda ships may weigh. */
@@ -209,7 +212,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const { url, client, scopes } = fields;
 	const apiName = fields.api;
 	const api = apiName === undefined ? undefined : restApiNamed(apiName);
-	const builtIn = api === undefined ? undefined : REST_APIS[api];
+	const builtIn: RestApi | undefined = api === undefined ? undefined : REST_APIS[api];
 	const local = fields.local;
 	if (local !== undefined) {
 		if (url !== undefined) errors.push("a server is reached at its url or run by its command, not both");
@@ -233,8 +236,18 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 	const ask = fields.ask;
 	if (ask !== undefined && ask !== "always")
 		errors.push('"ask: always" is for a remote connection whose non-read tools must ask every time');
+	if (builtIn?.auth === "key" && (auth !== "key" || fields.account !== undefined))
+		errors.push(`${builtIn.service} takes a key the owner types in: write "auth: key", and no "account"`);
+	// the setting names a search provider by its connection: the default's name is no connection's, and a provider's
+	// fits what the setting can hold
+	if (name === DEFAULT_SEARCH)
+		errors.push(`"${DEFAULT_SEARCH}" is web search's default engine, never a connection: give it another name`);
+	else if (builtIn?.auth === "key" && !new RegExp(SEARCH_NAME).test(name))
+		errors.push(
+			`a search provider is named in at most 41 characters, so web search can be set to it: use a shorter name`,
+		);
 	if (
-		builtIn !== undefined &&
+		builtIn?.auth === "oauth" &&
 		(auth !== "oauth" ||
 			client !== builtIn.client ||
 			scopes === undefined ||
@@ -306,7 +319,7 @@ export function connectionOf(name: string, fields: ConnectionFields): ParsedConn
 		if (url === undefined) errors.push(`"objects" are for a server elsewhere, read with its "url"`);
 	}
 	if (needs !== undefined && auth !== "oauth") errors.push(`"needs" is for a server the owner signs in to`);
-	if (needs !== undefined && builtIn !== undefined) {
+	if (needs !== undefined && builtIn?.auth === "oauth") {
 		const allowed: readonly string[] = builtIn.scopes;
 		const beyond = [...new Set(Object.values(needs).flat())].filter((scope) => !allowed.includes(scope));
 		if (beyond.length > 0)
@@ -913,8 +926,10 @@ export function ceilingOf(connection: Pick<Connection, "scopes" | "needs">): rea
 }
 
 /** The scopes every account of `connection` asks for: a built-in API's required ones; none otherwise. */
-export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] =>
-	connection.api === undefined ? [] : REST_APIS[connection.api].required;
+export const requiredOf = (connection: Pick<Connection, "api">): readonly string[] => {
+	const builtIn: RestApi | undefined = connection.api === undefined ? undefined : REST_APIS[connection.api];
+	return builtIn?.auth === "oauth" ? builtIn.required : [];
+};
 
 /**
  * Whether `credentials` were given for `connection` as its definition says it now: the same URL, and for a sign-in,
@@ -968,6 +983,47 @@ export function givenFor(credentials: Credentials, connection: Pick<Connection, 
 /** Account `account` of connection `name`: its credentials, if any. */
 export const credentialsOf = (home: string, name: string, account: string) =>
 	readPrivate<Credentials>(join(accountDir(home, name, account), "credentials.json"));
+
+/** An account's credentials.json is there but could not be read: whether it holds a key is not known. */
+export class CredentialsUnreadable extends Error {}
+
+/**
+ * Account `account` of connection `name`: its credentials, undefined only when there is no file for them. A file that
+ * cannot be read (a permission, too many open files, not JSON) throws `CredentialsUnreadable`, saying why in banda's
+ * words, never the file's: what reads it must not take "unreadable" for "no key".
+ */
+export async function credentialsKnown(home: string, name: string, account: string): Promise<Credentials | undefined> {
+	let text: string;
+	try {
+		text = await readFile(join(accountDir(home, name, account), "credentials.json"), "utf8");
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return undefined;
+		throw new CredentialsUnreadable(`${name}'s credentials could not be read (${code ?? "unknown error"})`);
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		throw new CredentialsUnreadable(`${name}'s credentials are not JSON`);
+	}
+	// a file there that is not credentials is not "no key": what it holds is not known
+	if (!Value.Check(CredentialsShape, parsed))
+		throw new CredentialsUnreadable(`${name}'s credentials are not in the shape banda writes`);
+	return parsed as Credentials;
+}
+
+/**
+ * The shape of an account's credentials, as far as reading them for a search needs: a URL and a key, or a URL and a
+ * sign-in's server, client and tokens. Other fields are let be.
+ */
+const CredentialsShape = Type.Union([
+	Type.Object({ url: Type.String(), key: Type.String() }),
+	Type.Object({
+		url: Type.String(),
+		oauth: Type.Object({ server: Type.Object({}), client: Type.Object({}), tokens: Type.Object({}) }),
+	}),
+]);
 
 // One FIFO per connection, shared by every capabilities instance and every credential writer/remover.
 // As with BlobStore.exclusive, hold it across both filesystem effects and their store admission.

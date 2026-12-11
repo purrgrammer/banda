@@ -1,4 +1,8 @@
-/** The built-in daemon REST adapters: first-party APIs that do not speak MCP, each signed in to as its shipped client. */
+/**
+ * The built-in daemon REST adapters: first-party APIs that do not speak MCP. One the owner signs in to is signed in to
+ * as its shipped client; one that takes a key (a search provider) is given the key the owner typed.
+ */
+import { BRAVE_GAP_MS, BRAVE_HOST, BRAVE_URL, braveCheck, braveSearch } from "./brave-rest.ts";
 import {
 	CALENDAR_TOOLS,
 	CALENDAR_WRITES,
@@ -40,6 +44,7 @@ import {
 	slackResolve,
 	slackWriteCall,
 } from "./slack-rest.ts";
+import type { Searched, SearchQuery } from "./web-search.ts";
 
 /** A file the owner approved to send, held by the chat; its bytes were checked against `sha` before they leave. */
 export type ApprovedFile = {
@@ -49,21 +54,46 @@ export type ApprovedFile = {
 	readonly bytes: Uint8Array;
 };
 
-export type RestApi = {
-	readonly service: string;
+/** A built-in API: one the owner signs in to, or one that takes a key. */
+export type RestApi = OAuthRestApi | KeyRestApi;
+
+/** A built-in API the owner signs in to, as its shipped client. */
+export type OAuthRestApi = RestApiBase & {
+	readonly auth: "oauth";
 	/** The shipped OAuth client its connection file names, and the server that signs in to it. */
 	readonly client: ClientName;
-	/** The one address a connection file naming this API must give. */
-	readonly url: string;
 	/**
 	 * The scopes every sign-in asks for, whatever the owner picks: what reads, and what names the account (Contacts
 	 * reads its address under its own scope). The others in `scopes` are added by choice.
 	 */
 	readonly required: readonly string[];
 	readonly scopes: readonly string[];
-	readonly tools: readonly McpTool[];
 	/** The read and the field of its answer that name the account, when the file's `account:` does not. */
 	readonly account: { readonly tool: string; readonly field: string };
+};
+
+/**
+ * A built-in API that takes a key: a search provider (docs/web.md). It offers the model no tools of its own: its
+ * connection keeps the key, and `web_search` searches with it when the owner chose it in Settings.
+ */
+export type KeyRestApi = RestApiBase & {
+	readonly auth: "key";
+	/** What its one account is called: the service names nobody, and a key given again replaces the one kept. */
+	readonly account: string;
+	/** The host every search reaches, for the activity's line. */
+	readonly host: string;
+	/** The pause it wants between two searches. */
+	readonly gapMs: number;
+	/** Whether it takes `key`: undefined when it does, else why not, as a clause for the owner ("it does not know that key"). */
+	readonly check: (key: string, signal?: AbortSignal, fetcher?: typeof fetch) => Promise<string | undefined>;
+	readonly search: (key: string, asked: SearchQuery, signal?: AbortSignal, fetcher?: typeof fetch) => Promise<Searched>;
+};
+
+type RestApiBase = {
+	readonly service: string;
+	/** The one address a connection file naming this API must give. */
+	readonly url: string;
+	readonly tools: readonly McpTool[];
 	readonly read: (
 		token: string,
 		tool: string,
@@ -112,9 +142,13 @@ export type RestApi = {
 	};
 };
 
+/** A search provider has no tool of its own to call. */
+const noTools = async (): Promise<McpResult> => ({ text: "It has no tools: web_search uses it.", isError: true });
+
 export const REST_APIS = {
 	gmail: {
 		service: "Gmail",
+		auth: "oauth",
 		client: "google",
 		url: "https://gmail.googleapis.com/gmail/v1/users/me",
 		required: ["https://www.googleapis.com/auth/gmail.readonly"],
@@ -130,6 +164,7 @@ export const REST_APIS = {
 	},
 	calendar: {
 		service: "Google Calendar",
+		auth: "oauth",
 		client: "google",
 		url: "https://www.googleapis.com/calendar/v3",
 		required: ["https://www.googleapis.com/auth/calendar.readonly"],
@@ -144,6 +179,7 @@ export const REST_APIS = {
 	},
 	contacts: {
 		service: "Google Contacts",
+		auth: "oauth",
 		client: "google",
 		url: "https://people.googleapis.com/v1",
 		required: ["https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/userinfo.email"],
@@ -162,6 +198,7 @@ export const REST_APIS = {
 	},
 	drive: {
 		service: "Google Drive",
+		auth: "oauth",
 		client: "google",
 		url: "https://www.googleapis.com/drive/v3",
 		required: ["https://www.googleapis.com/auth/drive.readonly"],
@@ -181,6 +218,7 @@ export const REST_APIS = {
 	},
 	slack: {
 		service: "Slack",
+		auth: "oauth",
 		client: "slack",
 		url: "https://slack.com/api",
 		required: ["channels:read", "groups:read", "channels:history", "groups:history", "users:read"],
@@ -212,10 +250,30 @@ export const REST_APIS = {
 			resolve: (token, tool, args, signal, fetcher) => slackResolve(token, tool, args, signal, fetcher),
 		},
 	},
+	brave: {
+		service: "Brave Search",
+		auth: "key",
+		url: BRAVE_URL,
+		host: BRAVE_HOST,
+		gapMs: BRAVE_GAP_MS,
+		account: "API key",
+		tools: [],
+		check: braveCheck,
+		search: braveSearch,
+		read: noTools,
+		write: noTools,
+	},
 } as const satisfies Record<string, RestApi>;
 
 export type RestApiName = keyof typeof REST_APIS;
 
 export function restApiNamed(name: string): RestApiName | undefined {
 	return Object.hasOwn(REST_APIS, name) ? (name as RestApiName) : undefined;
+}
+
+/** The built-in API `name` when it is a search provider: one that takes a key and searches with it. */
+export function searchApiNamed(name: string | undefined): KeyRestApi | undefined {
+	const api = name === undefined ? undefined : restApiNamed(name);
+	const found: RestApi | undefined = api === undefined ? undefined : REST_APIS[api];
+	return found?.auth === "key" ? found : undefined;
 }

@@ -1,7 +1,8 @@
 /**
  * Every test run gets a temporary folder of its own, and every temporary folder a test, a daemon, a Chrome or a Vite
  * server makes goes in it: it all goes with the run, whatever a test forgot to remove. A run that was killed leaves its
- * folder, and a later run on the machine removes it once its process is gone and it has been quiet for an hour. After the run, what a box left behind
+ * folder, and a later run on the machine removes it once its process is gone and it has been quiet for an hour, then what
+ * a box of its left beside it, as that run's own teardown would have. After the run, what a box left behind
  * goes too: a box whose home was under this run's folder is the leftover of one of its tests that died before its own
  * teardown. Only this run's: another run's test may be using its box right now, and a home this machine cannot find
  * (another machine's on a shared Docker engine, one on a disk not mounted now) was never this run's to remove.
@@ -31,21 +32,29 @@ const alive = (pid: number) => {
 	}
 };
 
+/** Both spellings of a run's folder, read while it is there: a box's label may name its home either way (/var is /private/var). */
+const spellings = async (folder: string) => [resolve(folder), await realpath(folder).catch(() => resolve(folder))];
+
 export default async function setup() {
 	const system = tmpdir();
+	const removed: string[] = [];
 	for (const name of await readdir(system).catch(() => [])) {
 		const pid = Number(RUN.exec(name)?.[1]);
 		if (!(pid > 0) || alive(pid)) continue;
 		const marked = await stat(join(system, name, MARK)).catch(() => undefined);
-		if (marked !== undefined && Date.now() - marked.mtimeMs > QUIET)
+		if (marked !== undefined && Date.now() - marked.mtimeMs > QUIET) {
+			removed.push(...(await spellings(join(system, name))));
 			await rm(join(system, name), { recursive: true, force: true }).catch(() => undefined);
+		}
 	}
+	// what a box of a killed run left beside its folder (a computer's link or runtime folder in /tmp, its machines) is
+	// that run's teardown it never had: taken up now, within only the folders just removed
+	if (removed.length > 0) await sweepMicrovmBoxes({ within: removed }).catch(() => undefined);
 	const run = await mkdtemp(join(system, `b-${process.pid}-`));
 	await writeFile(join(run, MARK), "");
 	process.env.TMPDIR = run;
 	return async () => {
-		// both spellings, read before the folder goes: a box's label may name its home either way (/var is /private/var)
-		const roots = [resolve(run), await realpath(run).catch(() => resolve(run))];
+		const roots = await spellings(run);
 		await rm(run, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
 		await sweepMicrovmBoxes({ within: roots }).catch(() => undefined);
 		if (await dockerAvailable()) await sweepBoxes({ within: roots });
