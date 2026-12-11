@@ -1,7 +1,7 @@
 /**
  * The composer's edge in an open chat: one centred group, over the feed and never in its flow, holding the ways to
- * what is out of view (the open ask, then the newest) as `floats` decides. While it shows, the feed's foot gives it
- * room, so the last message can always scroll clear of it.
+ * what is out of view (the open ask, then the newest) as `floats` decides. The feed's foot keeps room for it whether
+ * it shows or not, so the last message can always scroll clear of it and the feed never moves as it comes and goes.
  */
 import { useEffect, useRef, useState } from "react";
 import { ConversationScrollButton, useConversation } from "@/components/ai-elements/conversation";
@@ -10,6 +10,8 @@ import { type Arrival, floats, newBelow, seenThrough } from "./floats.ts";
 
 /** The gap between the group and the composer, and the most the group covers of the feed's foot when it shows. */
 const GAP = 8;
+/** One float's height (h-8): the room the feed's foot keeps even while nothing floats. */
+const FLOAT = 32;
 const EDGE = 48;
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -60,7 +62,7 @@ export function Floats({
 		newBelow: newBelow(next, arrivals),
 		group,
 	});
-	// the feed's foot makes room for the group while it shows: it covers no message, and moves none as it comes
+	// the feed's foot keeps room for the group always: it covers no message, and appearing or going moves none
 	const edge = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		const element = edge.current;
@@ -68,7 +70,7 @@ export function Floats({
 		if (element === null || root === null) return;
 		const room = () => {
 			const height = element.offsetHeight;
-			root.style.setProperty("--floats", `${height === 0 ? 0 : height + GAP}px`);
+			root.style.setProperty("--floats", `${Math.max(height, FLOAT) + GAP}px`);
 		};
 		const resize = new ResizeObserver(room);
 		resize.observe(element);
