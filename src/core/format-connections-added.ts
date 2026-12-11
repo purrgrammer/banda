@@ -12,15 +12,15 @@
  * accepted files stay. A file of another name was a server the owner added by its address; that is not converted, and
  * neither is an entry that is not a file as those builds kept one: each is left out and said in the log.
  *
- * One commit, so a kill leaves the home before it or after it. The docs are defined here as format 9 stored them: a
- * released step never changes, whatever the build's own definitions become.
+ * One commit, so a kill leaves the home before it or after it. The docs are defined here as format 9 stored them, and
+ * a doc it writes is in Connected's version 4 as that version was, its shape and its conversion copied here: a released
+ * step never changes, whatever the build's own definitions become.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createSession, defineDoc, type JsonObject, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { connectedBefore4, emptyConnected } from "./connected-before-4.ts";
 
 /** Every connection banda shipped as a file, 0.1.0-alpha.1 to 0.1.0-alpha.8; each still ships. */
 export const SHIPPED_AS_FILES: ReadonlySet<string> = new Set(["calendar", "contacts", "drive", "github", "gmail"]);
@@ -32,6 +32,37 @@ const Accepted = defineDoc<{ files: { [path: string]: JsonObject } }>({
 	initial: () => ({ files: {} }),
 	checkpointWhen: () => true,
 });
+
+/** Connected version 4 with nothing connected. */
+const EMPTY_V4 = (): JsonObject => ({
+	epoch: 0,
+	connections: {},
+	off: {},
+	accounts: {},
+	on: {},
+	public: {},
+	added: {},
+	servers: {},
+	reads: {},
+	versions: 0,
+});
+
+/**
+ * A version 1 to 3 doc in version 4: each field it lacks as `EMPTY_V4` has it, a listing's `sha` as its `version`, and
+ * a tool switched off as `true` as the owner's.
+ */
+function inVersion4(old: JsonObject): JsonObject {
+	const connections: JsonObject = {};
+	for (const [name, listing] of Object.entries((old.connections ?? {}) as { [name: string]: JsonObject })) {
+		if ("sha" in listing) {
+			const { sha, ...rest } = listing;
+			connections[name] = { ...rest, version: sha };
+		} else connections[name] = listing;
+	}
+	const off: JsonObject = {};
+	for (const [tool, why] of Object.entries((old.off ?? {}) as JsonObject)) off[tool] = why === true ? "owner" : why;
+	return { ...EMPTY_V4(), ...old, connections, off };
+}
 
 const NAME = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 const PATH = new RegExp(`^connections/(${NAME})\\.md$`);
@@ -51,10 +82,10 @@ export async function connectionsAdded(
 		kind: "banda.connections",
 		version: 4,
 		scope: "session",
-		initial: emptyConnected,
+		initial: EMPTY_V4 as () => { added: { [connection: string]: { at: number } } },
 		migrate: (value) => {
 			stored = value as JsonObject;
-			return connectedBefore4(value as never);
+			return inVersion4(stored) as { added: { [connection: string]: { at: number } } };
 		},
 		checkpointWhen: () => true,
 	});

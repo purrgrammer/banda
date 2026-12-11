@@ -2,6 +2,8 @@
  * The step to format 10 (`src/core/format-connections-added.ts`): the connections banda ships that a home made by
  * 0.1.0-alpha.8 or earlier had in effect, as accepted files, are added; nothing else in the home changes.
  */
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, type JsonObject } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
@@ -91,6 +93,49 @@ describe("the connections a home made by 0.1.0-alpha.8 or earlier had in effect"
 			expect(await read(home)).toEqual({ connected, files });
 			expect(said).toEqual([]);
 		});
+
+	it("are written in Connected's version 4 exactly as it was, which today's definition reads on to its own", async () => {
+		const home = await seed(FILES, OLD, 2);
+		await connectionsAdded(home);
+		// the version and the value the step wrote, as stored: a view of the doc that converts nothing
+		const db = new DatabaseSync(join(home, "durable.db"), { readOnly: true });
+		const { version } = db
+			.prepare(
+				"SELECT r.version FROM documents d JOIN document_revisions r ON r.document_id = d.id WHERE d.kind IN (?, ?) ORDER BY r.seq DESC LIMIT 1",
+			)
+			.get("banda.connections", JSON.stringify("banda.connections")) as { version: number };
+		db.close();
+		expect(version).toBe(4);
+		const asStored = defineDoc<JsonObject>({
+			kind: "banda.connections",
+			version: 4,
+			scope: "session",
+			initial: () => ({}),
+			checkpointWhen: () => true,
+		});
+		const v4 = {
+			epoch: 1,
+			connections: { github: { version: FILE.sha, tools: {}, at: 5 } },
+			off: { github__merge_pull_request: "owner" },
+			accounts: OLD.accounts,
+			on: OLD.on,
+			public: {},
+			added: { github: { at: FILE.at } },
+			servers: {},
+			reads: {},
+			versions: 0,
+		};
+		const store = await open(home);
+		try {
+			expect(await store.snapshot(asStored, context)).toEqual(v4);
+			// and today's definition reads it on: in version 4 as the step wrote it, until a later version converts it
+			expect(await store.snapshot(Connected, context)).toEqual(
+				Connected.definition.version === 4 ? v4 : Connected.definition.migrate?.(v4 as never, 4),
+			);
+		} finally {
+			await store.close(context);
+		}
+	});
 
 	it("are added into a new doc when the home stored none", async () => {
 		const home = await seed(FILES);
