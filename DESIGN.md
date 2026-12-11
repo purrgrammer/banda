@@ -1087,7 +1087,9 @@ before every command and made again when a restart took it, never to a home that
 all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
 app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
 app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
-started with.
+started with. The files say which home they were made for: those that came with a copied or moved home are another
+home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
+`cache/` is left out of Time Machine too.
 
 **Network.** The box has no network of its own: its one way out is a socket to the egress proxy, a machine of its
 own. It resolves no outside names and has no route out; only the proxy reaches the internet. The proxy terminates TLS with the app's own
