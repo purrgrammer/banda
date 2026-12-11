@@ -54,6 +54,7 @@ import {
 	shippedHarnesses,
 	words,
 } from "../../core/harness-files.ts";
+import { sessionShownIn } from "../../core/status.ts";
 import { context } from "../../core/store.ts";
 import type { HarnessesView, HarnessSessionView } from "../api.ts";
 import { BadRequest } from "../http.ts";
@@ -288,17 +289,22 @@ function harnessToolsExtension(accounts: { readonly [harness: string]: HarnessAc
 	});
 }
 
-/** A session as the app sees it: its files named from its folder, and only the asks still waiting on the owner. */
+/**
+ * A session as the app sees it: the chat that shows it, its files named from its folder, and only the asks still
+ * waiting on the owner.
+ */
 export function sessionView(
 	task: number,
 	session: HarnessSession,
 	known: ReadonlyMap<string, HarnessDefinition>,
+	shownIn: number,
 ): HarnessSessionView {
 	return {
 		task,
 		// the folder's real path: the web cuts only paths under it, never paths that merely share its name
 		...(folderPath(session.folder) === undefined ? {} : { root: folderPath(session.folder) }),
 		chat: session.chat,
+		shownIn,
 		...(session.call === undefined ? {} : { call: session.call }),
 		agent: session.agent,
 		harness: session.harness,
@@ -367,6 +373,13 @@ export const harnessesArea: AreaModule = {
 		async function view(): Promise<HarnessesView> {
 			const doc = (await harness.snapshot(Harnesses, context)) ?? { accounts: {}, sessions: {} };
 			const known = definitions();
+			// where each is shown, as `status` counts it
+			const sessions = await harness.commit(async (tx) => {
+				const views: HarnessSessionView[] = [];
+				for (const [task, session] of Object.entries(doc.sessions))
+					views.push(sessionView(Number(task), session, known, await sessionShownIn(tx, session)));
+				return views;
+			}, context);
 			return {
 				...(!harnessPlatform() ? { unavailable: HARNESS_UNAVAILABLE } : {}),
 				harnesses: [...known.values()].map(({ name, service, about, asks, custom: owned, provider, logo }) => ({
@@ -389,9 +402,7 @@ export const harnessesArea: AreaModule = {
 				})),
 				accounts: doc.accounts,
 				suggested: SUGGESTED,
-				sessions: Object.entries(doc.sessions)
-					.map(([task, session]) => sessionView(Number(task), session, known))
-					.sort((a, b) => b.at - a.at),
+				sessions: sessions.sort((a, b) => b.at - a.at),
 			};
 		}
 

@@ -6,7 +6,7 @@ import { LEAD } from "./agents.ts";
 
 import type { Origin } from "./gateway.ts";
 import { Groups } from "./groups.ts";
-import { asksWaiting, Harnesses } from "./harness.ts";
+import { asksWaiting, Harnesses, type HarnessSession } from "./harness.ts";
 import { agentOfChat } from "./permissions.ts";
 import { RoutineRuns } from "./routines.ts";
 import { context } from "./store.ts";
@@ -109,6 +109,13 @@ async function runShownIn(tx: Tx, chat: number): Promise<number | undefined> {
 		: undefined;
 }
 
+/**
+ * The chat that shows a coding session, to every reader (a row's count, a chat's cards, the notification's words): the
+ * chat its routine's run speaks in when a run started it, else the conversation it started in.
+ */
+export const sessionShownIn = async (tx: Tx, session: Pick<HarnessSession, "chat">): Promise<number> =>
+	(await runShownIn(tx, session.chat)) ?? session.chat;
+
 /** Open Waits, oldest first; a chat filter includes its routines' approvals without changing their ownership. */
 export async function openWaits(
 	harness: Harness,
@@ -194,8 +201,7 @@ async function asksByRow(
 	);
 	if (asking.length > 0)
 		await harness.commit(async (tx) => {
-			for (const session of asking)
-				add((await runShownIn(tx, session.chat)) ?? session.chat, asksWaiting(session).length);
+			for (const session of asking) add(await sessionShownIn(tx, session), asksWaiting(session).length);
 		}, ctx);
 	return asks;
 }

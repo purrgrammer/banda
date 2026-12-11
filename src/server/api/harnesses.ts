@@ -15,7 +15,13 @@ export type FolderListing = {
 
 export type HarnessSessionView = {
 	readonly task: number;
+	/** The conversation it started in: with `call`, the tool call that started it. Never where it is shown. */
 	readonly chat: number;
+	/**
+	 * The chat that shows it: its cards, its asks in that chat's row and count. The chat a routine's run speaks in when
+	 * a run started it, else `chat`.
+	 */
+	readonly shownIn: number;
 	/** The tool call that asked for it. */
 	readonly call?: string;
 	readonly agent: string;

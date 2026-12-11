@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import type { HarnessSessionView } from "../../../src/server/api.ts";
+import type { HarnessSessionView, Item } from "../../../src/server/api.ts";
+import { view } from "../lib/chat.ts";
 import {
 	askNotice,
 	askSummary,
@@ -13,6 +14,7 @@ import {
 const one: HarnessSessionView = {
 	task: 1,
 	chat: 3,
+	shownIn: 3,
 	agent: "sancho",
 	harness: "claude-code",
 	service: "Claude Code",
@@ -71,6 +73,10 @@ it("tracks recorded working, permission, completed and interrupted states in the
 	for (const state of ["done", "stopped", "interrupted", "failed"] as const)
 		expect(harnessActivity([{ ...one, state, ended: 2 }], [3])).toEqual({ sessions: [], waiting: false });
 	expect(harnessActivity([one], [4]).sessions).toEqual([]);
+	// a routine's run started it in the run's own conversation: it is the chat that shows it that has it
+	const run = { ...one, chat: 9, shownIn: 3 };
+	expect(harnessActivity([run], [3]).sessions).toEqual([run]);
+	expect(harnessActivity([run], [9]).sessions).toEqual([]);
 	// finished on evidence and held for its own follow-up: still live, still in the menu with its Stop
 	const settling = { ...one, state: "settling" as const };
 	expect(harnessActivity([settling], [3])).toEqual({ sessions: [settling], waiting: false });
@@ -83,6 +89,30 @@ it("counts simultaneous sessions and keeps an approval first in the picker", () 
 	const active = harnessActivity([one, asking], [3]);
 	expect(active.waiting).toBe(true);
 	expect(active.sessions.map((session) => session.task)).toEqual([2, 1]);
+});
+it("draws a session the chat shows whose call is not read here last, once, above the working line", () => {
+	const items: Item[] = [
+		{ id: 1, role: "assistant", text: "", calls: [{ id: "c1", name: "harness__claude_code", args: {} }], at: 1000 },
+		{ id: 2, role: "tool", call: "c1", name: "harness__claude_code", text: "Started session 7.", error: false },
+	];
+	const own = { ...one, task: 7, call: "c1" };
+	// a routine's run made it in its own conversation, by a call of the same id: only the session tells them apart
+	const run = { ...one, task: 8, chat: 9, shownIn: 3, call: "c1" };
+	const harness = (sessions: readonly HarnessSessionView[]) =>
+		view(items, [], { busy: true, running: [], thinking: true }, { harness: { chat: 3, sessions } }).filter(
+			(segment) => segment.kind === "harness" || segment.kind === "working",
+		);
+	expect(harness([own, run])).toEqual([
+		{ kind: "harness", key: "1:c1:harness", call: "c1" },
+		{ kind: "harness", key: "open:harness:8", task: 8 },
+		{ kind: "working", key: "working", text: "Thinking…" },
+	]);
+	// its own call is read here: drawn in the call's place alone
+	expect(harness([own]).filter((segment) => segment.kind === "harness")).toHaveLength(1);
+	// its call is on an earlier page: still answerable
+	expect(
+		view([], [], { busy: false, running: [], thinking: false }, { harness: { chat: 3, sessions: [own] } }),
+	).toEqual([{ kind: "harness", key: "open:harness:7", task: 7 }]);
 });
 it("labels an ask's buttons by its kind, never by the harness's own option names", () => {
 	expect(askWords("execute")).toEqual({ what: "Run a command", verb: "Run", no: "Don't run" });

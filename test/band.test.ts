@@ -133,6 +133,7 @@ describe("band rows", () => {
 		const coding = (agent: string, chat: number, asks?: HarnessSessionView["asks"]): HarnessSessionView => ({
 			task: chat,
 			chat,
+			shownIn: chat,
 			agent,
 			harness: "claude-code",
 			service: "Claude Code",
@@ -150,6 +151,10 @@ describe("band rows", () => {
 		expect(attentionOf(counted === undefined ? [] : [counted])).toEqual({ asks: 1, unread: 1 });
 		// the daemon counts nothing (answered, stopped, ended): a session still listed is not the count
 		expect(bandRows(agents, [], [{ ...asking, asks: 0 }], false, NOW, [], [], sessions)[0]?.ask).toBeUndefined();
+		// a member asks in the room and a member's session asks: the words say the member's ask, the count is the daemon's
+		expect(
+			bandRows(agents, [], [{ ...asking, asking: ["wait:1"], asks: 2 }], false, NOW, [], [], sessions)[0],
+		).toMatchObject({ ask: "a member asks", asks: 2 });
 		// archived, it leaves the band; Settings lists it
 		expect(bandRows(agents, [], [{ ...group, archived: NOW }], false, NOW).some((each) => each.id === "g:7")).toBe(
 			false,
@@ -160,6 +165,7 @@ describe("band rows", () => {
 		const session: HarnessSessionView = {
 			task: 1,
 			chat: 2,
+			shownIn: 2,
 			agent: "mara",
 			harness: "claude-code",
 			service: "Claude Code",
@@ -193,6 +199,14 @@ describe("band rows", () => {
 		});
 		expect(mara("running", [asking], { asks: 1 })).toMatchObject({ state: "working", ask: "1 coding session" });
 		expect(attentionOf([mara("waiting", [asking], { asks: 1 }) as BandRow])).toEqual({ asks: 1, unread: 0 });
+		// a session a routine's run started in the run's own conversation is worded on the row of the chat that shows it,
+		// and one this chat's call started but another chat shows is not
+		const run = { ...asking, chat: 99, shownIn: 2 };
+		expect(mara("waiting", [run], { asks: 1 })).toMatchObject({
+			ask: "1 coding session",
+			notice: "Claude Code asks to run a command",
+		});
+		expect(mara("waiting", [{ ...asking, shownIn: 99 }], { asks: 1 })?.notice).toBeUndefined();
 		// answered, ended or stopped, the daemon counts it no more: a session still listing it is not the count
 		expect(mara("idle", [asking])).toMatchObject({ state: "idle" });
 		expect(mara("idle", [asking])?.ask).toBeUndefined();

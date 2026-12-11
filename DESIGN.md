@@ -649,7 +649,11 @@ naming one that is not there answers with those that are.
   diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
-- **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
+- **A session is live in the chat.** One chat shows a session, and the daemon says which: the chat a routine's run
+  speaks in when a run started it (as the run's approvals are shown there), else the conversation it started in. That
+  chat's row counts its asks, its header counts it, and its feed draws its card; a live session whose call the feed
+  does not hold (a run's, or one on an earlier page) is drawn last, still answerable.
+  It is drawn in the call's place: one line for its current step, in the owner's
   words where they exist, and only a single plain command earns them (a command loses its `cd … &&` throat-clearing,
   a simple search or read is said as such, a path reads from the project only when anchored at the project's own
   folder); a chain, a pipe, a redirection or a substitution shows the command whole, so a quiet verb never fronts a

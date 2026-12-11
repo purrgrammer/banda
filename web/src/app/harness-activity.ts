@@ -1,7 +1,7 @@
 /** Delegated work and attention, derived only from the daemon's stored harness sessions. */
 
 import type { HarnessSessionView } from "../../../src/server/api.ts";
-import { harnessToolOf } from "../lib/segments/harness.ts";
+import { harnessToolOf, startedBy } from "../lib/segments/harness.ts";
 
 /** An ask's kind in a few words, for a folded line or a notification: never the command or the path. */
 export const askSummary = (kind: string): string => {
@@ -86,7 +86,7 @@ export function callSession(
 ): HarnessSessionView | "gone" | undefined {
 	const kind = harnessToolOf(call.name);
 	if (kind === undefined || seen === undefined) return undefined;
-	const started = kind === "work" ? seen.sessions.find((one) => one.chat === chat && one.call === call.id) : undefined;
+	const started = kind === "work" ? startedBy(seen.sessions, chat, call.id) : undefined;
 	if (started !== undefined) return started;
 	if (result === undefined || result.error === true) return undefined;
 	const named = typeof call.args.session === "number" ? call.args.session : undefined;
@@ -96,10 +96,11 @@ export function callSession(
 	return seen.sessions.find((one) => one.task === named) ?? "gone";
 }
 
+/** The live sessions the chats `chats` show (a chat's own, or a group's members'), those that ask first. */
 export function harnessActivity(sessions: readonly HarnessSessionView[], chats: readonly number[]) {
 	// live until it ended, whatever its state says (starting, working, waiting, settling): a list of states here would
 	// drop the next one the daemon adds
-	const active = sessions.filter((session) => chats.includes(session.chat) && session.ended === undefined);
+	const active = sessions.filter((session) => chats.includes(session.shownIn) && session.ended === undefined);
 	const waiting = active.some((session) => (session.asks?.length ?? 0) > 0);
 	active.sort((a, b) => Number((b.asks?.length ?? 0) > 0) - Number((a.asks?.length ?? 0) > 0) || b.at - a.at);
 	return { sessions: active, waiting };

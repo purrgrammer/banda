@@ -989,7 +989,11 @@ function partOf(
 		case "avatar":
 			return agent === undefined ? null : <AvatarCandidateMessage agent={agent} definition={segment.definition} />;
 		case "harness":
-			return <HarnessSessionPart chat={chat} call={segment.call} />;
+			return "call" in segment ? (
+				<HarnessSessionPart chat={chat} call={segment.call} />
+			) : (
+				<HarnessSessionPart task={segment.task} />
+			);
 		case "connect":
 			return agent === undefined ? null : (
 				<ConnectFlowCard connection={segment.connection} agent={{ id: agent, name: who.name }} />
