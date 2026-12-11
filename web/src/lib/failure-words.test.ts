@@ -23,6 +23,11 @@ describe("a failed request in the owner's words", () => {
 		expect(failureWords("model_error: 500 {}")).toBe("the model provider sent an error it did not explain.");
 	});
 
+	it("never shows a bare code: the daemon's own names for a failure become words", () => {
+		expect(failureWords("no_model")).toBe("the request failed: no model.");
+		expect(failureWords("model_error")).toBe("the request failed: model error.");
+	});
+
 	it("leaves words that are not a body as they are", () => {
 		expect(failureWords("fetch failed")).toBe("the connection to the model dropped.");
 		expect(failureWords("the model failed")).toBe("the model failed");

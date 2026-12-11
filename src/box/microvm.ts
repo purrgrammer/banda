@@ -1,7 +1,19 @@
 import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { access, chmod, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import {
+	access,
+	chmod,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -768,7 +780,7 @@ export function microvmBox(input: string): BoxSetup {
 		ensure,
 		// the workspace is a folder of the home's computer storage, made at its first bring-up (`image`)
 		exists: () =>
-			lstat(join(homeArg, "computer", "workspace")).then(
+			stat(join(homeArg, "computer", "workspace")).then(
 				(stat) => stat.isDirectory(),
 				() => false,
 			),

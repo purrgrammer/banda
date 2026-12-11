@@ -168,12 +168,22 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 			.finally(() => (running = undefined));
 		return running;
 	};
-	// a workspace made once is never unmade under a running daemon: asked of the setup until it says so, then known
+	// a workspace made once is never unmade under a running daemon: asked of the setup until it says so, then known.
+	// Asked once per state of the box (a bring-up under way, an image being built): the answer, or the failure to get
+	// one (Docker not answering), holds until the state moves, so a prompt never asks again what the last one asked
 	let known = false;
-	const exists = async (): Promise<boolean> => {
-		if (known || setup.exists === undefined) return true;
-		known = await setup.exists();
-		return known;
+	let asked: { readonly state: BoxState; readonly answer: Promise<boolean> } | undefined;
+	const exists = (): Promise<boolean> => {
+		if (known || setup.exists === undefined) return Promise.resolve(true);
+		if (asked?.state !== state) {
+			const answer = setup.exists().then((yes) => {
+				if (yes) known = true;
+				return yes;
+			});
+			answer.catch(() => undefined);
+			asked = { state, answer };
+		}
+		return asked.answer;
 	};
 	const connection = new BoxConnection({
 		command: async () => {

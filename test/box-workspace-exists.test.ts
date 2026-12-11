@@ -3,7 +3,7 @@
  * folder, the computer's folder in the home, the container's volume. A workspace that never existed holds nothing, so
  * memory reads answer at once (`boxMemory`); one that exists is read through the box, waiting for it as any read does.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
@@ -12,7 +12,7 @@ import { hostBox } from "../src/box/host.ts";
 import { microvmBox } from "../src/box/microvm.ts";
 import { context } from "../src/core/store.ts";
 import { boxMemory } from "../src/server/memory.ts";
-import { tempHome } from "./helpers.ts";
+import { tempHome, until } from "./helpers.ts";
 
 describe("whether a box's workspace exists", () => {
 	it("host: the workspace folder, made at its first bring-up", async () => {
@@ -39,7 +39,7 @@ describe("whether a box's workspace exists", () => {
 		await setup.close?.();
 	});
 
-	it("a box answers true once its workspace was made, and a setup that says nothing is read as existing", async () => {
+	it("a box answers true once its workspace was made, asked again when its state moved; a setup that says nothing is read as existing", async () => {
 		let asked = 0;
 		let made = false;
 		const box = openBox(
@@ -54,6 +54,9 @@ describe("whether a box's workspace exists", () => {
 		);
 		expect(await box.exists()).toBe(false);
 		made = true;
+		// asked again once the box's state moved (its bring-up ended), then known for good
+		box.warm();
+		await until(() => box.state().state === "up");
 		expect(await box.exists()).toBe(true);
 		expect(await box.exists()).toBe(true);
 		expect(asked).toBe(2);
@@ -85,6 +88,59 @@ describe("whether a box's workspace exists", () => {
 		await files.write("memory/global.md", "- a fact\n", context);
 		expect(brought).toBeGreaterThan(0);
 		expect(await files.read("memory/global.md", context)).toContain("a fact");
+		await box.close();
+	});
+});
+
+describe("a workspace reached through a link, and the question asked once per state", () => {
+	it("host and computer: a linked workspace exists, as every read of it goes through the link", async () => {
+		const elsewhere = await tempHome();
+		const home = await tempHome();
+		await symlink(join(elsewhere, "real"), join(home, "workspace"));
+		// a link to nothing is no workspace; to a folder, one
+		expect(await hostBox(home).exists?.()).toBe(false);
+		await mkdir(join(elsewhere, "real"), { recursive: true });
+		expect(await hostBox(home).exists?.()).toBe(true);
+		const computer = await tempHome();
+		await mkdir(join(computer, "computer"), { recursive: true });
+		await symlink(join(elsewhere, "real"), join(computer, "computer", "workspace"));
+		const setup = microvmBox(computer);
+		expect(await setup.exists?.()).toBe(true);
+		await setup.close?.();
+	});
+
+	it("asks the setup once per state of the box, and again once the state moved", async () => {
+		let asked = 0;
+		let made = false;
+		let bring!: () => void;
+		const setup = hostBox(await tempHome());
+		const box = openBox(
+			{
+				...setup,
+				ensure: () =>
+					new Promise<void>((resolve) => {
+						bring = () => {
+							made = true;
+							resolve();
+						};
+					}),
+				exists: async () => {
+					asked++;
+					return made;
+				},
+			},
+			() => {},
+		);
+		// a bring-up under way: three reads, one question
+		box.warm();
+		expect(await Promise.all([box.exists(), box.exists(), box.exists()])).toEqual([false, false, false]);
+		expect(asked).toBe(1);
+		bring();
+		await until(() => box.state().state === "up");
+		expect(await box.exists()).toBe(true);
+		expect(asked).toBe(2);
+		expect(await box.exists()).toBe(true);
+		expect(asked).toBe(2);
 		await box.close();
 	});
 });

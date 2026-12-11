@@ -8,7 +8,7 @@
  * (pi-env's), the tools' own timeouts, and an allow-listed environment: the daemon's own variables (its model keys among
  * them) never reach a command.
  */
-import { lstat, mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { localDaemon } from "@earendil-works/pi-env";
@@ -33,8 +33,9 @@ export function hostBox(home: string): BoxSetup {
 			await mkdir(workspace, { recursive: true, mode: 0o700 });
 			await mkdir(attachments, { recursive: true, mode: 0o700 });
 		},
+		// through a link, as every read of it goes: a workspace the owner linked elsewhere is one that exists
 		exists: () =>
-			lstat(workspace).then(
+			stat(workspace).then(
 				(stat) => stat.isDirectory(),
 				() => false,
 			),

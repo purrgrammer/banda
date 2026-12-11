@@ -337,6 +337,8 @@ export function failureWords(error: string, at: "chat" | "first-run" = "chat"): 
 		return "the model provider is busy or out of quota. Try again in a moment.";
 	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
 	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
+	// a bare code, as the daemon names a failure to itself (`no_model`, `model_error`): its words, never the code
+	if (/^[a-z][a-z0-9_]*$/i.test(error.trim())) return `the request failed: ${error.trim().replace(/_/g, " ")}.`;
 	if (!/^\s*[{[]/.test(body)) return error;
 	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
 	const words =
