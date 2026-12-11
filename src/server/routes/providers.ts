@@ -299,6 +299,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				});
 				const controller = new AbortController();
 				const attempt: Attempt = { controller, ended: Promise.resolve() };
+				// what the owner gave it (a key, a pasted code): the log hides them in what pi-ai says
+				const given = key === undefined ? [] : [key];
 				pending.set(id, attempt);
 				failures.delete(id);
 				const timer = setTimeout(
@@ -322,7 +324,10 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					}
 					return new Promise<string>((resolve, reject) => {
 						attempt.question = ask.message;
-						attempt.answer = resolve;
+						attempt.answer = (answer) => {
+							given.push(answer);
+							resolve(answer);
+						};
 						const asked = () => {
 							attempt.question = undefined;
 							attempt.answer = undefined;
@@ -370,9 +375,17 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						() => deps.changed(),
 						(error: unknown) => {
 							settle();
-							const message = error instanceof Error ? error.message : String(error);
-							if (attempt.quiet !== true) failures.set(id, message);
-							fail(error instanceof Error ? error : new Error(message));
+							// what pi-ai says (a response body at times, tokens and all) is the log's, scrubbed; the owner is told
+							// banda's words: why banda ended it (it timed out), else that it did not finish
+							const said = error instanceof Error ? error.message : String(error);
+							deps.log(`${provider.name} sign-in: ${redact(said, given)}`);
+							const reason: unknown = controller.signal.reason;
+							const words =
+								controller.signal.aborted && reason instanceof Error
+									? reason.message
+									: "the provider's reason is in banda's log";
+							if (attempt.quiet !== true) failures.set(id, words);
+							fail(new BadRequest(`${provider.name} didn't finish: ${words}. Try again.`, 502));
 							deps.changed();
 						},
 					);
