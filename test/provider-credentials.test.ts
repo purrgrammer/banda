@@ -216,3 +216,14 @@ it("names a failed refresh by its code alone", () => {
 	expect(failureOf(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe("timeout");
 	expect(failureOf(new Error("socket hang up"))).toBe("unknown");
 });
+
+it("drops only a forked home's link when its last credential goes", async () => {
+	const root = home();
+	await new FileCredentialStore(root).modify("openai", async () => ({ type: "api_key", key: "k" }));
+	const fork = home();
+	await mkdir(join(fork, "auth"), { recursive: true });
+	await symlink(await realpath(join(root, "auth", "providers.json")), join(fork, "auth", "providers.json"));
+	await new FileCredentialStore(fork).delete("openai");
+	expect(readdirSync(join(fork, "auth"))).toEqual([]);
+	expect(await new FileCredentialStore(root).read("openai")).toEqual({ type: "api_key", key: "k" });
+});

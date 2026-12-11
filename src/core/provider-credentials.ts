@@ -151,9 +151,10 @@ export class FileCredentialStore implements CredentialStore {
 			if (saved.credentials[providerId] === undefined && saved.accounts?.[providerId] === undefined) return;
 			const { [providerId]: _, ...credentials } = saved.credentials;
 			const { [providerId]: __, ...accounts } = saved.accounts ?? {};
+			// the last one gone, this home's file goes: a forked home's link, never the file it links to
 			if (Object.keys(credentials).length === 0 && Object.keys(accounts).length === 0) {
-				await rm(path, { force: true });
-				await syncDirectory(dirname(path));
+				await rm(pathOf(this.home), { force: true });
+				await syncDirectory(join(this.home, "auth"));
 			} else await this.save(path, { credentials, ...(Object.keys(accounts).length === 0 ? {} : { accounts }) });
 		});
 	}
