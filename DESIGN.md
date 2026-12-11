@@ -626,7 +626,9 @@ naming one that is not there answers with those that are.
   backup restored at another path, the folder copied by hand), a daemon never starts, kills or follows up natively on a session that
   another home opened. It ends the session failed, saying it belongs to the copy of banda it was started in, without
   touching the computer and without waking its agent, which would take the work up again. A follow-up there opens a
-  new session with a recap, never the harness's own session, which is live in the source.
+  new session with a recap, never the harness's own session, which is live in the source. A session stored before
+  sessions recorded their home is its home's. A fork (`home:fork`) holds a mark in its store that it is one. Its folders are
+  the source's, on the same computer, so no session starts there, new or copied: the agent's call is refused and says why.
 - **The agent knows what it has.** It gets a tool per harness turned on for it (`harness__claude_code(prompt,
   project?, session?)`), whose description says where it works and the projects there, rebuilt when that changes.
   A call starts a session at once and answers with its number. Given an earlier `session`, it follows up: a running
