@@ -1,6 +1,7 @@
 /**
  * Write the GitHub connection banda ships (`shipped/connections/github.json`) from a checkout of github-mcp-server:
- * which tools only read (their `ReadOnlyHint`), and the scope each needs, from the README's "OAuth Challenge Scopes".
+ * which tools only read (their `readOnlyHint`, pinned in `scripts/github-tools.json` with the commit it is from), and
+ * the scope each needs, from the README's "OAuth Challenge Scopes".
  * A tool's first scope is the one it always needs; the others depend on what it is called on (an org, an enterprise,
  * a workflow file) and are left to the server's challenge at call time. A scope also counts when one that covers it was
  * given (`repo` covers `security_events`).
@@ -9,8 +10,9 @@
  * named above.
  *
  * Usage: node scripts/shipped-github.ts <github-mcp-server checkout>
- * Reads files only: nothing of the checkout is built or run.
+ * Reads files only (and asks git which commit they are): nothing of the checkout is built or run.
  */
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GITHUB_OBJECTS } from "./github-objects.ts";
@@ -52,19 +54,32 @@ for (const line of tools.split("\n")) {
 		);
 }
 
-const readOnly = new Map<string, boolean>();
-const source = join(checkout, "pkg", "github");
-for (const file of readdirSync(source).filter((name) => name.endsWith(".go") && !name.endsWith("_test.go"))) {
-	const text = readFileSync(join(source, file), "utf8");
-	for (const match of text.matchAll(/Name:\s+"([a-z0-9_]+)"/g)) {
-		const name = match[1] as string;
-		if (!scopes.has(name) || readOnly.has(name)) continue;
-		const rest = text.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + 4000);
-		const next = /Name:\s+"[a-z0-9_]+"/.exec(rest);
-		const hint = /ReadOnlyHint:\s+(true|false)/.exec(next === null ? rest : rest.slice(0, next.index));
-		if (hint !== null) readOnly.set(name, hint[1] === "true");
-	}
+// which tools only read, as upstream annotates them (`readOnlyHint` in its tool snapshots), pinned with the commit they
+// are from: the one source of `reads`, which test/github-reads.test.ts holds the definition to
+const snaps = join(checkout, "pkg", "github", "__toolsnaps__");
+const hints: { [tool: string]: boolean } = {};
+for (const file of readdirSync(snaps)
+	.filter((name) => name.endsWith(".snap"))
+	.sort()) {
+	const snap = JSON.parse(readFileSync(join(snaps, file), "utf8")) as {
+		name?: string;
+		annotations?: { readOnlyHint?: boolean };
+	};
+	const hint = snap.annotations?.readOnlyHint;
+	// a snapshot of a tool's output, or of a variant behind a feature flag, is the same tool: one hint each
+	if (snap.name === undefined || hint === undefined) continue;
+	if (hints[snap.name] !== undefined && hints[snap.name] !== hint)
+		throw new Error(`${snap.name}: its snapshots disagree on whether it only reads`);
+	hints[snap.name] = hint;
 }
+const commit = execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const pinned = {
+	source: "github/github-mcp-server pkg/github/__toolsnaps__",
+	commit,
+	readOnlyHint: Object.fromEntries(Object.entries(hints).sort(([a], [b]) => a.localeCompare(b))),
+};
+writeFileSync(new URL("./github-tools.json", import.meta.url), `${JSON.stringify(pinned, null, "\t")}\n`);
+const readOnly = new Map(Object.entries(pinned.readOnlyHint));
 
 const names = [...scopes.keys()].sort();
 const reads = names.filter((name) => readOnly.get(name) === true);

@@ -11,7 +11,7 @@ import { afterEach, expect, it } from "vitest";
 import { Accepted, AgentChats, shaOf } from "../src/core/agents.ts";
 import { connectionTools } from "../src/core/connections.ts";
 import { context } from "../src/core/store.ts";
-import { createWatch } from "../src/server/watches.ts";
+import { createWatch, watches } from "../src/server/watches.ts";
 import { openConnected, signInAsOwner } from "./fixtures/connected.ts";
 import { startGithubObjects } from "./fixtures/github-objects.ts";
 import { tempHome } from "./helpers.ts";
@@ -54,8 +54,11 @@ async function connect(path: string) {
 	const shipped = join(home, "shipped");
 	await mkdir(shipped, { recursive: true });
 	// GitHub's own OAuth client signs in on github.com: the fake registers one of its own instead
-	const { client: _, ...definition } = { ...SHIPPED, url: new URL(path, fake.origin).href };
-	await writeFile(join(shipped, "github.json"), JSON.stringify(definition));
+	const ship = async (at: string) => {
+		const { client: _, ...definition } = { ...SHIPPED, url: new URL(at, fake.origin).href };
+		await writeFile(join(shipped, "github.json"), JSON.stringify(definition));
+	};
+	await ship(path);
 	const s = await openConnected({ home, respond: () => fauxAssistantMessage("done"), shipped, watchReads: true });
 	cleanup.push(() => s.close());
 	const agent = "---\nname: Reader\ndescription: Watches runs\nconnections: [github]\n---\nWatch.";
@@ -68,7 +71,7 @@ async function connect(path: string) {
 	fake.user = "alice";
 	expect(await signInAsOwner(s.capabilities, "github", { agent: "reader" })).toMatchObject({ ok: true });
 	const tools = await s.harness.commit((tx) => connectionTools(tx), context);
-	return { s, fake, tools };
+	return { s, fake, tools, home, shipped, ship };
 }
 
 it("the shipped GitHub connection asks for every toolset, and lists Actions tools: reads read, a trigger asks", async () => {
@@ -102,8 +105,61 @@ it("a watch of an Actions run reads the run and its jobs", async () => {
 	]);
 });
 
-it("the default endpoint, as banda asked before, lists no Actions tools", async () => {
-	const { tools } = await connect("/mcp/");
+it("the default endpoint, as banda asked before, neither lists nor calls Actions tools", async () => {
+	const { tools, fake } = await connect("/mcp/");
 	expect(tools.map((tool) => tool.tool).filter((name) => name.startsWith("actions_"))).toEqual([]);
 	expect(tools.map((tool) => tool.tool)).toContain("pull_request_read");
+	const token = [...fake.tokens][0] as string;
+	const call = async (path: string) =>
+		(await (
+			await fetch(new URL(path, fake.origin), {
+				method: "POST",
+				headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/call",
+					params: {
+						name: "actions_get",
+						arguments: { method: "get_workflow_run", owner: "acme", repo: "banda", resource_id: "20" },
+					},
+				}),
+			})
+		).json()) as { result?: unknown; error?: unknown };
+	expect(await call("/mcp/")).toMatchObject({ error: { message: "unknown tool: actions_get" } });
+	expect(await call("/mcp/x/all")).toMatchObject({ result: {} });
+});
+
+it("an account connected at the old endpoint signs in again after the upgrade, and a watch says so until it does", async () => {
+	const { s, fake, home, shipped, ship } = await connect("/mcp/");
+	const made = await createWatch(
+		s.harness,
+		s.workspace,
+		async () => {},
+		(harness, id, ctx) => s.core.lookWatch(harness, id, ctx),
+		{ agent: "reader", object: "https://github.com/acme/banda/pull/7" },
+		Date.now(),
+	);
+	// the upgrade: banda starts again shipping the connection at /mcp/x/all
+	await s.close();
+	await ship(new URL(SHIPPED.url).pathname);
+	const after = await openConnected({ home, respond: () => fauxAssistantMessage("done"), shipped, watchReads: true });
+	cleanup.push(() => after.close());
+	const github = async () => (await after.capabilities.view()).connections.find((c) => c.name === "github");
+	expect(await github()).toMatchObject({ state: "sign-in", accounts: [{ stale: true }] });
+	fake.calls.length = 0;
+	const look = () => after.core.lookWatch(after.harness, made.id, context);
+	const said = "GitHub needs a new sign-in: sign in again in Connections.";
+	expect(await look()).toEqual({ outcome: "failed", why: said });
+	expect(fake.calls).toEqual([]);
+	const row = (await watches(after.harness, after.workspace, context)).find((watch) => watch.id === made.id);
+	expect(row?.failed).toMatchObject({ why: said, signIn: true });
+	expect(await signInAsOwner(after.capabilities, "github", { agent: "reader" })).toMatchObject({ ok: true });
+	const back = await github();
+	expect([back?.state, back?.accounts?.map((account) => account.stale)]).toEqual(["connected", [undefined]]);
+	expect((await look()).outcome).not.toBe("failed");
+	expect(fake.calls.map((call) => call.tool)).toContain("pull_request_read");
+	expect(
+		(await watches(after.harness, after.workspace, context)).find((watch) => watch.id === made.id)?.failed,
+	).toBeUndefined();
 });

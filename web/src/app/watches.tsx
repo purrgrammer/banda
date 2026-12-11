@@ -154,7 +154,7 @@ export function WatchDetail({
 								] as const)),
 					]}
 				/>
-				{watch.failed?.off === true && watch.object !== undefined ? (
+				{(watch.failed?.off === true || watch.failed?.signIn === true) && watch.object !== undefined ? (
 					<Button
 						variant="outline"
 						size="sm"

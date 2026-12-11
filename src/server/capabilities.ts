@@ -702,7 +702,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				refused:
 					granted.length === 0
 						? `the owner has not given you a ${connection.service} account: ask them to connect it (the connect card)`
-						: `${connection.service} needs a new sign-in for the accounts you may use: ask the owner to sign in again`,
+						: signInAgain(connection, "agent"),
 			};
 		const notYours = (words: string) => ({ refused: `${words} is not an account you may use: ${labels.join(", ")}` });
 		let key: string;
@@ -3206,7 +3206,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		source: "card" | "watch",
 		ctx: Context = context,
-	): Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }> {
+	): Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number; readonly signIn?: true }> {
 		const found = await harness.commit(async (tx) => {
 			const access = await objectAccess(tx, authority.chat, authority.ref, account ?? "");
 			if (access?.stamp !== authority.stamp || access.connection.name !== name) return undefined;
@@ -3277,6 +3277,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				...(await secrets(home)),
 			]);
 			say(`${found.connection.service} ${tool}: ${why.slice(0, 300)}`);
+			// the account's sign-in no longer fits, ran out or was refused: the owner's to renew, as Connections says, not
+			// the service failing
+			if (error instanceof Unauthorized) return { failed: signInAgain(found.connection), signIn: true };
 			return {
 				failed:
 					error instanceof TakenBack ? "Its access was taken back." : `${found.connection.service} didn't answer.`,
@@ -3488,6 +3491,15 @@ export const watchRead =
 			? Promise.resolve({ failed: "banda is still starting" })
 			: reader.readFor(name, account, tool, args, authority, "watch", ctx);
 	};
+
+/**
+ * What an account of `connection` whose sign-in must be renewed says: to the owner, where to renew it; to an agent, whom
+ * to ask. Connections draws the same fact as "Sign in again".
+ */
+export const signInAgain = (connection: Pick<Connection, "service">, to: "owner" | "agent" = "owner") =>
+	to === "owner"
+		? `${connection.service} needs a new sign-in: sign in again in Connections.`
+		: `${connection.service} needs a new sign-in for the accounts you may use: ask the owner to sign in again`;
 
 /** A read stopped because the access it was made under was taken back meanwhile: banda's words, said as they are. */
 class TakenBack extends Error {}

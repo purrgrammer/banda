@@ -63,8 +63,8 @@ export type FakeMcp = {
 	/** The tools it lists; tests change them. */
 	tools: FakeTool[];
 	/**
-	 * The tools listed at an endpoint under `/mcp` other than `/mcp` itself (GitHub's `/mcp/x/all`): unset, it answers
-	 * at `/mcp` alone.
+	 * The tools an endpoint under `/mcp` other than `/mcp` itself serves (GitHub's `/mcp/x/all`): it lists them and calls
+	 * no other. Unset, it answers at `/mcp` alone.
 	 */
 	toolsAt?: (path: string, tools: readonly FakeTool[]) => FakeTool[];
 	/** An optional service-specific answer, including delayed and failed reads. */
@@ -298,6 +298,13 @@ export async function startFakeMcp({
 					);
 				if (message.method === "tools/call") {
 					const name = String(message.params?.name);
+					// an endpoint of `toolsAt` serves only the tools it lists; `get_me` stays the server's own read of who calls
+					if (url.pathname !== "/mcp" && name !== "get_me" && !offered.some((tool) => tool.name === name))
+						return json(res, 200, {
+							jsonrpc: "2.0",
+							id: message.id,
+							error: { code: -32602, message: `unknown tool: ${name}` },
+						});
 					const needed = state.needs[name];
 					const token = (req.headers.authorization ?? "").slice(7);
 					if (auth === "oauth" && needed !== undefined && !(granted.get(token) ?? []).includes(needed))

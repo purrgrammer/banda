@@ -338,7 +338,7 @@ export type WatchRecord = {
 	 * run that failed, not a look; `off` when the owner's switch holds a read off, which no line in its chat tells of,
 	 * since the owner did it. A good look clears it.
 	 */
-	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true };
+	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true; signIn?: true };
 	/** The Turn of its newest wake. */
 	turn?: number;
 	/** When it woke, within the last day. */
@@ -794,7 +794,11 @@ export type WatchesOptions = {
 		args: JsonObject,
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		ctx: Context,
-	) => Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }>;
+	) => Promise<
+		| { readonly text: string }
+		/** `signIn`: the account's sign-in must be renewed, the owner's to do, not the service failing. */
+		| { readonly failed: string; readonly until?: number; readonly signIn?: true }
+	>;
 	/** A fault point, for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/** The clock, read again once a look's reads end; `Date.now` unless given. */
@@ -1251,7 +1255,8 @@ export function defineWatches(options: WatchesOptions) {
 	 * in this same commit, so a look repeated after a crash never draws a second.
 	 */
 	async function unable(tx: Tx, name: string, record: WatchRecord, why: string, now: number, chat?: number) {
-		const before = record.failed?.run === undefined ? record.failed : undefined;
+		// a run of failures goes on from one of the service's, never from a wake's run or a sign-in the owner had to renew
+		const before = record.failed?.run === undefined && record.failed?.signIn === undefined ? record.failed : undefined;
 		const since = before?.since ?? now;
 		let told = before?.told;
 		if (told === undefined && now - since >= TELL_AFTER) {
@@ -1397,6 +1402,8 @@ export function defineWatches(options: WatchesOptions) {
 		const answers: Item = {};
 		const unanswered: string[] = [];
 		let failed: string | undefined;
+		/** The account's sign-in must be renewed: no read can be made until the owner signs in again. */
+		let signIn = false;
 		/** When the service said to ask again, when it refused for now (Slack's `Retry-After`). */
 		let retry: number | undefined;
 		let bytes = 0;
@@ -1438,7 +1445,10 @@ export function defineWatches(options: WatchesOptions) {
 							{ chat, ref, stamp },
 							ctx,
 						);
-						if ("failed" in answer) return answer;
+						if ("failed" in answer) {
+							if (answer.signIn === true) signIn = true;
+							return answer;
+						}
 						try {
 							const list = JSON.parse(answer.text) as Json;
 							if (Array.isArray(list) && list.every((item) => item !== null && typeof item === "object"))
@@ -1451,6 +1461,10 @@ export function defineWatches(options: WatchesOptions) {
 					total !== undefined,
 				);
 				if ("failed" in tailed) {
+					if (signIn) {
+						failed = tailed.failed;
+						break;
+					}
 					if ("until" in tailed && tailed.until !== undefined) retry = Math.max(retry ?? 0, tailed.until);
 					if (read.optional) {
 						unanswered.push(as);
@@ -1490,6 +1504,12 @@ export function defineWatches(options: WatchesOptions) {
 				ctx,
 			);
 			if ("failed" in answer) {
+				// no read of this account can be made, optional or not
+				if (answer.signIn === true) {
+					signIn = true;
+					failed = answer.failed;
+					break;
+				}
 				// a refusal for now holds the next look until the service said, though the read was optional
 				if ("until" in answer && answer.until !== undefined) retry = Math.max(retry ?? 0, answer.until);
 				if (read.optional) {
@@ -1547,7 +1567,7 @@ export function defineWatches(options: WatchesOptions) {
 		/** When this look's reads ended, by the clock: a look a minute after may be sure of what they found. */
 		const through = Math.max(now, options.now?.() ?? Date.now());
 		options.fault?.("watch:read");
-		if (failed !== undefined) return await failing(failed, retry);
+		if (failed !== undefined) return signIn ? await signedOut(failed) : await failing(failed, retry);
 		if (walked !== undefined) return await walking(walked);
 		let outcome: Looked = { outcome: "raced" };
 		await commit(async (tx) => {
@@ -1841,6 +1861,28 @@ export function defineWatches(options: WatchesOptions) {
 				outcome = { outcome: "held", why: "behind" };
 			});
 			return outcome;
+		}
+
+		/**
+		 * The account's sign-in must be renewed: the owner's to do, as Connections says, not the service failing. Its row
+		 * says so, with no run of failures and no line in its chat; it looks again at its quiet cadence, and the first look
+		 * after the owner signs in reads as any other.
+		 */
+		async function signedOut(reason: string): Promise<Looked> {
+			await commit(async (tx) => {
+				const record = (await tx.doc(Watches)).watches[name];
+				if (record === undefined || record.done !== undefined) return;
+				const off = await switchedOff(tx);
+				if (off !== undefined) {
+					stop(record, off, now);
+					return;
+				}
+				const since = record.failed?.signIn === true ? record.failed.since : now;
+				record.failed = { at: now, why: reason, since, signIn: true };
+				record.looked = now;
+				record.next = now + lookEvery(kind.follow, {});
+			});
+			return { outcome: "failed", why: reason };
 		}
 
 		/**

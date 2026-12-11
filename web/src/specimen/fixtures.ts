@@ -267,6 +267,17 @@ export const WATCHES: readonly WatchRowView[] = [
 		stopped: true,
 		failing: true,
 	},
+	// its account must sign in again (after an update moved GitHub's address, say): the owner's to renew, not a failure
+	{
+		id: "banda-50",
+		name: "purrgrammer/banda #50",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: "GitHub needs a new sign-in: sign in again in Connections.",
+		stopped: true,
+		failing: true,
+	},
 ];
 
 /** Mara's watch on #142 as the daemon sends it, which its detail opens on. */
@@ -682,5 +693,17 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 		provider: "duckduckgo",
 		options: [{ id: "duckduckgo", name: "DuckDuckGo" }],
 		connect: [{ id: "brave", name: "Brave Search" }],
+	},
+};
+
+/** The same watch while its account must sign in again: its detail says so and opens Connections. */
+export const WATCH_SIGN_IN_VIEW: WatchView = {
+	...WATCH_VIEW,
+	state: "failing",
+	failed: {
+		at: WATCH_VIEW.looked ?? 0,
+		since: WATCH_VIEW.looked ?? 0,
+		signIn: true,
+		why: "GitHub needs a new sign-in: sign in again in Connections.",
 	},
 };
