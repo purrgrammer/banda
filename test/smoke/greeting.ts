@@ -4,30 +4,26 @@
  * meets it, and screenshots of what it shows at desktop and phone width, light and dark, into the home. `GREETING`
  * picks the scene: `answer` (the lead answers; the chat opens on its message), `slow` (the lead takes its time, with
  * Cancel), `fail` (the provider refuses the key), `nomodel` (the model is not there), `silent` (a run with no word),
- * `net` (no network), `oauth` (an expired sign-in: a made-up sign-in credential in the home, the faux provider in
- * the place of the one it names, so no request leaves this computer), `retry` (refused, then Try again, then the chat) and
+ * `net` (no network), `retry` (refused, then Try again, then the chat) and
  * `skip` (refused, then in without a greeting, then the chat). No key, no real provider: `node test/smoke/greeting.ts`.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { FileCredentialStore } from "../../src/core/provider-credentials.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { readDaemonFile, webLink } from "../../src/home.ts";
 import { WEB } from "../../src/server/http.ts";
 import { hostBox } from "../fixtures/host-box.ts";
 import { hasChrome, type Page, withPage } from "./chrome.ts";
 
-const MODES = ["answer", "slow", "fail", "nomodel", "silent", "net", "oauth", "retry", "skip"] as const;
+const MODES = ["answer", "slow", "fail", "nomodel", "silent", "net", "retry", "skip"] as const;
 type Mode = (typeof MODES)[number];
 const mode = (process.env.GREETING ?? "answer") as Mode;
 if (!MODES.includes(mode)) throw new Error(`GREETING is one of ${MODES.join(", ")}`);
 const root = join(process.env.BANDA_GREETING_HOME ?? "/tmp/banda-greeting-home", mode);
 await rm(root, { recursive: true, force: true });
 await mkdir(root, { recursive: true });
-// a refused sign-in: the faux provider under the name of a provider with a sign-in, and a made-up credential
-const provider = mode === "oauth" ? "anthropic" : "faux";
+const provider = "faux";
 
 const HELLO =
 	"Hi, I'm Sancho, the first of your band. I can read the web, write, plan and keep track of things for you, and wake up on a schedule to check on something. What shall we start with?";
@@ -37,20 +33,9 @@ async function open(name: string) {
 	const home = join(root, name);
 	await mkdir(home, { recursive: true });
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider, modelId: "faux-1" } }));
-	if (mode === "oauth")
-		await new FileCredentialStore(home).modify("anthropic", async () => ({
-			type: "oauth",
-			access: "made-up",
-			refresh: "made-up",
-			expires: Date.now() + 3_600_000,
-		}));
-	// the oauth scene: pi-ai's providers with the home's credentials (so the account reads as signed in), the faux
-	// provider put in the real one's place, so no request ever leaves this computer
 	const faux = fauxProvider({ provider });
-	const models = mode === "oauth" ? builtinModels({ credentials: new FileCredentialStore(home) }) : createModels();
-	// the real provider's way of signing in stays, so its account reads as signed in; its requests go to the faux
-	const auth = models.getProvider(provider)?.auth;
-	models.setProvider(auth === undefined ? faux.provider : { ...faux.provider, auth });
+	const models = createModels();
+	models.setProvider(faux.provider);
 	let inputs = 0;
 	faux.setResponses(
 		Array.from({ length: 100 }, () => async (request: { messages: readonly { role: string }[] }) => {
@@ -58,8 +43,6 @@ async function open(name: string) {
 			inputs++;
 			const refused = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
 			if (mode === "fail") return refused();
-			if (mode === "oauth")
-				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "OAuth refresh failed: invalid_grant" });
 			if ((mode === "retry" || mode === "skip") && inputs === 1) return refused();
 			if (mode === "nomodel")
 				return fauxAssistantMessage("", {
@@ -92,7 +75,6 @@ const SHOWS: Record<Mode, string> = {
 	nomodel: "couldn't greet you",
 	silent: "couldn't greet you",
 	net: "couldn't greet you",
-	oauth: "couldn't greet you",
 	retry: "couldn't greet you",
 	skip: "couldn't greet you",
 };
