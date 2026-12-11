@@ -486,12 +486,14 @@ export function Permissions({
 				<p className="rounded-field bg-paper-2 px-3.5 py-3 text-ui text-ink-2">Nothing yet: {agent} asks every time.</p>
 			) : (
 				<Rows>
-					{permissions.map((permission) => (
+					{permissions.map(({ id, what, scope }) => (
 						<PermissionRow
-							key={permission.id ?? permission.what}
-							agent={agent}
-							permission={permission}
-							onRevoke={onRevoke}
+							key={id ?? what}
+							title={what}
+							detail={scope}
+							body={`${agent} will ask you again before it does this: ${what}.`}
+							what={`take back ${agent}'s permission: ${what}`}
+							onRevoke={id === undefined || onRevoke === undefined ? undefined : () => onRevoke(id)}
 						/>
 					))}
 				</Rows>
@@ -500,36 +502,40 @@ export function Permissions({
 	);
 }
 
-/** What revoking a permission does, as its row says while it goes and when it is refused. */
-const REVOKE = "take it back";
-
-/** One standing permission: Revoke, after a confirm; a refusal shows under it. */
-function PermissionRow({
-	agent,
-	permission,
+/**
+ * One standing permission (`title`, `detail`): Revoke, after a confirm saying what changes (`body`); while it goes and
+ * when it is refused, the row says what it was doing (`what`), its refusal under it.
+ */
+export function PermissionRow({
+	title,
+	detail,
+	body,
+	what,
 	onRevoke,
 }: {
-	agent: string;
-	permission: { readonly id?: string; readonly what: string; readonly scope: string };
-	onRevoke?: ((id: string) => Promise<unknown>) | undefined;
+	title: string;
+	detail: string;
+	body: string;
+	what: string;
+	/** Take it back; a refusal rejects with why. */
+	onRevoke?: (() => Promise<unknown>) | undefined;
 }) {
 	const act = useAct();
-	const { id } = permission;
 	return (
 		<RowOf
-			title={permission.what}
-			detail={permission.scope}
+			title={title}
+			detail={detail}
 			act={act}
 			end={
 				<Confirm
 					title="Take this back?"
-					body={`${agent} will ask you again before it does this: ${permission.what}.`}
+					body={body}
 					action="Revoke"
 					keep="Keep it"
-					onConfirm={id === undefined || onRevoke === undefined ? undefined : () => act.run(REVOKE, () => onRevoke(id))}
+					onConfirm={onRevoke === undefined ? undefined : () => act.run(what, onRevoke)}
 				>
-					<Button variant="destructive" size="xs" {...answering(act, REVOKE)}>
-						<Going act={act} what={REVOKE} />
+					<Button variant="destructive" size="xs" {...answering(act, what)}>
+						<Going act={act} what={what} />
 						Revoke
 					</Button>
 				</Confirm>
@@ -1320,9 +1326,10 @@ export function ModelProviders({
 	const [adding, setAdding] = useState<string | undefined>(openAdding);
 	const [renaming, setRenaming] = useState<string | undefined>(openRenaming);
 	const [leaving, setLeaving] = useState<string | undefined>(undefined);
-	// one sign-out at a time, said under the row it was given on
+	// one sign-out at a time, said under the row it was given on: the row is named as its sign-out starts, never on a
+	// press the act turns away, so it is always the row of the act's busy and its problem
 	const act = useAct();
-	const [signingOut, setSigningOut] = useState<string | undefined>(undefined);
+	const [row, setRow] = useState<string | undefined>(undefined);
 	const connected = providers.filter((each) => each.connected);
 	const backend = (row: ProviderRow) => row.provider ?? row.id;
 	const title = (row: ProviderRow) => providerTitle(row, providers, here);
@@ -1371,16 +1378,20 @@ export function ModelProviders({
 							: `The band thinks with ${title(next)} from its next answer on.`;
 					const out = `sign out of ${name}`;
 					const remove = `remove ${name}`;
-					const signOut = (what: string) => {
-						if (onSignOut === undefined) return;
-						setSigningOut(provider.id);
-						act.run(what, () => onSignOut(provider.id));
-					};
+					const mine = row === provider.id;
+					const signOut = (what: string) =>
+						act.run(
+							what,
+							onSignOut === undefined
+								? undefined
+								: () => {
+										setRow(provider.id);
+										return onSignOut(provider.id);
+									},
+						);
 					// the row a sign-out was given on is described by its refusal; every row waits while one goes
 					const answers = (what: string) =>
-						signingOut === provider.id
-							? answering(act, what)
-							: { ...answering(act, what), "aria-describedby": undefined };
+						mine ? answering(act, what) : { ...answering(act, what), "aria-describedby": undefined };
 					const last = shown[n + 1] === undefined || backend(shown[n + 1] as ProviderRow) !== backend(provider);
 					// another account of the provider is offered from each of its rows' menu, its form under the last
 					const addable = actions.includes("another");
@@ -1396,7 +1407,7 @@ export function ModelProviders({
 										className={cn("pointer-coarse:size-11", answers(out).className)}
 										aria-label={`More for ${name}`}
 									>
-										{act.busy === out && signingOut === provider.id ? <Going act={act} what={out} /> : <EllipsisIcon />}
+										{act.busy === out && mine ? <Going act={act} what={out} /> : <EllipsisIcon />}
 									</Button>
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
@@ -1447,7 +1458,7 @@ export function ModelProviders({
 								lead={<ProviderMark provider={backend(provider)} className="size-5" />}
 								title={name}
 								detail={detail}
-								act={signingOut === provider.id ? act : { id: act.id, run: act.run }}
+								act={mine ? act : { id: act.id, run: act.run }}
 								end={
 									<span className="flex shrink-0 gap-1.5">
 										{expired ? (
@@ -1506,7 +1517,7 @@ export function ModelProviders({
 														{...answers(remove)}
 														onClick={() => signOut(remove)}
 													>
-														{signingOut === provider.id ? <Going act={act} what={remove} /> : null}
+														{mine ? <Going act={act} what={remove} /> : null}
 														Remove
 													</Button>
 												) : null}

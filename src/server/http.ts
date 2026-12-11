@@ -700,7 +700,9 @@ export function handler(
 		const revoking = /^\/permissions\/(\d+)\/revoke$/.exec(path);
 		if (revoking !== null && req.method === "POST") {
 			const after = await routes.revoke(revoking[1] ?? "");
-			return after === undefined ? reply(res, 404, { error: "no such permission" }) : reply(res, 200, after);
+			return after === undefined
+				? reply(res, 404, { error: "that permission is already gone: it ran out or was taken back" })
+				: reply(res, 200, after);
 		}
 		const hosting = /^\/agents\/([a-z0-9-]+)\/hosts$/.exec(path);
 		if (hosting !== null && req.method === "POST") {

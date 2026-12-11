@@ -12,9 +12,8 @@ import { cn } from "@/lib/cn";
 import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Line } from "./Line.tsx";
 
-/** What taking the page over and stopping the run do, as the browser says while they go and when they are refused. */
+/** What taking the page over does, as the browser says while it goes and when it is refused. */
 export const TAKE_OVER = "take over";
-export const STOP = "stop it";
 
 export type BrowserHold = "agent" | "owner" | "stuck";
 
@@ -66,6 +65,8 @@ export function BrowserWindow({
 }) {
 	const owner = hold !== "agent";
 	const act = useAct();
+	// what Stop does, as the browser says while it goes and when it is refused
+	const stop = `stop ${agent}'s run`;
 	return (
 		<div
 			role="dialog"
@@ -110,8 +111,8 @@ export function BrowserWindow({
 				)}
 				{landscape ? null : (
 					<>
-						<Button variant="destructive" size="sm" {...answering(act, STOP)} onClick={() => act.run(STOP, onStop)}>
-							<Going act={act} what={STOP} />
+						<Button variant="destructive" size="sm" {...answering(act, stop)} onClick={() => act.run(stop, onStop)}>
+							<Going act={act} what={stop} />
 							Stop
 						</Button>
 						<Button variant="ghost" size="icon-sm" aria-label="Close" className="text-ink-2" onClick={onClose}>

@@ -14,3 +14,6 @@ export class Refused extends Error {
 		this.said = said;
 	}
 }
+
+/** The page did not send it, and says why in the owner's words: nothing went to the daemon to answer. */
+export class Unsent extends Error {}

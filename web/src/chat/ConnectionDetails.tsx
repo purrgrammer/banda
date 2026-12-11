@@ -579,13 +579,11 @@ export function ConnectionDetailsView({
 					account={leaving}
 					agents={agents}
 					onConfirm={() =>
+						// refused, the account keeps its row and its menu button the focus; should its row go all the same (the
+						// sign-out another tab was making lands), the focus goes to the list as it would have
 						out.run(signingOut(leaving), () => {
 							left.current = leaving.account;
-							return onSignOut(leaving).catch((refused: unknown) => {
-								// refused, the account keeps its row and its menu button the focus
-								left.current = undefined;
-								throw refused;
-							});
+							return onSignOut(leaving);
 						})
 					}
 					onClose={() => setLeaving(undefined)}

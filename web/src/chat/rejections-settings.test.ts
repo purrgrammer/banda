@@ -83,6 +83,12 @@ vi.mock("sonner", () => {
 	return { toast: Object.assign(told, { error: told, success: told, message: told, info: told }), Toaster: () => null };
 });
 
+// the Hosts block asks the daemon itself: here it asks a fake one
+const daemon = vi.hoisted(() => ({ revoke: (_id: string): Promise<unknown> => Promise.resolve({}) }));
+vi.mock("../lib/api.ts", () => ({ revokePermission: (id: string) => daemon.revoke(id) }));
+vi.mock("../lib/shell.ts", () => ({ showControl: () => {} }));
+
+import { AllowHost } from "../app/Access.tsx";
 import { BrowserWindow } from "./Browser.tsx";
 import { ViewCard } from "./Cards.tsx";
 import { ConnectionDetailsView } from "./ConnectionDetails.tsx";
@@ -97,7 +103,7 @@ beforeEach(() => {
 
 /** Words a daemon refuses with, and what the line then says. */
 const REASON = "the store is busy, try again in a moment";
-const said = (what: string) => `Couldn&#x27;t ${what}. The store is busy, try again in a moment`;
+const said = (what: string) => `Couldn't ${what}. The store is busy, try again in a moment`.replaceAll("'", "&#x27;");
 const refusing = () => Promise.reject(new Refused(REASON, 409));
 const settle = () => new Promise((settled) => setTimeout(settled, 0));
 
@@ -305,7 +311,7 @@ describe("a group's panel", () => {
 		await refusedThenRetried({
 			render: (refuse) => createElement(GroupPanel, { name: "Trip", members, others, onArchive: () => answer(refuse) }),
 			press: pressing(confirming("Archive", "Archive Trip?"), "onConfirm"),
-			what: "archive it",
+			what: "archive Trip",
 			control: /destructive/,
 			after: "Archive the group",
 		});
@@ -357,7 +363,7 @@ describe("a group's panel", () => {
 		submit();
 		await settle();
 		const refused = draw();
-		expect(refused).toContain(said("rename it"));
+		expect(refused).toContain(said("rename Trip"));
 		expect(refused).toContain('aria-label="The group&#x27;s name"');
 		expect(controlIn(refused, /type="submit"/)).not.toMatch(/\s(aria-)?disabled=/);
 		refuse = false;
@@ -383,10 +389,33 @@ describe("revoking a permission", () => {
 				(props) => typeof props.onConfirm === "function" && String(props.body).includes("send email"),
 				"onConfirm",
 			),
-			what: "take it back",
+			what: "take back Mara's permission: send email as you",
 			control: /destructive/,
 			after: "Any address",
 			before: "post to Slack",
+		});
+	});
+});
+
+describe("revoking a host", () => {
+	it("is refused under its row, in banda's words", async () => {
+		const hosts = [
+			{ id: "h1", host: "relay.example.com" },
+			{ id: "h2", host: "api.example.com" },
+		];
+		await refusedThenRetried({
+			render: (refuse) => {
+				daemon.revoke = () => answer(refuse);
+				return createElement(AllowHost, { agent: { id: "mara", name: "Mara" }, hosts });
+			},
+			press: pressing(
+				(props) => typeof props.onConfirm === "function" && String(props.body).includes("relay.example.com"),
+				"onConfirm",
+			),
+			what: "take back Mara's permission to send to relay.example.com",
+			control: /destructive/,
+			after: "relay.example.com",
+			before: "api.example.com",
 		});
 	});
 });
@@ -427,7 +456,7 @@ describe("the agent's browser", () => {
 					onStop: () => answer(refuse),
 				}),
 			press: pressing(saying("Stop"), "onClick"),
-			what: "stop it",
+			what: "stop Mara's run",
 			control: /destructive/,
 		});
 	});

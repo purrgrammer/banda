@@ -162,8 +162,8 @@ export function GroupChat({
 				members={all}
 				others={others}
 				onRename={(next) => change({ name: next })}
-				onAdd={(who) => (who.id === undefined ? undefined : change({ add: [who.id] }))}
-				onRemove={(who) => (who.id === undefined ? undefined : change({ remove: [who.id] }))}
+				onAdd={(who) => change({ add: [who.id] })}
+				onRemove={(who) => change({ remove: [who.id] })}
 				most={shell.groupLimits?.members}
 				onArchive={() => archiveGroup(room, true).then(onArchived)}
 			/>

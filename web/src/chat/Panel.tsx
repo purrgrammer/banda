@@ -919,10 +919,6 @@ export function archiveGroupWords(name: string) {
 	};
 }
 
-/** What renaming a group and archiving it do, as the panel says while they go and when they are refused. */
-const RENAME = "rename it";
-const ARCHIVE_GROUP = "archive it";
-
 /**
  * A group's panel: its faces and name, its members, who may join (none once it holds `most`), and Archive. No tabs: a
  * group keeps nothing else. A group may have nobody in it yet.
@@ -938,13 +934,17 @@ export function GroupPanel({
 	onArchive,
 }: {
 	name: string;
-	members: readonly (Who & { readonly state?: FaceState | undefined; readonly paused?: boolean })[];
+	members: readonly (Who & {
+		readonly id: string;
+		readonly state?: FaceState | undefined;
+		readonly paused?: boolean;
+	})[];
 	/** Agents of the band not in it, who may be added. */
-	others: readonly (Who & { readonly id?: string })[];
+	others: readonly (Who & { readonly id: string })[];
 	/** Each change to the group rejects with why the daemon refused it, said where it was asked for. */
 	onRename?: (name: string) => Promise<unknown>;
-	onAdd?: (who: Who & { readonly id?: string }) => Promise<unknown> | undefined;
-	onRemove?: (who: Who & { readonly id?: string }) => Promise<unknown> | undefined;
+	onAdd?: (who: Who & { readonly id: string }) => Promise<unknown>;
+	onRemove?: (who: Who & { readonly id: string }) => Promise<unknown>;
 	/** The agents a group holds at most, from Settings. */
 	most?: number | undefined;
 	onArchive?: () => Promise<unknown>;
@@ -955,6 +955,9 @@ export function GroupPanel({
 	const adding = useAct();
 	const archiving = useAct();
 	const full = most !== undefined && members.length >= most;
+	// what renaming and archiving do, as the panel says while they go and when they are refused, by the group's name
+	const rename = `rename ${name}`;
+	const archive = `archive ${name}`;
 	return (
 		<>
 			<PanelSection className="relative">
@@ -969,12 +972,12 @@ export function GroupPanel({
 								if (typeof next !== "string" || next.trim() === "" || next.trim() === name || onRename === undefined)
 									return setEditing(false);
 								// the form stays until the new name holds: refused, it says why under it, the name as typed
-								naming.run(RENAME, () => onRename(next.trim()).then(() => setEditing(false)));
+								naming.run(rename, () => onRename(next.trim()).then(() => setEditing(false)));
 							}}
 						>
 							<Input name="name" defaultValue={name} aria-label="The group's name" className="h-8 flex-1" autoFocus />
-							<Button type="submit" size="sm" {...answering(naming, RENAME)}>
-								<Going act={naming} what={RENAME} />
+							<Button type="submit" size="sm" {...answering(naming, rename)}>
+								<Going act={naming} what={rename} />
 								Save
 							</Button>
 						</form>
@@ -1078,15 +1081,15 @@ export function GroupPanel({
 						{...archiveGroupWords(name)}
 						action="Archive"
 						keep={`Keep ${name}`}
-						onConfirm={() => archiving.run(ARCHIVE_GROUP, onArchive)}
+						onConfirm={() => archiving.run(archive, onArchive)}
 					>
 						<Button
 							variant="destructive"
 							size="sm"
-							{...answering(archiving, ARCHIVE_GROUP)}
-							className={cn("mt-2 self-start", answering(archiving, ARCHIVE_GROUP).className)}
+							{...answering(archiving, archive)}
+							className={cn("mt-2 self-start", answering(archiving, archive).className)}
 						>
-							{archiving.busy === ARCHIVE_GROUP ? <Going act={archiving} what={ARCHIVE_GROUP} /> : <ArchiveIcon />}
+							{archiving.busy === archive ? <Going act={archiving} what={archive} /> : <ArchiveIcon />}
 							Archive the group
 						</Button>
 					</Confirm>
