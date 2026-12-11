@@ -53,7 +53,12 @@ describe("the computer's browser in Settings", () => {
 		fc.assert(
 			fc.property(computer, (at) => {
 				const { download, detail } = browserStatus(at, 0, true);
-				if (at.state !== "up") expect(detail).toBe("Waiting for the computer to start.");
+				if (at.state !== "up")
+					expect(detail).toBe(
+						at.state === "offline"
+							? "Not available while the band's computer is off."
+							: "Waiting for the band's computer to start.",
+					);
 				if (at.state === "up" && at.browser.state === "preparing" && at.browser.phase === "downloading") {
 					expect(download?.words).toBe(
 						`${(at.browser.received / 1_000_000).toFixed(1)} of ${(at.browser.total / 1_000_000).toFixed(1)} MB`,

@@ -999,6 +999,9 @@ export async function shell(
 		return running;
 	};
 	const changed = async (part: Area | ShellChange = "all") => {
+		// the computer is read as it is now, at no cost, so it is written at once rather than behind a push still reading
+		// slow things (the box's files, a connection): written so, it is never older than what a later push writes
+		if ((part === "all" || part === "computer") && !signal.aborted) pushComputer();
 		if (part === "all") whole = true;
 		else partial.add(part);
 		timer ??= setTimeout(() => void pushed(), 100);

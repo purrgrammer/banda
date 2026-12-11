@@ -35,6 +35,7 @@ import {
 	type ChatPrompt,
 	type ChatRow,
 	type CompanionView,
+	type ComputerView,
 	type ControlView,
 	type FilePreview,
 	type Item,
@@ -197,6 +198,11 @@ export type Routes = {
 	readonly browser?: (chat: number, write: (event: ViewEvent) => void, signal: AbortSignal) => Promise<void>;
 	/** Prepare the shared browser independently of this request's lifetime. False when unsupported. */
 	readonly prepareBrowser?: () => boolean;
+	/**
+	 * Bring the computer up, as the owner asked, when it is off (nothing new when it is up or on its way), and give its
+	 * state once that attempt is over, or as it is after a while (still starting) when it is not.
+	 */
+	readonly startComputer?: () => Promise<ComputerView>;
 	/** The owner takes chat `chat`'s tab, or gives it back; throws `BadRequest` with why not. */
 	readonly browserControl?: (chat: number, hold: boolean) => Promise<BrowserView>;
 	/** The owner's input on chat `chat`'s tab's live view; throws `BadRequest` unless they hold it. */
@@ -937,6 +943,15 @@ export function handler(
 				await Promise.all([routes.shell(write, gone.signal, api), live]);
 				return true;
 			});
+		}
+		if (route === "POST /computer/start") {
+			const body = (await uploaded(req, "the body", JSON_BODY)).toString("utf8").trim();
+			if (url.search !== "" || (body !== "" && body !== "{}"))
+				return reply(res, 400, { error: "Starting the computer takes no arguments." });
+			const view = await routes.startComputer?.();
+			return view === undefined
+				? reply(res, 409, { error: "There is no computer to start here." })
+				: reply(res, 200, view);
 		}
 		if (route === "POST /computer/browser/prepare") {
 			const body = (await uploaded(req, "the body", JSON_BODY)).toString("utf8").trim();

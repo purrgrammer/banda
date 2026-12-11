@@ -16,6 +16,7 @@ import type { Pushed } from "./egress-config.ts";
 import { hostBox } from "./host.ts";
 import { microvmBox } from "./microvm.ts";
 import { microvmTarget } from "./microvm-assets.ts";
+import { type ComputerProblem, problemOf } from "./problem.ts";
 
 /** What the daemon tells the egress proxy: whose logins it trusts, credentials, and what goes straight through. */
 export type EgressConfig = {
@@ -95,11 +96,12 @@ export type BoxSetup = {
 
 /**
  * Whether the box is up, as its last bring-up went: `building` while its image is built (the first run), `offline` with
- * why, in the owner's words where it is theirs to fix, rather than any fallback.
+ * its `problem` (`problem.ts`), set where the failure was born, rather than any fallback. `why` is the failure's own
+ * message, for the log and a developer: never words for the owner.
  */
 export type BoxState =
 	| { readonly state: "starting" | "building" | "up" }
-	| { readonly state: "offline"; readonly why: string };
+	| { readonly state: "offline"; readonly problem: ComputerProblem; readonly why: string };
 
 export type Box = {
 	readonly workspace: string;
@@ -121,6 +123,11 @@ export type Box = {
 	env(cwd?: string, env?: Record<string, string>): ExecutionEnv;
 	/** Bring it up now rather than at the first tool call; its failure is logged, and the next use tries again. */
 	warm(): void;
+	/**
+	 * Bring it up now, as the owner asked, when it is offline: `starting` until it is up or offline again. Nothing new
+	 * when it is up or already on its way. Settles, never rejecting, once that attempt (or the one under way) is over.
+	 */
+	start(): Promise<void>;
 	/** How its last bring-up went. */
 	state(): BoxState;
 	/** Told whenever its state changes. */
@@ -161,13 +168,22 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 					set({ state: "up" });
 				},
 				(error: unknown) => {
-					set({ state: "offline", why: error instanceof Error ? error.message : String(error) });
+					set({
+						state: "offline",
+						problem: problemOf(error),
+						why: error instanceof Error ? error.message : String(error),
+					});
 					throw error;
 				},
 			)
 			.finally(() => (running = undefined));
 		return running;
 	};
+	const attempt = () =>
+		ensure().then(
+			() => log("box: up"),
+			(error: unknown) => log(`box: ${error instanceof Error ? error.message : String(error)}`),
+		);
 	// a workspace made once is never unmade under a running daemon: asked of the setup until it says so, then known.
 	// Asked once per state of the box (a bring-up under way, an image being built): the answer, or the failure to get
 	// one (Docker not answering), holds until the state moves, so a prompt never asks again what the last one asked
@@ -256,11 +272,12 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 				cwd: cwd ?? setup.workspace,
 				...(env === undefined || Object.keys(env).length === 0 ? {} : { shellEnv: env }),
 			}),
-		warm: () => {
-			ensure().then(
-				() => log("box: up"),
-				(error: unknown) => log(`box: ${error instanceof Error ? error.message : String(error)}`),
-			);
+		warm: () => void attempt(),
+		start: () => {
+			if (closed || state.state === "up") return Promise.resolve();
+			if (state.state !== "offline") return running?.then(nothing, nothing) ?? Promise.resolve();
+			set({ state: "starting" });
+			return attempt();
 		},
 		state: () => state,
 		watch: (listener) => {
@@ -312,6 +329,8 @@ function recoveringEgress(egress: BoxEgress, ensure: () => Promise<void>): BoxEg
 		},
 	};
 }
+
+const nothing = () => {};
 
 /** How long an offline box waits before trying to come up again. */
 const RETRY_OFFLINE_MS = 15_000;

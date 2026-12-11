@@ -29,6 +29,7 @@ import { type Docker, dockerComputerFolders, importDockerComputer } from "./dock
 import { guardedProxy, type ProxyTransport, proxyReady, TRUST, TRUST_ENV } from "./guarded-proxy.ts";
 import { installedMicrovmAssets, type MicrovmAssets, microvmTarget } from "./microvm-assets.ts";
 import { BrowserDownloadError, downloadMicrovmBrowser } from "./microvm-download.ts";
+import { ComputerError } from "./problem.ts";
 import { within } from "./within.ts";
 
 const CacheHome = Type.Object({ home: Type.String() }, { additionalProperties: false });
@@ -94,11 +95,27 @@ const absent = (error: unknown) => {
 	throw error;
 };
 
-/** A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. */
-export class EarlierRuntimeFiles extends Error {
+/**
+ * The runtime's files gone from under the runtime the daemon opened (a cleaner, a hand). Opening it again mends it:
+ * openRuntime makes the files' folder and claims it, retiring nothing, since the link is still this home's. So the
+ * computer forgets the runtime it opened, and a start opens it again.
+ */
+export class StaleRuntime extends ComputerError {
+	constructor(message: string) {
+		super("failed", message);
+	}
+}
+
+/**
+ * A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. Found
+ * when the computer is opened, it is retired then (openRuntime). Found while this daemon runs, it is another build of
+ * banda that took the link over this home: retiring it would stop every machine started under the link, this
+ * generation's too, so it is left to a restart of banda, which retires it before any machine of its own runs.
+ */
+export class EarlierRuntimeFiles extends ComputerError {
 	readonly path: string;
 	constructor(path: string) {
-		super(`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`);
+		super("restart", `An earlier version of banda kept the computer's files in ${path}. Restart banda to retire them.`);
 		this.path = path;
 	}
 }
@@ -121,7 +138,7 @@ function linked(home: string): void {
 			throw new Error(`The computer's runtime link must be your own link to its files: ${link}`);
 		const files = entry(target);
 		if (files === undefined || !files.isDirectory() || files.uid !== uid)
-			throw new Error(`The computer's runtime files are missing from ${target}. Restart banda.`);
+			throw new StaleRuntime(`The computer's runtime files are missing from ${target}.`);
 		if (found !== undefined) return;
 		if (made) throw new Error(`The computer's runtime link could not be made: ${link}`);
 		try {
@@ -234,12 +251,13 @@ type Runtime = ReturnType<typeof runtime>;
  * the link's name is retired first (`retireEarlier`), except by a command `launching` in a machine: that one runs
  * from the folder as it is, which the daemon retires when it next opens the computer.
  */
-async function openRuntime(home: string, { launching = false } = {}): Promise<Runtime> {
+async function openRuntime(home: string, { launching = false, retire = true } = {}): Promise<Runtime> {
 	// asked before the bundle is verified: a computer offline for this is tried again now and then, and each try
 	// would hash the whole bundle to say the same thing
 	if (process.platform === "linux") {
 		await access("/dev/kvm", constants.R_OK | constants.W_OK).catch(() => {
-			throw new Error(
+			throw new ComputerError(
+				"no-kvm",
 				"The computer needs access to /dev/kvm. Enable hardware virtualization and give your account access to KVM, then reopen banda.",
 			);
 		});
@@ -269,6 +287,8 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	} catch (error) {
 		if (!(error instanceof EarlierRuntimeFiles)) throw error;
 		if (launching) return runtime(assets, home, true);
+		// only a daemon's first opening retires: by a later one this generation's machines run under the link too
+		if (!retire) throw error;
 		await retireEarlier(home);
 		linked(home);
 	}
@@ -319,13 +339,17 @@ async function retireEarlier(home: string): Promise<void> {
 	const entry = await lstat(folder);
 	if (!entry.isDirectory() || entry.uid !== uid)
 		throw new Error(`The computer directory must be your own directory, not a link: ${folder}`);
-	for (const pid of machinesOf(folder))
+	kill(machinesOf(folder));
+	await rm(folder, { recursive: true, force: true });
+}
+
+function kill(pids: readonly number[]): void {
+	for (const pid of pids)
 		try {
 			process.kill(pid, "SIGKILL");
 		} catch {
 			// gone already
 		}
-	await rm(folder, { recursive: true, force: true });
 }
 
 /**
@@ -363,9 +387,9 @@ export async function image(
 		present = await inspect();
 	}
 	if (present === undefined || present.config.digest !== asset.digest)
-		throw new Error("The computer image differs from its verified bundle.");
+		throw new ComputerError("bundle-corrupt", "The computer image differs from its verified bundle.");
 	if (present.architecture !== (computer.assets.target === "linux-x64" ? "amd64" : "arm64"))
-		throw new Error("The computer image was built for a different CPU.");
+		throw new ComputerError("bundle-corrupt", "The computer image was built for a different CPU.");
 	return present.digest;
 }
 
@@ -396,14 +420,15 @@ export async function create(
 		if (!missing(error)) throw error;
 	}
 	if ((await image(computer, asset, building, signal, { reload: true })) !== manifest)
-		throw new Error("The computer image differs from its verified bundle.");
+		throw new ComputerError("bundle-corrupt", "The computer image differs from its verified bundle.");
 	// a machine the refused try left half made is this home's to remove; one of another's is refused
 	if ((await computer.inspect(name, signal)) !== undefined) await computer.remove(name);
 	try {
 		await make();
 	} catch (error) {
 		if (!missing(error)) throw error;
-		throw new Error(
+		throw new ComputerError(
+			"restart",
 			"The computer could not start: its image is missing from its runtime even after banda loaded it again from its own copy. Restart banda; if this keeps happening, reinstall banda.",
 			{ cause: error },
 		);
@@ -660,7 +685,8 @@ export function microvmBox(input: string): BoxSetup {
 	};
 	const loaded = () =>
 		(loading ??= canonicalHome(homeArg)
-			.then(openRuntime)
+			// opened again (its files went), it retires nothing: an opened one has machines of its own running
+			.then((home) => openRuntime(home, { retire: computer === undefined }))
 			.then((value) => (computer = value))
 			.catch((error: unknown) => {
 				loading = undefined;
@@ -900,7 +926,18 @@ export function microvmBox(input: string): BoxSetup {
 		const abort = () => startup.abort();
 		if (shutdown?.aborted) abort();
 		else shutdown?.addEventListener("abort", abort, { once: true });
-		const work = prepare(building);
+		const work = prepare(building).catch((error: unknown) => {
+			// the runtime's files went from under it: the next start opens it again, as a restart would. Its machines
+			// of this generation run on with no runtime that knows them, over the same folders the new ones mount: they
+			// are stopped first, and only they (their names are this daemon's alone)
+			if (error instanceof StaleRuntime) {
+				if (computer !== undefined) kill(machinesOf(computer.cache, Object.values(names)));
+				// its browser's machine among them: ready no more, it is prepared again on its next use
+				if (browserState.state === "ready") browserSet({ state: "idle" });
+				loading = undefined;
+			}
+			throw error;
+		});
 		baseWork.add(work);
 		const settled = () => {
 			baseWork.delete(work);
@@ -1160,14 +1197,15 @@ export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly s
 /**
  * The machines the runtime started with `link` as their MSB_HOME: processes carrying it in their environment, each
  * running the runtime's `machine` for one of banda's computers. A command line that only mentions the link is not one.
+ * With `named`, only the machines of those names.
  */
-function machinesOf(link: string): number[] {
+function machinesOf(link: string, named?: readonly string[]): number[] {
 	return marked(link, "MSB_HOME").filter((pid) => {
 		try {
 			const args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim();
-			return /(?:^|\/)msb machine --name banda-microvm-[a-f0-9]{10}-[a-f0-9]{12}(?:-proxy|-browser)?(?:\s|$)/.test(
-				args,
-			);
+			const machine =
+				/(?:^|\/)msb machine --name (banda-microvm-[a-f0-9]{10}-[a-f0-9]{12}(?:-proxy|-browser)?)(?:\s|$)/.exec(args);
+			return machine !== null && (named === undefined || named.includes(machine[1] ?? ""));
 		} catch {
 			return false;
 		}
