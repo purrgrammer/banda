@@ -46,25 +46,35 @@ const SCHEME_TOKEN =
 
 /**
  * The value of a field a credential is named by, in JSON (`"access_token": "…"`) or a form (`refresh_token=…`): an
- * answer that carries tokens banda never held (one a sign-in failed to keep) shows none of them.
+ * answer that carries tokens banda never held (one a sign-in failed to keep) shows none of them. Only for what goes to
+ * the log or the owner (`namedFields`): what a model reads is often about such fields (an API's docs, code that sets
+ * `password=`), and a marker in it would end up in a file it writes.
  */
 const NAMED_FIELD =
 	/(?:"(?:access_token|refresh_token|id_token|client_secret|device_code|code_verifier|api_key|apiKey|password)"\s*:\s*"((?:[^"\\]|\\.)+)"|\b(?:access_token|refresh_token|id_token|client_secret|device_code|code_verifier|api_key|password)=([^&\s"']+))/g;
 
+/** The shortest secret looked for at all, and then only as it is and as a whole token (LiteLLM's `sk-1234`). */
+const SHORT_MIN = 4;
+
 /**
  * `text` with every secret in it hidden, in any of its spellings, and whatever follows `Bearer` or `Basic`, so what a
- * server echoes of a credential reaches nobody. Every character any occurrence covers is hidden, overlapping or nested,
- * so no secret's rest shows past another's.
+ * server echoes of a credential reaches nobody; with `namedFields`, the values of fields a credential is named by too.
+ * Every character any occurrence covers is hidden, overlapping or nested, so no secret's rest shows past another's.
  */
-export function scrub(text: string, secrets: readonly string[]): string {
+export function scrub(text: string, secrets: readonly string[], { namedFields = false } = {}): string {
 	const covered: [number, number][] = [];
-	// a secret shorter than `SECRET_MIN` is no credential banda keeps, and would hide every word it is part of
 	// each place it starts, overlapping ones too: "aa" in "aaa" covers all three
 	for (const form of new Set(secrets.filter((secret) => secret.length >= SECRET_MIN).flatMap(spellings)))
 		for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) covered.push([at, at + form.length]);
+	// a short one only standing alone, as it is: inside a word, or in another spelling, it would hide ordinary text
+	for (const secret of new Set(secrets.filter((each) => each.length >= SHORT_MIN && each.length < SECRET_MIN)))
+		for (const match of text.matchAll(
+			new RegExp(`(?<![\\w-])${secret.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?![\\w-])`, "g"),
+		))
+			covered.push([match.index, match.index + secret.length]);
 	for (const match of text.matchAll(SCHEME_TOKEN))
 		covered.push([match.index + match[0].length - (match[1] as string).length, match.index + match[0].length]);
-	for (const match of text.matchAll(NAMED_FIELD)) {
+	for (const match of namedFields ? text.matchAll(NAMED_FIELD) : []) {
 		const value = (match[1] ?? match[2]) as string;
 		const end = match.index + match[0].length - (match[1] === undefined ? 0 : 1);
 		covered.push([end - value.length, end]);

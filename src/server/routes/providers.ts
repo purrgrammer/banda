@@ -385,7 +385,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 									? reason.message
 									: "the provider's reason is in banda's log";
 							if (attempt.quiet !== true) failures.set(id, words);
-							fail(new BadRequest(`${provider.name} didn't finish: ${words}`, 502));
+							fail(new BadRequest(`${provider.name} didn't finish: ${words}. Try again.`, 502));
 							deps.changed();
 						},
 					);

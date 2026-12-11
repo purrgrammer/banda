@@ -375,7 +375,7 @@ function Connect({
 					const now = all.find((each) => each.id === provider.id)?.accounts[0];
 					if (now === undefined) return;
 					onAccount(now);
-					if (now.error !== undefined) setError(`${provider.name} didn't finish: ${now.error}`);
+					if (now.error !== undefined) setError(`${provider.name} didn't finish: ${now.error}. Try again.`);
 				},
 				() => {},
 			);

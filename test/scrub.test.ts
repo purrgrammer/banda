@@ -109,22 +109,38 @@ describe("scrub, after the review of #240", () => {
 		expect(scrub(`token: ${slashed}`, [secret])).toBe(`token: ${HIDDEN}`);
 	});
 
-	it("a field a credential is named by has its value hidden, in JSON or a form", () => {
-		expect(scrub('{"access_token":"kA7fQ2mZp9","refresh_token": "rT5g","expires":1}', [])).toBe(
-			`{"access_token":"${HIDDEN}","refresh_token": "${HIDDEN}","expires":1}`,
-		);
-		expect(scrub("grant_type=refresh&refresh_token=rT5gH8&client_id=x", [])).toBe(
-			`grant_type=refresh&refresh_token=${HIDDEN}&client_id=x`,
-		);
+	it("leaves a field a credential is named by as it is: what the model reads is often about such fields", () => {
+		for (const text of [
+			'{"access_token": "string"}',
+			'{"password":"must be at least 8 characters"}',
+			'password=os.environ["DB_PASS"]',
+			"client = OpenAI(api_key=api_key)",
+		])
+			expect(scrub(text, [])).toBe(text);
 	});
 
-	it("a secret shorter than eight characters hides nothing: it is no credential banda keeps", () => {
+	it("a secret of four to seven characters is hidden only as a whole token; a shorter one, nowhere", () => {
+		expect(scrub("the master key sk-1234 was refused", ["sk-1234"])).toBe(`the master key ${HIDDEN} was refused`);
+		expect(scrub("not sk-12345 nor xsk-1234 nor sk-1234_x", ["sk-1234"])).toBe(
+			"not sk-12345 nor xsk-1234 nor sk-1234_x",
+		);
+		// as it is alone: no encoded spelling of so short a secret is looked for
+		expect(scrub(`key ${encodeURIComponent("p@s/1")}`, ["p@s/1"])).toBe(`key ${encodeURIComponent("p@s/1")}`);
 		expect(scrub("a banana", ["a"])).toBe("a banana");
 		expect(scrub("key abcdefgh", ["abcdefg", "abcdefgh"])).toBe(`key ${HIDDEN}`);
 	});
 });
 
 describe("redact", () => {
+	it("hides the value of a field a credential is named by, in JSON or a form, as scrub does not", () => {
+		expect(redact('{"access_token":"kA7fQ2mZp9","refresh_token": "rT5g","id_token":"eyJ.x","expires":1}', [])).toBe(
+			`{"access_token":"${HIDDEN}","refresh_token": "${HIDDEN}","id_token":"${HIDDEN}","expires":1}`,
+		);
+		expect(redact("grant_type=refresh&refresh_token=rT5gH8&id_token=abc&client_id=x", [])).toBe(
+			`grant_type=refresh&refresh_token=${HIDDEN}&id_token=${HIDDEN}&client_id=x`,
+		);
+	});
+
 	it("is scrub, with key-shaped words hidden too", () => {
 		expect(redact("Bearer abc.d3f9x and sk-1234567890abcdef", ["zzzz"])).toBe(`Bearer ${HIDDEN} and ${HIDDEN}`);
 		expect(redact("the key myownkey was refused", ["myownkey"])).toBe(`the key ${HIDDEN} was refused`);

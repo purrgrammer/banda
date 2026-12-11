@@ -276,12 +276,15 @@ export function guardedFetch(
 	};
 }
 
-/** The key itself, as `scrub` hides a credential, and anything long and key-shaped, out of `text`. */
+/**
+ * The key itself, as `scrub` hides a credential, the values of fields a credential is named by, and anything long and
+ * key-shaped, out of `text`: for the log and the owner, never for what a model reads.
+ */
 export function redact(text: string, secrets: readonly (string | undefined)[] = []): string {
 	const keys = secrets.filter(
 		(secret): secret is string => secret !== undefined && secret.length >= 4 && secret !== KEYLESS,
 	);
-	return scrub(text, keys)
+	return scrub(text, keys, { namedFields: true })
 		.replace(/\b(sk|pk|rk|key|api|tok|token)[-_][A-Za-z0-9_-]{8,}/gi, HIDDEN)
 		.replace(/[A-Za-z0-9_-]{32,}/g, HIDDEN)
 		.slice(0, 500);
