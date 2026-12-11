@@ -55,7 +55,28 @@
 		"public": {
 			"tides": ["sancho"]
 		},
-		"versions": 0
+		"versions": 0,
+		"added": {
+			"github": {
+				"at": 1796996722211
+			}
+		},
+		"accounts": {
+			"github": {
+				"ana": {
+					"id": "ana",
+					"at": 1700000000000
+				}
+			}
+		},
+		"on": {
+			"sancho": {
+				"github": ["ana"]
+			}
+		},
+		"off": {
+			"github__merge_pull_request": "owner"
+		}
 	},
 	"agents": ["marea", "sancho"],
 	"groups": [

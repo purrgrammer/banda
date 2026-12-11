@@ -19,6 +19,7 @@ import { defineDoc, type JsonObject, type Tx } from "@earendil-works/pi-durable"
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from "./agents.ts";
+import { connectedBefore4, emptyConnected, type OldConnected } from "./connected-before-4.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
@@ -441,7 +442,7 @@ export type OwnerReads = { tools: string[]; version: number };
  * the tools the owner switched off, by the name the model knows them by; the accounts signed in, by connection and by
  * key (the folder their credentials are in); and which accounts each agent may use, by agent and connection.
  */
-type ConnectedValue = {
+export type ConnectedValue = {
 	/** Monotonic revocation generation: an in-flight read cannot survive revoke/regrant (ABA). */
 	epoch: number;
 	connections: {
@@ -490,48 +491,10 @@ export const Connected = defineDoc<ConnectedValue>({
 	// tool off as `true`
 	version: 4,
 	scope: "session",
-	initial: () => ({
-		epoch: 0,
-		connections: {},
-		off: {},
-		accounts: {},
-		on: {},
-		public: {},
-		added: {},
-		servers: {},
-		reads: {},
-		versions: 0,
-	}),
+	initial: emptyConnected,
 	migrate: (value) => connectedBefore4(value as unknown as OldConnected),
 	checkpointWhen: () => true,
 });
-
-/** A version 1 to 3 doc as any build wrote it: what came later may be missing, and the shapes `connectedBefore4` names. */
-type OldConnected = Partial<Omit<ConnectedValue, "connections" | "off">> & {
-	connections?: { [name: string]: ConnectedValue["connections"][string] | OldListing };
-	off?: { [tool: string]: ConnectedValue["off"][string] | true };
-};
-
-/** A listing 0.1.0-alpha.8 or earlier kept: bound to the hash of the connection's accepted file, as `version` is now. */
-type OldListing = Omit<ConnectedValue["connections"][string], "version"> & { sha: string };
-
-/**
- * A doc any earlier version holds, in version 4: each field it lacks as `initial` has it, a listing's `sha` as its
- * `version` (the definition it was listed for; it differs from every definition now, so it is listed again), and a tool
- * switched off as `true`, which only the owner could do then, as the owner's.
- */
-export function connectedBefore4(old: OldConnected): ConnectedValue {
-	const connections: ConnectedValue["connections"] = {};
-	for (const [name, listing] of Object.entries(old.connections ?? {})) {
-		if ("sha" in listing) {
-			const { sha, ...rest } = listing;
-			connections[name] = { ...rest, version: sha };
-		} else connections[name] = listing;
-	}
-	const off: ConnectedValue["off"] = {};
-	for (const [tool, why] of Object.entries(old.off ?? {})) off[tool] = why === true ? "owner" : why;
-	return { ...Connected.definition.initial(), ...old, connections, off };
-}
 
 /**
  * What the owner set each connection's tool to, by the model's name for it, beside its switch (`off` in `Connected`).

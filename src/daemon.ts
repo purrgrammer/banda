@@ -261,7 +261,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		})());
 	try {
 		// before anything reads the home: a home of an earlier format is brought to this build's, another is refused
-		await migrateHome(home, { before: async (from) => void (await backupBeforeUpgrade(home, from, log)) });
+		await migrateHome(home, { before: async (from) => void (await backupBeforeUpgrade(home, from, log)), log });
 		const config = await readConfig(home);
 		const fileLimit = maxFileBytes(config);
 		const turnEnded = async (turn: number) => {

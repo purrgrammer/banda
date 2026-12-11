@@ -1,0 +1,98 @@
+{
+	"said": [
+		{
+			"thread": "",
+			"text": "is anyone there",
+			"reply": "re: is anyone there"
+		},
+		{
+			"thread": "work",
+			"text": "the tide tables for Thursday",
+			"reply": "re: the tide tables for Thursday"
+		},
+		{
+			"thread": "work",
+			"text": "and for Friday",
+			"reply": "re: and for Friday"
+		}
+	],
+	"permissions": {
+		"permissions": {
+			"1": {
+				"tool": "tides__read",
+				"match": {
+					"port": "Vigo"
+				},
+				"what": "read the tide tables for Vigo",
+				"scope": "always",
+				"agent": "sancho",
+				"at": 1700000000000,
+				"wait": 0
+			}
+		},
+		"next": 2
+	},
+	"devices": {
+		"devices": {
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+				"name": "Pixel",
+				"paired": 1700000000000
+			},
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+				"name": "Tablet",
+				"paired": 1700000000000,
+				"revoked": 1700000100000
+			}
+		},
+		"invites": {},
+		"requests": {}
+	},
+	"routines": {
+		"rp6zqjxs4ms": "agents/sancho/routines/tide-tables.md",
+		"rfwtvger9ym": "routines/tide-tables.md",
+		"rgty7g2ehk5": "agents/sancho/routines/tide-old.md",
+		"r6fb78tnv64": "agents/sancho/routines/tide-gone.md"
+	},
+	"watches": {
+		"w2mjxxbmbbf": "agents/sancho/watches/tide-fix.md",
+		"wn64bhv2vpw": "watches/tide-fix.md",
+		"whc43gfa35f": "agents/sancho/watches/tide-old.md",
+		"wuykpb86duj": "agents/sancho/watches/tide-gone.md"
+	},
+	"connected": {
+		"epoch": 0,
+		"connections": {},
+		"off": {},
+		"accounts": {},
+		"on": {},
+		"public": {
+			"tides": []
+		},
+		"added": {},
+		"servers": {
+			"tides": {
+				"service": "Tides",
+				"auth": "none",
+				"local": {
+					"command": "banda-fixture-tides",
+					"args": ["--port", "Vigo"],
+					"env": ["TIDES_KEY"]
+				},
+				"version": 1,
+				"at": 1700000000000
+			}
+		},
+		"reads": {},
+		"versions": 1
+	},
+	"gone": {
+		"routines": {
+			"rgty7g2ehk5": 1700000200000,
+			"r6fb78tnv64": 1700000200000
+		},
+		"watches": {
+			"whc43gfa35f": 1700000200000,
+			"wuykpb86duj": 1700000200000
+		}
+	}
+}

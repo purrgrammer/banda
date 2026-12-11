@@ -1416,10 +1416,10 @@ A backup holds the home's secrets as the home does, unencrypted, for the owner a
 damage, not a forgery by someone who can rewrite it.
 
 **An upgrade keeps the home.** `format` numbers the shape of everything the home stores, and a build opens every home
-made since 0.1.0-alpha.14. At its start, before anything reads the home, the daemon brings an earlier one to its own
+a release made. At its start, before anything reads the home, the daemon brings an earlier one to its own
 format, one step per format, in order. A step can stop anywhere, at a kill as at a failure, and the next start runs
 it again; the format moves only once its step is on disk. Before the first step the home is backed up beside itself,
 without the computer's files, which no step touches. Until the last step ends the home says it is on its way, so
 no earlier build opens it half converted. A home from a newer build is refused and left as it was: going back to an
 earlier build means the home as it was before the first step, not the converted one. A home from before
-0.1.0-alpha.14 is refused, and the owner starts a fresh one.
+the first release is refused, and the owner starts a fresh one.

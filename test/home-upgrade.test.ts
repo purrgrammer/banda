@@ -113,14 +113,17 @@ describe("a home an earlier build left", () => {
 				expected.gone ?? { routines: {}, watches: {} },
 			);
 			if (expected.connected !== undefined) {
-				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it
-				const kept = expected.connected as { servers: unknown; public: unknown; versions: number };
-				const { servers, public: anonymous, versions } = (await store.snapshot(Connected, context))!;
-				expect({ servers, public: anonymous, versions }).toEqual({
-					servers: kept.servers,
-					public: kept.public,
-					versions: kept.versions,
-				});
+				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it.
+				// The 0.1.0-alpha.8 fixtures also say what is added, signed in and switched: the connections they had on are
+				// added, with their accounts and switches
+				const kept = expected.connected as { [field: string]: unknown };
+				const connected = (await store.snapshot(Connected, context))! as unknown as { [field: string]: unknown };
+				const fields = ["servers", "public", "versions", "added", "accounts", "on", "off"].filter((field) =>
+					Object.hasOwn(kept, field),
+				);
+				expect(Object.fromEntries(fields.map((field) => [field, connected[field]]))).toEqual(
+					Object.fromEntries(fields.map((field) => [field, kept[field]])),
+				);
 			}
 			if (expected.agents !== undefined) {
 				// every agent the owner had is still accepted, its file read as before
