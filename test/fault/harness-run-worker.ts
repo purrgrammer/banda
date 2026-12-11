@@ -16,6 +16,7 @@ import { Accepted, AgentChats, shaOf } from "../../src/core/agents.ts";
 import { BlobStore } from "../../src/core/blobs.ts";
 import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import { defineHarnesses, HARNESS_ENDED, Harnesses } from "../../src/core/harness.ts";
+import { homeIdentity } from "../../src/core/home-identity.ts";
 import { RoutineRuns, Routines, routinePath } from "../../src/core/routines.ts";
 import { status } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
@@ -96,6 +97,8 @@ const left = (where: number) => ({
 	agent,
 	harness: "fake",
 	folder,
+	// this build stamps every session it opens with its home's identity
+	home: homeIdentity(home),
 	prompt: "say first",
 	state: "working" as const,
 	at: Date.now(),
