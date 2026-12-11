@@ -463,7 +463,7 @@ export function Screens() {
 			</Section>
 			<Section
 				id="first-run-greeting-failed"
-				note="The greeting failed: why, in the chat's words; Try again, the providers above to pick another or change a key, or in without one. The key is kept."
+				note="The greeting failed: why, in the chat's words and the way on this screen offers; Try again, the providers above, or in without one. What stays is said as the account's credential came: here a sign-in."
 				bleed
 			>
 				<div className="flex-1">
@@ -473,8 +473,8 @@ export function Screens() {
 						)}
 						greeting={{
 							state: "failed",
-							why: "the model provider refused its key. Change the key above, or pick another provider.",
-							kept: "Your key is kept.",
+							why: "the sign-in to the model provider expired. Sign in again above.",
+							kept: "Your sign-in is kept.",
 						}}
 					/>
 				</div>
