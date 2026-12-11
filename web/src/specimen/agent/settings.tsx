@@ -6,6 +6,7 @@ import { CustomProviders } from "../../chat/CustomProviders.tsx";
 import { ServerSetup } from "../../chat/ServerSetup.tsx";
 import { AppSettings, Builds, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
 import { UsagePanel } from "../../chat/Usage.tsx";
+import { WebSearchSetting } from "../../chat/WebSearchSetting.tsx";
 import type { Tier, TiersView } from "../../lib/api.ts";
 import {
 	ADD_PROVIDERS,
@@ -167,6 +168,21 @@ function SettingsExample({
 	);
 }
 
+const DUCK = { id: "duckduckgo", name: "DuckDuckGo" };
+const BRAVE = { id: "brave", name: "Brave Search" };
+
+/** A provider connected: choosing changes who sees the searches, as the daemon's answer would. */
+function WebSearchExample() {
+	const [provider, setProvider] = useState("brave");
+	return (
+		<WebSearchSetting
+			search={{ provider, options: [DUCK, BRAVE] }}
+			onChoose={async (next) => setProvider(next)}
+			onConnect={() => undefined}
+		/>
+	);
+}
+
 export function SettingsSections() {
 	const { width } = useContext(StageContext);
 	const phone = width === "phone";
@@ -193,6 +209,38 @@ export function SettingsSections() {
 					<SettingsPage title="Settings" phone={phone}>
 						<SettingsExample expired />
 					</SettingsPage>
+				</div>
+			</Section>
+			<Section
+				id="settings-web-search"
+				note="Where the band searches the web, in each state: DuckDuckGo with a provider still to connect; a provider connected and chosen; one chosen that lost its key, back with DuckDuckGo; one chosen whose key it rejected, still chosen, with a new key and DuckDuckGo to turn to; one chosen whose key banda could not read, still chosen; and settings banda could not read, no engine shown as chosen."
+			>
+				<div className="flex max-w-2xl flex-col gap-8">
+					<WebSearchSetting
+						search={{ provider: "duckduckgo", options: [DUCK], connect: [BRAVE] }}
+						onChoose={async () => undefined}
+						onConnect={() => undefined}
+					/>
+					<WebSearchExample />
+					<WebSearchSetting
+						search={{ provider: "duckduckgo", options: [DUCK], connect: [BRAVE], lapsed: "Brave Search" }}
+						onChoose={async () => undefined}
+						onConnect={() => undefined}
+					/>
+					<WebSearchSetting
+						search={{ provider: "brave", options: [DUCK, BRAVE], keyRefused: "Brave Search" }}
+						onChoose={async () => undefined}
+						onConnect={() => undefined}
+						onKey={() => undefined}
+					/>
+					<WebSearchSetting
+						search={{ provider: "brave", options: [DUCK, BRAVE], keyUnreadable: "Brave Search" }}
+						onChoose={async () => undefined}
+					/>
+					<WebSearchSetting
+						search={{ provider: "", options: [DUCK, BRAVE], settingUnreadable: true }}
+						onChoose={async () => undefined}
+					/>
 				</div>
 			</Section>
 			<Section id="settings-usage" note="Usage in full: model spend, and the calls made to each connection's server.">

@@ -1,14 +1,14 @@
 /**
  * A face designed in the "+" sheet (DESIGN.md "Agents"), before the agent exists: an inference (`inference.ts`) with
- * banda's shipped avatar instructions and the owner's description, its answer validated off the event loop like any
- * candidate, and one revision against the validator's errors. Nothing is stored and nothing is accepted: the definition
- * goes back to the sheet, and only the owner adding the agent writes it, as their own pick.
+ * banda's shipped avatar instructions and the owner's description, its answer checked like any candidate, and one
+ * revision against the validator's errors. Nothing is stored and nothing is accepted: the definition goes back to the
+ * sheet, and only the owner adding the agent writes it, as their own pick.
  */
 import type { Api, Model, MutableModels } from "@earendil-works/pi-ai";
 import type { AvatarDefinition } from "open-bot-avatar";
+import { avatarCandidate } from "../core/avatar-candidate.ts";
 import { SHEET_AVATAR_INSTRUCTIONS } from "../core/avatar-instructions.ts";
 import type { RecordUsage } from "../core/system-usage.ts";
-import { type AvatarValidation, validateAvatarCandidate } from "./avatar-validation.ts";
 import { answerJson, type Inferred, infer } from "./inference.ts";
 
 /** What the owner writes, at most. */
@@ -26,7 +26,6 @@ export async function designFace({
 	record,
 	signal,
 	deadlineMs = FACE_DEADLINE_MS,
-	validate = validateAvatarCandidate,
 }: {
 	models: Pick<MutableModels, "completeSimple">;
 	model: Model<Api>;
@@ -35,7 +34,6 @@ export async function designFace({
 	record: RecordUsage;
 	signal?: AbortSignal | undefined;
 	deadlineMs?: number;
-	validate?: (text: string) => Promise<AvatarValidation>;
 }): Promise<Inferred<AvatarDefinition>> {
 	const words = description.trim();
 	const called = name?.trim() ?? "";
@@ -60,7 +58,7 @@ export async function designFace({
 		read: async (text) => {
 			const json = answerJson(text);
 			if (json === undefined) return { ok: false, errors: ["The answer held no JSON object."] };
-			const checked = await validate(json);
+			const checked = avatarCandidate(json);
 			return checked.ok ? { ok: true, value: checked.definition } : { ok: false, errors: checked.errors };
 		},
 	});

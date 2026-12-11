@@ -1,6 +1,7 @@
 /**
  * How long checking a hostile face takes, for the re-audit every open-bot-avatar upgrade needs.
- * Each path fills the parser's caps (6,000 characters, 400 segments) with large curves behind fifteen thin subpaths,
+ * The combs cross one row as often as the crossings budget allows, then far more, drawn in the order that makes 0.5.2's
+ * per-row sort slowest. Each path fills the parser's caps (6,000 characters, 400 segments) with large curves behind fifteen thin subpaths,
  * the shape that makes upstream's raster scan slowest; the "within" rows stop at banda's point budget, the slowest a
  * face that is not refused can be. `banda` is validateBoundedAvatar, which a face's every read runs on the event loop;
  * `upstream` is the library's validateAvatar alone, what the budget saves.
@@ -54,6 +55,14 @@ function time(check: (face: unknown) => { ok: boolean; errors?: string[] }, face
 const arcs = ["M50 10", "a40 40 0 1 1-.1 0a40 40 0 1 0 .1 0"] as const;
 const cubics = ["M10 50", "c0-40 80-40 80 0c0 40-80 40-80 0"] as const;
 const quads = ["M10 50", "q40-40 80 0q-40 40-80 0"] as const;
+/** Full-height zigzags drawn right to left behind the thin subpaths: the worst order for 0.5.2's per-row insertion sort. */
+function comb(teeth: number): string {
+	let path = `${thin}M94 94`;
+	for (let k = 1; k <= teeth; k++) path += `L${(94 - (k * 78) / teeth).toFixed(2)} ${k % 2 ? 6 : 94}`;
+	return `${path}Z`;
+}
+const crossingsBudget: number = geometry.MAX_FACE_CROSSINGS ?? Number.POSITIVE_INFINITY;
+
 const paths: Record<string, string> = {
 	bundled: getExample("chat").body.path,
 	arcs: fill(...arcs),
@@ -61,6 +70,9 @@ const paths: Record<string, string> = {
 	quads: fill(...quads),
 	"arcs within budget": fill(...arcs, budget),
 	"cubics within budget": fill(...cubics, budget),
+	// past the crossings budget, then at it (15 thin subpaths cross every row twice each)
+	comb: comb(318),
+	"comb within budget": comb(Math.min(318, crossingsBudget - 30)),
 };
 
 const ms = (n: number) => `${n.toFixed(0).padStart(4)} ms`;

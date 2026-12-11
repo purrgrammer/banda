@@ -2,11 +2,12 @@
  * Connecting, the one flow for every connection: in the chat where it was needed, in an agent's Access tab, in Settings
  * and on the Connections page. Where an agent asks, a bubble says why and offers Connect; the tile or row of a
  * page offers it as its own button. Either opens the connect dialog, where every step of signing in happens: the
- * access to grant, the service's page (and a code to enter on it), what failed, and an account banda already has.
+ * access to grant, the service's page (and a code to enter on it), what failed, and an account banda already has; or,
+ * for a connection that takes a key, the one field where the owner pastes it.
  * Without an agent (from Settings or the Connections page) it signs an account in for none.
  */
 import { CheckIcon, CopyIcon, ExternalLinkIcon } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -45,6 +46,10 @@ export type ConnectStep =
 	| ConnectState
 	| { readonly kind: "permissions" }
 	| { readonly kind: "starting" }
+	/** A connection that takes a key: where the owner pastes it, and why the last one was not taken. */
+	| { readonly kind: "key"; readonly why: string; readonly problem?: string | undefined }
+	/** Its key was taken: what that changes, in a line. */
+	| { readonly kind: "keyed"; readonly detail: string }
 	/** Signed in to an account its server did not name: what to call it, `login` unless the owner says otherwise. */
 	| { readonly kind: "name"; readonly login: string; readonly why?: string | undefined }
 	| {
@@ -134,6 +139,7 @@ export function ConnectDialog({
 	onUse,
 	onAgent,
 	onName,
+	onKey,
 	style,
 }: {
 	open: boolean;
@@ -164,11 +170,15 @@ export function ConnectDialog({
 	onAgent?: ((agent: string, on: boolean) => void) | undefined;
 	/** Call the account just signed in this; empty keeps the name it has. */
 	onName?: ((name: string) => void) | undefined;
+	/** Connect with the key pasted. It is sent to banda and never kept in the page. */
+	onKey?: ((key: string) => void) | undefined;
 	/** The specimen's frame passes its colour scheme to the dialog, which opens outside the frame. */
 	style?: CSSProperties | undefined;
 }) {
 	const [copied, setCopied] = useState(false);
 	const [name, setName] = useState("");
+	const [key, setKey] = useState("");
+	const keyProblem = useId();
 	const close = () => onOpenChange(false);
 	const copy = (code: string) => {
 		void navigator.clipboard?.writeText(code).then(
@@ -197,7 +207,11 @@ export function ConnectDialog({
 								title: `Use ${connection} with`,
 								detail: `Signed in as ${step.login}. The agents you switch on read with it, and ask before they write.`,
 							}
-						: { title: title(agent, connection, step), detail: detail(agent, connection, step) };
+						: step.kind === "key"
+							? { title: `Connect ${connection}`, detail: step.why }
+							: step.kind === "keyed"
+								? { title: `${connection} connected`, detail: step.detail }
+								: { title: title(agent, connection, step), detail: detail(agent, connection, step) };
 	// a sign-in again starts where the first did: on the access to grant, when the connection has choices
 	const again = onPermissions ?? onSignIn;
 	const signInAnother = (
@@ -253,6 +267,33 @@ export function ConnectDialog({
 						{step.why === undefined ? null : (
 							<p role="alert" className="break-words text-meta text-destructive">
 								{step.why}
+							</p>
+						)}
+					</form>
+				) : step.kind === "key" ? (
+					<form
+						id="connect-key"
+						className="flex flex-col gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (key.trim() !== "") onKey?.(key.trim());
+						}}
+					>
+						<Input
+							aria-label={`${connection} key`}
+							aria-invalid={step.problem === undefined ? undefined : true}
+							aria-describedby={step.problem === undefined ? undefined : keyProblem}
+							type="password"
+							autoComplete="off"
+							spellCheck={false}
+							value={key}
+							placeholder="Paste the key"
+							disabled={busy}
+							onChange={(event) => setKey(event.target.value)}
+						/>
+						{step.problem === undefined ? null : (
+							<p id={keyProblem} role="alert" className="break-words text-meta text-destructive">
+								{step.problem}
 							</p>
 						)}
 					</form>
@@ -339,7 +380,17 @@ export function ConnectDialog({
 							{busy ? <Spinner className="size-3.5" /> : null}
 							Continue
 						</Button>
-					) : step.kind === "agents" ? (
+					) : step.kind === "key" ? (
+						<>
+							<Button variant="ghost" disabled={busy} onClick={close}>
+								Cancel
+							</Button>
+							<Button type="submit" form="connect-key" disabled={busy || key.trim() === ""}>
+								{busy ? <Spinner className="size-3.5" /> : null}
+								Connect
+							</Button>
+						</>
+					) : step.kind === "agents" || step.kind === "keyed" ? (
 						<Button onClick={close}>Done</Button>
 					) : step.kind === "failed" ? (
 						<>

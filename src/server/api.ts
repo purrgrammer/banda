@@ -373,6 +373,13 @@ export type ChatRow = {
 	/** An ask open in it, in a few words: the row reads "Waiting: …". */
 	readonly ask?: string;
 	/**
+	 * Its face's look once nothing runs or waits, in banda's words: `failed` while its newest turn failed (a provider's
+	 * error, a sign-in that expired, a reply cut off mid tool call), one of its routines keeps failing, or a task of it
+	 * cannot run, until a later turn answers or the owner writes; else `said` while a routine's run spoke here unread.
+	 * Never for a coding session: that is not the agent (DESIGN.md "The app").
+	 */
+	readonly look?: "failed" | "said";
+	/**
 	 * How hard it thinks: the tier it runs on (the owner switches it with `POST /api/chats/:id/tier`, from its next run
 	 * on); `custom` when its agent file names a model of its own, which no tier changes. Absent for a chat started
 	 * before tiers.
@@ -1045,8 +1052,29 @@ export type ShippedView = {
 	readonly added: boolean;
 };
 
+/**
+ * Where `web_search` searches (`PUT /api/capabilities/search` with `provider` chooses): the engine in effect, which
+ * sees the owner's searches; what they may choose (DuckDuckGo, which needs no key, then each search provider connected
+ * with one); the search providers still to connect; `lapsed`, the provider they chose when it holds no key any
+ * more, so searches are back with DuckDuckGo; and `keyRefused`, the provider in effect when it rejected its key at a
+ * search, so searches with it fail until the owner gives a new key or chooses another. `settingUnreadable` when
+ * config.json is there and could not be read (`provider` is then "": no engine is in effect, and searches fail), and
+ * `keyUnreadable`, the provider in effect whose key's file is there and could not be read, so searches with it fail.
+ */
+export type WebSearchView = {
+	readonly provider: string;
+	readonly options: readonly { readonly id: string; readonly name: string }[];
+	readonly connect?: readonly { readonly id: string; readonly name: string }[];
+	readonly lapsed?: string;
+	readonly keyRefused?: string;
+	readonly settingUnreadable?: true;
+	readonly keyUnreadable?: string;
+};
+
 export type CapabilitiesView = {
 	readonly connections: readonly ConnectionView[];
+	/** Where the band's web searches go. */
+	readonly search?: WebSearchView;
 	/** The connections banda ships, to add with one tap. */
 	readonly shipped?: readonly ShippedView[];
 	/** Sites the owner signed in to in an agent's browser: sessions it keeps, until they sign it out; each with its agent. */

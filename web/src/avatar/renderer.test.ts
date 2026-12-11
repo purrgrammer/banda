@@ -22,6 +22,8 @@ vi.mock("react", async (original) => ({
 	},
 }));
 vi.mock("open-bot-avatar/dom", () => ({ mountAvatar: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) }));
+// the device's finish is flat here: a material is code the browser loads, not this lifecycle's subject
+vi.mock("./material.ts", () => ({ useMaterial: () => "flat" }));
 
 const face = defaultAvatarFace();
 let visibility: (entries: { isIntersecting: boolean }[]) => void;
@@ -46,6 +48,7 @@ beforeEach(() => {
 	);
 });
 afterEach(() => {
+	vi.useRealTimers();
 	hooks.cleanup?.();
 	hooks.cleanup = undefined;
 	vi.unstubAllGlobals();
@@ -61,12 +64,15 @@ describe("avatar rendering lifecycle", () => {
 	});
 
 	it("animates only visible working faces and delegates system reduced motion to the library", () => {
-		AvatarRenderer({ ...face, size: 40, animated: true, mood: "thinking" });
+		AvatarRenderer({ ...face, size: 40, animated: true, state: "working" });
 		expect(mountAvatar).not.toHaveBeenCalled();
 		visibility([{ isIntersecting: true }]);
 		expect(mountAvatar).toHaveBeenCalledExactlyOnceWith(hooks.host, {
 			...face,
-			mood: "thinking",
+			state: "working",
+			mood: "neutral",
+			material: "flat",
+			still: false,
 			reducedMotion: "system",
 			label: "",
 		});
@@ -83,14 +89,17 @@ describe("avatar rendering lifecycle", () => {
 	});
 
 	it("sends a change of state to the scene on screen instead of mounting the face again", () => {
-		AvatarRenderer({ ...face, size: 40, animated: true, mood: "thinking" });
+		vi.useFakeTimers();
+		AvatarRenderer({ ...face, size: 40, animated: true, state: "working" });
 		visibility([{ isIntersecting: true }]);
 		const mounted = vi.mocked(mountAvatar).mock.results[0]?.value;
-		AvatarRenderer({ ...face, size: 40, animated: true, mood: "happy" });
-		AvatarRenderer({ ...face, size: 40, animated: false, mood: "idle" });
+		AvatarRenderer({ ...face, size: 40, animated: true, state: "idle", mood: "happy" });
+		AvatarRenderer({ ...face, size: 40, animated: false, state: "idle" });
+		// working holds its beat, then the newest look asked for replaces it on the same scene
+		vi.runOnlyPendingTimers();
 		expect(mountAvatar).toHaveBeenCalledTimes(1);
 		expect(mounted?.destroy).not.toHaveBeenCalled();
-		expect(mounted?.update).toHaveBeenCalledTimes(2);
+		expect(mounted?.update).toHaveBeenCalledExactlyOnceWith({ state: "idle", mood: "neutral" });
 	});
 
 	it("falls back for malformed raw geometry without breaking the chat or retrying it on visibility", () => {

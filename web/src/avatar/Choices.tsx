@@ -1,14 +1,15 @@
-import { BrainIcon, CircleIcon, SmileIcon } from "lucide-react";
-import type { AvatarMotion } from "open-bot-avatar";
 import { useState } from "react";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
+import { lookOf, moves } from "../chat/face-words.ts";
+import type { FaceState } from "../chat/types.ts";
+import { useGladBeat } from "../lib/glad.ts";
 import { CustomColour } from "./CustomColour.tsx";
 import { COLORS, customColors, SHAPES, shapeChoices } from "./choices.ts";
+import { FinishChoice, PreviewControls } from "./Preview.tsx";
 import { AvatarRenderer } from "./Renderer.tsx";
 
-/** Shape and colour picks apply as they are chosen; motion controls only change the preview. */
+/** Shape and colour picks apply as they are chosen; state controls only change the preview; the finish is the device's. */
 export function AvatarChoices({
 	initial,
 	name,
@@ -21,7 +22,9 @@ export function AvatarChoices({
 	const [definition, setDefinition] = useState(initial.definition);
 	const [color, setColor] = useState(initial.color);
 	const [added, setAdded] = useState<string[]>([]);
-	const [mood, setMood] = useState<AvatarMotion>("idle");
+	const [state, setState] = useState<FaceState>("idle");
+	const [glad, setGlad] = useState(false);
+	const [cheered, cheer] = useGladBeat();
 	const shapes = shapeChoices(initial.definition, SHAPES);
 	return (
 		<div className="flex h-full flex-col gap-3 overflow-y-auto p-4">
@@ -30,32 +33,16 @@ export function AvatarChoices({
 				aria-label={`${name || "Agent"}, face preview`}
 				className="flex items-center justify-center rounded-tile bg-paper-3 py-4"
 			>
-				<AvatarRenderer definition={definition} color={color} size={128} animated={mood !== "idle"} mood={mood} />
+				<AvatarRenderer
+					definition={definition}
+					color={color}
+					size={128}
+					animated={moves(lookOf(state, glad || cheered))}
+					{...lookOf(state, glad || cheered)}
+				/>
 			</span>
-			<div className="flex items-center justify-between gap-3">
-				<p className="min-w-0 truncate text-ui font-semibold text-ink">{name || "Choose a face"}</p>
-				<ToggleGroup
-					type="single"
-					value={mood}
-					onValueChange={(value) => {
-						if (value === "idle" || value === "thinking" || value === "happy") setMood(value);
-					}}
-					aria-label="Preview state"
-					variant="outline"
-					size="sm"
-					spacing={0}
-				>
-					<ToggleGroupItem value="idle" aria-label="Idle" title="Idle">
-						<CircleIcon aria-hidden="true" />
-					</ToggleGroupItem>
-					<ToggleGroupItem value="thinking" aria-label="Thinking" title="Thinking">
-						<BrainIcon aria-hidden="true" />
-					</ToggleGroupItem>
-					<ToggleGroupItem value="happy" aria-label="Happy" title="Happy">
-						<SmileIcon aria-hidden="true" />
-					</ToggleGroupItem>
-				</ToggleGroup>
-			</div>
+			<p className="min-w-0 truncate text-ui font-semibold text-ink">{name || "Choose a face"}</p>
+			<PreviewControls state={state} glad={glad} onState={setState} onGlad={setGlad} />
 			<fieldset>
 				<legend className="mb-1 text-meta font-medium text-ink">Shape</legend>
 				<div className="grid grid-cols-4 gap-1">
@@ -70,6 +57,7 @@ export function AvatarChoices({
 								onClick={() => {
 									setDefinition(shape.definition);
 									onPick({ definition: shape.definition, color });
+									cheer();
 								}}
 								className={cn(
 									"flex min-h-16 items-center justify-center rounded-tile border hover:bg-paper-3 focus-visible:outline-2 focus-visible:outline-ink",
@@ -97,6 +85,7 @@ export function AvatarChoices({
 							onClick={() => {
 								setColor(item.value);
 								onPick({ definition, color: item.value });
+								cheer();
 							}}
 							className={cn(
 								"flex size-10 items-center justify-center rounded-full border-2 focus-visible:outline-2 focus-visible:outline-ink",
@@ -113,9 +102,15 @@ export function AvatarChoices({
 							setColor(value);
 							setAdded((current) => customColors(value, current));
 							onPick({ definition, color: value });
+							cheer();
 						}}
 					/>
 				</div>
+			</fieldset>
+			<fieldset>
+				<legend className="mb-1 text-meta font-medium text-ink">Finish</legend>
+				<FinishChoice />
+				<p className="mt-1 text-meta text-ink-2">Every face on this device.</p>
 			</fieldset>
 		</div>
 	);

@@ -21,7 +21,15 @@ import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
 import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
 import { SkillCatalogue } from "../chat/Skill.tsx";
-import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
+import {
+	actOnFact,
+	chooseSearch,
+	prepareBrowser,
+	readMemory,
+	runsOnDevice,
+	setPaused,
+	signOutSite,
+} from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
@@ -29,7 +37,7 @@ import { desktop } from "../lib/desktop.ts";
 import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
-import { setTheme, useTheme } from "../lib/prefs.ts";
+import { setFinish, setTheme, useFinish, useTheme } from "../lib/prefs.ts";
 import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
@@ -155,6 +163,7 @@ function Main() {
 	);
 	const tiers = useTiers();
 	const theme = useTheme();
+	const finish = useFinish();
 	// Debounce typing, but submit identity picks at once. Each agent's saves use the newest accepted file.
 	const latest = useRef(shell);
 	latest.current = shell;
@@ -780,6 +789,12 @@ function Main() {
 								.map((view) => ({
 									id: view.name,
 									service: view.accepted?.connection?.service ?? view.name,
+									...([
+										...(shell.capabilities?.search?.options ?? []),
+										...(shell.capabilities?.search?.connect ?? []),
+									].some((each) => each.id === view.name)
+										? { search: true }
+										: {}),
 									logins: (view.accounts ?? []).map((account) => account.label),
 									agents: [
 										...new Set([...(view.accounts ?? []).flatMap((account) => account.agents), ...(view.agents ?? [])]),
@@ -809,6 +824,7 @@ function Main() {
 										: new Date(each.at).toLocaleDateString([], { day: "numeric", month: "short" }),
 							})),
 							theme,
+							finish,
 							centred,
 							paused: shell.control?.paused !== undefined,
 							...(shell.computer === undefined ? {} : { computer: shell.computer }),
@@ -820,6 +836,7 @@ function Main() {
 							})),
 							notify,
 							builds: { app: appBuild(), daemon: shell.daemonVersion },
+							search: shell.capabilities?.search,
 						}}
 						onNotify={setNotify}
 						{...(tiers?.presets === true
@@ -860,6 +877,7 @@ function Main() {
 						// a paired device is refused them: a backup is taken and restored on the computer banda runs on
 						backups={runsOnDevice ? undefined : <SettingsBackups />}
 						onTheme={setTheme}
+						onFinish={setFinish}
 						onCentred={centreBand}
 						onPause={(paused) => void setPaused(paused)}
 						onPrepareBrowser={prepareBrowser}
@@ -869,6 +887,7 @@ function Main() {
 						onRestore={(who) => (who.id === undefined ? undefined : restore(who.id))}
 						onRestoreGroup={(room) => archiveGroup(room, false)}
 						onGroupLimits={(limits) => setGroupLimits(limits)}
+						onSearch={(provider) => chooseSearch(provider).then(showCapabilities)}
 					/>
 				</SettingsPage>
 			);
@@ -931,7 +950,11 @@ function Main() {
 					does: shipped?.about ?? view?.accepted?.connection?.where ?? "",
 					choices: shipped?.access !== undefined,
 					accounts: freshAccounts(view).map((account) => account.label),
-					managed: view?.agents !== undefined,
+					// a search provider keeps one key and no agent's switch: its tile shows the key and its details
+					managed:
+						view?.agents !== undefined ||
+						(freshAccounts(view).length > 0 &&
+							[...(capabilities?.search?.options ?? [])].some((each) => each.id === name)),
 					stale: (view?.accounts ?? []).filter((account) => account.stale === true).map((account) => account.label),
 					problem: view?.state === "problem" ? (view.problem ?? "Not reached") : undefined,
 				};

@@ -137,6 +137,8 @@ export type FaultPoint =
 	/** A web_search: before its request goes, and once it answered, before the search is logged. */
 	| "search"
 	| "search:answered"
+	/** The owner's web search setting: config.json written beside, before it is renamed into place. */
+	| "search-setting:written"
 	/**
 	 * The browser: its start, each action, a page's write sent through the proxy, a key kept and once it is; a call
 	 * about to wait for the owner to give it back, and the owner giving it back.

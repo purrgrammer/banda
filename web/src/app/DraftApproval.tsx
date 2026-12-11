@@ -9,6 +9,7 @@ import { type Ask, answerWait } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { argList, draftParts, wildcardWarning } from "../lib/chat.ts";
 import { fileChanges } from "../lib/file-changes.ts";
+import { gladOnYes } from "../lib/glad.ts";
 import { CONTACT_DRAFT, ContactDraftPreview } from "./ContactDraftPreview.tsx";
 import { DRIVE_DRAFT, DriveDraftPreview } from "./DriveDraftPreview.tsx";
 import { approvalAnswer, CALENDAR_DRAFT, draftCard, draftWhat, fieldValue } from "./draft-card.ts";
@@ -161,9 +162,9 @@ function Draft({ chat, agent, ask, label, wait, state, drawn, drafted }: Props) 
 				if (wait === undefined) return;
 				setBusy(true);
 				try {
-					await attempt(verb.toLowerCase(), () =>
-						answerWait(wait, "approve", "approval", approvalAnswer(card, edits, scoped)),
-					);
+					await attempt(verb.toLowerCase(), async () => {
+						gladOnYes(agent.id)(await answerWait(wait, "approve", "approval", approvalAnswer(card, edits, scoped)));
+					});
 				} finally {
 					setBusy(false);
 				}
