@@ -29,6 +29,7 @@
 	 * The shortcut for `device` ({ ua, platform, maxTouchPoints, architecture? }), `find` giving the href published for a
 	 * file key ("desktop/linux/x64/deb"), or undefined: that file, else the chooser; on Linux x64 with no Debian desktop
 	 * published, the releases; on an iPhone or an iPad, the web app. The high-entropy `architecture`, once known, decides a desktop's, never a phone's.
+	 * A file names its `system`, so the page can tell a Mac's download from the others.
 	 */
 	function chooseDownload(device, find) {
 		const os = systemOf(device);
@@ -43,7 +44,7 @@
 		if (device.architecture && os !== "android") arch = device.architecture === "arm" ? "arm64" : "x64";
 		const href = find(`${os === "android" ? "phone" : "desktop"}/${os}/${arch}/${EXTENSIONS[os]}`);
 		if (!href) return os === "linux" && arch === "x64" ? RELEASES : CHOOSER;
-		return { href: href, label: `Download for ${NAMES[os]}` };
+		return { href: href, label: `Download for ${NAMES[os]}`, system: os };
 	}
 
 	root.bandaDownload = { systemOf: systemOf, chooseDownload: chooseDownload };

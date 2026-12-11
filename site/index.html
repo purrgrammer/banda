@@ -91,6 +91,7 @@ h1 { font-size: clamp(34px, 8vw, 64px); line-height: 1.05; letter-spacing: -0.03
 .sub { font-size: 14px; color: var(--ink-2); }
 .sub a { text-underline-offset: 3px; }
 
+
 /* the big screenshot */
 .shot {
 	margin: 48px auto 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
@@ -190,6 +191,21 @@ code {
 .zapstore { display: inline-flex; align-items: center; gap: 6px; text-underline-offset: 3px; }
 .zapstore[hidden] { display: none; }
 
+/* until #129: macOS's first-open steps, under the button once a Mac's download is pressed */
+.mac-guide {
+	width: 100%; max-width: 30rem; margin-top: 8px; padding: 20px; border: 1px solid var(--line); border-radius: 12px;
+	background: var(--paper-2); text-align: left; font-size: 15px; color: var(--ink-2);
+	animation: open-guide 200ms ease-out;
+}
+.mac-guide[hidden] { display: none; }
+.mac-guide h2 { font-size: 17px; letter-spacing: 0; color: var(--ink); margin: 0 0 4px; outline: none; }
+.mac-guide :where(p) { margin: 0; text-wrap: pretty; }
+.mac-guide ol { margin: 12px 0; padding-left: 1.4em; display: grid; gap: 6px; }
+.mac-guide li { padding-left: 2px; text-wrap: pretty; }
+.mac-guide li::marker { color: var(--ink); font-weight: 600; }
+.mac-guide :where(a) { text-underline-offset: 3px; }
+@keyframes open-guide { from { opacity: 0; translate: 0 -4px; } }
+
 .section-lede a { color: inherit; text-underline-offset: 3px; }
 
 /* the footer: who banda is, then every link of the page and the project, grouped */
@@ -224,6 +240,7 @@ footer .wrap { padding-block: 48px 32px; }
 @media (prefers-reduced-motion: reduce) {
 	.band span { animation: none; }
 	.button { transition: none; }
+	.mac-guide { animation: none; }
 }
 </style>
 </head>
@@ -254,6 +271,18 @@ footer .wrap { padding-block: 48px 32px; }
 			</a>
 			<div class="sub platforms" id="download-sub"><a data-file="desktop/mac/arm64/dmg" href="https://github.com/purrgrammer/banda/releases/download/v0.2.0/banda-0.2.0-mac-arm64.dmg"><i class="pf pf-macos" aria-hidden="true"></i>macOS</a><a data-file="desktop/linux/x64/deb" href="https://github.com/purrgrammer/banda/releases/download/v0.2.0/banda-0.2.0-linux-amd64.deb"><i class="pf pf-linux" aria-hidden="true"></i>Linux</a><a data-file="phone/android/arm64/apk" href="https://github.com/purrgrammer/banda/releases/download/v0.2.0/banda-0.2.0-android-arm64.apk"><i class="pf pf-android" aria-hidden="true"></i>Android</a><a href="https://app.banda.rocks/"><i class="pf pf-web" aria-hidden="true"></i>Web</a><a href="#downloads">All downloads</a></div>
 			<a class="sub zapstore" id="zapstore" href="https://zapstore.dev/apps/app.banda" hidden><i class="pf pf-zapstore" aria-hidden="true"></i>Or get it for Android on Zapstore</a>
+			<!-- until #129: banda is notarized, then macOS opens it as any app and this guide goes. Each step has room for
+			     its screenshot, taken on a real Mac, when it comes. -->
+			<section class="mac-guide" id="mac-guide" aria-labelledby="mac-guide-title" hidden>
+				<h2 id="mac-guide-title" tabindex="-1">Opening banda the first time</h2>
+				<p>banda isn't notarized by Apple yet, so macOS stops it once.</p>
+				<ol>
+					<li>Open the .dmg and drag banda to Applications.</li>
+					<li>Open banda. When macOS says it can't check it, click Done.</li>
+					<li>Open System Settings → Privacy &amp; Security, scroll down and click Open Anyway. Enter your password, then click Open.</li>
+				</ol>
+				<p>After that, banda opens as usual. <a href="https://support.apple.com/en-us/102445">Apple's guide</a></p>
+			</section>
 		</div>
 		<div class="shot" data-showcase="app" role="img" aria-label="A group chat with Sancho and Mara: you ask for a Lisbon weekend, Sancho checks your calendar, Mara finds flights, and both get to work.">
 			<img src="../docs/screenshots/group.png" width="2560" height="1600" alt="">
@@ -485,10 +514,24 @@ window.va = window.va || function () { (window.vaq = window.vaq || []).push(argu
 	const find = (file) => document.querySelector(`a[data-file="${file}"][href]`)?.href;
 	// on Android, Zapstore is offered beside the download, as its updates come from there
 	if (bandaDownload.systemOf(device) === "android") document.getElementById("zapstore").hidden = false;
-	const show = ({ href, label: words }) => {
-		button.href = href;
-		label.textContent = words;
+	let chosen = {};
+	const show = (choice) => {
+		chosen = choice;
+		button.href = choice.href;
+		label.textContent = choice.label;
 	};
+	// until #129: a Mac's download, from the button or the macOS link under it, opens the steps past macOS's refusal.
+	// The download goes on; focus moves to the steps' heading, so a screen reader reads where they are.
+	const guide = document.getElementById("mac-guide");
+	const openGuide = () => {
+		guide.hidden = false;
+		guide.querySelector("h2").focus({ preventScroll: true });
+		guide.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+	};
+	button.addEventListener("click", () => {
+		if (chosen.system === "mac") openGuide();
+	});
+	for (const link of document.querySelectorAll('#download-sub a[data-file^="desktop/mac/"]')) link.addEventListener("click", openGuide);
 	show(bandaDownload.chooseDownload(device, find));
 	if (!bandaDownload.systemOf(device)) return;
 	try {
