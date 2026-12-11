@@ -63,6 +63,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		what: "the connections a home made by 0.1.0-alpha.8 or earlier had in effect are added",
 		run: (home, log) => connectionsAdded(home, log),
 	},
+	{
+		// nothing to convert: a watch's record may now say its account must sign in again (Watches version 2, a version
+		// 1 doc read as it is); the format moves so that a build from before it refuses the home at its start instead of
+		// reading that record as the service failing
+		what: "a watch says when its account must sign in again",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */

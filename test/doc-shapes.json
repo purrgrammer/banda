@@ -792,7 +792,7 @@
 		"type": ["chats.[string][].label: string", "chats.[string][].said: string", "chats.[string][].ticket: string"]
 	},
 	"banda.watches": {
-		"version": 1,
+		"version": 2,
 		"fields": ["watches"],
 		"type": [
 			"watches.[string].account?: string",
@@ -812,6 +812,7 @@
 			"watches.[string].failed?.at: number",
 			"watches.[string].failed?.off?: true",
 			"watches.[string].failed?.run?: true",
+			"watches.[string].failed?.signIn?: true",
 			"watches.[string].failed?.since: number",
 			"watches.[string].failed?.told?: number",
 			"watches.[string].failed?.why: string",

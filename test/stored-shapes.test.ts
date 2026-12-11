@@ -797,10 +797,18 @@ it("marks the routines and watches a build before `gone` removed (format 7) remo
 		// already marked
 		marked: { path: `${kind}/marked.md`, sha: file.sha, gone: 3 },
 	});
+	// the watches doc as format 7 stored it, at its version then
+	const StoredWatches = defineDoc<{ watches: { [id: string]: object } }>({
+		kind: "banda.watches",
+		version: 1,
+		scope: "session",
+		initial: () => ({ watches: {} }),
+		checkpointWhen: () => true,
+	});
 	const before = await open(home);
 	await before.commit(async (tx) => {
 		Object.assign((await tx.doc(Routines)).routines, records("routines"));
-		Object.assign((await tx.doc(Watches)).watches, records("watches"));
+		Object.assign((await tx.doc(StoredWatches)).watches, records("watches"));
 		const accepted = await tx.doc(Accepted);
 		accepted.files["routines/live.md"] = file;
 		accepted.files["watches/live.md"] = file;

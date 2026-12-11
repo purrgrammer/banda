@@ -407,7 +407,10 @@ export const TELL_AFTER = 60 * 60_000;
  */
 export const Watches = defineDoc<{ watches: { [id: string]: WatchRecord } }>({
 	kind: "banda.watches",
-	version: 1,
+	// 2: a record's `failed` may say its account must sign in again (`signIn`); a version 1 doc holds none, and reads as
+	// it is
+	version: 2,
+	migrate: (value) => value as { watches: { [id: string]: WatchRecord } },
 	scope: "session",
 	initial: () => ({ watches: {} }),
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
