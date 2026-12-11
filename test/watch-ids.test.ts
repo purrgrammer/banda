@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createRegistry, type Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
@@ -46,6 +46,14 @@ async function opened(files: { [path: string]: string } = {}, home?: string) {
 
 const reconcile = async () => {};
 const baseline = async (): Promise<Looked> => ({ outcome: "baseline" });
+/** The watches doc as a home of format 7 stored it, at its version then. */
+const WatchesAt1 = defineDoc<{ watches: { [id: string]: JsonObject } }>({
+	kind: "banda.watches",
+	version: 1,
+	scope: "session",
+	initial: () => ({ watches: {} }),
+	checkpointWhen: () => true,
+});
 const records = async (store: Harness) => (await store.snapshot(Watches, context))?.watches ?? {};
 /** What a refusal says. */
 const refusal = async (run: () => unknown) => {
@@ -284,7 +292,7 @@ describe("which watch a request means", () => {
 			const old = "wbcdefghjkm";
 			const before = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 			await before.commit(async (tx) => {
-				(await tx.doc(Watches)).watches[old] = {
+				(await tx.doc(WatchesAt1)).watches[old] = {
 					path: "watches/tea.md",
 					agent: "curro",
 					since: 1,

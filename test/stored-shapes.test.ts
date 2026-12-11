@@ -798,7 +798,7 @@ it("marks the routines and watches a build before `gone` removed (format 7) remo
 		marked: { path: `${kind}/marked.md`, sha: file.sha, gone: 3 },
 	});
 	// the watches doc as format 7 stored it, at its version then
-	const StoredWatches = defineDoc<{ watches: { [id: string]: object } }>({
+	const StoredWatches = defineDoc<{ watches: { [id: string]: JsonObject } }>({
 		kind: "banda.watches",
 		version: 1,
 		scope: "session",
