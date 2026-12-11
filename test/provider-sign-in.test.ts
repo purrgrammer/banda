@@ -60,7 +60,7 @@ async function start(timeoutMs?: number) {
 				})
 			).url,
 		);
-	return { area, call, anthropic, signIn };
+	return { area, call, anthropic, signIn, models };
 }
 
 /** The loopback port a browser sign-in's link sends the browser back to. */
@@ -192,3 +192,35 @@ it("a daemon stopping with a sign-in pending exits, its callback port free", asy
 		await exited;
 	}
 }, 60_000);
+
+describe("a provider's sign-in that fails", () => {
+	it("says why without what the owner gave it or a token the provider sent", async () => {
+		const { call, anthropic, area, models } = await start();
+		const minted = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+		try {
+			// pi-ai's flows put a response body in their errors: one that answered with a token, and the code pasted
+			models.login = (async (_id: string, type: string, callbacks: Parameters<typeof models.login>[2]) => {
+				if (type === "api_key") {
+					const key = await callbacks.prompt({ type: "secret", message: "Key" });
+					throw new Error(`the key ${key} was refused`);
+				}
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				const pasted = await callbacks.prompt({ type: "text", message: "Paste the code" });
+				throw new Error(`token response missing fields: {"access_token":"${minted}","code":"${pasted}"}`);
+			}) as typeof models.login;
+			await call("POST", "/providers/anthropic", { type: "oauth" });
+			await call("POST", "/providers/anthropic/answer", { value: "pasted#code1" });
+			await until(async () => (await anthropic()).error !== undefined);
+			const failed = (await anthropic()).error as string;
+			expect(failed).toContain("token response missing fields");
+			expect(failed).not.toContain(minted);
+			expect(failed).not.toContain("pasted#code1");
+			await call("POST", "/providers/anthropic", { type: "api_key", key: "plainkey7" });
+			const refused = (await anthropic()).error as string;
+			expect(refused).toContain("was refused");
+			expect(refused).not.toContain("plainkey7");
+		} finally {
+			await area.stop?.();
+		}
+	});
+});

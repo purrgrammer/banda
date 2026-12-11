@@ -299,6 +299,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				});
 				const controller = new AbortController();
 				const attempt: Attempt = { controller, ended: Promise.resolve() };
+				// what the owner gave it (a key, a pasted code): the failure pi-ai says, a response body at times, hides them
+				const given = key === undefined ? [] : [key];
 				pending.set(id, attempt);
 				failures.delete(id);
 				const timer = setTimeout(
@@ -322,7 +324,10 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					}
 					return new Promise<string>((resolve, reject) => {
 						attempt.question = ask.message;
-						attempt.answer = resolve;
+						attempt.answer = (answer) => {
+							given.push(answer);
+							resolve(answer);
+						};
 						const asked = () => {
 							attempt.question = undefined;
 							attempt.answer = undefined;
@@ -371,7 +376,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						(error: unknown) => {
 							settle();
 							const message = error instanceof Error ? error.message : String(error);
-							if (attempt.quiet !== true) failures.set(id, message);
+							if (attempt.quiet !== true) failures.set(id, redact(message, given));
 							fail(error instanceof Error ? error : new Error(message));
 							deps.changed();
 						},
