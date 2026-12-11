@@ -25,6 +25,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 
 type Held = { path: string; sha?: string; gone?: number };
 
+// doc-shapes: a frozen view of a released version, not a document of this build
 const Routines = defineDoc<{ routines: { [id: string]: Held } }>({
 	kind: "banda.routines",
 	version: 1,
@@ -33,6 +34,7 @@ const Routines = defineDoc<{ routines: { [id: string]: Held } }>({
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
+// doc-shapes: a frozen view of a released version, not a document of this build
 const Watches = defineDoc<{ watches: { [id: string]: Held } }>({
 	kind: "banda.watches",
 	version: 1,
@@ -41,6 +43,7 @@ const Watches = defineDoc<{ watches: { [id: string]: Held } }>({
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
+// doc-shapes: a frozen view of a released version, not a document of this build
 const Accepted = defineDoc<{ files: { [path: string]: JsonObject }; removed?: { [path: string]: number } }>({
 	kind: "banda.accepted",
 	version: 1,

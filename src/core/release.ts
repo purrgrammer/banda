@@ -71,7 +71,7 @@ type ReleaseState =
 	| { phase: "tell"; said: string; tries?: number; batch?: Told[] };
 
 /** Outcomes of a chat's releases that ended while another was still to go, which tells them. Only chats with a home. */
-const Untold = defineDoc<{ chats: { [chat: string]: Told[] } }>({
+export const Untold = defineDoc<{ chats: { [chat: string]: Told[] } }>({
 	kind: "banda.untold",
 	version: 1,
 	scope: "session",
@@ -80,7 +80,7 @@ const Untold = defineDoc<{ chats: { [chat: string]: Told[] } }>({
 });
 
 /** How many times each chat's releases started waiting on the owner: what a release waiting its turn watches. */
-const Asked = defineDoc<{ chats: { [chat: string]: number } }>({
+export const Asked = defineDoc<{ chats: { [chat: string]: number } }>({
 	kind: "banda.release-asked",
 	version: 1,
 	scope: "session",

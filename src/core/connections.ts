@@ -441,7 +441,7 @@ export type OwnerReads = { tools: string[]; version: number };
  * the tools the owner switched off, by the name the model knows them by; the accounts signed in, by connection and by
  * key (the folder their credentials are in); and which accounts each agent may use, by agent and connection.
  */
-type ConnectedValue = {
+export type ConnectedValue = {
 	/** Monotonic revocation generation: an in-flight read cannot survive revoke/regrant (ABA). */
 	epoch: number;
 	connections: {
@@ -480,26 +480,59 @@ type ConnectedValue = {
 	versions: number;
 };
 
+/** What a home's connections are before anything is connected. */
+export const emptyConnected = (): ConnectedValue => ({
+	epoch: 0,
+	connections: {},
+	off: {},
+	accounts: {},
+	on: {},
+	public: {},
+	added: {},
+	servers: {},
+	reads: {},
+	versions: 0,
+});
+
+/** A version 1 to 3 doc as any build wrote it: what came later may be missing, and the shapes `connectedBefore4` names. */
+type OldConnected = Partial<Omit<ConnectedValue, "connections" | "off">> & {
+	connections?: { [name: string]: ConnectedValue["connections"][string] | OldListing };
+	off?: { [tool: string]: ConnectedValue["off"][string] | true };
+};
+
+/** A listing 0.1.0-alpha.8 or earlier kept: bound to the hash of the connection's accepted file, as `version` is now. */
+type OldListing = Omit<ConnectedValue["connections"][string], "version"> & { sha: string };
+
+/**
+ * A doc any earlier version holds, in version 4: each field it lacks as `initial` has it, a listing's `sha` as its
+ * `version` (the definition it was listed for; it differs from every definition now, so it is listed again), and a tool
+ * switched off as `true`, which only the owner could do then, as the owner's.
+ */
+export function connectedBefore4(old: OldConnected): ConnectedValue {
+	const connections: ConnectedValue["connections"] = {};
+	for (const [name, listing] of Object.entries(old.connections ?? {})) {
+		if ("sha" in listing) {
+			const { sha, ...rest } = listing;
+			connections[name] = { ...rest, version: sha };
+		} else connections[name] = listing;
+	}
+	const off: ConnectedValue["off"] = {};
+	for (const [tool, why] of Object.entries(old.off ?? {})) off[tool] = why === true ? "owner" : why;
+	return { ...emptyConnected(), ...old, connections, off };
+}
+
 /** What is connected and who may use it. */
 export const Connected = defineDoc<ConnectedValue>({
 	kind: "banda.connections",
 	// 2: owner-managed anonymous connections keep their agent switches in `public`; a version 1 doc had none
 	// 3: a server may be a command run on this computer (`LocalServer`); a version 2 doc holds only addresses, as they are
-	version: 3,
+	// 4: every field `initial` has; a doc 0.1.0-alpha.8 or earlier wrote (version 2, or 3 once a later start failed on
+	// it) lacks `added`, `servers`, `reads` and `versions`, binds a listing to its file's hash as `sha`, and switches a
+	// tool off as `true`
+	version: 4,
 	scope: "session",
-	initial: () => ({
-		epoch: 0,
-		connections: {},
-		off: {},
-		accounts: {},
-		on: {},
-		public: {},
-		added: {},
-		servers: {},
-		reads: {},
-		versions: 0,
-	}),
-	migrate: (value, from) => (from >= 2 ? value : { ...value, public: {} }) as unknown as ConnectedValue,
+	initial: emptyConnected,
+	migrate: (value) => connectedBefore4(value as unknown as OldConnected),
 	checkpointWhen: () => true,
 });
 

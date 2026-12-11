@@ -6,13 +6,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
-import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, defineExtension, type JsonObject } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
 import { Accepted, agentPath, LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { EffectRun } from "../src/core/ask.ts";
 import { ConnectionCalls } from "../src/core/connection-calls.ts";
-import { Connected, ToolSettings } from "../src/core/connections.ts";
+import { acceptedNames, Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
+import { Tickets } from "../src/core/egress.ts";
 import { HOME_FORMAT } from "../src/core/format.ts";
 import { Greeting, type GreetingDoc } from "../src/core/greeting.ts";
 import { Harnesses } from "../src/core/harness.ts";
@@ -459,11 +460,61 @@ it("reads connections stored before anonymous MCP access (Connected version 1) w
 			doc.public["mcp-new"] = [LEAD];
 		}, context);
 		const doc = await after.snapshot(Connected, context);
-		expect(doc).toMatchObject({ epoch: 4, off: { github__merge: true }, public: { "mcp-new": [LEAD] } });
+		expect(doc).toMatchObject({ epoch: 4, off: { github__merge: "owner" }, public: { "mcp-new": [LEAD] } });
 	} finally {
 		await after.close(context);
 	}
 });
+
+// 0.1.0-alpha.8 and every release before it wrote Connected version 2 with none of `added`, `servers`, `reads` and
+// `versions`, a listing bound to its file's hash as `sha`, and a switch off as `true`; a start of a later build that
+// failed on it wrote it back as version 3, unchanged
+for (const version of [2, 3])
+	it(`reads connections 0.1.0-alpha.8 stored (as Connected version ${version}) in today's shape`, async () => {
+		const home = await tempHome();
+		const old = defineDoc<JsonObject>({
+			kind: "banda.connections",
+			version,
+			scope: "session",
+			initial: () => ({ epoch: 0, connections: {}, off: {}, accounts: {}, on: {}, public: {} }),
+			checkpointWhen: () => true,
+		});
+		const listed = { description: "Read the tide tables", schema: { type: "object" }, readOnlyHint: true };
+		const account = { id: "ana", at: 3 };
+		const before = await open(home);
+		await before.commit(async (tx) => {
+			const doc = await tx.doc(old);
+			doc.epoch = 2;
+			doc.connections = { tides: { sha: "c".repeat(64), tools: { read: listed }, notes: "Ports only.", at: 5 } };
+			doc.off = { tides__purge: true };
+			doc.accounts = { tides: { ana: account } };
+			doc.on = { [LEAD]: { tides: ["ana"] } };
+			doc.public = { docs: [LEAD] };
+		}, context);
+		await before.close(context);
+
+		const after = await open(home);
+		try {
+			expect(await after.snapshot(Connected, context)).toEqual({
+				epoch: 2,
+				// the definition it was listed for: no definition has that version now, so it is listed again
+				connections: { tides: { version: "c".repeat(64), tools: { read: listed }, notes: "Ports only.", at: 5 } },
+				// only the owner switched a tool off then
+				off: { tides__purge: "owner" },
+				accounts: { tides: { ana: account } },
+				on: { [LEAD]: { tides: ["ana"] } },
+				public: { docs: [LEAD] },
+				added: {},
+				servers: {},
+				reads: {},
+				versions: 0,
+			});
+			// and what reads it from the start of a daemon on runs
+			expect(await after.commit((tx) => acceptedNames(tx), context)).toEqual([]);
+		} finally {
+			await after.close(context);
+		}
+	});
 
 it("reads connections stored before servers run by their command (Connected version 2) as they were", async () => {
 	const home = await tempHome();
@@ -933,6 +984,52 @@ it("reopens connection calls as stored, by connection, account, tool and source,
 	const after = await open(home);
 	try {
 		expect((await after.snapshot(ConnectionCalls, context))?.connections).toEqual(connections);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reads tickets stored as version 1: one with no `kept` (0.1.0-alpha.11 and earlier) as kept from when it was held, one with it as it is", async () => {
+	const home = await tempHome();
+	const v1 = defineDoc<{ tickets: { [ticket: string]: JsonObject } }>({
+		kind: "banda.tickets",
+		version: 1,
+		scope: "session",
+		initial: () => ({ tickets: {} }),
+		checkpointWhen: () => true,
+	});
+	const held = {
+		ticket: "t1",
+		chat: 7,
+		at: 1_700_000_000_000,
+		method: "POST",
+		scheme: "https",
+		host: "api.example",
+		port: 443,
+		path: "/send",
+		headers: [["content-type", "application/json"]],
+		body: "e30=",
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		// alpha.9 to alpha.11 also marked a request over the limit `unasked`; nothing reads it now, and it stays
+		(await tx.doc(v1)).tickets = {
+			t1: held,
+			t2: { ...held, ticket: "t2", unasked: true },
+			// 0.1.0-alpha.12 and later keep the clock themselves, still as version 1: theirs stays as it is
+			t3: { ...held, ticket: "t3", kept: held.at + 60_000 },
+		};
+	}, context);
+	await before.close(context);
+
+	const after = await open(home);
+	try {
+		// kept from when the proxy held it: the retention clock runs, so it goes once its week is over
+		expect((await after.snapshot(Tickets, context))?.tickets).toEqual({
+			t1: { ...held, kept: held.at },
+			t2: { ...held, ticket: "t2", unasked: true, kept: held.at },
+			t3: { ...held, ticket: "t3", kept: held.at + 60_000 },
+		});
 	} finally {
 		await after.close(context);
 	}

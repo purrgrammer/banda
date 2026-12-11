@@ -11,6 +11,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { APP_POLICY, FRAME_POLICY, HOSTED_POLICY } from "../src/server/policy.ts";
 import { activityFixture } from "./scripts/activity-fixture.ts";
+import { flatEyes } from "./scripts/flat-eyes.ts";
 
 const daemon = `http://127.0.0.1:${process.env.BANDA_PORT ?? "7787"}`;
 
@@ -154,6 +155,7 @@ export default defineConfig({
 		policyMeta(),
 		stillIcon(),
 		vendorEmojibase(),
+		flatEyes(),
 		activityFixture(process.env.BANDA_ACTIVITY_FIXTURE),
 	],
 	define: { __BANDA_HOSTED__: JSON.stringify(hosted), __BANDA_BUILD__: JSON.stringify(buildVersion()) },
