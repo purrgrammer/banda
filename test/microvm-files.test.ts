@@ -138,6 +138,41 @@ describe("the computer runtime's files", () => {
 		);
 	});
 
+	it("are kept from one opening to the next while they say they are this home's", async () => {
+		await (await homeComputers(home)).list();
+		expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
+		await mkdir(join(files, "db"), { mode: 0o700 });
+		await writeFile(join(files, "db", "msb.db"), "this home's database");
+		await (await homeComputers(home)).list();
+		expect(await readFile(join(files, "db", "msb.db"), "utf8")).toBe("this home's database");
+	});
+
+	it("that came with a copied home are removed as they are and started anew, asking no runtime, stopping nothing", async () => {
+		// what `cp -a` of another home brings: its files, saying they are its, and a database listing its machines
+		const original = join(home, "the-original-home");
+		await mkdir(join(files, "db"), { recursive: true, mode: 0o700 });
+		await writeFile(join(files, "home.json"), JSON.stringify({ home: original }));
+		await writeFile(join(files, "db", "msb.db"), "the original's database");
+		await writeFile(join(files, "machines.json"), JSON.stringify([streamed]));
+		// one of the original's machines, running: not this home's to stop
+		const theirs = spawn(msb, ["machine", "--name", streamed, "--sandbox-id", "1"], {
+			stdio: "ignore",
+			env: { ...process.env, MSB_HOME: linkOf(original) },
+		});
+		const ended = new Promise<NodeJS.Signals | null>((done) => theirs.once("exit", (_, signal) => done(signal)));
+		onTestFinished(() => {
+			theirs.kill("SIGKILL");
+		});
+		await until(async () => (await readFile(asked, "utf8").catch(() => "")).includes("machine"));
+		expect(await (await homeComputers(home)).list()).toEqual([]);
+		await expect(lstat(join(files, "db", "msb.db"))).rejects.toMatchObject({ code: "ENOENT" });
+		expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
+		expect(await readFile(join(files, "asked"), "utf8")).toBe("list --format json\n");
+		// it ends by this test's own signal, not the opening's
+		theirs.kill("SIGTERM");
+		expect(await ended).toBe("SIGTERM");
+	});
+
 	it("refuse a link to other files, and run nothing through it", async () => {
 		const computers = await homeComputers(home);
 		const other = join(home, "other");

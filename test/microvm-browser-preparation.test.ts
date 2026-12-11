@@ -196,6 +196,8 @@ if (args[0] === "image" && args[1] === "inspect") {
 		refuseCreate: async (role: "box" | "proxy" | "browser", times: number) => {
 			const files = join(home, "cache", "computer", "msb");
 			await mkdir(files, { recursive: true, mode: 0o700 });
+			// saying they are this home's, as opening the runtime makes them
+			await writeFile(join(files, "home.json"), JSON.stringify({ home }));
 			await writeFile(join(files, `refuse-${role}`), String(times));
 		},
 		loads: async () =>
@@ -204,6 +206,7 @@ if (args[0] === "image" && args[1] === "inspect") {
 			// the runtime's link and its files, as opening the runtime makes them: the gate is listened on through the link
 			const files = join(home, "cache", "computer", "msb");
 			await mkdir(files, { recursive: true, mode: 0o700 });
+			await writeFile(join(files, "home.json"), JSON.stringify({ home }));
 			await symlink(files, cache);
 			const sockets = new Set<Socket>();
 			let created = () => {};

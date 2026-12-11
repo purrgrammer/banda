@@ -1,7 +1,19 @@
 import { type ChildProcessWithoutNullStreams, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, lstatSync, readlinkSync, symlinkSync } from "node:fs";
-import { access, chmod, lstat, mkdir, readdir, readFile, readlink, realpath, rm } from "node:fs/promises";
+import {
+	access,
+	chmod,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	readlink,
+	realpath,
+	rename,
+	rm,
+	writeFile,
+} from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -242,7 +254,37 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 		await retireEarlier(home);
 		linked(home);
 	}
+	await claimed(home, computer.files, launching);
 	return computer;
+}
+
+/**
+ * The runtime's files are this home's when they say they were made for it (`home.json`). Files that say otherwise came
+ * with a copied or moved home (`cp -a`, a restore elsewhere): their database lists machines labelled with another
+ * home, which may be that home's live ones and are never this one's. They are a cache, so they are removed as they
+ * are, asking no runtime and stopping nothing, and this home starts its own; files that say nothing are new. A command
+ * `launching` in a machine only reads the claim: the daemon made it when it opened the computer.
+ */
+async function claimed(home: string, files: string, launching: boolean): Promise<void> {
+	const path = join(files, "home.json");
+	const claim = await readFile(path, "utf8").then(
+		(text) => {
+			try {
+				const value: unknown = JSON.parse(text);
+				return Value.Check(CacheHome, value) ? value.home : undefined;
+			} catch {
+				return undefined;
+			}
+		},
+		(error: unknown) => absent(error),
+	);
+	if (claim === home) return;
+	if (launching) throw new Error("The computer's runtime files are not this home's. Restart banda.");
+	await rm(files, { recursive: true, force: true });
+	await directory(files);
+	const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}`;
+	await writeFile(temporary, JSON.stringify({ home }), { mode: 0o600, flag: "wx" });
+	await rename(temporary, path);
 }
 
 /**
