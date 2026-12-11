@@ -207,10 +207,11 @@ async function daemon(
 			method: "POST",
 			body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text }),
 		});
-	const key = (value: string | undefined) =>
-		new FileCredentialStore(home).modify("faux", async () =>
-			value === undefined ? undefined : { type: "api_key", key: value },
-		);
+	const key = async (value: string | undefined) => {
+		const store = new FileCredentialStore(home);
+		if (value === undefined) await store.delete("faux");
+		else await store.modify("faux", async () => ({ type: "api_key", key: value }));
+	};
 	return {
 		home,
 		api,
@@ -359,6 +360,7 @@ describe("a model's failure through the daemon", () => {
 			expect(await d.errorIn(chat)).toBe(none);
 			// a key added since changes nothing said of a failure before it
 			await d.key("sk-faux-added-0123456789");
+			expect(await d.models().checkAuth("faux")).toBeDefined();
 			expect(await d.errorIn(chat)).toBe(none);
 		} finally {
 			await d.close();
@@ -381,6 +383,7 @@ describe("a model's failure through the daemon", () => {
 			const { chat } = await d.say("hi");
 			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
 			await d.key(undefined);
+			expect(await d.models().checkAuth("faux")).toBeUndefined();
 			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
 			d.models().deleteProvider("faux");
 			expect(await d.errorIn(chat)).toBe(MODEL_WORDS.failed);
