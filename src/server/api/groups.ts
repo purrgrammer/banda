@@ -50,6 +50,8 @@ export type GroupRow = {
 	readonly name: string;
 	readonly members: readonly string[];
 	readonly working: readonly string[];
+	/** The members whose newest run here failed, since the owner last wrote in it; absent when none. */
+	readonly failed?: readonly string[];
 	readonly at: number;
 	/** The newest entry of its log, message or notice: it changes whenever the log grows. */
 	readonly latest: number;

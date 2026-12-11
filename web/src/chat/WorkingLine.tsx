@@ -22,12 +22,15 @@ export function workingLabel(names: readonly string[]): string {
 export function WorkingLine({
 	who,
 	text = "Working…",
+	thinking = false,
 	onOpen,
 }: {
 	/** The agents at work, in the order they started. */
 	who: readonly Who[];
 	/** What they do now, as the feed's working segment says it; "Working…" when nothing says more. */
 	text?: string;
+	/** The model thinks and no tool runs: the faces, small here and beside the words, think too. */
+	thinking?: boolean;
 	/** A tap opens their activity; the line is handed over, for focus to come back to. */
 	onOpen?: ((line: HTMLElement) => void) | undefined;
 }) {
@@ -41,7 +44,7 @@ export function WorkingLine({
 			<AvatarGroup aria-hidden="true" className="-space-x-1.5">
 				{shown.map((each) => (
 					<span key={each.id ?? each.name} data-slot="avatar" className="relative inline-flex rounded-full bg-paper">
-						<Face face={each.face} name={each.name} size="message" state="working" />
+						<Face face={each.face} name={each.name} size="message" state={thinking ? "thinking" : "working"} />
 					</span>
 				))}
 				{more > 0 ? <AvatarGroupCount className="size-7 text-meta">+{more}</AvatarGroupCount> : null}

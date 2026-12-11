@@ -5,10 +5,21 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { chipsOf, faceLabel, faceOf, moodOf, rowLabel, stackLabel, stackOrder, tileMark } from "./face-words.ts";
+import {
+	chipsOf,
+	faceLabel,
+	faceOf,
+	LOOKS,
+	lookOf,
+	moves,
+	rowLabel,
+	stackLabel,
+	stackOrder,
+	tileMark,
+} from "./face-words.ts";
 import type { FaceState } from "./types.ts";
 
-const state = fc.constantFrom<FaceState>("idle", "working", "waiting", "happy");
+const state = fc.constantFrom<FaceState>("idle", "thinking", "working", "waiting", "failed", "said");
 const ask = fc.option(fc.constantFrom("Book the 9:15?", "a change to its routines"), { nil: undefined });
 const row = fc.record(
 	{ name: fc.constantFrom("Mara", "Otto"), state, ask, asks: fc.nat(3), unread: fc.nat(3), reactions: fc.nat(3) },
@@ -16,16 +27,35 @@ const row = fc.record(
 );
 
 describe("a face", () => {
-	it("moves only while working or happy, and names only what the owner must know", () => {
+	it("draws every look of banda's as a library state of its own, so no two looks read alike", () => {
+		const looks = LOOKS.map((each) => each.look);
+		expect(new Set(looks).size).toBe(looks.length);
+		expect(new Set(LOOKS.map((each) => each.drawn)).size).toBe(looks.length);
+		for (const look of ["idle", "thinking", "working", "waiting", "failed", "said"] as const)
+			expect(looks).toContain(look);
+	});
+
+	it("shows its state as the library names it, moves unless idle and not glad, and names only what the owner must know", () => {
 		fc.assert(
-			fc.property(state, fc.boolean(), fc.boolean(), (at, waiting, paused) => {
-				expect(moodOf(at)).toBe(at === "working" ? "thinking" : at === "happy" ? "happy" : "idle");
+			fc.property(state, fc.boolean(), fc.boolean(), fc.boolean(), (at, waiting, paused, glad) => {
+				const look = lookOf(at, glad);
+				const entry = LOOKS.find((each) => each.look === at);
+				expect(look).toEqual({
+					state: entry?.drawn,
+					mood: glad ? "happy" : "neutral",
+					...(entry?.rest === undefined ? {} : { rest: entry.rest }),
+				});
+				// news that lasts until read plays once: a row of unread routines does not keep spinning
+				if (at === "said") expect(look.rest).toBe("idle");
+				expect(moves(look)).toBe(at !== "idle" || glad);
 				const words = faceLabel("Otto", at, waiting, paused).split(", ");
 				expect(words[0]).toBe("Otto");
-				expect(words.includes("working")).toBe(at === "working");
+				expect(words.includes("working")).toBe(at === "working" || at === "thinking");
+				expect(words.includes("failed")).toBe(at === "failed");
+				expect(words.includes("said something new")).toBe(at === "said");
 				expect(words.includes("waiting on you")).toBe(waiting || at === "waiting");
 				expect(words.includes("routines paused")).toBe(paused);
-				expect(words).not.toContain("happy");
+				expect(words).not.toContain("glad");
 			}),
 			{ numRuns: pbtRuns(100) },
 		);
@@ -36,9 +66,10 @@ describe("a face", () => {
 		fc.assert(
 			fc.property(fc.array(member, { maxLength: 6 }), fc.boolean(), (faces, awaiting) => {
 				const ordered = stackOrder(faces);
-				const working = faces.filter((who) => who.state === "working");
+				const atWork = (who: { state: FaceState }) => who.state === "working" || who.state === "thinking";
+				const working = faces.filter(atWork);
 				expect(ordered.slice(0, working.length)).toEqual(working);
-				expect(ordered.slice(working.length)).toEqual(faces.filter((who) => who.state !== "working"));
+				expect(ordered.slice(working.length)).toEqual(faces.filter((who) => !atWork(who)));
 				const words = stackLabel("Trip", faces, awaiting);
 				expect(words.startsWith(`Trip: ${faces.map((who) => who.name).join(", ")}`)).toBe(true);
 				expect(words.includes("; waiting on you")).toBe(awaiting || faces.some((who) => who.state === "waiting"));

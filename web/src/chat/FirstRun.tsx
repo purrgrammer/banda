@@ -84,7 +84,7 @@ export function FirstRun({
 	return (
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-paper px-4 py-12">
 			<div className="flex w-full max-w-sm shrink-0 flex-col items-center gap-3 text-center">
-				<Face face={FIRST_FACE} name="Sancho" size="hero" />
+				<Face face={FIRST_FACE} name="Sancho" size="hero" glad />
 				<h1 className="mt-2 text-display font-semibold text-ink">Sancho</h1>
 				<p className="text-body text-ink-2">
 					I'm the first of your band. Pick the model I think with, and we can start.

@@ -1,7 +1,11 @@
 /** The chat's shared shapes, with no imports, so pure code and the tests can name them. */
 
-/** What an agent's face says around it: at work, waiting on the owner, glad of an answer just given, or none of these. */
-export type FaceState = "idle" | "working" | "waiting" | "happy";
+/**
+ * What an agent's face says it does, in banda's words: at work, thinking (on the working line alone, beside its words),
+ * waiting on the owner, its newest turn failed, a routine's run said something unread, or none of these. Whether it is
+ * glad is apart: any look can be. face-words.ts says how each is drawn.
+ */
+export type FaceState = "idle" | "thinking" | "working" | "waiting" | "failed" | "said";
 
 export type Who = {
 	readonly face: import("../../../src/core/avatar-face.ts").AvatarFace;

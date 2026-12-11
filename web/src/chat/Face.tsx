@@ -3,7 +3,7 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { AvatarRenderer } from "../avatar/Renderer.tsx";
-import { faceLabel, moodOf, stackLabel, stackOrder } from "./face-words.ts";
+import { faceLabel, lookOf, moves, stackLabel, stackOrder } from "./face-words.ts";
 import type { FaceState, Who } from "./types.ts";
 
 export type { FaceState } from "./types.ts";
@@ -17,6 +17,7 @@ export function Face({
 	name,
 	size = "row",
 	state = "idle",
+	glad = false,
 	waiting = false,
 	paused = false,
 	className,
@@ -25,14 +26,16 @@ export function Face({
 	name: string;
 	size?: FaceSize;
 	state?: FaceState;
+	/** Glad, whatever it does: a reply of its just landed, the owner approved its draft, its face was just chosen. */
+	glad?: boolean;
 	/** Something of its waits on the owner, whatever its state says: a face at work keeps moving, and carries the dot. */
 	waiting?: boolean;
 	paused?: boolean;
 	className?: string;
 }) {
 	const text = size === "text";
-	const asks = waiting || state === "waiting";
 	const words = faceLabel(name, state, waiting, paused);
+	const look = lookOf(state, glad);
 	return (
 		<span
 			role="img"
@@ -52,13 +55,12 @@ export function Face({
 					color={face.color}
 					size={text ? FACE_SIZE.mention : FACE_SIZE[size]}
 					fill={text}
-					animated={moodOf(state) !== "idle"}
-					mood={moodOf(state)}
+					animated={moves(look)}
+					state={look.state}
+					mood={look.mood}
+					rest={look.rest}
 				/>
 			</span>
-			{asks && (
-				<span aria-hidden="true" className="absolute right-0 bottom-0 size-2 rounded-full bg-ink ring-2 ring-paper" />
-			)}
 		</span>
 	);
 }
@@ -108,8 +110,8 @@ export function FaceStack({
 						definition={who.face.definition}
 						color={who.face.color}
 						size={faceSize}
-						animated={moodOf(who.state) !== "idle"}
-						mood={moodOf(who.state)}
+						animated={moves(lookOf(who.state))}
+						{...lookOf(who.state)}
 					/>
 				</span>
 			))}
@@ -120,12 +122,6 @@ export function FaceStack({
 				>
 					+{faces.length - shown.length}
 				</span>
-			)}
-			{(awaiting || faces.some((who) => who.state === "waiting")) && (
-				<span
-					aria-hidden="true"
-					className="absolute right-0 bottom-0 z-20 size-2 rounded-full bg-ink ring-2 ring-paper"
-				/>
 			)}
 		</span>
 	);

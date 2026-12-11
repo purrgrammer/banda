@@ -42,6 +42,8 @@ export type Parked = {
 	readonly task: number;
 	readonly kind: string;
 	readonly chat: number;
+	/** A routine's run's task: the chat the run speaks in, whose row says it is stuck; `chat` is the run's own. */
+	readonly displayChat?: number;
 	readonly reason: string;
 };
 
@@ -134,45 +136,44 @@ export async function openWaits(
 }
 
 /**
- * The chats whose agent is at work in a routine's run: a run's conversation is its own, apart from the chat it speaks
- * in, so that chat's own tasks say nothing of it. A run counts for the chat it speaks in while that chat is its
- * agent's; one that waits on the owner is not at work.
+ * The chat a routine's run speaks in, for each of `apart`'s conversations that is a run's: a run's conversation is its
+ * own, apart from that chat, so the chat's own tasks say nothing of it. A run counts for its chat while that chat is
+ * its agent's.
  */
-async function routinesAtWork(
+async function runChats(
 	harness: Harness,
-	live: readonly TaskGraphNode[],
+	apart: readonly number[],
 	homes: { readonly [chat: string]: { readonly agent?: string } },
 	ctx: Context,
-): Promise<ReadonlySet<number>> {
-	const apart = [...new Set(live.flatMap((node) => (node.background ? [] : [Number(node.conversationId)])))].filter(
-		(chat) => homes[chat] === undefined,
-	);
-	const working = new Set<number>();
-	// the runs are read only while something works outside the chats: most pushes of the shell find nothing there
-	if (apart.length === 0) return working;
+): Promise<ReadonlyMap<number, number>> {
+	const found = new Map<number, number>();
+	// the runs are read only while something is live outside the chats: most pushes of the shell find nothing there
+	if (apart.length === 0) return found;
 	const runs = (await harness.snapshot(RoutineRuns, ctx))?.runs ?? {};
 	for (const chat of apart) {
 		const run = runs[chat];
 		const home = run === undefined ? undefined : homes[run.chat];
-		if (
-			run !== undefined &&
-			home !== undefined &&
-			(home.agent ?? LEAD) === run.agent &&
-			stateOf(live, chat) === "running"
-		)
-			working.add(run.chat);
+		if (run !== undefined && home !== undefined && (home.agent ?? LEAD) === run.agent) found.set(chat, run.chat);
 	}
-	return working;
+	return found;
 }
 
 export async function status(harness: Harness, ctx: Context = context): Promise<Status> {
 	const live = await nodes(harness, ctx);
 	const waits = await openWaits(harness, undefined, ctx, live);
 	const homes = (await harness.snapshot(Routes, ctx))?.chats ?? {};
-	const routines = await routinesAtWork(harness, live, homes, ctx);
+	// a parked task is no work: nothing will run it, and the row of the chat it belongs to says it is stuck instead
+	const working = live.filter((node) => node.blocked === undefined);
+	const blocked = live.filter((node) => node.blocked !== undefined);
+	const apart = [
+		...new Set([...working.filter((node) => !node.background), ...blocked].map((node) => Number(node.conversationId))),
+	].filter((chat) => homes[chat] === undefined);
+	const runs = await runChats(harness, apart, homes, ctx);
+	// a run that waits on the owner is not at work
+	const routines = new Set([...runs].flatMap(([run, chat]) => (stateOf(working, run) === "running" ? [chat] : [])));
 	const chats: ChatStatus[] = Object.entries(homes).map(([id, { origin, agent }]) => {
 		const chat = Number(id);
-		const own = stateOf(live, chat);
+		const own = stateOf(working, chat);
 		// a chat with nothing of its own going says what its agent's routines do: one waits on the owner here (its
 		// approval is shown in this chat), or one is at work
 		const state =
@@ -192,11 +193,20 @@ export async function status(harness: Harness, ctx: Context = context): Promise<
 			unanswered: live.filter((node) => Number(node.conversationId) === chat && node.kind === "banda.turn").length,
 		};
 	});
-	const parked = live.flatMap((node) =>
-		node.blocked === undefined
-			? []
-			: [{ task: Number(node.id), kind: node.kind, chat: Number(node.conversationId), reason: node.blocked }],
-	);
+	const parked = blocked.flatMap((node): Parked[] => {
+		if (node.blocked === undefined) return [];
+		const chat = Number(node.conversationId);
+		const shown = runs.get(chat);
+		return [
+			{
+				task: Number(node.id),
+				kind: node.kind,
+				chat,
+				...(shown === undefined ? {} : { displayChat: shown }),
+				reason: node.blocked,
+			},
+		];
+	});
 	return { chats, waits, parked };
 }
 

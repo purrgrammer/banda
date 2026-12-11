@@ -7,6 +7,7 @@ import { HandIcon, HeartIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { useGlad } from "../lib/glad.ts";
 import { Face, FaceStack } from "./Face.tsx";
 import { chipsOf, faceOf, type RowChip, rowLabel, tileMark } from "./face-words.ts";
 import { Inline } from "./inline.tsx";
@@ -43,19 +44,15 @@ export function Row({
 	const unread = (row.unread ?? 0) > 0;
 	// a reaction alone never makes the row loud
 	const loud = unread || row.ask !== undefined;
-	// the face moves or rests; what waits on the owner is the ask's chip, never a dot on the face
+	// the face says what its agent does, waiting included; what waits on the owner is also the ask's chip
 	const { state } = faceOf(row);
+	const glad = useGlad(first?.id);
 	const face = (
 		<Flies id={row.id}>
 			{group || first === undefined ? (
 				<FaceStack faces={row.faces} name={row.name} />
 			) : (
-				<Face
-					face={first.face}
-					name={row.name}
-					state={state === "waiting" ? "idle" : state}
-					paused={row.paused ?? false}
-				/>
+				<Face face={first.face} name={row.name} state={state} glad={glad} paused={row.paused ?? false} />
 			)}
 		</Flies>
 	);
@@ -270,13 +267,7 @@ export function PinnedTile({
 						{row.faces.length > 1 || first === undefined ? (
 							<FaceStack faces={row.faces} name={row.name} size="panel" />
 						) : (
-							<Face
-								face={first.face}
-								name={row.name}
-								size="panel"
-								state={state === "working" ? "working" : "idle"}
-								paused={row.paused ?? false}
-							/>
+							<Face face={first.face} name={row.name} size="panel" state={state} paused={row.paused ?? false} />
 						)}
 					</Flies>
 					{mark === undefined ? null : (

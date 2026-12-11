@@ -3,6 +3,7 @@
  * runs of bubbles, rich files, prompts the owner answers in place, and events as lines. A kind
  * the new feed does not draw yet falls back to its area's view, until slice 5b ports it.
  */
+
 import {
 	BookOpenIcon,
 	BrainIcon,
@@ -45,7 +46,8 @@ import { Markdown } from "../components/Markdown.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
 import { actOnProposal, answerAgent, answerWait, dismissQuestion } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { type Segment, tryAgainAfter } from "../lib/chat.ts";
+import { type Segment, THINKING, tryAgainAfter } from "../lib/chat.ts";
+import { gladOnYes } from "../lib/glad.ts";
 import { linkMentions } from "../lib/mentions.ts";
 import { bandWords } from "../lib/segments/band.ts";
 import { changeNoun, changeWords } from "../lib/segments/changes.ts";
@@ -108,7 +110,11 @@ function ProposalFeedCard({ segment }: { segment: Extract<Segment, { kind: "prop
 			proposal={proposal}
 			state={state}
 			edited={edited}
-			onAct={(action, edits) => actOnProposal(proposal.id, action, edits).then(({ state }) => state)}
+			onAct={(action, edits) =>
+				actOnProposal(proposal.id, action, edits).then(({ state }) =>
+					state === "accepted" ? gladOnYes(proposal.from)(state) : state,
+				)
+			}
 		/>
 	);
 	if (state === "pending") {
@@ -179,7 +185,7 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 				allowDisabled={!removed && !change.agent}
 				onAllow={() =>
 					void attempt("allow the change", () => answerAgent(name, true, removed ? null : (change.sha ?? null))).then(
-						(done) => done && showAgents(done),
+						(done) => done && showAgents(gladOnYes(who.id)(done)),
 					)
 				}
 				onKeep={() =>
@@ -313,7 +319,9 @@ function RoutineLine({
 					next: [],
 					ask: shown.ask,
 				}}
-				onAllow={() => actOnRoutine(was.id, { action: "move", to: routine.id, sha }).then(showControl)}
+				onAllow={() =>
+					actOnRoutine(was.id, { action: "move", to: routine.id, sha }).then(gladOnYes(who.id)).then(showControl)
+				}
 				onDecline={() => actOnRoutine(routine.id, { action: "decline" }).then(showControl)}
 			/>
 		);
@@ -341,7 +349,9 @@ function RoutineLine({
 						action: "accept",
 						sha: change.kind === "removed" ? null : (change.sha ?? null),
 						...edit,
-					}).then(showControl)
+					})
+						.then(gladOnYes(who.id))
+						.then(showControl)
 				}
 				onDecline={() => actOnRoutine(id, { action: "decline" }).then(showControl)}
 			/>
@@ -411,7 +421,9 @@ function WatchCallLine({
 					void actOnWatch(id, {
 						action: "accept",
 						sha: change.kind === "removed" ? null : (change.sha ?? null),
-					}).then(showWatching)
+					})
+						.then(gladOnYes(who.id))
+						.then(showWatching)
 				}
 				onDecline={() => void actOnWatch(id, { action: "decline" }).then(showWatching)}
 			/>
@@ -713,7 +725,9 @@ export function FeedView({
 		);
 	}
 	if (working !== undefined)
-		nodes.push(<WorkingLine key="working" who={[who]} text={working} onOpen={onWorkingLine} />);
+		nodes.push(
+			<WorkingLine key="working" who={[who]} text={working} thinking={working === THINKING} onOpen={onWorkingLine} />,
+		);
 	return <>{nodes}</>;
 }
 
