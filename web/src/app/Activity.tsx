@@ -25,7 +25,7 @@ import { ProviderMark } from "../chat/ProviderMark.tsx";
 import { SkillToolPreview } from "../chat/Skill.tsx";
 import { Step, type StepStatus, StepWords, WorkingIcon } from "../chat/Steps.tsx";
 import { shortPreview, ToolIcon, toolIcon, toolPreviewEnds } from "../chat/tool-presentation.tsx";
-import { SearchResults, searchResultsOf, searchSummary } from "../chat/WebSearch.tsx";
+import { SearchResults, searchedBy, searchResultsOf, searchSummary } from "../chat/WebSearch.tsx";
 import { ChainOfThought, ChainOfThoughtContent } from "../components/ai-elements/chain-of-thought.tsx";
 import { CodeBlock } from "../components/ai-elements/code-block.tsx";
 import {
@@ -749,7 +749,10 @@ function ToolCard({
 	// a search's results, read back from what the model got; its line says the query and how many
 	const results =
 		call.name === "web_search" && result !== undefined && !result.error ? searchResultsOf(result.text) : undefined;
-	const searched = call.name === "web_search" ? searchSummary(call.args, results) : undefined;
+	const searched =
+		call.name === "web_search"
+			? searchSummary(call.args, results, results === undefined ? undefined : searchedBy(result?.text))
+			: undefined;
 	return (
 		<Tool defaultOpen={defaultOpen} data-entry={entry} className="scroll-mt-4">
 			<ToolHeader

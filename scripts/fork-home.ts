@@ -6,8 +6,9 @@
  * start paused in the fork. The derived search index is rebuilt by the fork's daemon.
  *
  * The provider sign-in is a link: an OAuth refresh rotates the refresh token, so a copy that refreshed would sign the
- * forked-from home out; through the link both read and write the one file. Two daemons refreshing at the same instant
- * can still race, and the loser signs in again.
+ * forked-from home out; through the link both read and write the one file, under one lock beside its real path
+ * (src/core/provider-credentials.ts), so one refreshes and the other reads the result. The fork writes into the
+ * forked-from home through it: refreshes, sign-outs, and the record of refreshes beside the file.
  */
 import { execFileSync } from "node:child_process";
 import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, stat, symlink } from "node:fs/promises";
@@ -176,6 +177,7 @@ async function main() {
 		`run it: BANDA_HOME=${to} node dist/cli/index.js serve --port 0${done.includes("computer workspace") ? " --box microvm" : ""}`,
 	);
 	console.log("routines are paused there; resume them in the app if you want them to run");
+	console.log(`provider sign-ins are shared with ${from}: a refresh or a sign-out there is one here too`);
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

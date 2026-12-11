@@ -376,6 +376,13 @@ export const SECTIONS: readonly Entry[] = [
 		sources: [SETTINGS, "web/src/chat/Usage.tsx", "web/src/chat/ModelPicker.tsx"],
 	},
 	{
+		id: "settings-web-search",
+		title: "Settings, web search",
+		group: "agent",
+		status: "app",
+		sources: ["web/src/chat/WebSearchSetting.tsx", "web/src/chat/web-search-setting.ts"],
+	},
+	{
 		id: "settings-usage",
 		title: "Settings, usage",
 		group: "agent",

@@ -1128,7 +1128,10 @@ long as it runs.
   tool, whatever engine answers it, with a query, how many results and how recent. Which engine is the owner's
   choice in Settings, never the model's: DuckDuckGo by default, which needs no key and no sign-up, or a search
   provider the owner connected with a key. The owner's queries leave to the engine chosen, and Settings says so
-  beside the choice. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
+  beside the choice; banda never sends them to another engine unasked, so a provider that rejects its key stays the
+  engine, and Settings says it rejected the key until the owner gives a new one or chooses another; a setting or
+  key banda cannot read fails the search rather than choosing for the owner. Only the owner's choice in Settings
+  writes the setting, keeping the rest of `config.json`, and a `config.json` that is not JSON is never written over. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
   answers with a challenge instead of results is said for what it is: the tool says the engine challenged it and
   when it will ask again, and leaves the engine alone until then, one request at a time with a pause between before
   that; it never passes for a person to get past one. Once a provider with a key can be connected, that word names

@@ -9,7 +9,7 @@
 import { type ComponentProps, createContext, lazy, type ReactNode, Suspense, useContext } from "react";
 import { blocksApart } from "../lib/blocks.ts";
 import { codePlugin } from "../lib/highlight.ts";
-import { linkedArtifact, linkKind, ownUrl } from "../lib/link-targets.ts";
+import { linkedArtifact, linkKind, OWN_SCHEMES, ownUrl } from "../lib/link-targets.ts";
 import { plainText } from "../lib/plain.ts";
 import { BlobFile } from "./Blob.tsx";
 import { MentionChip, useMentioned } from "./MentionChip.tsx";
@@ -67,24 +67,24 @@ function Link({ href, children, node: _node, ...props }: ComponentProps<"a"> & {
 const loading = import("streamdown");
 const Streamdown = lazy(async () => {
 	const { Streamdown, defaultRehypePlugins, defaultUrlTransform } = await loading;
-	// sanitizing keeps a link to an object's id (object:calendar/<id>), which only names a card banda reads itself, and
-	// a source link (chat:<chat>/<entry>, group:<room>/<entry>), which `Link` maps to a place of the app's own
+	// sanitizing keeps banda's own links (a blob, an object's id, an artifact, a source in the app), which `Link` draws
+	// itself; a link the hardener then refuses (any other scheme, a path it cannot read) is its words alone, with no
+	// "[blocked]" beside them: what the owner reads is the message, not the filter
 	const [sanitize, schema] = defaultRehypePlugins.sanitize as unknown as [
 		unknown,
 		{ readonly protocols?: { readonly href?: readonly string[] } },
 	];
+	const [harden, hardening] = defaultRehypePlugins.harden as unknown as [unknown, object];
 	const plugins = {
 		...defaultRehypePlugins,
 		sanitize: [
 			sanitize,
 			{
 				...schema,
-				protocols: {
-					...schema.protocols,
-					href: [...(schema.protocols?.href ?? []), "object", "artifact", "chat", "group"],
-				},
+				protocols: { ...schema.protocols, href: [...(schema.protocols?.href ?? []), ...OWN_SCHEMES] },
 			},
 		],
+		harden: [harden, { ...hardening, linkBlockPolicy: "text-only" }],
 	};
 	const rehypePlugins = [...Object.values(plugins), blocksApart] as NonNullable<
 		Parameters<typeof Streamdown>[0]["rehypePlugins"]
