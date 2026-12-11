@@ -3,7 +3,10 @@
  * definition; a read runs, a write is a draft that runs once, approved; a tool switched off is refused even mid-run;
  * credentials reach nothing but the server they were given for.
  */
+
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { AgentDoc, type ConversationId, type TaskId, type ToolExecutionApi } from "@earendil-works/pi-durable";
@@ -299,6 +302,33 @@ function files(root: string, keep: (path: string) => boolean): string[] {
 	}
 	return out;
 }
+
+describe("a server that fails as it lists", () => {
+	it("is a problem in banda's words, naming the service; what it answered is the log's", async () => {
+		const page = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>";
+		const down = createServer((_req, res) => void res.writeHead(502, { "content-type": "text/html" }).end(page));
+		await new Promise<void>((resolve) => down.listen(0, "127.0.0.1", resolve));
+		try {
+			const url = `http://127.0.0.1:${(down.address() as AddressInfo).port}/mcp`;
+			const fake = await startFakeMcp({ auth: "none" });
+			fakes.push(fake);
+			const s = await open(fake);
+			await define(
+				s,
+				"notes",
+				connectionDefinition({ url, auth: "none", service: "Notes", reads: ["list_notes"] }),
+			).catch(() => undefined);
+			const shown = await until(async () =>
+				(await s.capabilities.view()).connections.find((each) => each.name === "notes" && each.problem !== undefined),
+			);
+			expect(shown.problem).toBe("Notes didn't list its tools.");
+			expect(JSON.stringify(await s.capabilities.view())).not.toMatch(/nginx|DOCTYPE/);
+			expect(s.logs.some((line) => line.startsWith("Notes didn't list its tools.") && line.includes("502"))).toBe(true);
+		} finally {
+			await new Promise<void>((resolve) => down.close(() => resolve()));
+		}
+	});
+});
 
 describe("probing what the companion named", () => {
 	it("reaches only public https addresses, whatever a name resolves to", async () => {
@@ -1871,7 +1901,10 @@ describe("accounts", () => {
 		const s = await withMara(fake);
 		fake.anonymous = true;
 		const signed = await signInAsOwner(s.capabilities, "cal");
-		expect(signed).toEqual({ ok: false, words: "Signing in did not finish: Calendar did not say who you are" });
+		expect(signed).toEqual({
+			ok: false,
+			words: "Signing in to Calendar did not finish: Calendar did not say who you are",
+		});
 		expect((await s.shown())?.accounts).toEqual([]);
 		expect(existsSync(join(s.home, "auth/connections/cal"))).toBe(false);
 	});

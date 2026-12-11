@@ -31,6 +31,7 @@ import {
 import { Named } from "../chat/Watch.tsx";
 import { Markdown, MarkdownArtifacts, MarkdownLinks } from "../components/Markdown.tsx";
 import { api, gmailAttachment, objectAttachment } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { followSays, msUntilOld, readAsks, readingOld } from "../lib/object-reading.ts";
 import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
@@ -550,7 +551,7 @@ function EmailAttachmentItem({
 			});
 			setFile({ sha: saved.sha, name: saved.name });
 		} catch (error) {
-			setFailure(error instanceof Error ? error.message : "Could not open this attachment.");
+			setFailure(failureWords(error));
 		} finally {
 			setBusy(false);
 		}
@@ -607,7 +608,7 @@ function SlackFileItem({
 			});
 			setOpened({ sha: saved.sha, name: saved.name });
 		} catch (error) {
-			setFailure(error instanceof Error ? error.message : "Could not open this file.");
+			setFailure(failureWords(error));
 		} finally {
 			setBusy(false);
 		}
