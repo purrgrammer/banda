@@ -31,6 +31,7 @@ import { BandChangeRow } from "../chat/BandChange.tsx";
 import { Browsed, QuestionCard } from "../chat/Cards.tsx";
 import { Done, Settling } from "../chat/Done.tsx";
 import { EDITED_WORDS } from "../chat/EditableText.tsx";
+import { FailureRun } from "../chat/FailureRun.tsx";
 import { Bubble, DaySeparator, MessageActions, Run, UnreadDivider } from "../chat/Feed.tsx";
 import { openAskWords } from "../chat/floats.ts";
 import { Line } from "../chat/Line.tsx";
@@ -47,6 +48,7 @@ import { Mentionable } from "../components/MentionChip.tsx";
 import { actOnProposal, answerAgent, answerWait, dismissQuestion } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { type Segment, THINKING, tryAgainAfter } from "../lib/chat.ts";
+import { type Folded, failureRuns, segmentRoles } from "../lib/failure-runs.ts";
 import { gladOnYes } from "../lib/glad.ts";
 import { linkMentions } from "../lib/mentions.ts";
 import { bandWords } from "../lib/segments/band.ts";
@@ -547,32 +549,19 @@ export function FeedView({
 	// never unread
 	const lastRead = unreadAfter === undefined ? -1 : segments.findIndex((segment) => segment.key === unreadAfter);
 	const firstUnread = lastRead < 0 ? -1 : segments.findIndex((segment, index) => index > lastRead && counts(segment));
-	segments.forEach((segment, index) => {
-		if (segment.kind === "working") {
-			working = segment.text;
-			return;
-		}
-		const at = atOf(segment);
-		if (at !== undefined && day(at) !== lastDay) {
-			flush();
-			lastDay = day(at);
-			nodes.push(<DaySeparator key={`day-${segment.key}`}>{dayLabel(at)}</DaySeparator>);
-		}
-		if (firstUnread >= 0 && index === firstUnread) {
-			const after = segments.slice(index).filter((each) => unread.includes(each)).length;
-			if (after > 0) {
-				flush();
-				nodes.push(<UnreadDivider key="unread" count={after} />);
-			}
-		}
-		const side = sideOf(segment);
-		const again = segment.key === failed && onTryAgain !== undefined;
-		const words =
-			segment.kind === "notice" && segment.key.endsWith(":unanswered") ? `${who.name} didn't answer` : undefined;
+	// failures one after another fold into one, the newest shown (lib/failure-runs.ts): each member names its run
+	const roles = segmentRoles(segments);
+	const folds = new Map<string, Extract<Folded<Segment>, { kind: "run" }>>();
+	for (const one of failureRuns(segments, (i) => roles[i] ?? "other"))
+		if (one.kind === "run") for (const member of [...one.earlier, ...one.latest]) folds.set(member.key, one);
+	/** A line's own node: a failure says so, the newest with its Try again; anything else as it draws. */
+	const lineOf = (segment: Segment): ReactNode => {
 		const entry = entryOf(segment.key);
 		const inspect = entry === undefined || onActivity === undefined ? undefined : () => onActivity(entry);
-		const part =
-			again && segment.kind === "notice" ? (
+		const words =
+			segment.kind === "notice" && segment.key.endsWith(":unanswered") ? `${who.name} didn't answer` : undefined;
+		if (segment.key === failed && onTryAgain !== undefined && segment.kind === "notice")
+			return (
 				<Line
 					key={segment.key}
 					icon={CircleAlertIcon}
@@ -581,26 +570,70 @@ export function FeedView({
 				>
 					{words ?? segment.text}
 				</Line>
-			) : words !== undefined ? (
+			);
+		if (words !== undefined)
+			return (
 				<Line key={segment.key} icon={CircleAlertIcon} tone="danger">
 					{words}
 				</Line>
-			) : again && segment.kind === "companion" ? (
-				// not delivered: the message as it was, then the way on
-				partOf(
-					chat,
-					who,
-					{ ...segment, undelivered: false },
-					onOpenArtifact,
-					agent,
-					onRoutine,
-					inspect,
-					messageAuthor,
-					runLines,
-				)
-			) : (
-				partOf(chat, who, segment, onOpenArtifact, agent, onRoutine, inspect, messageAuthor, runLines)
 			);
+		return partOf(chat, who, segment, onOpenArtifact, agent, onRoutine, inspect, messageAuthor, runLines);
+	};
+	segments.forEach((segment, index) => {
+		if (segment.kind === "working") {
+			working = segment.text;
+			return;
+		}
+		const fold = folds.get(segment.key);
+		// a run is drawn once, where it starts
+		if (fold !== undefined && fold.first !== segment) return;
+		const at = atOf(segment);
+		if (at !== undefined && day(at) !== lastDay) {
+			flush();
+			lastDay = day(at);
+			nodes.push(<DaySeparator key={`day-${segment.key}`}>{dayLabel(at)}</DaySeparator>);
+		}
+		const members = fold === undefined ? 1 : fold.earlier.length + fold.latest.length;
+		if (firstUnread >= 0 && firstUnread >= index && firstUnread < index + members) {
+			const after = segments.slice(index).filter((each) => unread.includes(each)).length;
+			if (after > 0) {
+				flush();
+				nodes.push(<UnreadDivider key="unread" count={after} />);
+			}
+		}
+		if (fold !== undefined) {
+			flush();
+			const member = (each: Segment) => (
+				<div key={each.key} data-entry={entryOf(each.key)}>
+					{lineOf(each)}
+				</div>
+			);
+			nodes.push(
+				<FailureRun key={`failures:${segment.key}`} count={fold.count} earlier={fold.earlier.map(member)}>
+					{fold.latest.map(member)}
+				</FailureRun>,
+			);
+			return;
+		}
+		const side = sideOf(segment);
+		const again = segment.key === failed && onTryAgain !== undefined;
+		const entry = entryOf(segment.key);
+		const inspect = entry === undefined || onActivity === undefined ? undefined : () => onActivity(entry);
+		const part =
+			again && segment.kind === "companion"
+				? // not delivered: the message as it was, then the way on
+					partOf(
+						chat,
+						who,
+						{ ...segment, undelivered: false },
+						onOpenArtifact,
+						agent,
+						onRoutine,
+						inspect,
+						messageAuthor,
+						runLines,
+					)
+				: lineOf(segment);
 		if (again && segment.kind === "companion") {
 			flush();
 			if (part !== null) {

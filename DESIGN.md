@@ -200,7 +200,10 @@ one that gives them one more thing to manage stays out.
   ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
   model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
-  that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
+  that failed says so as any reply does. Failures one after another, in an agent's chat or a group, read as one: the
+  newest in full and, above it, "2 earlier failures", which opens the rest in place; anything that is not a failure (the
+  owner's words, an answer, a card, a routine's line whose run said something) ends the run, and a failure alone shows
+  as it is. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
   failed, a message that was not delivered, or an agent that did not answer, ends in one tap, "Try again", which sends
   the owner's "Try again." in their own words: what they asked stays where it was, and the agent answers it.
