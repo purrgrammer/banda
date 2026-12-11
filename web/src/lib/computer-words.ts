@@ -5,7 +5,7 @@
  */
 import type { ComputerProblem } from "../../../src/box/problem.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
-import { Refused } from "./refusals.ts";
+import { failureWords } from "./attempt.ts";
 
 export type ComputerWords = {
 	/** The whole sentence, where nothing around it names the band's computer (the chat). */
@@ -66,11 +66,41 @@ export function computerWords(
 /** What a press of Start it came to: the computer as the attempt left it, or why it could not be asked. */
 export type StartOutcome = { readonly view: ComputerView } | { readonly refused: string };
 
-/** Press Start it with `start`; never rejects: a refusal is its reason, in the daemon's words for it or ours. */
+/** Press Start it with `start`; never rejects: a refusal is its reason, in the daemon's words for it or ours (`failureWords`). */
 export async function pressStart(start: () => Promise<ComputerView>): Promise<StartOutcome> {
 	try {
 		return { view: await start() };
 	} catch (error) {
-		return { refused: error instanceof Refused ? error.message : "banda did not answer. Try again." };
+		return { refused: failureWords(error) };
 	}
+}
+
+/** The computer as a Start it button and its words show it, given the owner's press: under way, or what it came to. */
+export type Pressed = {
+	/** The daemon's state, or starting while the owner's press runs. */
+	readonly state: ComputerView["state"];
+	readonly words: ComputerWords | undefined;
+	/** The button's words: "Starting…" while the press runs; absent where pressing cannot help. */
+	readonly action: "Start it" | "Starting…" | undefined;
+	/** Why the daemon could not be asked, while the button is there to try again. */
+	readonly refused: string | undefined;
+};
+
+/**
+ * What to show of `computer` given the owner's press: `pending` while it runs, `outcome` once it came back. A press
+ * that came back with the computer off says it is still off; one refused says why, beside the button.
+ */
+export function pressed(
+	computer: Pick<ComputerView, "state" | "problem">,
+	{ pending, outcome }: { readonly pending: boolean; readonly outcome: StartOutcome | undefined },
+): Pressed {
+	const state = pending ? "starting" : computer.state;
+	const tried = outcome !== undefined && "view" in outcome && computer.state === "offline";
+	const words = computerWords(
+		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
+		{ tried },
+	);
+	const action = pending ? "Starting…" : words?.action;
+	const refused = outcome !== undefined && "refused" in outcome && action !== undefined ? outcome.refused : undefined;
+	return { state, words, action, refused };
 }

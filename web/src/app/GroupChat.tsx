@@ -17,6 +17,7 @@ import { Conversation, ConversationContent, useConversation } from "@/components
 import { archiveGroup, groupOf, postToGroup } from "../areas/groups.ts";
 import { QuestionCard } from "../chat/Cards.tsx";
 import { Composer } from "../chat/Composer.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { FailureRun } from "../chat/FailureRun.tsx";
 import { Bubble, MessageActions, Run } from "../chat/Feed.tsx";
 import { Floats } from "../chat/Floats.tsx";
@@ -28,7 +29,15 @@ import { GroupPanel, Panel } from "../chat/Panel.tsx";
 import { SkillFeedItem } from "../chat/Skill.tsx";
 import { WorkingLine } from "../chat/WorkingLine.tsx";
 import { MENTION_LINK, Mentionable } from "../components/MentionChip.tsx";
-import { answerWait, api, dismissQuestion, type GroupNoticeView, type GroupView, upload } from "../lib/api.ts";
+import {
+	answerWait,
+	api,
+	dismissQuestion,
+	type GroupNoticeView,
+	type GroupView,
+	startComputer,
+	upload,
+} from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
 import { failureRuns, sameGroupFailure } from "../lib/failure-runs.ts";
@@ -418,8 +427,10 @@ function GroupFoot(
 ) {
 	const { scrollToBottom } = useConversation();
 	const { list } = useSkills();
+	const { computer, offline } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<ComputerNotice computer={computer} reachable={!offline} onStart={startComputer} />
 			<Composer
 				{...props}
 				skills={list.flatMap(({ accepted }) =>
