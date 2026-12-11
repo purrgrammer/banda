@@ -1,11 +1,13 @@
-import { BrainIcon, CircleIcon, SmileIcon } from "lucide-react";
-import type { AvatarDefinition, AvatarMotion } from "open-bot-avatar";
+import type { AvatarDefinition } from "open-bot-avatar";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { Tile } from "../chat/Cards.tsx";
+import { lookOf, moves } from "../chat/face-words.ts";
+import type { FaceState } from "../chat/types.ts";
+import { useGladBeat } from "../lib/glad.ts";
 import { sameFace, singleFlight } from "./candidate.ts";
+import { PreviewControls } from "./Preview.tsx";
 import { AvatarRenderer } from "./Renderer.tsx";
 
 /**
@@ -23,7 +25,9 @@ export function AvatarCandidateCard({
 	name: string;
 	onUse: (face: AvatarFace) => Promise<void>;
 }) {
-	const [mood, setMood] = useState<AvatarMotion>("idle");
+	const [look, setLook] = useState<FaceState>("idle");
+	const [glad, setGlad] = useState(false);
+	const [cheered, cheer] = useGladBeat();
 	const [state, setState] = useState<"preview" | "saving" | "failed">("preview");
 	const [once] = useState(singleFlight);
 	const same = sameFace(current, definition);
@@ -34,6 +38,7 @@ export function AvatarCandidateCard({
 			try {
 				await onUse({ definition, color: current.color });
 				setState("preview");
+				cheer();
 			} catch {
 				setState("failed");
 			}
@@ -54,32 +59,18 @@ export function AvatarCandidateCard({
 					definition={definition}
 					color={current.color}
 					size={128}
-					animated={mood !== "idle"}
-					mood={mood}
+					animated={moves(lookOf(look, glad || cheered))}
+					{...lookOf(look, glad || cheered)}
 				/>
 			</div>
-			<ToggleGroup
-				type="single"
-				value={mood}
-				onValueChange={(value) => {
-					if (value === "idle" || value === "thinking" || value === "happy") setMood(value);
-				}}
-				aria-label="Face preview state"
-				variant="outline"
-				size="sm"
-				spacing={0}
+			<PreviewControls
+				label="Face preview"
+				state={look}
+				glad={glad}
+				onState={setLook}
+				onGlad={setGlad}
 				className="self-center"
-			>
-				<ToggleGroupItem value="idle" aria-label="Idle" title="Idle">
-					<CircleIcon aria-hidden="true" />
-				</ToggleGroupItem>
-				<ToggleGroupItem value="thinking" aria-label="Thinking" title="Thinking">
-					<BrainIcon aria-hidden="true" />
-				</ToggleGroupItem>
-				<ToggleGroupItem value="happy" aria-label="Happy" title="Happy">
-					<SmileIcon aria-hidden="true" />
-				</ToggleGroupItem>
-			</ToggleGroup>
+			/>
 			{same ? null : (
 				<>
 					<p className="text-ui text-ink-2">Nothing changes until you use this face. Your colour stays the same.</p>

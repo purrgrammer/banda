@@ -65,6 +65,48 @@ fc.assert(
 for (const definition of examples) assert.equal(avatarCandidate(JSON.stringify(definition)).ok, true, definition.id);
 const relative = "m10 10h80v80h-80z";
 assert.equal(avatarCandidate(JSON.stringify({ ...face.definition, body: { path: relative } })).ok, true);
+// A candidate the app previews is exactly a face an agent file can hold: same verdict, same geometry. Points fall
+// mostly inside the safe area, so some faces are accepted and others refused for each of upstream's reasons.
+const at = fc.integer({ min: 40, max: 960 }).map((n) => n / 10);
+const by = fc.integer({ min: -300, max: 300 }).map((n) => n / 10);
+const pair = (relative: boolean) => fc.tuple(relative ? by : at, relative ? by : at).map((xy) => xy.join(" "));
+const segment = fc.boolean().chain((relative) => {
+	const c = (command: string) => (relative ? command.toLowerCase() : command);
+	return fc.oneof(
+		pair(relative).map((xy) => `${c("L")}${xy}`),
+		fc.tuple(fc.constantFrom(c("H"), c("V")), relative ? by : at).map(([command, n]) => `${command}${n}`),
+		fc.tuple(fc.constantFrom(c("Q"), c("S")), pair(relative), pair(relative)).map(([k, a, b]) => `${k}${a} ${b}`),
+		fc.tuple(pair(relative), pair(relative), pair(relative)).map(([a, b, d]) => `${c("C")}${a} ${b} ${d}`),
+		pair(relative).map((xy) => `${c("T")}${xy}`),
+		fc
+			.tuple(at, at, fc.integer({ min: -90, max: 90 }), fc.boolean(), fc.boolean(), pair(relative))
+			.map(([rx, ry, r, l, s, xy]) => `${c("A")}${rx} ${ry} ${r} ${Number(l)} ${Number(s)} ${xy}`),
+		pair(relative).map((xy) => `Z${c("M")}${xy}`),
+	);
+});
+const eyes = fc.record({
+	x: fc.integer({ min: 30, max: 70 }),
+	y: fc.integer({ min: 30, max: 70 }),
+	spacing: fc.integer({ min: 4, max: 24 }),
+	scale: fc.constantFrom(0.5, 1, 1.5),
+});
+fc.assert(
+	fc.property(
+		fc.oneof(
+			fc.constantFrom(...examples.map((definition) => definition.body.path)),
+			fc.array(segment, { maxLength: 24 }).map((segments) => `M10 10H90V90H10Z M50 20${segments.join("")}Z`),
+		),
+		eyes,
+		(path, eyes) => {
+			const definition = { ...face.definition, body: { path }, eyes };
+			const candidate = avatarCandidate(JSON.stringify(definition));
+			const read = readAvatarFace(JSON.stringify({ ...face, definition }));
+			assert.equal(candidate.ok, read.ok, path);
+			if (candidate.ok && read.ok) assert.deepEqual(candidate.definition, read.face.definition, path);
+		},
+	),
+	{ numRuns: pbtRuns(200) },
+);
 
 const box = openBox(hostBox(home), () => {});
 const core = defineCore({

@@ -50,6 +50,7 @@ import { framedResults } from "../src/core/web-search-text.ts";
 import type { Item } from "../src/server/api.ts";
 import { items } from "../src/server/transcript.ts";
 import { hostBox } from "./fixtures/host-box.ts";
+import { pages, stream } from "./fixtures/pdf.ts";
 import { blobStore, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -823,6 +824,67 @@ describe("web_fetch says what it read", () => {
 		])
 			expect(await details({ "https://a.example/": answer }, "https://a.example/")).toBeUndefined();
 		expect(await details({}, "https://a.example/")).toBeUndefined();
+	});
+});
+
+describe("a PDF web_fetch read", () => {
+	const api = {
+		conversationId: "7",
+		now: () => 1_000,
+		env: undefined,
+		commit: async (run: (tx: unknown) => Promise<unknown>) => run({ doc: async () => ({ events: [] }) }),
+	} as unknown as ToolExecutionApi;
+	const pdfAnswer = (body: Uint8Array): Fetched => ({
+		status: 200,
+		headers: [["content-type", "application/pdf"]],
+		body,
+		truncated: false,
+	});
+	/** What the chat read when `web_fetch` was asked for `url`, as the message's check reads a stored result. */
+	const readsAfter = async (answers: { [url: string]: Fetched }, url: string) => {
+		const tool = webFetchTool({ fetchOne: async (asked) => answers[asked] ?? { failed: "no such page" } });
+		const result = (await tool.execute({ url }, api, context)) as ToolExecutionResult;
+		const text = (result.output ?? []).map((part) => (part.type === "text" ? part.text : "")).join("\n");
+		return readsOf({ toolName: WEB_FETCH, isError: result.isError === true, text, details: result.details });
+	};
+	const paper = pages(["BT /F1 10 Tf 72 700 Td (Attention is all you need) Tj ET"], {
+		extra: ['<< /Title (A "paper") >>'],
+		trailer: "<< /Root 1 0 R /Info 6 0 R >>",
+	});
+	const scan = pages(["q 612 0 0 792 0 0 cm /Im1 Do Q"], {
+		resources: "/XObject << /Im1 6 0 R >>",
+		extra: [stream("/Type /XObject /Subtype /Image /Width 1 /Height 1", "\x7f")],
+	});
+	const note = (url: string) => `As the paper says.[^1]\n\n[^1]: ${url}\n`;
+
+	it("is a read when it gave text: a note to it is a citation with its title", async () => {
+		const reads = await readsAfter({ "https://a.example/paper.pdf": pdfAnswer(paper) }, "https://a.example/paper.pdf");
+		expect(reads).toEqual([{ via: "fetch", url: "https://a.example/paper.pdf", title: 'A "paper"' }]);
+		expect(cite(note("https://a.example/paper.pdf"), reads)).toEqual([
+			{ number: "1", title: 'A "paper"', url: "https://a.example/paper.pdf", host: "a.example", via: "fetch" },
+		]);
+	});
+
+	it("is no read when it gave no text: a note to it stays a footnote", async () => {
+		const reads = await readsAfter({ "https://a.example/scan.pdf": pdfAnswer(scan) }, "https://a.example/scan.pdf");
+		expect(reads).toEqual([]);
+		expect(cite(note("https://a.example/scan.pdf"), reads)).toEqual([]);
+	});
+
+	it("redirected, is cited at the address it ended at", async () => {
+		const reads = await readsAfter(
+			{
+				"https://a.example/latest": page(302, "", { location: "https://b.example/v2.pdf" }),
+				"https://b.example/v2.pdf": pdfAnswer(paper),
+			},
+			"https://a.example/latest",
+		);
+		expect(reads).toEqual([
+			{ via: "fetch", url: "https://b.example/v2.pdf", asked: "https://a.example/latest", title: 'A "paper"' },
+		]);
+		expect(cite(note("https://a.example/latest"), reads)).toEqual([
+			{ number: "1", title: 'A "paper"', url: "https://b.example/v2.pdf", host: "b.example", via: "fetch" },
+		]);
 	});
 });
 

@@ -1,27 +1,39 @@
-import type { AvatarMotion } from "open-bot-avatar";
-import { mountAvatar } from "open-bot-avatar/dom";
+import fc from "fast-check";
+import type { AvatarMood, AvatarState } from "open-bot-avatar";
+import { type AvatarMaterial, mountAvatar } from "open-bot-avatar/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
-import { createFaceScene, type FaceScene, MOOD_BEAT_MS } from "./scene.ts";
+import { pbtRuns } from "../../../test/pbt.ts";
+import { beatOf, createFaceScene, type FaceScene, HAPPY_BEAT_MS, STATE_BEAT_MS } from "./scene.ts";
 
 vi.mock("open-bot-avatar/dom", () => ({ mountAvatar: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) }));
 
 const face = defaultAvatarFace();
+let element: HTMLElement;
 const host = () => ({ innerHTML: "", textContent: "" }) as unknown as HTMLElement;
 let page: EventTarget & { hidden: boolean };
 let visibility: (entries: { isIntersecting: boolean }[]) => void;
 const disconnect = vi.fn();
 let scene: FaceScene;
 
-const show = (mood: AvatarMotion, animated = mood !== "idle", definition = face.definition) =>
-	scene.show({ definition, color: face.color, size: 40, animated, mood });
+const show = (
+	state: AvatarState,
+	mood: AvatarMood = "neutral",
+	animated = state !== "idle" || mood === "happy",
+	definition = face.definition,
+	material: AvatarMaterial = "flat",
+	rest?: AvatarState,
+) => scene.show({ definition, color: face.color, size: 40, animated, state, mood, rest, material });
 const live = () =>
 	vi.mocked(mountAvatar).mock.results[0]?.value as {
 		update: ReturnType<typeof vi.fn>;
 		destroy: ReturnType<typeof vi.fn>;
 	};
-/** Moods handed to the scene on screen, in order. */
-const moods = () => live().update.mock.calls.flatMap(([options]) => (options.mood === undefined ? [] : [options.mood]));
+/** Looks handed to the scene on screen, in order, as state/mood. */
+const looks = () =>
+	live().update.mock.calls.flatMap(([options]) =>
+		options.state === undefined ? [] : [`${options.state}/${options.mood}`],
+	);
 
 beforeEach(() => {
 	vi.useFakeTimers();
@@ -38,7 +50,8 @@ beforeEach(() => {
 			disconnect = disconnect;
 		},
 	);
-	scene = createFaceScene(host());
+	element = host();
+	scene = createFaceScene(element);
 });
 afterEach(() => {
 	scene.destroy();
@@ -47,61 +60,69 @@ afterEach(() => {
 });
 
 describe("a face changing state", () => {
-	it("keeps one scene across every change of state and of face identity", () => {
-		show("thinking");
+	it("keeps one scene across every change of state, mood and face identity", () => {
+		show("working");
 		visibility([{ isIntersecting: true }]);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.thinking);
-		show("happy");
-		vi.advanceTimersByTime(MOOD_BEAT_MS.happy);
-		show("idle", false);
+		vi.advanceTimersByTime(STATE_BEAT_MS.working);
+		show("done");
+		vi.advanceTimersByTime(STATE_BEAT_MS.done);
+		show("idle", "neutral", false);
 		// the same face, as a new object from a refetch
-		show("thinking", true, { ...face.definition });
+		show("working", "neutral", true, { ...face.definition });
 		expect(mountAvatar).toHaveBeenCalledTimes(1);
 		expect(live().destroy).not.toHaveBeenCalled();
-		expect(moods()).toEqual(["happy", "idle", "thinking"]);
+		expect(looks()).toEqual(["done/neutral", "idle/neutral", "working/neutral"]);
 	});
 
-	it("plays happy to the end of its beat before idle, however early idle is asked for", () => {
-		show("happy");
+	it("plays done to the end of its beat before idle, however early idle is asked for", () => {
+		show("done");
 		visibility([{ isIntersecting: true }]);
-		show("idle", false);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.happy - 1);
-		expect(moods()).toEqual([]);
+		show("idle", "neutral", false);
+		vi.advanceTimersByTime(STATE_BEAT_MS.done - 1);
+		expect(looks()).toEqual([]);
 		vi.advanceTimersByTime(1);
-		expect(moods()).toEqual(["idle"]);
+		expect(looks()).toEqual(["idle/neutral"]);
 	});
 
-	it("lets a short thinking finish its beat, then goes on to the happy that was asked for, then idle", () => {
-		show("thinking");
+	it("lets a short run finish its beat, then shows the gladness asked for, then rests", () => {
+		show("working");
 		visibility([{ isIntersecting: true }]);
 		vi.advanceTimersByTime(100);
-		show("happy");
-		expect(moods()).toEqual([]);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.thinking - 100);
-		expect(moods()).toEqual(["happy"]);
-		show("idle", false);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.happy - 1);
-		expect(moods()).toEqual(["happy"]);
+		show("idle", "happy");
+		expect(looks()).toEqual([]);
+		vi.advanceTimersByTime(STATE_BEAT_MS.working - 100);
+		expect(looks()).toEqual(["idle/happy"]);
+		show("idle", "neutral", false);
+		vi.advanceTimersByTime(HAPPY_BEAT_MS - 1);
+		expect(looks()).toEqual(["idle/happy"]);
 		vi.advanceTimersByTime(1);
-		expect(moods()).toEqual(["happy", "idle"]);
+		expect(looks()).toEqual(["idle/happy", "idle/neutral"]);
 	});
 
-	it("holds thinking for less than happy, so a very short run's happy is still asked for when thinking lets go", () => {
-		expect(MOOD_BEAT_MS.thinking).toBeLessThan(MOOD_BEAT_MS.happy);
+	it("holds a look for its state's beat or gladness's, whichever is longer; idle and waiting give way at once", () => {
+		const state = fc.constantFrom<AvatarState>("idle", "thinking", "working", "waiting", "blocked", "done");
+		fc.assert(
+			fc.property(state, fc.boolean(), (at, happy) => {
+				const beat = beatOf({ state: at, mood: happy ? "happy" : "neutral" });
+				expect(beat).toBe(Math.max(STATE_BEAT_MS[at], happy ? HAPPY_BEAT_MS : 0));
+				if (!happy && (at === "idle" || at === "waiting")) expect(beat).toBe(0);
+			}),
+			{ numRuns: pbtRuns(50) },
+		);
 	});
 
-	it("goes from idle straight into the next mood, with no beat to wait for", () => {
-		show("thinking");
+	it("goes from idle straight into the next state, with no beat to wait for", () => {
+		show("working");
 		visibility([{ isIntersecting: true }]);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.thinking);
-		show("idle", false);
-		show("thinking");
-		expect(moods()).toEqual(["idle", "thinking"]);
+		vi.advanceTimersByTime(STATE_BEAT_MS.working);
+		show("idle", "neutral", false);
+		show("blocked");
+		expect(looks()).toEqual(["idle/neutral", "blocked/neutral"]);
 	});
 
 	// the browser queues the changes since its last call: off screen when watched, on screen once the feed scrolled to it
 	it("goes by the newest of the changes one call of the observer brings", () => {
-		show("thinking");
+		show("working");
 		visibility([{ isIntersecting: false }, { isIntersecting: true }]);
 		expect(mountAvatar).toHaveBeenCalledTimes(1);
 		visibility([{ isIntersecting: true }, { isIntersecting: false }]);
@@ -109,10 +130,10 @@ describe("a face changing state", () => {
 	});
 
 	it("stays live at rest while on screen, and only then goes still and stops watching", () => {
-		show("thinking");
+		show("working");
 		visibility([{ isIntersecting: true }]);
-		vi.advanceTimersByTime(MOOD_BEAT_MS.thinking);
-		show("idle", false);
+		vi.advanceTimersByTime(STATE_BEAT_MS.working);
+		show("idle", "neutral", false);
 		expect(live().destroy).not.toHaveBeenCalled();
 		expect(disconnect).not.toHaveBeenCalled();
 		visibility([{ isIntersecting: false }]);
@@ -120,24 +141,84 @@ describe("a face changing state", () => {
 		expect(disconnect).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not hold a mood the page cannot see, and drops the beat with its scene", () => {
-		show("happy");
+	it("does not hold a look the page cannot see, and drops the beat with its scene", () => {
+		show("done");
 		visibility([{ isIntersecting: true }]);
 		page.hidden = true;
 		page.dispatchEvent(new Event("visibilitychange"));
 		expect(live().destroy).toHaveBeenCalledTimes(1);
-		show("idle", false);
+		show("idle", "neutral", false);
 		expect(vi.getTimerCount()).toBe(0);
-		expect(moods()).toEqual([]);
+		expect(looks()).toEqual([]);
 	});
 
 	it("leaves no timer or listener behind when the face goes away mid-beat", () => {
-		show("happy");
+		show("done");
 		visibility([{ isIntersecting: true }]);
 		scene.destroy();
 		expect(vi.getTimerCount()).toBe(0);
 		expect(live().destroy).toHaveBeenCalledTimes(1);
 		page.dispatchEvent(new Event("visibilitychange"));
 		expect(mountAvatar).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("a face's finish", () => {
+	const fur = { kind: "fur" } as unknown as AvatarMaterial;
+
+	it("draws a flat face at rest as an SVG, with no scene", () => {
+		show("idle", "neutral", false);
+		expect(element.innerHTML).toContain("<svg");
+		expect(mountAvatar).not.toHaveBeenCalled();
+	});
+
+	it("paints a face with a material at rest as the library's still, and moves that same scene once it works", () => {
+		show("idle", "neutral", false, face.definition, fur);
+		expect(mountAvatar).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(mountAvatar).mock.calls[0]?.[1]).toMatchObject({ material: fur, still: true });
+		show("working", "neutral", true, face.definition, fur);
+		visibility([{ isIntersecting: true }]);
+		expect(mountAvatar).toHaveBeenCalledTimes(1);
+		expect(live().update).toHaveBeenCalledWith(expect.objectContaining({ state: "working", still: false }));
+	});
+
+	it("drops the still scene when the finish goes back to flat", () => {
+		show("idle", "neutral", false, face.definition, fur);
+		show("idle", "neutral", false, face.definition, "flat");
+		expect(live().destroy).toHaveBeenCalledTimes(1);
+		expect(element.innerHTML).toContain("<svg");
+	});
+});
+
+describe("a look that plays once", () => {
+	it("celebrates for one beat, then holds its rest for as long as it is asked for, with no timer left running", () => {
+		show("done", "neutral", true, face.definition, "flat", "idle");
+		visibility([{ isIntersecting: true }]);
+		vi.advanceTimersByTime(STATE_BEAT_MS.done - 1);
+		expect(looks()).toEqual([]);
+		vi.advanceTimersByTime(1);
+		expect(looks()).toEqual(["idle/neutral"]);
+		show("done", "neutral", true, face.definition, "flat", "idle");
+		vi.advanceTimersByTime(STATE_BEAT_MS.done * 3);
+		expect(looks()).toEqual(["idle/neutral"]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("draws its rest when still", () => {
+		show("done", "neutral", false, face.definition, "flat", "idle");
+		expect(element.innerHTML).toContain("<svg");
+		expect(mountAvatar).not.toHaveBeenCalled();
+	});
+});
+
+describe("less motion", () => {
+	it("never mounts a live scene when the owner asks for less motion: every look is a still drawing", () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce") }));
+		show("working");
+		visibility([{ isIntersecting: true }]);
+		page.dispatchEvent(new Event("visibilitychange"));
+		expect(mountAvatar).not.toHaveBeenCalled();
+		expect(element.innerHTML).toContain("<svg");
+		expect(vi.getTimerCount()).toBe(0);
 	});
 });
