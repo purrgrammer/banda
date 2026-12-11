@@ -534,8 +534,11 @@ Settings, never as a screen of its own.
   removing it forgets the environment with it. One process serves each connection's calls; before it is spawned a
   marker is recorded under `run/mcp/` with the identity of the home that spawned it, and set in its environment, which what it
   starts inherits, so a start after a daemon of that home died kills what carries the marker, and the process group
-  it recorded while a member is still the process it was. Another home's record, copied with the folder, is left as
-  it is: nothing is killed and the record is not removed.
+  it recorded while a member is still the process it was. Any other record is left as it is, with nothing killed and
+  the record not removed: another home's, copied with the folder, or one an earlier build wrote without a home, which
+  cannot be told from a copy's. The record is the connection's own and is written over at its server's next start.
+  Upgrading therefore orphans, once, a server that a crashed daemon of the earlier build left running and that ignores
+  its stdin closing.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
   the URL they were given for, so a changed URL never carries them along. Its id is what the service calls the owner,
   read once after sign-in and shown ("@bandarra"). Each account has its own access: the definition's scopes are what a
@@ -631,7 +634,11 @@ naming one that is not there answers with those that are.
   and inode where the file system keeps no birth time), read from the file system and never written. A copy of the
   folder has another identity: a fork, a backup restored anywhere, a `cp -a`, a copy moved back in place. A move within
   its volume, a link, or its volume mounted again keeps it. A copy made below the file system keeps it: a clone of the
-  whole volume, a cloned machine, a Docker image's directory. Such a copy is taken for the home itself. Each session
+  whole volume, a cloned machine, a Docker image's directory. Such a copy is taken for the home itself. On APFS,
+  setting the folder's times to an older date (`touch -t`) moves its birth time, so the home reads as another from
+  then on. Where the file system reports the change time as its birth time (Linux without statx), the home reads as
+  another after its folder changes, which every daemon start does. Both fail safe: what it left running is not killed, and native resume is lost
+  once. Each session
   records its home's identity when it begins. A daemon never starts, kills or follows up natively on a session that
   another home opened. It ends the session failed, saying it belongs to the copy of banda it was started in, without
   touching the computer and without waking its agent, which would take the work up again. A follow-up opens a new

@@ -45,11 +45,15 @@ import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from ".
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
 export const harnessPlatform = (platform: string = process.platform) => platform === "darwin" || platform === "linux";
-/** Why a session copied from another home ended where it was copied, without touching the computer. */
-export const HARNESS_ELSEWHERE = "it belongs to the copy of banda it was started in, so it was not started again here";
+/**
+ * Why a session another home opened ended here without touching the computer: this home is a copy of that one, or an
+ * earlier build's home moved since it launched the session (its record names the old path), so not "copied from".
+ */
+export const HARNESS_ELSEWHERE =
+	"it was started by banda in another home, so it did not run here. Ask again to start it here.";
 
 /** Why a session an earlier build of banda recorded without its home was not started: which home it is cannot be known. */
-export const HARNESS_EARLIER = "it was opened by an earlier version of banda, so it was not started again";
+export const HARNESS_EARLIER = "an earlier version of banda opened it, so it did not run. Ask again to start it.";
 
 export const HARNESS_UNAVAILABLE =
 	"Coding agents are available on macOS and Linux. Windows process supervision is not supported yet.";

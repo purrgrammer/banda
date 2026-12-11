@@ -5,7 +5,7 @@
  * reaches the owner without its environment's values; and what a killed daemon left running is stopped at start.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
@@ -196,40 +196,58 @@ it("records each running server's process group, forgets it when it closes, and 
 	sweepLocalServers(home);
 });
 
-it("kills nothing in a copy of the home: its records name what the source's daemon runs, and that one still sweeps them", async () => {
-	const { home, started, call } = await servers();
-	await call("whoami", {}, "s1", ["--ignore-eof"]);
-	const pid = started[0] as number;
-	orphans.push(pid);
-	// the home copied by hand while its daemon runs, records and all
-	const parent = mkdtempSync(join(tmpdir(), "banda-copy-"));
-	try {
-		const copy = join(parent, "home");
-		execFileSync("cp", ["-a", home, copy]);
-		expect(readdirSync(join(copy, "run", "mcp"))).toEqual(["alby.json"]);
-		sweepLocalServers(copy);
+for (const by of ["this build", "an earlier build, with no home"] as const)
+	it(`kills nothing in a copy of the home from a record ${by} wrote, and keeps the record`, async () => {
+		const { home, started, call } = await servers();
+		await call("whoami", {}, "s1", ["--ignore-eof"]);
+		const pid = started[0] as number;
+		orphans.push(pid);
+		const path = join(home, "run", "mcp", "alby.json");
+		if (by !== "this build") {
+			// as main writes it: the marker and the groups, no home
+			const { home: _identity, ...earlier } = JSON.parse(readFileSync(path, "utf8")) as { home?: string };
+			writeFileSync(path, JSON.stringify(earlier));
+		}
 		// from the process table: a killed child shows as a zombie until this process reaps it, and kill(pid, 0) passes
-		const stat = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
-		expect(stat).not.toMatch(/^Z/);
-		// not its own: left as it was, neither killed nor forgotten
-		expect(existsSync(join(copy, "run", "mcp", "alby.json"))).toBe(true);
-	} finally {
-		rmSync(parent, { recursive: true, force: true });
-	}
-	sweepLocalServers(home);
-	await until(() => !alive(pid));
-});
+		const running = () => {
+			try {
+				return !execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" })
+					.trim()
+					.startsWith("Z");
+			} catch {
+				return false;
+			}
+		};
+		// the home copied by hand while its daemon runs, records and all
+		const parent = mkdtempSync(join(tmpdir(), "banda-copy-"));
+		try {
+			const copy = join(parent, "home");
+			execFileSync("cp", ["-a", home, copy]);
+			sweepLocalServers(copy);
+			// not its own: left as it was, neither killed nor forgotten
+			expect({ running: running(), kept: existsSync(join(copy, "run", "mcp", "alby.json")) }).toEqual({
+				running: true,
+				kept: true,
+			});
+		} finally {
+			rmSync(parent, { recursive: true, force: true });
+		}
+		// in its own home: this build's record is swept; one with no home cannot be told from a copy's, and is kept
+		sweepLocalServers(home);
+		if (by === "this build") await until(() => !running());
+		else expect({ running: running(), kept: existsSync(path) }).toEqual({ running: true, kept: true });
+	});
 
-it("stops what a record from before records named their home left: it is this home's", async () => {
-	const { home, started, call } = await servers();
-	await call("whoami", {}, "s1", ["--ignore-eof"]);
-	const pid = started[0] as number;
-	orphans.push(pid);
-	const path = join(home, "run", "mcp", "alby.json");
-	const { home: _identity, ...earlier } = JSON.parse(readFileSync(path, "utf8")) as { home?: string };
-	writeFileSync(path, JSON.stringify(earlier));
-	sweepLocalServers(home);
-	await until(() => !alive(pid));
+it("records the identity its home had when the servers opened, whatever the folder says later", async () => {
+	const { home, pool, call } = await servers();
+	const identity = homeIdentity(home);
+	// an older date moves the folder's birth time on APFS: the identity the folder reports is another from now on
+	utimesSync(home, new Date("2000-01-01T00:00:00Z"), new Date("2000-01-01T00:00:00Z"));
+	await call("whoami", {}, "s1");
+	expect((JSON.parse(readFileSync(join(home, "run", "mcp", "alby.json"), "utf8")) as { home?: string }).home).toBe(
+		identity,
+	);
+	await pool.close();
 });
 
 it("closes a server that ignores its stdin closing, and forgets its record", async () => {

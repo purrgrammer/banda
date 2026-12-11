@@ -115,9 +115,10 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 		try {
 			if (file.endsWith(".json")) {
 				const recorded = JSON.parse(readFileSync(path, "utf8")) as Recorded;
-				// another home's record (this home is a copy of it) names processes that daemon runs: never killed here,
-				// and kept, so whatever a later look at this folder finds is what was copied
-				if (recorded.home !== undefined && recorded.home !== identity) continue;
+				// another home's record (this home is a copy of it), or one an earlier build wrote with no home (which home's
+				// it is cannot be known), names processes this daemon may not own: never killed, and kept. The file is the
+				// connection's own, written over when its server next starts here
+				if (recorded.home !== identity) continue;
 				if (typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
 			}
 		} catch {
@@ -185,6 +186,8 @@ export type LocalServers = ReturnType<typeof openLocalServers>;
 /** The live local servers of one daemon, by connection. */
 export function openLocalServers(options: LocalServersOptions) {
 	const { home } = options;
+	// read once, as the daemon starts under its lock, as the harness does: one identity for the daemon's life
+	const identity = homeIdentity(home);
 	const idleMs = options.idleMs ?? IDLE_MS;
 	const say = options.log ?? (() => {});
 	const live = new Map<string, Live>();
@@ -232,11 +235,11 @@ export function openLocalServers(options: LocalServersOptions) {
 		const hidden = await secrets(home);
 		// recorded before it is spawned: a daemon killed at any moment after leaves a marker the next start finds
 		const marker = `${name}-${randomUUID()}`;
-		record(home, name, { home: homeIdentity(home), marker, groups: [] });
+		record(home, name, { home: identity, marker, groups: [] });
 		options.fault?.("local:marked");
 		const keep = (pid: number) => {
 			const groups = treeGroups(pid).filter((group) => group.id === pid);
-			if (groups.length > 0) record(home, name, { home: homeIdentity(home), marker, groups });
+			if (groups.length > 0) record(home, name, { home: identity, marker, groups });
 		};
 		const transport = new RecordedTransport(
 			(pid) => {
