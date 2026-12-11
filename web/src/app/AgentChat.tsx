@@ -4,7 +4,7 @@
  * What was rendered is read once the window has focus, so a row's unread follows what the owner saw.
  */
 import { SquareIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Conversation,
 	ConversationContent,
@@ -14,7 +14,6 @@ import {
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { WaitingPill } from "../chat/Approval.tsx";
 import { Composer } from "../chat/Composer.tsx";
-import { Bubble, Run } from "../chat/Feed.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
 import { Header } from "../chat/Header.tsx";
 import { Line } from "../chat/Line.tsx";
@@ -108,6 +107,17 @@ export function AgentChat({
 	const accepted = agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent;
 	// the lead gets every tool; another agent, what its accepted file names
 	const tools = agent === shell.companion?.id ? undefined : (accepted?.tools ?? []);
+	// nothing shown yet, whether or not a chat exists (a greeting cancelled or gone in without leaves one that draws
+	// nothing): who the agent is, in its file's words, and what to say first; never a message it did not send
+	const empty = (
+		<>
+			{accepted?.description === undefined ? null : <p className="text-body text-ink-2">{accepted.description}</p>}
+			<Starters
+				starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools)]}
+				onPick={(starter) => void attempt("send it", () => send(agent, starter, []))}
+			/>
+		</>
+	);
 	const mentionables = useMemo(
 		() =>
 			agents.flatMap(({ accepted }) => {
@@ -132,17 +142,8 @@ export function AgentChat({
 			{coding.details}
 			{row === undefined ? (
 				<>
-					{/* nothing said yet: who the agent is, in its file's words, and what to say first; never a message it did not send */}
 					<div className="min-h-0 flex-1 overflow-y-auto">
-						<div className="flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-5">
-							{accepted?.description === undefined ? null : (
-								<p className="text-body text-ink-2">{accepted.description}</p>
-							)}
-							<Starters
-								starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools)]}
-								onPick={(starter) => void attempt("send it", () => send(agent, starter, []))}
-							/>
-						</div>
+						<div className="flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-5">{empty}</div>
 					</div>
 					<Foot
 						agent={agent}
@@ -160,6 +161,7 @@ export function AgentChat({
 					who={who}
 					mentionables={mentionables}
 					agent={agent}
+					empty={empty}
 					at={at}
 					onMissing={onMissing}
 					onRoutine={onRoutine}
@@ -179,6 +181,7 @@ function Timeline({
 	who,
 	mentionables,
 	agent,
+	empty,
 	at,
 	onRoutine,
 	activity,
@@ -188,6 +191,8 @@ function Timeline({
 	onMissing,
 }: {
 	chat: number;
+	/** What the chat shows while nothing in it draws: the agent's description and the starters. */
+	empty: ReactNode;
 	activity: { anchor?: number } | undefined;
 	onActivity: (entry: number) => void;
 	/** The working line was tapped: the current work's activity. */
@@ -314,6 +319,10 @@ function Timeline({
 					</button>
 				) : null}
 				{transcript.loaded ? null : <ChatLoading />}
+				{/* the chat's beginning reached and nothing drawn, nothing on its way: as empty as one with no chat at all */}
+				{transcript.loaded && !transcript.older && segments.length === 0 && visibleOutgoing.length === 0 ? (
+					<div className="flex flex-col gap-3">{empty}</div>
+				) : null}
 				<Mentionable.Provider value={named}>
 					<FeedView
 						chat={chat}
