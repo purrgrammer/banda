@@ -158,7 +158,7 @@ function Page({ view, go }: { view: View; go: (href: string, how: "push" | "repl
 		<StageContext.Provider value={{ scheme: view.scheme, width, ...(view.only && entry ? { only: entry.id } : {}) }}>
 			<Toaster />
 			{view.only ? (
-				<main className="min-h-svh bg-paper-2 text-ink">{entry === undefined ? <NoSection /> : page}</main>
+				<main className="h-svh overflow-y-auto bg-paper-2 text-ink">{entry === undefined ? <NoSection /> : page}</main>
 			) : (
 				<div className="flex h-svh flex-col bg-paper-2 text-ink">
 					<header className="flex min-h-12 shrink-0 flex-wrap items-center gap-3 border-b border-line-soft bg-paper px-4 py-2">

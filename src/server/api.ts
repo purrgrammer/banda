@@ -372,6 +372,13 @@ export type ChatRow = {
 	/** An ask open in it, in a few words: the row reads "Waiting: …". */
 	readonly ask?: string;
 	/**
+	 * Its face's look once nothing runs or waits, in banda's words: `failed` while its newest turn failed (a provider's
+	 * error, a sign-in that expired, a reply cut off mid tool call), one of its routines keeps failing, or a task of it
+	 * cannot run, until a later turn answers or the owner writes; else `said` while a routine's run spoke here unread.
+	 * Never for a coding session: that is not the agent (DESIGN.md "The app").
+	 */
+	readonly look?: "failed" | "said";
+	/**
 	 * How hard it thinks: the tier it runs on (the owner switches it with `POST /api/chats/:id/tier`, from its next run
 	 * on); `custom` when its agent file names a model of its own, which no tier changes. Absent for a chat started
 	 * before tiers.

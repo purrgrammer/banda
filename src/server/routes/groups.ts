@@ -22,6 +22,7 @@ import type { defineCore } from "../../core/turn.ts";
 import type { GroupAskView, GroupMessageView, GroupNoticeView, GroupRow, GroupView, ShownWait } from "../api.ts";
 import { shownWait } from "../doing.ts";
 import { BadRequest } from "../http.ts";
+import { failedMembers } from "../row-state.ts";
 import type { AreaModule } from "./area.ts";
 
 type GroupsApi = ReturnType<typeof defineCore>["groups"];
@@ -51,8 +52,10 @@ export async function groupRows(groups: GroupsApi, harness: Harness): Promise<Gr
 		const last = log.filter((line) => "message" in line).at(-1);
 		const asks = await asksOf(room.executions, waits);
 		const read = reads[room.room] ?? 0;
+		const failed = failedMembers(log).filter((member) => !room.working.includes(member));
 		rows.push({
 			...room,
+			...(failed.length === 0 ? {} : { failed }),
 			read,
 			unread: log.filter((line) => "message" in line && line.entry > read && "agent" in line.message.author).length,
 			latest: log.at(-1)?.entry ?? 0,

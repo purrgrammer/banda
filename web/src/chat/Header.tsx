@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { Face, FaceStack } from "./Face.tsx";
-import type { Who } from "./types.ts";
+import type { FaceState, Who } from "./types.ts";
 
 export type PaneParent = { readonly title: string; readonly href: string };
 
@@ -97,6 +97,8 @@ export function Header({
 	onBack,
 	onPanel,
 	delegated,
+	state,
+	glad = false,
 }: {
 	name: string;
 	face?: AvatarFace | undefined;
@@ -106,6 +108,9 @@ export function Header({
 	panelOpen?: boolean;
 	onBack?: () => void;
 	onPanel?: () => void;
+	/** Its agent's look, as its row says it, and whether it is glad. */
+	state?: FaceState | undefined;
+	glad?: boolean;
 }) {
 	const first = face ?? faces[0]?.face;
 	const icon =
@@ -114,7 +119,7 @@ export function Header({
 		) : first === undefined ? (
 			<UsersIcon />
 		) : (
-			<Face face={first} name={name} size="message" />
+			<Face face={first} name={name} size="message" state={state ?? "idle"} glad={glad} />
 		);
 	return (
 		<PaneHeader

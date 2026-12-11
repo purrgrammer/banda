@@ -115,6 +115,20 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "motion", title: "Motion", group: "foundation", status: "app", sources: [TOKENS, FACE] },
 	{ id: "faces", title: "Faces", group: "foundation", status: "app", sources: [FACE] },
 	{
+		id: "face-states",
+		title: "Face states",
+		group: "foundation",
+		status: "app",
+		sources: [FACE, "web/src/chat/face-words.ts", "web/src/app/band.ts", "src/server/row-state.ts"],
+	},
+	{
+		id: "face-playground",
+		title: "Face playground",
+		group: "foundation",
+		status: "app",
+		sources: ["web/src/avatar/Preview.tsx", "web/src/avatar/Renderer.tsx", "web/src/avatar/scene.ts"],
+	},
+	{
 		id: "controls",
 		title: "Controls",
 		group: "foundation",
