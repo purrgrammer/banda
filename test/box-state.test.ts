@@ -176,8 +176,10 @@ describe("starting the box, as the owner asks", () => {
 		expect(problemOf(full)).toBe("no-space");
 		expect(problemOf(new Error("The computer could not bring its earlier files", { cause: full }))).toBe("no-space");
 		expect(problemOf(Object.assign(new Error("EACCES"), { code: "EACCES" }))).toBe("failed");
-		// a code the thrower set is the thrower's
+		// a code the thrower set is the thrower's; a `failed` one says no more than what it wraps
 		expect(problemOf(new ComputerError("restart", "x", { cause: full }))).toBe("restart");
+		expect(problemOf(new ComputerError("failed", "x", { cause: full }))).toBe("no-space");
+		expect(problemOf(new ComputerError("failed", "x"))).toBe("failed");
 	});
 
 	it("calls anything that carries no code failed", async () => {

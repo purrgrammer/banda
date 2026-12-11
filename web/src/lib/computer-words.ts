@@ -74,23 +74,3 @@ export async function pressStart(start: () => Promise<ComputerView>): Promise<St
 		return { refused: error instanceof Refused ? error.message : "banda did not answer. Try again." };
 	}
 }
-
-/**
- * What stays said of the last press once the stream says the computer is `state`: an outcome is about the computer as
- * that press left it, and goes once the stream says it is up or preparing; "starting" is the press's own, which the
- * stream may still be carrying after the answer came.
- */
-export function outcomeAfter(
-	outcome: StartOutcome | undefined,
-	state: ComputerView["state"],
-): StartOutcome | undefined {
-	return state === "offline" || state === "starting" ? outcome : undefined;
-}
-
-/**
- * The computer to show: the stream's, except while it still says "starting", which is never newer than what the
- * attempt a press waited for came to; then the computer as that attempt left it.
- */
-export function shownComputer(stream: ComputerView, outcome: StartOutcome | undefined): ComputerView {
-	return outcome !== undefined && "view" in outcome && stream.state === "starting" ? outcome.view : stream;
-}

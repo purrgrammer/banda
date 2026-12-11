@@ -94,14 +94,22 @@ const absent = (error: unknown) => {
 	throw error;
 };
 
+/**
+ * The runtime as the daemon opened it is not there to use any more: its files gone from under it, or an earlier
+ * version's folder where its link belongs. Opening it again mends it (openRuntime makes the files' folder, or retires
+ * that folder), so the computer forgets the runtime it opened and a start opens it again.
+ */
+export class StaleRuntime extends ComputerError {
+	constructor(message: string) {
+		super("failed", message);
+	}
+}
+
 /** A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. */
-export class EarlierRuntimeFiles extends ComputerError {
+export class EarlierRuntimeFiles extends StaleRuntime {
 	readonly path: string;
 	constructor(path: string) {
-		super(
-			"restart",
-			`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`,
-		);
+		super(`An earlier version of banda kept the computer's files in ${path}; opening the computer again moves them.`);
 		this.path = path;
 	}
 }
@@ -124,7 +132,7 @@ function linked(home: string): void {
 			throw new Error(`The computer's runtime link must be your own link to its files: ${link}`);
 		const files = entry(target);
 		if (files === undefined || !files.isDirectory() || files.uid !== uid)
-			throw new Error(`The computer's runtime files are missing from ${target}. Restart banda.`);
+			throw new StaleRuntime(`The computer's runtime files are missing from ${target}.`);
 		if (found !== undefined) return;
 		if (made) throw new Error(`The computer's runtime link could not be made: ${link}`);
 		try {
@@ -886,7 +894,11 @@ export function microvmBox(input: string): BoxSetup {
 		const abort = () => startup.abort();
 		if (shutdown?.aborted) abort();
 		else shutdown?.addEventListener("abort", abort, { once: true });
-		const work = prepare(building);
+		const work = prepare(building).catch((error: unknown) => {
+			// the runtime opened is not there any more: the next start opens it again, as a restart would
+			if (error instanceof StaleRuntime) loading = undefined;
+			throw error;
+		});
 		baseWork.add(work);
 		const settled = () => {
 			baseWork.delete(work);

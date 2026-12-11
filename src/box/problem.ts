@@ -27,11 +27,11 @@ export class ComputerError extends Error {
 }
 
 /**
- * The code of what failed: its own; `no-space` for a write the disk had no room for, as the system said where the
- * write failed (`ENOSPC`, on the error or on what it wraps); or `failed` for anything else.
+ * The code of what failed: its own, when it names one; `no-space` for a write the disk had no room for, as the system
+ * said where the write failed (`ENOSPC`, on the error or on what it wraps, a `failed` one's included); or `failed`.
  */
 export function problemOf(error: unknown): ComputerProblem {
-	if (error instanceof ComputerError) return error.problem;
+	if (error instanceof ComputerError && error.problem !== "failed") return error.problem;
 	for (let at: unknown = error; at instanceof Error; at = at.cause)
 		if ("code" in at && at.code === "ENOSPC") return "no-space";
 	return "failed";

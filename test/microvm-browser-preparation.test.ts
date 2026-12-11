@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import type { BrowserPreparation } from "../src/box/browser-preparation.ts";
-import { microvmBox } from "../src/box/microvm.ts";
+import { EarlierRuntimeFiles, microvmBox } from "../src/box/microvm.ts";
 import * as assets from "../src/box/microvm-assets.ts";
 import { until } from "./helpers.ts";
 
@@ -179,6 +179,8 @@ if (args[0] === "image" && args[1] === "inspect") {
 		return file.slice(0, -5);
 	};
 	return {
+		home,
+		cache,
 		setup,
 		browser,
 		states,
@@ -335,6 +337,30 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await barrier.close();
 			}
 		});
+		it("a start mends a runtime whose files went, or whose link an earlier version's folder took: no restart", async () => {
+			const { home, cache, ensure, close } = await fixture(true);
+			const files = join(home, "cache", "computer", "msb");
+			try {
+				await ensure();
+				// the runtime's files gone from under the opened runtime (a cleaner, a hand)
+				await rm(files, { recursive: true, force: true });
+				await expect(ensure()).rejects.toMatchObject({
+					problem: "failed",
+					message: expect.not.stringMatching(/restart/i),
+				});
+				await ensure();
+				expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
+				// an earlier version's real folder where the link belongs: retired as opening the computer retires it
+				await rm(cache);
+				await mkdir(cache);
+				await expect(ensure()).rejects.toBeInstanceOf(EarlierRuntimeFiles);
+				await ensure();
+				expect((await lstat(cache)).isSymbolicLink()).toBe(true);
+			} finally {
+				await close();
+			}
+		});
+
 		it("fails closed without starting a proxy lost between configuration admission and execution", async () => {
 			const { egress, ensure, stopProxy, proxyState, implicitStarts, close } = await fixture(true);
 			try {

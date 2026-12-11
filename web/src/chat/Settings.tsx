@@ -43,7 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { computerWords, outcomeAfter, pressStart, type StartOutcome, shownComputer } from "@/lib/computer-words";
+import { computerWords, pressStart, type StartOutcome } from "@/lib/computer-words";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
@@ -1535,16 +1535,19 @@ export function Computer({
 	const { box, network } = computer;
 	const [pending, setPending] = useState(false);
 	const [outcome, setOutcome] = useState<StartOutcome | undefined>(undefined);
-	// what the last press came to holds while the stream says the computer is off, or still says starting
+	// what the last press came to is about the computer as it left it, off: it goes once the daemon says anything else
 	useEffect(() => {
-		setOutcome((last) => outcomeAfter(last, computer.state));
+		if (computer.state !== "offline") setOutcome(undefined);
 	}, [computer.state]);
-	const view = shownComputer(computer, outcome);
-	// while the owner's press is under way, it is starting, whatever the last state said
-	const state = pending ? "starting" : view.state;
+	// the daemon's state, as the stream says it (it writes a change at once, a start from elsewhere included); while
+	// the owner's press is under way, starting
+	const state = pending ? "starting" : computer.state;
 	const coming = state === "starting" || state === "building";
-	const tried = outcome !== undefined && "view" in outcome && view.state === "offline";
-	const words = computerWords({ state, ...(view.problem === undefined ? {} : { problem: view.problem }) }, { tried });
+	const tried = outcome !== undefined && "view" in outcome && computer.state === "offline";
+	const words = computerWords(
+		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
+		{ tried },
+	);
 	const refused = outcome !== undefined && "refused" in outcome ? outcome.refused : undefined;
 	// the button stays, disabled, while its press runs: the focus stays on it, and it says what it is doing
 	const action = onStart === undefined ? undefined : pending ? "Starting…" : words?.action;
@@ -1614,7 +1617,7 @@ export function Computer({
 						)
 					}
 				/>
-				<ComputerBrowser computer={{ ...view, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
+				<ComputerBrowser computer={{ ...computer, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
 				<RowOf
 					lead={<span className="w-8 shrink-0" />}
 					title={box === "host" ? "On this computer, unguarded" : "In a sandbox of its own"}

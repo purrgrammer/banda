@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { COMPUTER_PROBLEMS } from "../../../src/box/problem.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
-import { computerWords, outcomeAfter, pressStart, shownComputer } from "./computer-words.ts";
+import { computerWords, pressStart } from "./computer-words.ts";
 import { Refused } from "./refusals.ts";
 
 const off = (problem: (typeof COMPUTER_PROBLEMS)[number]) => computerWords({ state: "offline", problem });
@@ -97,23 +97,5 @@ describe("pressing Start it", () => {
 		expect(await pressStart(() => Promise.reject(new TypeError("Failed to fetch")))).toEqual({
 			refused: "banda did not answer. Try again.",
 		});
-	});
-
-	it("keeps what a press came to while the stream says off or still starting, and drops it once up or preparing", () => {
-		const outcome = { refused: "banda did not answer. Try again." };
-		expect(outcomeAfter(outcome, "offline")).toBe(outcome);
-		expect(outcomeAfter(outcome, "starting")).toBe(outcome);
-		for (const state of ["building", "up"] as const) expect(outcomeAfter(outcome, state)).toBeUndefined();
-	});
-
-	it("shows the attempt's answer while the stream still says starting, and the stream once it says anything else", () => {
-		const { problem: _, ...rest } = view;
-		const starting: ComputerView = { ...rest, state: "starting" };
-		const up: ComputerView = { ...starting, state: "up" };
-		expect(shownComputer(starting, { view })).toBe(view);
-		expect(shownComputer(view, { view: up })).toBe(view);
-		expect(shownComputer(up, { view })).toBe(up);
-		expect(shownComputer(starting, undefined)).toBe(starting);
-		expect(shownComputer(starting, { refused: "x" })).toBe(starting);
 	});
 });

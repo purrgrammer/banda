@@ -5,7 +5,7 @@
  * say the image is not cached (a cleaner took a layer, #157), the image is loaded again once and the machine made.
  */
 import { describe, expect, it } from "vitest";
-import { create, EarlierRuntimeFiles, image } from "../src/box/microvm.ts";
+import { create, EarlierRuntimeFiles, image, StaleRuntime } from "../src/box/microvm.ts";
 import type { MicrovmAssets } from "../src/box/microvm-assets.ts";
 
 const asset = {
@@ -138,10 +138,10 @@ describe("making a machine of an image", () => {
 });
 
 describe("files an earlier version kept", () => {
-	it("ask for banda to be restarted, which moves them", () => {
-		expect(new EarlierRuntimeFiles("/tmp/banda-msb-1-0")).toMatchObject({
-			problem: "restart",
-			message: expect.stringContaining("Restart banda"),
-		});
+	it("are mended by opening the computer again, which a start does: no restart asked for", () => {
+		const earlier = new EarlierRuntimeFiles("/tmp/banda-msb-1-0");
+		expect(earlier).toBeInstanceOf(StaleRuntime);
+		expect(earlier.problem).toBe("failed");
+		expect(earlier.message).not.toMatch(/restart/i);
 	});
 });
