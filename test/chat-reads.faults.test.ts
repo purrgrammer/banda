@@ -7,8 +7,13 @@ import { tempHome } from "./helpers.ts";
 import { pbtFaultRuns } from "./pbt.ts";
 
 const REPLIES: Reply[] = ["text", "question", "files", "reaction", "view"];
-const invariant = (result: { unread?: number; cursor?: number }, replies: readonly Reply[]) => {
-	expect(result.unread).toBe(replies.length);
+/**
+ * Every later reply is still there after the stale read: what is unread counts as unread (a question never does: its
+ * ask says it; a reaction never does: it is a reaction), and every reaction counts as one.
+ */
+const invariant = (result: { unread?: number; reactions?: number; cursor?: number }, replies: readonly Reply[]) => {
+	expect(result.unread).toBe(replies.filter((reply) => reply !== "question" && reply !== "reaction").length);
+	expect(result.reactions).toBe(replies.filter((reply) => reply === "reaction").length);
 	expect(result.cursor).toBeGreaterThan(0);
 };
 

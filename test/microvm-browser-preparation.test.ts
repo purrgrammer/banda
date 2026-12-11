@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -45,17 +45,30 @@ async function fixture(success = false) {
 			msb,
 			`#!${process.execPath}
 import { appendFileSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 const args = process.argv.slice(2);
 const path = (name) => join(process.env.MSB_HOME, name + ".json");
-if (args[0] === "image") {
-  const digest = args[2] === "box" ? "base" : args[2];
-  process.stdout.write(JSON.stringify({ digest: "manifest", config: { digest }, architecture: "arm64", os: "linux" }));
+const sha = (text) => "sha256:" + createHash("sha256").update(text).digest("hex");
+if (args[0] === "image" && args[1] === "inspect") {
+  const ref = args[2];
+  const digest = ref === "box" ? "base" : ref;
+  process.stdout.write(JSON.stringify({ digest: sha("manifest:" + ref), config: { digest }, architecture: "arm64", os: "linux" }));
+} else if (args[0] === "image") {
+} else if (args[0] === "load") {
+  appendFileSync(join(process.env.MSB_HOME, "loads"), args[args.indexOf("--tag") + 1] + "\\n");
 } else if (args[0] === "list") {
   process.stdout.write("[]");
 } else if (args[0] === "create") {
   const name = args[args.indexOf("--name") + 1];
+  // the files of its image went after they were looked at: the runtime refuses, as many times as it is told to
+  const refusals = join(process.env.MSB_HOME, "refuse-" + (name.endsWith("-proxy") ? "proxy" : name.endsWith("-browser") ? "browser" : "box"));
+  if (existsSync(refusals) && Number(readFileSync(refusals, "utf8")) > 0) {
+    writeFileSync(refusals, String(Number(readFileSync(refusals, "utf8")) - 1));
+    process.stderr.write("error: image error: image not cached: docker.io/library/" + args.at(-1));
+    process.exit(1);
+  }
   const gate = join(process.env.MSB_HOME, "create-gate.sock");
   if (!name.endsWith("-proxy") && !name.endsWith("-browser") && existsSync(gate)) {
     const socket = createConnection(gate);
@@ -70,7 +83,7 @@ if (args[0] === "image") {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--label") { const [key, value] = args[++i].split("="); labels[key] = value; }
   }
-  writeFileSync(path(name), JSON.stringify({ name, status: "Running", config: { labels, manifest_digest: "manifest", network: { ports: [] } } }));
+  writeFileSync(path(name), JSON.stringify({ name, status: "Running", config: { labels, manifest_digest: sha("manifest:" + args.at(-1)), network: { ports: [] } } }));
   if (name.endsWith("-browser")) appendFileSync(join(process.env.MSB_HOME, "browser-launches"), "launched\\n");
 } else if (args[0] === "stop" || args[0] === "start") {
   const vm = JSON.parse(readFileSync(path(args[1]), "utf8"));
@@ -180,8 +193,21 @@ if (args[0] === "image") {
 		guardLog: async () => (await readFile(join(cache, "guard-log"), "utf8").catch(() => "")).trim().split("\n"),
 		killGuard: async () => rm(join(cache, `${await proxy()}.guard`)),
 		vmNames: async () => (await readdir(cache)).filter((entry) => /^banda-microvm-.*\.json$/.test(entry)),
+		refuseCreate: async (role: "box" | "proxy" | "browser", times: number) => {
+			const files = join(home, "cache", "computer", "msb");
+			await mkdir(files, { recursive: true, mode: 0o700 });
+			// saying they are this home's, as opening the runtime makes them
+			await writeFile(join(files, "home.json"), JSON.stringify({ home }));
+			await writeFile(join(files, `refuse-${role}`), String(times));
+		},
+		loads: async () =>
+			(await readFile(join(cache, "loads"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean),
 		pauseBoxCreate: async () => {
-			await mkdir(cache, { recursive: true, mode: 0o700 });
+			// the runtime's link and its files, as opening the runtime makes them: the gate is listened on through the link
+			const files = join(home, "cache", "computer", "msb");
+			await mkdir(files, { recursive: true, mode: 0o700 });
+			await writeFile(join(files, "home.json"), JSON.stringify({ home }));
+			await symlink(files, cache);
 			const sockets = new Set<Socket>();
 			let created = () => {};
 			const creating = new Promise<void>((resolve) => {
@@ -405,6 +431,49 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await expect(egress.configure()).rejects.toThrow("This computer is closed");
 			} finally {
 				release();
+				await close();
+			}
+		});
+		it.each(["proxy", "box"] as const)(
+			"makes the %s machine after loading its image again, when the runtime once says it is not cached",
+			async (role) => {
+				const { ensure, refuseCreate, loads, vmNames, close } = await fixture(true);
+				try {
+					await refuseCreate(role, 1);
+					await ensure();
+					// the images there were used as they were, and the refused one was loaded again, once
+					expect(await loads()).toEqual([role]);
+					expect(await vmNames()).toHaveLength(2);
+				} finally {
+					await close();
+				}
+			},
+		);
+		it("makes the browser machine after loading its image again, when the runtime once says it is not cached", async () => {
+			const { browser, ensure, refuseCreate, loads, close } = await fixture(true);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn<typeof fetch>().mockImplementation(async () => new Response(bytes)),
+			);
+			try {
+				await ensure();
+				await refuseCreate("browser", 1);
+				await browser.prepare();
+				expect(browser.state()).toEqual({ state: "ready" });
+				expect(await loads()).toEqual(["browser"]);
+			} finally {
+				await close();
+			}
+		});
+		it("says so, and stays offline, when the runtime still says the image is not cached after loading it again", async () => {
+			const { ensure, refuseCreate, loads, close } = await fixture(true);
+			try {
+				await refuseCreate("proxy", 2);
+				await expect(ensure()).rejects.toThrow(
+					"its image is missing from its runtime even after banda loaded it again from its own copy",
+				);
+				expect(await loads()).toEqual(["proxy"]);
+			} finally {
 				await close();
 			}
 		});

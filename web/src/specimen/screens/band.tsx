@@ -44,7 +44,10 @@ const LOCALS = {
 export function BandSection() {
 	return (
 		<>
-			<Section id="rows" note="Unread is ink; an open ask reads as the ask; the face says what the agent is doing.">
+			<Section
+				id="rows"
+				note="Unread is ink; an open ask reads as the ask. Chips at the excerpt's end: what waits on you, reactions (never unread), then the unread count. The face says what the agent is doing."
+			>
 				<div className="flex max-w-[var(--sidebar-width)] flex-col gap-0.5 rounded-tile bg-paper-2 p-2">
 					{ROWS.map((row, i) => (
 						<Row key={row.id} row={row} selected={i === 1} />
