@@ -7,9 +7,10 @@ import { mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
-import { containerBox, dockerAvailable } from "../src/box/container.ts";
+import { containerBox, containerName, dockerAvailable } from "../src/box/container.ts";
+import type { Docker } from "../src/box/docker-import.ts";
 import { hostBox } from "../src/box/host.ts";
-import { microvmBox } from "../src/box/microvm.ts";
+import { computerWorkspaceExists, microvmBox } from "../src/box/microvm.ts";
 import { context } from "../src/core/store.ts";
 import { boxMemory } from "../src/server/memory.ts";
 import { tempHome, until } from "./helpers.ts";
@@ -142,5 +143,27 @@ describe("a workspace reached through a link, and the question asked once per st
 		expect(await box.exists()).toBe(true);
 		expect(asked).toBe(2);
 		await box.close();
+	});
+});
+
+describe("a home that comes from the Docker computer", () => {
+	/** A Docker that holds `volumes` of the home's box, as the import's own listing asks for them. */
+	const holding = (home: string, volumes: readonly string[]): Docker => {
+		const box = containerName(home);
+		return async (args) => (args[0] === "volume" ? volumes.map((volume) => `${box}-${volume}`).join("\n") : "");
+	};
+
+	it("has its workspace before its first bring-up brings it from Docker, by the volume that bring-up reads", async () => {
+		const home = await tempHome();
+		// no computer folder yet, the workspace in Docker's volume: a workspace there is
+		expect(await computerWorkspaceExists(home, holding(home, ["workspace", "work"]))).toBe(true);
+		// Docker holds nothing of this home, or nothing of its workspace: none
+		expect(await computerWorkspaceExists(home, holding(home, []))).toBe(false);
+		expect(await computerWorkspaceExists(home, holding(home, ["work"]))).toBe(false);
+		// the computer's folder made (the import done, or a fresh computer): the folder says, Docker is not asked
+		await mkdir(join(home, "computer"), { recursive: true });
+		expect(await computerWorkspaceExists(home, holding(home, ["workspace"]))).toBe(false);
+		await mkdir(join(home, "computer", "workspace"), { recursive: true });
+		expect(await computerWorkspaceExists(home, holding(home, []))).toBe(true);
 	});
 });
