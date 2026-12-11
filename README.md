@@ -59,10 +59,28 @@ The phone and the web app pair with banda on your computer (Settings → Devices
 agents' computer ships inside banda: there is nothing else to install. Intel Macs, Windows and Linux on ARM64 are not
 supported.
 
-The Mac app is not notarized, so macOS refuses it the first time: open it as
-[Apple describes for an app from an unidentified developer](https://support.apple.com/en-us/102445) (System Settings,
-Privacy & Security, Open Anyway). banda does not update itself: install a new release over the old one. Your data in
-`~/.banda` stays; back it up first.
+banda does not update itself: install a new release over the old one. Your data in `~/.banda` stays; back it up
+first.
+
+### Opening banda on a Mac
+
+<!-- until #129: banda is notarized, then macOS opens it as any app and this goes. -->
+
+**Opening banda the first time**
+
+banda isn't notarized by Apple yet, so macOS stops it once.
+
+1. Open the .dmg and drag banda to Applications.
+2. Open banda. When macOS says it can't check it, click Done.
+3. Open System Settings → Privacy & Security, scroll down and click Open Anyway. Enter your password, then click Open.
+
+After that, banda opens as usual. [Apple's guide](https://support.apple.com/en-us/102445)
+
+**Command line.** If you use the terminal, this does steps 2 and 3 at once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/banda.app
+```
 
 ## Get started
 
