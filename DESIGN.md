@@ -123,14 +123,16 @@ one that gives them one more thing to manage stays out.
   app asks the daemon for the greeting: one turn into the lead's chat with the daemon's words, queued as a routine's
   wake is, nobody's input, drawn as nothing; the lead's reply is the chat's first message, and the real greeting is the
   check of the credential. The screen says the lead is saying hello, with Cancel from the first moment, and never
-  waits for the agents' computer: the prompt reads no memory from a computer that is not up. If the turn fails for
-  any reason (a refused key, no network, a quota, a model that is not there), the same screen says so in the words
-  the chat uses for that failure, with three ways on: try again, pick another provider or change its key, and go in
-  without a greeting, so no one is locked out by a provider's outage; the credential stays. Asked twice, by two tabs,
-  after a reload or a crash, it is one greeting. A home whose lead already talked with the owner never greets, and
-  no agent made later does: a greeting is a paid turn. An agent's empty chat shows its description and
-  complete, broadly useful requests a tap sends as written, none needing a connection; nothing the app draws
-  passes for a message the agent did not send.
+  waits for the agents' computer: a workspace that was never made holds no memory, and nothing waits for it. If the
+  turn fails for any reason (a refused key, no network, a quota, a model that is not there), the same screen says so
+  in the words the chat uses for that failure and the way on that screen offers, with three ways on: try again, pick
+  another provider or change its key, and go in without a greeting, so no one is locked out by a provider's outage;
+  the credential stays, and the chat never draws the failure: it is the screen's. A lead that cannot greet lets the
+  owner in. Asked twice, by two tabs, after a reload or a crash, it is one greeting. A home that already has any
+  chat, with any agent by any way, never greets, and no agent made later does: a greeting is a paid turn. A chat
+  that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
+  description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
+  app draws passes for a message the agent did not send.
   Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again").

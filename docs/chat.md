@@ -15,11 +15,15 @@ in without a greeting (`GET /api/greeting`); `web/src/app/first-run.ts` holds th
 greeting (`POST /api/greeting`) when a provider is picked and none was asked for, and again by itself only when a
 failed one was on another provider than the band thinks with now; the daemon's answer is one commit
 (`src/core/greeting.ts`), so however many ask, one turn is queued, as a routine's wake is (`followUp`), under the
-input kind `banda.greeting`, which the transcript draws as nothing. The state is derived: the Turn's end, and whether
-the run spoke to the owner through a speaking tool, read as the nudge rule reads a chat. The greeting never waits for
-the agents' computer: the prompt's memory sections read through a view that refuses while the computer is not up
-(`src/daemon.ts`), and say memory could not be read, as they do when it is offline. The fault suite
-(`test/greeting.faults.test.ts`) cuts every commit, and the one that greets at its own point, and expects one greeting.
+input kind `banda.greeting`, which the transcript draws as nothing, and so is its run's errored answer: the failure is
+the screen's. A home with any chat in `Routes` is past first run, and a lead that cannot greet (archived) is skipped
+in the same commit. The state is derived: the Turn's end, and whether the run spoke to the owner through a speaking
+tool, read from the chat's start through that run alone, as the nudge rule reads a chat. The greeting never waits for
+the agents' computer because memory lives in its workspace, and a box knows whether its workspace was ever made
+(`BoxSetup.exists`: the host's folder, the computer's folder in the home, the container's volume): a workspace never
+made holds nothing, so `boxMemory` answers at once; one that exists is read through the box, waiting for it, so a
+restart loses no memory (`test/memory-bring-up.test.ts`). The fault suite (`test/greeting.faults.test.ts`) cuts every
+commit, and the one that greets at its own point, and expects one greeting.
 
 ## Search tools
 
