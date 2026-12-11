@@ -1500,6 +1500,23 @@ export function openCapabilities(options: CapabilityOptions) {
 		}
 	}
 
+	const relisting = new Map<string, Promise<boolean>>();
+
+	/**
+	 * `connect` for the owner's Check now on a watch its connection cannot read: one listing in flight for each
+	 * connection, which every call made meanwhile waits for, since nothing was signed in or changed between them. A
+	 * listing that failed throws the connection's problem, in its words.
+	 */
+	async function relist(name: string, ctx: Context = context): Promise<void> {
+		let running = relisting.get(name);
+		if (running === undefined) {
+			running = connect(name, ctx).finally(() => relisting.delete(name));
+			relisting.set(name, running);
+		}
+		const problem = (await running) ? problems.get(name) : undefined;
+		if (problem !== undefined) throw new BadRequest(problem, 502);
+	}
+
 	/** Whether connection `name` has tools that need listing again: remote, and listed for no version, another, or carried over. */
 	const listingDue = (name: string, ctx: Context) =>
 		harness.commit(async (tx) => {
@@ -3443,6 +3460,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		addByAddress,
 		addMcp,
 		refresh: connect,
+		relist,
 		setTools,
 		close,
 		/** The local servers running now, by connection: their process ids. */

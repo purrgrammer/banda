@@ -343,10 +343,10 @@ export type WatchRecord = {
 	 */
 	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true };
 	/**
-	 * Its connection, as its server lists its tools now, cannot read its kind, since then: it reads nothing, and `why`
-	 * says so with the fix. A known state beside `failed`, never a run of failures; it ends at a look that can read.
+	 * When its chat drew the line saying its connection cannot read its kind, so no later look draws another. Whether it
+	 * can is read from the connection's listing, never from here; a look that can read clears it.
 	 */
-	unreadable?: { why: string; since: number };
+	unreadable?: number;
 	/** The Turn of its newest wake. */
 	turn?: number;
 	/** When it woke, within the last day. */
@@ -415,9 +415,11 @@ export const TELL_AFTER = 60 * 60_000;
  */
 export const Watches = defineDoc<{ watches: { [id: string]: WatchRecord } }>({
 	kind: "banda.watches",
-	version: 1,
+	// 2: a record may say `unreadable`; every version 1 record is one that does not
+	version: 2,
 	scope: "session",
 	initial: () => ({ watches: {} }),
+	migrate: (value) => value as { watches: { [id: string]: WatchRecord } },
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
@@ -760,9 +762,12 @@ const oneOf = (kind: string) => {
 export type Unreadable = {
 	/** The connection, by name: what listing its tools again could change. */
 	readonly connection: string;
-	/** For a watch not written: "A workflow run can't be watched through GitHub here; a pull request or issue can." */
+	/**
+	 * For a watch not written, or a change no one can allow: "GitHub, as you connected it, can't read a workflow run.
+	 * Follow a pull request or issue instead."
+	 */
 	readonly refused: string;
-	/** For one that stands: who, what and the fix, as its row and its one line in the chat say it. */
+	/** For one that stands, as its row and its one line in the chat say it: the same, the fix beginning "Stop this watch, or". */
 	readonly why: string;
 };
 
@@ -786,12 +791,11 @@ export function cannotRead(
 	);
 	const last = can.pop();
 	const others = last === undefined ? undefined : oneOf([...can, last].join(", ")).replace(/, ([^,]*)$/, " or $1");
-	const one = oneOf(kind);
-	const service = connection.service;
+	const what = `${connection.service}, as you connected it, can't read ${oneOf(kind)}.`;
 	return {
 		connection: connection.name,
-		refused: `${one.replace(/^./, (first) => first.toUpperCase())} can't be watched through ${service} here${others === undefined ? "." : `; ${others} can.`}`,
-		why: `${service} here can't read ${one}, so this watch reads nothing. Remove it${others === undefined ? "." : `, or follow ${others} instead.`}`,
+		refused: others === undefined ? what : `${what} Follow ${others} instead.`,
+		why: `${what} Stop this watch${others === undefined ? "." : `, or follow ${others} instead.`}`,
 	};
 }
 
@@ -1254,7 +1258,7 @@ export function defineWatches(options: WatchesOptions) {
 		| Resolved
 		| { readonly why: string }
 		| { readonly off: OffRead }
-		| { readonly unreadable: string; readonly service: string }
+		| { readonly unreadable: string; readonly service: string; readonly chat: number }
 	> {
 		const watch = await acceptedWatch(tx, name);
 		const record = (await tx.doc(Watches)).watches[name];
@@ -1275,7 +1279,7 @@ export function defineWatches(options: WatchesOptions) {
 			};
 		// its connection, as listed now, cannot read its kind: a known state, not a failure to reach it
 		const unreadable = await unreadableNow(tx, watch.object);
-		if (unreadable !== undefined) return { unreadable: unreadable.why, service: connection.service };
+		if (unreadable !== undefined) return { unreadable: unreadable.why, service: connection.service, chat };
 		const picked = await accountFor(tx, agent, connection, watch.account);
 		if ("refused" in picked) return { why: picked.refused };
 		const access = await objectStanding(tx, chat, ref, picked.account);
@@ -1369,17 +1373,26 @@ export function defineWatches(options: WatchesOptions) {
 	 * In `tx`: watch `name` reads nothing, `why`: its connection, as listed now, cannot read its kind. A known state, not
 	 * a failure to reach the service: no run of failures, no "can't reach". The first look that finds it draws one line
 	 * in its agent's chat, as a pause at its wakes a day does, which counts as unread; looks after it draw none until it
-	 * could read again. It keeps looking at the quiet cadence, so a listing that gains the tools ends it.
+	 * could read again: the line goes to `chat`, its agent's, as `resolve` found it, and the record says it was told
+	 * in the same commit. It keeps looking at the quiet cadence, so a listing that gains the tools ends it. The owner's
+	 * click is taken here: nothing more would come of the same click looking again.
 	 */
-	async function unreadable(tx: Tx, name: string, record: WatchRecord, why: string, service: string, now: number) {
-		const told = record.unreadable !== undefined;
-		record.unreadable = { why, since: record.unreadable?.since ?? now };
+	async function unreadable(
+		tx: Tx,
+		name: string,
+		record: WatchRecord,
+		{ unreadable: why, service, chat }: { unreadable: string; service: string; chat: number },
+		now: number,
+		click: string | undefined,
+	) {
 		delete record.failed;
 		record.looked = now;
 		record.next = now + lookEvery({}, {});
-		if (told) return;
-		const target = await options.agentChat(tx, watchAgent(record));
-		if (target === undefined) return;
+		if (click !== undefined) {
+			record.checked = [...(record.checked ?? []).slice(-(CHECKED_KEPT - 1)), click];
+			await log(tx, { at: now, watch: name, what: "You checked it now" });
+		}
+		if (record.unreadable !== undefined) return;
 		const data: WatchTroubleData = {
 			watch: name,
 			name: record.name ?? name,
@@ -1389,8 +1402,9 @@ export function defineWatches(options: WatchesOptions) {
 			at: now,
 			unreadable: true,
 		};
-		await tx.appendEntry(target as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
-		await log(tx, { at: now, watch: name, what: why, chat: target });
+		await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+		await log(tx, { at: now, watch: name, what: why, chat });
+		record.unreadable = now;
 	}
 
 	/**
@@ -1437,7 +1451,7 @@ export function defineWatches(options: WatchesOptions) {
 			}
 			if ("unreadable" in found) {
 				why = found.unreadable;
-				if (record !== undefined) await unreadable(tx, name, record, found.unreadable, found.service, now);
+				if (record !== undefined) await unreadable(tx, name, record, found, now, click);
 				return;
 			}
 			if ("why" in found) {

@@ -345,17 +345,25 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		}),
 		ctx,
 	);
-	// a watch whose connection, as listed now, cannot read its kind says so, whatever its last look was: it reads nothing
-	const unreadable = await unreadables(
-		harness,
+	// a watch whose connection, as listed now, cannot read its kind says so, whatever its last look was: it reads
+	// nothing. Its row judges the file in effect; a change waiting is judged on its own, and says why none can allow it
+	const texts = (text: (view: (typeof views)[number]) => string | undefined) =>
 		views.flatMap((view) => {
-			if (view.done !== undefined) return [];
+			const found = view.done === undefined ? text(view) : undefined;
+			return found === undefined ? [] : [{ id: view.id, name: view.name, text: found }];
+		});
+	const standing = await unreadables(
+		harness,
+		texts((view) => accepted[view.path]?.text),
+		ctx,
+	);
+	const waiting = await unreadables(
+		harness,
+		texts((view) => {
 			const box = boxed?.get(view.id);
-			const text =
-				view.change !== undefined && view.change.kind !== "removed" && box !== undefined && "text" in box
-					? box.text
-					: accepted[view.path]?.text;
-			return text === undefined ? [] : [{ id: view.id, name: view.name, text }];
+			return view.change !== undefined && view.change.kind !== "removed" && box !== undefined && "text" in box
+				? box.text
+				: undefined;
 		}),
 		ctx,
 	);
@@ -363,14 +371,22 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		views
 			.map((view) => {
 				const retarget = moving.get(view.id);
-				const why = unreadable.get(view.id);
+				const why = standing.get(view.id)?.why;
+				const refused = waiting.get(view.id)?.refused;
 				const shown =
 					why === undefined
 						? view
 						: { ...view, unreadable: why, state: view.state === "active" ? ("failing" as const) : view.state };
-				return retarget === undefined || shown.change === undefined || shown.change.kind === "removed"
+				return shown.change === undefined || shown.change.kind === "removed"
 					? shown
-					: { ...shown, change: { ...shown.change, retarget } };
+					: {
+							...shown,
+							change: {
+								...shown.change,
+								...(retarget === undefined ? {} : { retarget }),
+								...(refused === undefined ? {} : { unreadable: refused }),
+							},
+						};
 			})
 			// an id says nothing to order by: among watches of one name, by where their files are
 			.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
@@ -378,9 +394,9 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 }
 
 /**
- * For each watch's file (the change waiting, else the one in effect), why it would read nothing: its connection, with
- * the tools its server lists now, cannot read what it follows (`cannotRead`), by id; none for one it can, or that
- * resolves to nothing. From a snapshot: a list writes nothing.
+ * For each of `files`, a watch's file by its id, why it would read nothing: its connection, with the tools its server
+ * lists now, cannot read what it follows (`cannotRead`); none for one it can, or that resolves to nothing. From a
+ * snapshot: a list writes nothing.
  */
 async function unreadables(
 	harness: Harness,
@@ -831,16 +847,17 @@ export async function createWatch(
 	return { id, name };
 }
 
-/** Look now at watch `id`'s object, as the owner; once per click `key`. */
 /**
- * Before the owner's Check now on watch `id`: when its connection, as listed, cannot read what it follows, list that
- * connection's tools again first (`relist`), so a server that came to offer them (with no new version, which nothing
- * else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more, and no
- * look ever relists on its own. Whether it relisted.
+ * Before the owner's Check now on watch `id`, click `key`: when its connection, as listed, cannot read what it follows,
+ * list that connection's tools again first (`relist`), so a server that came to offer them (with no new version, which
+ * nothing else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more,
+ * a click already taken asks for nothing at all, and no look ever relists on its own. A listing that fails throws the
+ * connection's problem, in its words, and nothing looks. Whether it relisted.
  */
 export async function relistUnreadable(
 	harness: Harness,
 	id: string,
+	key: string,
 	relist: (connection: string) => Promise<void>,
 	ctx: Context = context,
 ): Promise<boolean> {
@@ -848,6 +865,7 @@ export async function relistUnreadable(
 	const text = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path]?.text;
 	const doc = await harness.snapshot(Connected, ctx);
 	if (record === undefined || record.done !== undefined || text === undefined || doc === undefined) return false;
+	if (record.checked?.includes(key)) return false;
 	const parsed = parseWatch(watchRef(record).name, text);
 	const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
 	if (unreadable === undefined) return false;
@@ -855,6 +873,7 @@ export async function relistUnreadable(
 	return true;
 }
 
+/** Look now at watch `id`'s object, as the owner; once per click `key`. */
 export async function checkNow(
 	check: (id: string, key: string) => Promise<Looked | { readonly outcome: "already" }>,
 	id: string,

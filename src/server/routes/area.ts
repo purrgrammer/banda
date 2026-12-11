@@ -58,7 +58,10 @@ export type Deps = Boot & {
 	readonly capabilities: () => Promise<CapabilitiesView>;
 	/** A message as the owner, as `POST /api/messages` takes it; throws `BadRequest` with why it was refused. */
 	readonly post: (message: RoutedMessage) => Promise<Posted>;
-	/** List remote connection `name`'s tools again now, as the owner's Refresh does; a failure is its problem. */
+	/**
+	 * List remote connection `name`'s tools again now, as the owner's Refresh does, one listing at a time for each
+	 * connection; a failure is its problem, thrown in its words.
+	 */
 	readonly relist: (name: string) => Promise<void>;
 };
 

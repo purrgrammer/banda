@@ -132,9 +132,16 @@ export const watches: AreaModule = {
 				} else {
 					const { key } = body;
 					if (typeof key !== "string") throw new BadRequest("key names the click");
-					// a watch that reads nothing since its connection cannot read its kind lists that connection again first
-					await relistUnreadable(deps.harness, id, deps.relist);
-					const looked = await checkNow((watch, click) => deps.core.checkWatch(deps.harness, watch, click), id, key);
+					const looked = await checkNow(
+						async (watch, click) => {
+							// one that reads nothing since its connection cannot read its kind lists that connection again
+							// first, once the click is known to be a new one
+							await relistUnreadable(deps.harness, watch, click, deps.relist);
+							return deps.core.checkWatch(deps.harness, watch, click);
+						},
+						id,
+						key,
+					);
 					deps.changed();
 					return { body: { looked, ...(await answer()) } };
 				}

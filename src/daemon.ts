@@ -842,9 +842,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							memory: () => memory(desk, Date.now()),
 							capabilities: () => seedWorkspace().then(() => capabilitiesView()),
 							post,
-							relist: async (name) => {
-								await capabilities.refresh(name);
-							},
+							relist: (name) => capabilities.relist(name),
 						}),
 					],
 		)

@@ -944,11 +944,14 @@ or not the model remembers it.
   says whether it can, each read the kind requires listed by its server now and said by its definition to only read,
   the rule a look's own reads are made by. Every door that makes a watch's object or changes it asks it first (the
   `watch` tool, the owner's follow, allowing a file, new or changed) and refuses in words naming the kinds that can be,
-  so the owner is never asked to allow what reads nothing; a card waiting on such a change says so before any answer.
-  One that stands anyway (written before, or its server came to list less) is a known state, not a failure to reach
-  the service: its row says who, what and the fix, its chat draws one line when it begins, and it looks on at the
-  quiet cadence, so a listing that gains the tools ends it. The owner's Check now on it lists its connection again
-  first, since a server can come to offer a tool with no new version; nothing else relists for it.
+  so the owner is never asked to allow what reads nothing; a change waiting that no one can allow says so, once,
+  before any answer, on its card and on its row, and offers only the answer that holds. One that stands anyway
+  (written before, or its server came to list less) is a known state, not a failure to reach the service: its row
+  says who, what and the fix, judged by its file in effect and by the listing now, never by what a look left; its
+  chat draws one line when it begins, which its record remembers, and it looks on at the quiet cadence, so a listing
+  that gains the tools ends it. The owner's Check now on it lists its connection again first, since a server can come
+  to offer a tool with no new version: once for each click, one listing at a time for each connection, and a listing
+  that fails says the connection's problem. Nothing else relists for it.
 - **One reading per object, a cursor per watch.** The daemon keeps one reading per (connection, account, object)
   while any watch holds it, with the few before it, and the same reading draws the object's card, so a followed
   object's card is always current, and five watches on one object ask the service once: a look takes the reading

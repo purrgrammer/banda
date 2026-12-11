@@ -87,7 +87,7 @@ export function WatchDetail({
 	const title = watchTitle(watch);
 	const paused = watch.paused !== undefined;
 	const saw = sawWords(watch, now);
-	const unreadable = watch.done === undefined ? watch.unreadable?.why : undefined;
+	const unreadable = watch.done === undefined ? watch.unreadable : undefined;
 	const [edit, setEdit] = useState<WatchEdit>(opened);
 	const ends = watch.object?.ends ?? (file?.until === undefined ? [] : [file.until]);
 	const save = (draft: WatchDraft) => {
@@ -145,7 +145,8 @@ export function WatchDetail({
 						...(watch.object?.account === undefined ? [] : ([["As", watch.object.account]] as const)),
 						// what it reads nothing for is said below, in place of what it does, not as its last look
 						...(saw === undefined || unreadable !== undefined ? [] : ([["Last", saw]] as const)),
-						...(watch.next === undefined || paused || watch.done !== undefined
+						// one that reads nothing has no look to wait for
+						...(watch.next === undefined || paused || watch.done !== undefined || unreadable !== undefined
 							? []
 							: ([["Next look", near(watch.next, now)]] as const)),
 						...(file === undefined || edit.step !== "closed"

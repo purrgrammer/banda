@@ -23,11 +23,19 @@ import { agentMainThread, OWNER } from "../src/core/gateway.ts";
 import { kindReadable } from "../src/core/object-access.ts";
 import type { ObjectKind } from "../src/core/objects.ts";
 import { context, openStore } from "../src/core/store.ts";
-import { defineCore } from "../src/core/turn.ts";
-import { Watches, type WatchReceipt, watchPath, watchText } from "../src/core/watches.ts";
+import { defineCore, Routes } from "../src/core/turn.ts";
+import {
+	TROUBLE,
+	Watches,
+	type WatchReceipt,
+	type WatchTroubleData,
+	watchPath,
+	watchText,
+} from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
+import { BadRequest } from "../src/server/http.ts";
 import { watchTroubleText } from "../src/server/transcript.ts";
-import { accept, createWatch, relistUnreadable, watches } from "../src/server/watches.ts";
+import { accept, checkNow, createWatch, relistUnreadable, watches } from "../src/server/watches.ts";
 import { watchTroubleWords } from "../web/src/lib/chat.ts";
 import { watchRows } from "../web/src/lib/watches.ts";
 import { Faults } from "./fault/faults.ts";
@@ -42,11 +50,12 @@ const HOUR = 60 * 60_000;
 const RUN = "https://github.com/acme/banda/actions/runs/9";
 const PR = "https://github.com/acme/banda/pull/142";
 /** What a door that would make or change one says: no watch is written, followed or allowed. */
-const REFUSED = "A workflow run can't be watched through GitHub here; a pull request, issue or repository can.";
+const REFUSED =
+	"GitHub, as you connected it, can't read a workflow run. Follow a pull request, issue or repository instead.";
 /** What one that stands says, on its row, its detail and once in its chat: who, what, and the fix. */
 const WHY =
-	"GitHub here can't read a workflow run, so this watch reads nothing. Remove it, or follow a pull request, issue " +
-	"or repository instead.";
+	"GitHub, as you connected it, can't read a workflow run. Stop this watch, or follow a pull request, issue or " +
+	"repository instead.";
 const ask = "Tell me when it finishes.";
 const actionsGet = {
 	name: "actions_get",
@@ -129,7 +138,30 @@ async function setUp(home: string) {
 		await harness.close(context);
 		await box.close();
 	};
-	return { box, core, harness, workspace, watchAs, look, refusal, close, old, text };
+	/** The trouble lines its chats drew, oldest first. */
+	const troubles = async () => {
+		const routes: Record<string, { chat: number }> = (await harness.snapshot(Routes, context))?.routes ?? {};
+		const lines: WatchTroubleData[] = [];
+		for (const { chat } of Object.values(routes)) {
+			const page = await (await harness.conversation(chat as never, context))?.entries(
+				{ order: "ascending" },
+				1000,
+				undefined,
+				context,
+			);
+			for (const entry of page?.items ?? [])
+				if (entry.kind === TROUBLE) lines.push(entry.data as unknown as WatchTroubleData);
+		}
+		return lines;
+	};
+	/** Sancho's chat, made by a message of the owner's. */
+	const openChat = () =>
+		core.receive(harness, {
+			id: randomUUID(),
+			origin: { gateway: "web", peer: OWNER, thread: agentMainThread("sancho") },
+			text: "hello",
+		});
+	return { box, core, harness, workspace, watchAs, look, refusal, close, troubles, openChat, old, text };
 }
 
 describe("a watch on a kind its connection cannot read", () => {
@@ -196,10 +228,17 @@ describe("a watch on a kind its connection cannot read", () => {
 				(await tx.doc(Accepted)).files[old] = { sha: shaOf(pr), text: pr, at: NOW };
 			}, context);
 			await writeFile(join(box.workspace, old), text);
-			const view = (await watches(harness, workspace, context)).find((each) => each.path === old);
+			const all = await watches(harness, workspace, context);
+			const view = all.find((each) => each.path === old);
 			expect(view?.change?.kind).toBe("changed");
-			// the card's words come from the change waiting, not the file in effect
-			expect(view?.unreadable?.refused).toBe(REFUSED);
+			// the refusal is the change's, said before any answer; the watch in effect reads a pull request, and its row
+			// goes on saying how its looks went
+			expect(view?.change).toMatchObject({ unreadable: REFUSED });
+			expect(view?.unreadable).toBeUndefined();
+			expect(view?.state).not.toBe("failing");
+			const [row] = watchRows(all, "sancho", NOW);
+			expect(row).toMatchObject({ waiting: "change", unreadable: REFUSED, failing: false });
+			expect(row?.saw).toBeUndefined();
 			const said = await refusal(() => accept(harness, workspace, core.reconcile, look, "old", shaOf(text), NOW));
 			expect(said).toEqual([409, REFUSED]);
 			expect((await harness.snapshot(Accepted, context))?.files[old]?.text).toBe(pr);
@@ -214,12 +253,38 @@ describe("a watch on a kind its connection cannot read", () => {
 		try {
 			const all = await watches(harness, workspace, context);
 			const view = all.find((each) => each.path === old);
-			expect(view?.unreadable?.why).toBe(WHY);
+			expect(view?.unreadable).toBe(WHY);
 			expect(view?.state).toBe("failing");
 			const [row] = watchRows(all, "sancho", NOW);
 			expect(row?.saw).toBe(WHY);
+			// said whole on its row, which names no look to wait for
+			expect(row?.unreadable).toBe(WHY);
 			expect(row?.failing).toBe(true);
 			expect((await harness.snapshot(Accepted, context))?.files[old]).toBeDefined();
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: the row judging the file in effect by the change waiting (either way round), and a row that still names
+	// its next look
+	it("its row judges the file in effect, and a change waiting that it could read is not refused", async () => {
+		const { box, harness, workspace, look, close, old } = await setUp(await tempHome());
+		try {
+			// in effect on the run, looked at once; the box's change would follow a pull request
+			await look(harness, "old", context);
+			await writeFile(join(box.workspace, old), watchText({ object: PR, account: GITHUB.account, ask }));
+			const all = await watches(harness, workspace, context);
+			const view = all.find((each) => each.path === old);
+			expect(view?.change?.kind).toBe("changed");
+			expect(view?.unreadable).toBe(WHY);
+			expect(view?.change).not.toHaveProperty("unreadable");
+			expect(watchRows(all, "sancho", NOW)[0]).not.toHaveProperty("unreadable");
+			// with no change waiting, its row has a next look in the store and names none
+			await writeFile(join(box.workspace, old), watchText({ object: RUN, account: GITHUB.account, ask }));
+			const [row] = watchRows(await watches(harness, workspace, context), "sancho", NOW);
+			expect((await harness.snapshot(Watches, context))?.watches.old?.next).toBeGreaterThan(NOW);
+			expect(row).not.toHaveProperty("next");
 		} finally {
 			await close();
 		}
@@ -244,11 +309,82 @@ describe("a watch on a kind its connection cannot read", () => {
 						};
 				}, context);
 			};
-			expect(await relistUnreadable(harness, "old", relist)).toBe(true);
+			expect(await relistUnreadable(harness, "old", "k1", relist)).toBe(true);
 			expect(asked).toEqual(["github"]);
 			// readable now: a second Check now asks for nothing more
-			expect(await relistUnreadable(harness, "old", relist)).toBe(false);
+			expect(await relistUnreadable(harness, "old", "k2", relist)).toBe(false);
 			expect(asked).toEqual(["github"]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: relisting before the click is known to be new; an unreadable look that does not take the click
+	it("Check now pressed again with the same click lists nothing more", async () => {
+		const { harness, core, close } = await setUp(await tempHome());
+		try {
+			const asked: string[] = [];
+			// as the route presses it: the relist inside the click's check
+			const press = (key: string) =>
+				checkNow(
+					async (watch, click) => {
+						await relistUnreadable(harness, watch, click, async (name) => void asked.push(name));
+						return core.checkWatch(harness, watch, click);
+					},
+					"old",
+					key,
+				);
+			expect(await press("k1")).toEqual({ outcome: "failed", why: WHY });
+			for (let again = 0; again < 3; again++) expect(await press("k1")).toEqual({ outcome: "already" });
+			expect(asked).toEqual(["github"]);
+			// a new click is a new look, which lists again
+			await press("k2");
+			expect(asked).toEqual(["github", "github"]);
+			// a key that names no click is refused before anything is listed
+			await expect(press("not a key")).rejects.toThrow("key names the click");
+			expect(asked).toHaveLength(2);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a listing that failed swallowed, so the look goes on to say "can't read"
+	it("a listing that fails at Check now says the connection's problem, and nothing looks", async () => {
+		const { harness, core, close } = await setUp(await tempHome());
+		try {
+			const press = checkNow(
+				async (watch, click) => {
+					await relistUnreadable(harness, watch, click, async () => {
+						throw new BadRequest("GitHub didn't list its tools. It did not answer.", 502);
+					});
+					return core.checkWatch(harness, watch, click);
+				},
+				"old",
+				"k1",
+			);
+			await expect(press).rejects.toThrow("GitHub didn't list its tools. It did not answer.");
+			expect((await harness.snapshot(Watches, context))?.watches.old?.looked).toBeUndefined();
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a failure from before left on the record (the reviewer's M6)
+	it("one that could not be reached before says only that it reads nothing: the failure goes", async () => {
+		const { harness, look, openChat, troubles, close } = await setUp(await tempHome());
+		try {
+			await openChat();
+			await harness.commit(async (tx) => {
+				const record = (await tx.doc(Watches)).watches.old;
+				if (record !== undefined)
+					record.failed = { at: NOW - HOUR, why: "GitHub did not answer", since: NOW - 3 * HOUR, told: NOW - 2 * HOUR };
+			}, context);
+			await look(harness, "old", context);
+			const record = (await harness.snapshot(Watches, context))?.watches.old;
+			expect(record?.failed).toBeUndefined();
+			// told of the outage before, it is told of this once all the same
+			expect(record?.unreadable).toBe(NOW);
+			expect((await troubles()).map((line) => line.unreadable)).toEqual([true]);
 		} finally {
 			await close();
 		}
@@ -258,7 +394,7 @@ describe("a watch on a kind its connection cannot read", () => {
 describe("its looks", () => {
 	// kills: an unreadable watch going through the service-failure path (a run of failures, "can't reach", a line an hour)
 	it("are a known state: one line in its chat, never a failure to reach, until a listing that can read ends it", async () => {
-		const states: { failed?: string; unreadable?: string }[] = [];
+		const states: { failed?: string; unreadable?: number }[] = [];
 		const summary = await watchScenario(await tempHome(), new Faults(), {
 			tasks: false,
 			object: RUN,
@@ -281,15 +417,17 @@ describe("its looks", () => {
 				const record = (await harness.snapshot(Watches, context))?.watches["banda-142"];
 				states.push({
 					...(record?.failed === undefined ? {} : { failed: record.failed.why }),
-					...(record?.unreadable === undefined ? {} : { unreadable: record.unreadable.why }),
+					...(record?.unreadable === undefined ? {} : { unreadable: record.unreadable }),
 				});
 			},
 		});
 		// the scenario's GitHub lists the pull request and issue reads alone
 		const why =
-			"GitHub here can't read a workflow run, so this watch reads nothing. Remove it, or follow a pull request or " +
-			"issue instead.";
-		expect(states.slice(0, 3)).toEqual([{ unreadable: why }, { unreadable: why }, { unreadable: why }]);
+			"GitHub, as you connected it, can't read a workflow run. Stop this watch, or follow a pull request or issue " +
+			"instead.";
+		// told at its first look, and never again while it stands
+		const told = NOW + HOUR;
+		expect(states.slice(0, 3)).toEqual([{ unreadable: told }, { unreadable: told }, { unreadable: told }]);
 		// listed now: it reads (the service, here, answers nothing), and it is no longer unreadable
 		expect(states[3]?.unreadable).toBeUndefined();
 		expect(summary.troubles).toEqual([

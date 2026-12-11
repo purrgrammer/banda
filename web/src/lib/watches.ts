@@ -45,6 +45,11 @@ export type WatchRowView = {
 	readonly shared?: boolean | undefined;
 	/** The change waiting would make it follow another object or account: what it follows now, and what it would. */
 	readonly retarget?: { readonly from: string; readonly to: string } | undefined;
+	/**
+	 * Its connection cannot read what it follows, in the daemon's words, said whole on the row: why it reads nothing or,
+	 * with `waiting`, why no one can allow the change, in place of what it waits for, with only the answer that holds.
+	 */
+	readonly unreadable?: string | undefined;
 	/** The change waiting, by its sha ("" for a removal): a refusal is of the change it answered. */
 	readonly sha?: string | undefined;
 	/** Allow the change waiting; a promise that rejects is the daemon's refusal, said on the row. */
@@ -76,8 +81,8 @@ export function untilWords(watch: WatchView): string | undefined {
 
 /**
  * What the watch last saw, in words: "Saw today 09:10: ana approved"; "Looked today 09:10, nothing new"; what ended it
- * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); why it can read nothing,
- * as the daemon says it, before any look ("GitHub's connection here can't read workflow runs, …"); while it cannot look,
+ * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); why it reads nothing, as
+ * the daemon says it, whatever its last look was ("GitHub, as you connected it, can't read …"); while it cannot look,
  * since when, never "nothing new" ("Can't reach GitHub since today 09:10: …"); stopped by the owner's switch on a tool
  * it reads ("Stopped: You turned off …"); paused at its wakes a day ("Paused
  * itself: it woke 24 times today, the most it may"); behind, that some may be missing
@@ -87,7 +92,7 @@ export function untilWords(watch: WatchView): string | undefined {
 export function sawWords(watch: WatchView, now: number): string | undefined {
 	if (watch.done !== undefined)
 		return `${watch.done.authority === true ? "Ended" : "Done"} ${near(watch.done.at, now)}: ${watch.done.why}`;
-	if (watch.unreadable !== undefined) return watch.unreadable.why;
+	if (watch.unreadable !== undefined) return watch.unreadable;
 	if (watch.paused === "limit") {
 		const limit = watch.accepted?.watch?.wakesADay;
 		return limit === undefined
@@ -150,7 +155,13 @@ export function watchRows(
 					service: watch.object?.service,
 					...(watch.object === undefined ? {} : { object: { ref: watch.object.ref } }),
 					...(until === undefined ? {} : { until }),
-					...(watch.next === undefined || waiting !== undefined ? {} : { next: near(watch.next, now) }),
+					// one that reads nothing has no look to wait for
+					...(watch.next === undefined || waiting !== undefined || watch.unreadable !== undefined
+						? {}
+						: { next: near(watch.next, now) }),
+					...(change === undefined && watch.done === undefined && watch.unreadable !== undefined
+						? { unreadable: watch.unreadable }
+						: {}),
 					...(saw === undefined ? {} : { saw }),
 					paused: watch.paused !== undefined,
 					done: watch.done !== undefined,
@@ -167,6 +178,9 @@ export function watchRows(
 								waiting,
 								sha: change.kind === "removed" ? "" : (change.sha ?? ""),
 								...(change.kind === "removed" || change.asked !== true ? { unasked: true } : {}),
+								...(change.kind === "removed" || change.unreadable === undefined
+									? {}
+									: { unreadable: change.unreadable }),
 								...(act === undefined
 									? {}
 									: {

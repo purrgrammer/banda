@@ -83,8 +83,8 @@ export type WatchProposalView = {
 	/** What matters, and what to do about it. */
 	readonly ask: string;
 	/**
-	 * Its connection, as listed now, cannot read what it would follow: the daemon's words, said before any answer.
-	 * Allowing it is refused in the same words, as any refusal is said on the card; declining is the answer that holds.
+	 * Its connection, as listed now, cannot read what it would follow: the daemon's words, said once, before any answer,
+	 * in place of what allowing it does. No one can allow it, so the card offers only the answer that holds.
 	 */
 	readonly unreadable?: string | undefined;
 };
@@ -104,6 +104,7 @@ export function WatchProposal({
 	const act = useAct();
 	const did = card.allow.toLowerCase();
 	const no = kind === "removed" ? "keep it" : "decline it";
+	const unreadable = kind === "removed" ? undefined : watch.unreadable;
 	return (
 		<Tile className="flex flex-col gap-3 p-4">
 			<span className="flex flex-col gap-0.5">
@@ -130,24 +131,31 @@ export function WatchProposal({
 					]}
 				/>
 			)}
-			{watch.unreadable === undefined || kind === "removed" ? (
+			{unreadable === undefined ? (
 				<p className="text-meta text-ink-2">{card.does}</p>
 			) : (
 				<p className="text-meta text-danger" role="note" data-watch-unreadable>
-					{watch.unreadable}
+					{unreadable}
 				</p>
 			)}
-			<ActProblem act={act} />
+			{/* an allow pressed before the card knew is refused in the same words: said once */}
+			{act.problem === unreadable ? null : <ActProblem act={act} />}
 			<span className="flex items-center gap-2">
+				{unreadable !== undefined ? null : (
+					<Button
+						variant={kind === "removed" ? "destructive" : "default"}
+						{...answering(act, did)}
+						onClick={() => act.run(did, onAllow)}
+					>
+						<Going act={act} what={did} />
+						{card.allow}
+					</Button>
+				)}
 				<Button
-					variant={kind === "removed" ? "destructive" : "default"}
-					{...answering(act, did)}
-					onClick={() => act.run(did, onAllow)}
+					variant={unreadable === undefined ? "ghost" : "default"}
+					{...answering(act, no)}
+					onClick={() => act.run(no, onDecline)}
 				>
-					<Going act={act} what={did} />
-					{card.allow}
-				</Button>
-				<Button variant="ghost" {...answering(act, no)} onClick={() => act.run(no, onDecline)}>
 					<Going act={act} what={no} />
 					{card.keep}
 				</Button>

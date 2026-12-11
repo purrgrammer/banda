@@ -36,9 +36,10 @@ describe("a watch on a kind whose required read the connection's server does not
 		});
 		// a known state, not a failure to reach it; the comments read alone follows no kind, so none is offered instead
 		expect(looked?.failed).toBeUndefined();
-		expect(looked?.unreadable?.why).toBe(
-			"GitHub here can't read a discussion, so this watch reads nothing. Remove it.",
-		);
+		expect(looked?.unreadable).toBeTypeOf("number");
+		expect(summary.troubles.map((line) => line.why)).toEqual([
+			"GitHub, as you connected it, can't read a discussion. Stop this watch.",
+		]);
 		expect(looked?.done).toBeUndefined();
 		expect(summary.reads).toBe(0);
 		expect(summary.wakes).toEqual([]);

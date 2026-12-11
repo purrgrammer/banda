@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createRegistry, type Harness } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, type Harness, type JsonObject } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import { Accepted, shaOf } from "../src/core/agents.ts";
@@ -20,6 +20,15 @@ import { echoModels, tempHome } from "./helpers.ts";
 
 const CURRO_FILE = "---\nname: Curro\ndescription: Drafts summaries\n---\nCurro.\n";
 const PR = "---\nobject: https://github.com/o/r/pull/1\n---\nTell me when it changes.\n";
+
+/** Watches as a build at format 7 stored them: version 1. */
+const StoredAt7 = defineDoc<{ watches: { [id: string]: JsonObject } }>({
+	kind: "banda.watches",
+	version: 1,
+	scope: "session",
+	initial: () => ({ watches: {} }),
+	checkpointWhen: () => true,
+});
 
 let harness: Harness | undefined;
 afterEach(async () => {
@@ -284,7 +293,7 @@ describe("which watch a request means", () => {
 			const old = "wbcdefghjkm";
 			const before = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 			await before.commit(async (tx) => {
-				(await tx.doc(Watches)).watches[old] = {
+				(await tx.doc(StoredAt7)).watches[old] = {
 					path: "watches/tea.md",
 					agent: "curro",
 					since: 1,

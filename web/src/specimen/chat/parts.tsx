@@ -893,8 +893,21 @@ export function Parts() {
 								ask: "Tell me when it is approved or a check fails. If Ana asks for changes, summarise what she wants.",
 							}}
 						/>
-						{/* a change to follow what its connection cannot read: said before any answer, in place of what it does;
-						    press Change it and the daemon refuses in the same words, beside its buttons */}
+						{/* press Follow it: the daemon refuses (its first look failed), and the card says why beside its buttons */}
+						<WatchProposal
+							watch={{
+								agent: "Mara",
+								title: "acme/banda #150",
+								kind: "new",
+								until: "merged",
+								account: "@bandarra",
+								ask: "Tell me when it merges.",
+							}}
+							onAllow={() => Promise.reject(new Refused("it could not be read: GitHub did not answer", 502))}
+							onDecline={() => Promise.resolve()}
+						/>
+						{/* a change to follow what its connection cannot read: no one can allow it, so the card says why once,
+						    in place of what it does, and offers only Don't */}
 						<WatchProposal
 							watch={{
 								agent: "Mara",
@@ -905,7 +918,6 @@ export function Parts() {
 								ask: "Tell me if the run fails, and why.",
 								unreadable: UNREADABLE.refused,
 							}}
-							onAllow={() => Promise.reject(new Refused(UNREADABLE.refused, 409))}
 							onDecline={() => Promise.resolve()}
 						/>
 						<WatchProposal

@@ -823,6 +823,12 @@ export type WatchView = {
 				 * would, each by its card's name, else its canonical id (never a label every object of its kind shares).
 				 */
 				readonly retarget?: { readonly from: WatchTargetView; readonly to: WatchTargetView };
+				/**
+				 * Why no one can allow it, in the daemon's words: its connection, with the tools its server lists now,
+				 * cannot read the kind it would follow ("GitHub, as you connected it, can't read a workflow run. Follow a
+				 * pull request or issue instead."). Allowing it is refused in the same words; declining is the answer.
+				 */
+				readonly unreadable?: string;
 		  } & Partial<WatchFileView>)
 		| { readonly kind: "removed" };
 	/**
@@ -850,13 +856,12 @@ export type WatchView = {
 		readonly version?: number;
 	};
 	/**
-	 * Why it would read nothing, in the daemon's words: its connection, with the tools its server lists now, cannot read
-	 * the kind its file (the change waiting, else the one in effect) follows. `why` is its row's and its detail's, with
-	 * the fix ("GitHub here can't read a workflow run, so this watch reads nothing. Remove it, …"); `refused` is a
-	 * proposal card's, which allowing it would answer ("A workflow run can't be watched through GitHub here; …"). It
-	 * stays until the owner removes it or the connection lists what it needs.
+	 * Why it reads nothing, in the daemon's words, with the fix: its connection, with the tools its server lists now,
+	 * cannot read the kind its file in effect follows ("GitHub, as you connected it, can't read a workflow run. Stop
+	 * this watch, or follow a pull request or issue instead."). Its row and its detail say it in place of how its looks
+	 * went; it stays until the owner stops it or the connection lists what it needs.
 	 */
-	readonly unreadable?: import("../core/watches.ts").Unreadable;
+	readonly unreadable?: string;
 	/** When it last looked, and when it looks next. */
 	readonly looked?: number;
 	readonly next?: number;
