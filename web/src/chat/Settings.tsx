@@ -43,7 +43,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { computerWords, pressStart, type StartOutcome } from "@/lib/computer-words";
+import { pressed } from "@/lib/computer-words";
+import { useStartComputer } from "@/lib/use-start-computer";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
@@ -1560,24 +1561,13 @@ export function Computer({
 	onStart?: SettingsActions["onStartComputer"] | undefined;
 }) {
 	const { box, network } = computer;
-	const [pending, setPending] = useState(false);
-	const [outcome, setOutcome] = useState<StartOutcome | undefined>(undefined);
-	// what the last press came to is about the computer as it left it, off: it goes once the daemon says anything else
-	useEffect(() => {
-		if (computer.state !== "offline") setOutcome(undefined);
-	}, [computer.state]);
 	// the daemon's state, as the stream says it (it writes a change at once, a start from elsewhere included); while
 	// the owner's press is under way, starting
-	const state = pending ? "starting" : computer.state;
+	const { pending, outcome, press } = useStartComputer(computer.state, onStart);
+	const { state, words, action: offered, refused } = pressed(computer, { pending, outcome });
 	const coming = state === "starting" || state === "building";
-	const tried = outcome !== undefined && "view" in outcome && computer.state === "offline";
-	const words = computerWords(
-		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
-		{ tried },
-	);
-	const refused = outcome !== undefined && "refused" in outcome ? outcome.refused : undefined;
 	// the button stays, disabled, while its press runs: the focus stays on it, and it says what it is doing
-	const action = onStart === undefined ? undefined : pending ? "Starting…" : words?.action;
+	const action = onStart === undefined ? undefined : offered;
 	return (
 		<Block title="The band's computer" note="Where the band works: its files, its commands, its browser.">
 			<Rows>
@@ -1629,15 +1619,7 @@ export function Computer({
 								aria-disabled={pending}
 								aria-busy={pending}
 								className="aria-disabled:pointer-events-none aria-disabled:opacity-40"
-								onClick={() => {
-									if (pending) return;
-									setOutcome(undefined);
-									setPending(true);
-									void pressStart(onStart).then((next) => {
-										setOutcome(next);
-										setPending(false);
-									});
-								}}
+								onClick={press}
 							>
 								{action}
 							</Button>

@@ -96,22 +96,23 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
 
 **What reading may cost.** Two bounds, each for what the other cannot see:
 - *The parser's budget*, the same for the file preview: 64 MB of input, 4 MB a stream, 16 MB inflated in all, and a
-  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each character a
-  string shows, each dictionary or array made, each entry a CMap or a font's widths add, each font set up and each
-  form drawn again. A ToUnicode map gives one code 32 characters at most, a string is cut where its text, spelled
-  out (a ligature's letters counted, never half a surrogate pair), reaches the 50,000-character bound, a font reads
-  only its 256 codes' widths and no name longer than 127 bytes, and what many fonts share (a ToUnicode CMap,
-  widths, an encoding, a font program's encoding) is read once. What ToUnicode maps keep is held to 64 MB a file
-  (past it a map keeps no more codes). A stream's checksum is not looked at, so one whose only fault is a wrong
-  Adler-32 reads as it is (the price: a stream damaged where deflate cannot tell, as in a stored block, reads as
-  altered text, which the checksum would have caught); a stream that breaks part way through inflating pays the
-  most it could have inflated, up to 4 MB of the 16, and when that runs out the reading stops there and says so. A
-  file that spends it all is read as far as it got, and the answer says where it stopped. The most a real file has
-  used is 11 million (a 142-page IRS publication, to the 50,000-character bound). That is a bound measured, not
-  proven: against the files four reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.78 s
-  to read whole and 0.3 s to preview on a Mac (on a shared GitHub CI runner the slowest test files took 1.7 to
-  2.0 s), and about 500 MB of the process (400 to 523 MB across runs of the same file); a way to spend work the
-  budget does not price would pass it.
+  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each character a string
+  shows, each dictionary or array made, each entry a CMap or a font's widths add, each font set up and each form drawn
+  again. A ToUnicode map gives one code 32 characters at most, a string is cut where its text, spelled out (a
+  ligature's letters counted, never half a surrogate pair), reaches the 50,000-character bound, a font reads only its
+  256 codes' widths and no name longer than 127 bytes, and what many fonts share (a ToUnicode CMap, widths, an
+  encoding, a font program's encoding) is read once. What ToUnicode maps keep is held to 64 MB a file (past it a map
+  keeps no more codes). A stream's checksum is not looked at, so one whose only fault is a wrong Adler-32 reads as it
+  is (the price: a stream damaged where deflate cannot tell, as in a stored block, reads as altered text, which the
+  checksum would have caught); a stream that breaks part way through inflating pays the most it could have inflated, up
+  to 4 MB of the 16, and when that runs out the reading stops there and says so. A file that spends it all is read as
+  far as it got, and the answer says where it stopped. The most a real file has used is 11 million (a 142-page IRS
+  publication, to the 50,000-character bound). That is a bound measured, not proven: against the files four reviews
+  built to be slow ([the measurement on the pull
+  request](https://github.com/purrgrammer/banda/pull/216#issuecomment-7634701548)), the worst took 0.78 s to read whole
+  and 0.3 s to preview on a Mac (on a shared GitHub CI runner the slowest test files took 1.7 to 2.0 s), and about 500
+  MB of the process (400 to 523 MB across runs of the same file); a way to spend work the budget does not price would
+  pass it.
 - *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
   daemon's event loop. It is stopped 10 seconds after it starts, or when its heap passes 512 MB (a ceiling on many
   small objects, not on one large string: what bounds those is the parser's), and says so; a reading larger than
@@ -141,10 +142,11 @@ to reading order. Text inside a form a page draws is read too.
 - no LZW or ASCII85 content streams, no annotations or form fields, no vertical writing.
 
 Reading order is drawing order: columns and tables come out as the file drew them, and a word hyphenated at a line's
-end stays so. On 27 real PDFs (papers, manuals, datasheets, an invoice, tax forms, slides, Wikipedia in four
-scripts, scans, encrypted files) the words of those with text matched poppler's `pdftotext` at 91 to 100%
-(`evidence/web-pdf/measurement.md`). Were a class of PDF to matter that this cannot read, the next step is
-`pdftotext` in the box's image, the owner's decision: it changes the image.
+end stays so. On 27 real PDFs (papers, manuals, datasheets, an invoice, tax forms, slides, Wikipedia in four scripts,
+scans, encrypted files) the words of those with text matched poppler's `pdftotext` at 91 to 100% ([the measurement on
+the pull request](https://github.com/purrgrammer/banda/pull/216#issuecomment-7634701548)). Were a class of PDF to
+matter that this cannot read, the next step is `pdftotext` in the box's image, the owner's decision: it changes the
+image.
 
 ## Open
 
