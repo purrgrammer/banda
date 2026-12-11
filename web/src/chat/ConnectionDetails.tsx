@@ -32,6 +32,7 @@ import {
 } from "../../../src/core/tool-kinds.ts";
 import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
+import { ActProblem, answering, useAct } from "./Act.tsx";
 import { accountRow, accountsOffer } from "./account-actions.ts";
 import { Confirm } from "./Confirm.tsx";
 import { LocalCommandNote, McpAgents } from "./McpConnection.tsx";
@@ -408,8 +409,11 @@ export function ConnectionDetailsView({
 	agentsFor: readonly AgentsFor[];
 	access?: ScopeChoices | undefined;
 	onChangeAccess?: ((account: AccountView) => void) | undefined;
-	/** Sign out of an account, once the owner said so: the details ask first, saying who loses it. */
-	onSignOut?: ((account: AccountView) => void) | undefined;
+	/**
+	 * Sign out of an account, once the owner said so: the details ask first, saying who loses it. A refusal rejects with
+	 * why, said under the accounts.
+	 */
+	onSignOut?: ((account: AccountView) => Promise<unknown>) | undefined;
 	/** Sign in to one more account: offered under the list of them. */
 	onAddAccount?: (() => void) | undefined;
 	/** Remove the connection whole; absent in the review on adding, where there is nothing yet to remove. */
@@ -420,6 +424,8 @@ export function ConnectionDetailsView({
 	error?: string | undefined;
 }) {
 	const [leaving, setLeaving] = useState<AccountView>();
+	const out = useAct();
+	const signingOut = (account: AccountView) => `sign out of ${account.label}`;
 	// the account signed out of takes its row, and the menu button the focus was on, with it: the focus goes to the
 	// list of those left, so a keyboard or a screen reader stays where the owner was
 	const left = useRef<string>(undefined);
@@ -526,8 +532,9 @@ export function ConnectionDetailsView({
 												<Button
 													variant="ghost"
 													size="icon-xs"
-													className="pointer-coarse:size-11"
 													disabled={accountsBusy}
+													{...answering(out, signingOut(account))}
+													className={cn("pointer-coarse:size-11", answering(out, signingOut(account)).className)}
 													aria-label={`More for ${account.label}`}
 												>
 													<EllipsisIcon />
@@ -550,6 +557,7 @@ export function ConnectionDetailsView({
 							</li>
 						))}
 					</ul>
+					<ActProblem act={out} />
 					{/* what adds an account is under the list of them; what acts on one is in its row's menu */}
 					{onAddAccount === undefined || !offer.add ? null : (
 						<Button
@@ -570,10 +578,16 @@ export function ConnectionDetailsView({
 					service={service}
 					account={leaving}
 					agents={agents}
-					onConfirm={() => {
-						left.current = leaving.account;
-						onSignOut(leaving);
-					}}
+					onConfirm={() =>
+						out.run(signingOut(leaving), () => {
+							left.current = leaving.account;
+							return onSignOut(leaving).catch((refused: unknown) => {
+								// refused, the account keeps its row and its menu button the focus
+								left.current = undefined;
+								throw refused;
+							});
+						})
+					}
 					onClose={() => setLeaving(undefined)}
 				/>
 			)}

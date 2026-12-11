@@ -2,17 +2,29 @@
 import { useContext, useState } from "react";
 import { type AddProviderActions, AddProviderSteps } from "../../chat/AddProvider.tsx";
 import { Band } from "../../chat/Band.tsx";
+import { BrowserWindow } from "../../chat/Browser.tsx";
 import { CustomProviders } from "../../chat/CustomProviders.tsx";
+import { GroupPanel } from "../../chat/Panel.tsx";
 import { ServerSetup } from "../../chat/ServerSetup.tsx";
-import { AppSettings, Builds, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
+import {
+	AppSettings,
+	Builds,
+	ModelProviders,
+	PauseAll,
+	Permissions,
+	SettingsPage,
+	SignedIn,
+} from "../../chat/Settings.tsx";
 import { UsagePanel } from "../../chat/Usage.tsx";
 import { WebSearchSetting } from "../../chat/WebSearchSetting.tsx";
 import type { Tier, TiersView } from "../../lib/api.ts";
+import { Refused } from "../../lib/refusals.ts";
 import {
 	ADD_PROVIDERS,
 	ATLAS,
 	CUSTOM_PROVIDERS,
 	EXPIRED_PROVIDERS,
+	PAGE,
 	ROWS,
 	SANCHO,
 	SERVER_LISTING,
@@ -183,6 +195,9 @@ function WebSearchExample() {
 	);
 }
 
+/** A daemon that refuses, in its own words, as a store busy with another change would. */
+const refuse = () => Promise.reject(new Refused("another change is being saved; try again in a moment", 409));
+
 export function SettingsSections() {
 	const { width } = useContext(StageContext);
 	const phone = width === "phone";
@@ -289,6 +304,25 @@ export function SettingsSections() {
 				<SettingsPage title="Settings, a sign-in that expired, on a device" phone={phone}>
 					<ModelProviders current="anthropic" providers={EXPIRED_PROVIDERS} here={false} />
 				</SettingsPage>
+			</Section>
+			<Section
+				id="settings-refused"
+				note="Press any of them: the daemon refuses, and the line under what was pressed says what didn't happen and its words for why; the focus stays on the control, and the next press clears it. Pause all, sign out of a site and of a provider, revoke a permission, archive a group, and stop the browser."
+			>
+				<div className="flex max-w-2xl flex-col gap-6">
+					<PauseAll paused={false} onPause={refuse} />
+					<SignedIn sites={SETTINGS.signedIn ?? []} onSignOut={refuse} />
+					<Permissions
+						agent="Mara"
+						permissions={[{ id: "p1", what: "Send email as you", scope: "To anyone in your contacts" }]}
+						onRevoke={refuse}
+					/>
+					<ModelProviders current="anthropic" providers={SETTINGS_PROVIDERS} onSignOut={refuse} />
+					<div className="max-w-sm rounded-tile border border-line-soft p-3">
+						<GroupPanel name="Trip" members={[SANCHO, ATLAS]} others={[]} onArchive={refuse} />
+					</div>
+					<BrowserWindow agent="Mara" host="flights.example" title="Lisbon, Fri 14 Nov" shot={PAGE} onStop={refuse} />
+				</div>
 			</Section>
 			<Section
 				id="settings-custom-providers"

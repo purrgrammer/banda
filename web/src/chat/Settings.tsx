@@ -47,6 +47,7 @@ import { computerWords, pressStart, type StartOutcome } from "@/lib/computer-wor
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
+import { type Act, ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Face, FaceStack } from "./Face.tsx";
@@ -149,14 +150,17 @@ export function RowOf({
 	detail,
 	end,
 	className,
+	act,
 }: {
 	lead?: ReactNode;
 	title: ReactNode;
 	detail?: ReactNode;
 	end?: ReactNode;
 	className?: string;
+	/** The answer given on the row: a refusal shows under it, the row and its buttons kept, so the focus stays. */
+	act?: Act | undefined;
 }) {
-	return (
+	const row = (
 		<div className={cn("flex min-h-12 items-center gap-3 px-3.5 py-2.5", className)}>
 			{lead}
 			<span className="flex min-w-0 flex-1 flex-col">
@@ -164,6 +168,22 @@ export function RowOf({
 				{detail === undefined ? null : <span className="text-meta text-ink-2">{detail}</span>}
 			</span>
 			{end}
+		</div>
+	);
+	if (act === undefined) return row;
+	return (
+		<div className="flex flex-col">
+			{row}
+			<RowProblem act={act} />
+		</div>
+	);
+}
+
+/** A refusal under a row of Settings, in from its edge as the row's words are. */
+export function RowProblem({ act }: { act: Act }) {
+	return act.problem === undefined ? null : (
+		<div className="px-3.5 pb-2.5">
+			<ActProblem act={act} />
 		</div>
 	);
 }
@@ -457,8 +477,8 @@ export function Permissions({
 }: {
 	agent: string;
 	permissions: readonly { readonly id?: string; readonly what: string; readonly scope: string }[];
-	/** Take one back: it covers nothing from then on. */
-	onRevoke?: ((id: string) => void) | undefined;
+	/** Take one back: it covers nothing from then on; a refusal rejects with why. */
+	onRevoke?: ((id: string) => Promise<unknown>) | undefined;
 }) {
 	return (
 		<Block title="Permissions">
@@ -467,32 +487,54 @@ export function Permissions({
 			) : (
 				<Rows>
 					{permissions.map((permission) => (
-						<RowOf
+						<PermissionRow
 							key={permission.id ?? permission.what}
-							title={permission.what}
-							detail={permission.scope}
-							end={
-								<Confirm
-									title="Take this back?"
-									body={`${agent} will ask you again before it does this: ${permission.what}.`}
-									action="Revoke"
-									keep="Keep it"
-									onConfirm={
-										permission.id === undefined || onRevoke === undefined
-											? undefined
-											: () => onRevoke(permission.id as string)
-									}
-								>
-									<Button variant="destructive" size="xs">
-										Revoke
-									</Button>
-								</Confirm>
-							}
+							agent={agent}
+							permission={permission}
+							onRevoke={onRevoke}
 						/>
 					))}
 				</Rows>
 			)}
 		</Block>
+	);
+}
+
+/** What revoking a permission does, as its row says while it goes and when it is refused. */
+const REVOKE = "take it back";
+
+/** One standing permission: Revoke, after a confirm; a refusal shows under it. */
+function PermissionRow({
+	agent,
+	permission,
+	onRevoke,
+}: {
+	agent: string;
+	permission: { readonly id?: string; readonly what: string; readonly scope: string };
+	onRevoke?: ((id: string) => Promise<unknown>) | undefined;
+}) {
+	const act = useAct();
+	const { id } = permission;
+	return (
+		<RowOf
+			title={permission.what}
+			detail={permission.scope}
+			act={act}
+			end={
+				<Confirm
+					title="Take this back?"
+					body={`${agent} will ask you again before it does this: ${permission.what}.`}
+					action="Revoke"
+					keep="Keep it"
+					onConfirm={id === undefined || onRevoke === undefined ? undefined : () => act.run(REVOKE, () => onRevoke(id))}
+				>
+					<Button variant="destructive" size="xs" {...answering(act, REVOKE)}>
+						<Going act={act} what={REVOKE} />
+						Revoke
+					</Button>
+				</Confirm>
+			}
+		/>
 	);
 }
 
@@ -663,6 +705,37 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 	);
 }
 
+/** What pausing every routine, or resuming them, does, as a switch says while it goes and when it is refused. */
+export const pauseAllWords = (paused: boolean) => (paused ? "pause all routines" : "resume routines");
+
+/** Settings' Routines: the switch that pauses every routine; a refusal shows under it, the switch as it was. */
+export function PauseAll({ paused, onPause }: { paused: boolean; onPause?: SettingsActions["onPause"] | undefined }) {
+	const act = useAct();
+	const what = pauseAllWords(!paused);
+	return (
+		<Block title="Routines">
+			<Rows>
+				<div className="flex flex-col">
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
+					<label className="flex min-h-12 items-center gap-3 px-3.5">
+						<span className="flex flex-1 flex-col">
+							<span className="text-ui text-ink">Pause all routines</span>
+							<span className="text-meta text-ink-2">The band still answers you; nothing wakes on its own.</span>
+						</span>
+						<Going act={act} what={what} />
+						<Switch
+							checked={paused}
+							{...answering(act, what)}
+							onCheckedChange={(on) => act.run(what, onPause === undefined ? undefined : () => onPause(on))}
+						/>
+					</label>
+					<RowProblem act={act} />
+				</div>
+			</Rows>
+		</Block>
+	);
+}
+
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
 	/** Start the band's computer, when it is off: the computer as that attempt left it; rejects with why it could not ask. */
@@ -670,11 +743,12 @@ export type SettingsActions = {
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
 	readonly onFinish?: (finish: NonNullable<SettingsData["finish"]>) => void;
 	readonly onCentred?: (centred: boolean) => void;
-	readonly onPause?: (paused: boolean) => void;
+	/** Pause every routine, or resume them; a refusal rejects with why. */
+	readonly onPause?: (paused: boolean) => Promise<unknown>;
 	readonly onConnect?: () => void;
 	readonly onNotify?: (on: boolean) => void;
-	/** Sign an agent's browser out of a site. */
-	readonly onSignOut?: (agent: string, site: string) => void;
+	/** Sign an agent's browser out of a site; a refusal rejects with why. */
+	readonly onSignOut?: (agent: string, site: string) => Promise<unknown>;
 	/** Open a connection's details. */
 	readonly onDetails?: (connection: string) => void;
 	/** Restore an archived agent; a refusal rejects with why. */
@@ -1035,18 +1109,7 @@ export function AppSettings({
 						</Rows>
 					</Block>
 				)}
-				<Block title="Routines">
-					<Rows>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
-						<label className="flex min-h-12 items-center gap-3 px-3.5">
-							<span className="flex flex-1 flex-col">
-								<span className="text-ui text-ink">Pause all routines</span>
-								<span className="text-meta text-ink-2">The band still answers you; nothing wakes on its own.</span>
-							</span>
-							<Switch checked={data.paused} onCheckedChange={(on) => act.onPause?.(on)} />
-						</label>
-					</Rows>
-				</Block>
+				<PauseAll paused={data.paused} onPause={act.onPause} />
 				{data.computer === undefined ? null : (
 					<Computer
 						computer={data.computer}
@@ -1239,7 +1302,8 @@ export function ModelProviders({
 	onUse?: ((id: string) => void) | undefined;
 	onConnect?: ((id: string) => void) | undefined;
 	onKey?: ((id: string, key: string) => void) | undefined;
-	onSignOut?: ((id: string) => void) | undefined;
+	/** Sign out of an account, or remove one that never connected; a refusal rejects with why. */
+	onSignOut?: ((id: string) => Promise<unknown>) | undefined;
 	/** A sign-in's pasted code or address; another way to sign in; ending the sign-in under way. */
 	onAnswer?: ((id: string, value: string) => void) | undefined;
 	onWay?: ((id: string, way: string) => void) | undefined;
@@ -1256,6 +1320,9 @@ export function ModelProviders({
 	const [adding, setAdding] = useState<string | undefined>(openAdding);
 	const [renaming, setRenaming] = useState<string | undefined>(openRenaming);
 	const [leaving, setLeaving] = useState<string | undefined>(undefined);
+	// one sign-out at a time, said under the row it was given on
+	const act = useAct();
+	const [signingOut, setSigningOut] = useState<string | undefined>(undefined);
 	const connected = providers.filter((each) => each.connected);
 	const backend = (row: ProviderRow) => row.provider ?? row.id;
 	const title = (row: ProviderRow) => providerTitle(row, providers, here);
@@ -1302,6 +1369,18 @@ export function ModelProviders({
 						: next === undefined
 							? "It is the only provider connected: the band stops thinking until you connect one."
 							: `The band thinks with ${title(next)} from its next answer on.`;
+					const out = `sign out of ${name}`;
+					const remove = `remove ${name}`;
+					const signOut = (what: string) => {
+						if (onSignOut === undefined) return;
+						setSigningOut(provider.id);
+						act.run(what, () => onSignOut(provider.id));
+					};
+					// the row a sign-out was given on is described by its refusal; every row waits while one goes
+					const answers = (what: string) =>
+						signingOut === provider.id
+							? answering(act, what)
+							: { ...answering(act, what), "aria-describedby": undefined };
 					const last = shown[n + 1] === undefined || backend(shown[n + 1] as ProviderRow) !== backend(provider);
 					// another account of the provider is offered from each of its rows' menu, its form under the last
 					const addable = actions.includes("another");
@@ -1313,10 +1392,11 @@ export function ModelProviders({
 									<Button
 										variant="ghost"
 										size="icon-xs"
-										className="pointer-coarse:size-11"
+										{...answers(out)}
+										className={cn("pointer-coarse:size-11", answers(out).className)}
 										aria-label={`More for ${name}`}
 									>
-										<EllipsisIcon />
+										{act.busy === out && signingOut === provider.id ? <Going act={act} what={out} /> : <EllipsisIcon />}
 									</Button>
 								</DropdownMenuTrigger>
 								<DropdownMenuContent align="end">
@@ -1367,6 +1447,7 @@ export function ModelProviders({
 								lead={<ProviderMark provider={backend(provider)} className="size-5" />}
 								title={name}
 								detail={detail}
+								act={signingOut === provider.id ? act : { id: act.id, run: act.run }}
 								end={
 									<span className="flex shrink-0 gap-1.5">
 										{expired ? (
@@ -1399,7 +1480,7 @@ export function ModelProviders({
 													body={leave}
 													action="Sign out"
 													keep="Stay connected"
-													onConfirm={onSignOut === undefined ? undefined : () => onSignOut(provider.id)}
+													onConfirm={onSignOut === undefined ? undefined : () => signOut(out)}
 													open={leaving === provider.id}
 													onOpenChange={(open) => setLeaving(open ? provider.id : undefined)}
 												/>
@@ -1422,8 +1503,10 @@ export function ModelProviders({
 														variant="destructive"
 														size="xs"
 														aria-label={`Remove ${name}`}
-														onClick={() => onSignOut?.(provider.id)}
+														{...answers(remove)}
+														onClick={() => signOut(remove)}
 													>
+														{signingOut === provider.id ? <Going act={act} what={remove} /> : null}
 														Remove
 													</Button>
 												) : null}
@@ -1734,7 +1817,7 @@ function ComputerBrowser({
 }
 
 /** Sites an agent's browser is signed in to as the owner: each its own credential, each to sign out. */
-function SignedIn({
+export function SignedIn({
 	sites,
 	onSignOut,
 }: {
@@ -1752,29 +1835,45 @@ function SignedIn({
 				</p>
 			) : (
 				<Rows>
-					{sites.map(({ agent, site, when }) => (
-						<RowOf
-							key={`${agent.id}/${site}`}
-							lead={<Face face={agent.face} name={agent.name} size="message" />}
-							title={site}
-							detail={`${agent.name}'s browser · since ${when}`}
-							end={
-								<Confirm
-									title={`Sign out of ${site}?`}
-									body={`${agent.name}'s browser forgets your session there; you would sign in again for it.`}
-									action="Sign out"
-									keep="Stay signed in"
-									onConfirm={() => onSignOut?.(agent.id, site)}
-								>
-									<Button variant="destructive" size="xs">
-										Sign out
-									</Button>
-								</Confirm>
-							}
-						/>
+					{sites.map((signedIn) => (
+						<SignedInRow key={`${signedIn.agent.id}/${signedIn.site}`} signedIn={signedIn} onSignOut={onSignOut} />
 					))}
 				</Rows>
 			)}
 		</Block>
+	);
+}
+
+/** A site an agent's browser is signed in to: Sign out, after a confirm; a refusal shows under it. */
+function SignedInRow({
+	signedIn: { agent, site, when },
+	onSignOut,
+}: {
+	signedIn: NonNullable<SettingsData["signedIn"]>[number];
+	onSignOut?: SettingsActions["onSignOut"] | undefined;
+}) {
+	const act = useAct();
+	const what = `sign out of ${site}`;
+	return (
+		<RowOf
+			lead={<Face face={agent.face} name={agent.name} size="message" />}
+			title={site}
+			detail={`${agent.name}'s browser · since ${when}`}
+			act={act}
+			end={
+				<Confirm
+					title={`Sign out of ${site}?`}
+					body={`${agent.name}'s browser forgets your session there; you would sign in again for it.`}
+					action="Sign out"
+					keep="Stay signed in"
+					onConfirm={onSignOut === undefined ? undefined : () => act.run(what, () => onSignOut(agent.id, site))}
+				>
+					<Button variant="destructive" size="xs" {...answering(act, what)}>
+						<Going act={act} what={what} />
+						Sign out
+					</Button>
+				</Confirm>
+			}
+		/>
 	);
 }

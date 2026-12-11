@@ -167,12 +167,7 @@ export function AccessTab({
 			<Permissions
 				agent={agent.name}
 				permissions={permissions}
-				onRevoke={(id) =>
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					void revokePermission(id)
-						.then(showControl)
-						.catch(() => {})
-				}
+				onRevoke={(id) => revokePermission(id).then(showControl)}
 			/>
 			<AllowHost agent={agent} hosts={hosts} />
 		</>

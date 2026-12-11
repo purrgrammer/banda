@@ -1,0 +1,434 @@
+/**
+ * Settings, a group and the browser say a refusal where the owner acted (DESIGN.md "Copy"): pause all, sign out (of a
+ * site, a provider, a connection's account), a group's rename, members and archive, revoking a permission, and taking
+ * the browser over or stopping it. Each site's action returns the daemon's promise, so a refusal is one `role="alert"`
+ * line in place, "Couldn't X. " and the daemon's words; the pressed control keeps the focus (it is never disabled, and
+ * the line describes it), and the line goes with the next press. No site tells it as a toast.
+ *
+ * There is no DOM here: a component renders to markup, again after each press, with its state kept between renders
+ * (React's `useState` and `useRef` by call order), and each element's handlers as the render gave them.
+ */
+import { createElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import type { AccountView, ConnectionView } from "../../../src/server/api.ts";
+import { Refused } from "../lib/refusals.ts";
+
+const hooks = vi.hoisted(() => ({
+	slots: [] as unknown[],
+	at: 0,
+	/** Every element the last render made, its type and props, in order. */
+	made: [] as { type: unknown; props: Record<string, unknown> }[],
+}));
+vi.mock("react", async (original) => {
+	const react = await original<typeof import("react")>();
+	const slot = (initial: () => unknown) => {
+		const at = hooks.at++;
+		if (!(at in hooks.slots)) hooks.slots[at] = initial();
+		return at;
+	};
+	return {
+		...react,
+		// state lives across renders, by call order, as React keeps it
+		useState: (initial: unknown) => {
+			const at = slot(() => (typeof initial === "function" ? initial() : initial));
+			const set = (next: unknown) => {
+				hooks.slots[at] = typeof next === "function" ? next(hooks.slots[at]) : next;
+			};
+			return [hooks.slots[at], set];
+		},
+		useRef: (initial: unknown) => hooks.slots[slot(() => ({ current: initial }))],
+	};
+});
+const { record } = vi.hoisted(() => ({
+	record: async (original: () => Promise<Record<string, unknown>>) => {
+		const runtime = await original();
+		const keep =
+			(make: (...args: unknown[]) => unknown) =>
+			(type: unknown, props: Record<string, unknown>, ...rest: unknown[]) => {
+				hooks.made.push({ type, props });
+				return make(type, props, ...rest);
+			};
+		return {
+			...runtime,
+			...(typeof runtime.jsx === "function"
+				? { jsx: keep(runtime.jsx as never), jsxs: keep(runtime.jsxs as never) }
+				: {}),
+			...(typeof runtime.jsxDEV === "function" ? { jsxDEV: keep(runtime.jsxDEV as never) } : {}),
+		};
+	},
+}));
+vi.mock("react/jsx-runtime", (original) => record(original as never));
+vi.mock("react/jsx-dev-runtime", (original) => record(original as never));
+// a confirm and a menu are open in the app; here their actions are what the render gave them
+vi.mock("./Confirm.tsx", () => ({
+	Confirm: ({ children }: { children?: unknown }) => children ?? null,
+}));
+vi.mock("@/components/ui/dropdown-menu", () => {
+	const through = ({ children }: { children?: unknown }) => children ?? null;
+	return {
+		DropdownMenu: through,
+		DropdownMenuTrigger: through,
+		DropdownMenuContent: through,
+		DropdownMenuItem: through,
+		DropdownMenuSeparator: () => null,
+		DropdownMenuLabel: through,
+		DropdownMenuGroup: through,
+	};
+});
+const toasts = vi.hoisted(() => ({ said: [] as unknown[][] }));
+vi.mock("sonner", () => {
+	const told = (...args: unknown[]) => void toasts.said.push(args);
+	return { toast: Object.assign(told, { error: told, success: told, message: told, info: told }), Toaster: () => null };
+});
+
+import { BrowserWindow } from "./Browser.tsx";
+import { ViewCard } from "./Cards.tsx";
+import { ConnectionDetailsView } from "./ConnectionDetails.tsx";
+import { GroupPanel, Routines } from "./Panel.tsx";
+import { providerTitle } from "./provider-rows.ts";
+import { ModelProviders, PauseAll, Permissions, type ProviderRow, SignedIn } from "./Settings.tsx";
+
+beforeEach(() => {
+	hooks.slots = [];
+	toasts.said = [];
+});
+
+/** Words a daemon refuses with, and what the line then says. */
+const REASON = "the store is busy, try again in a moment";
+const said = (what: string) => `Couldn&#x27;t ${what}. The store is busy, try again in a moment`;
+const refusing = () => Promise.reject(new Refused(REASON, 409));
+const settle = () => new Promise((settled) => setTimeout(settled, 0));
+
+/** A component, rendered as the app would after each change of its state. */
+function mount(element: () => ReactElement) {
+	return () => {
+		hooks.at = 0;
+		hooks.made = [];
+		return renderToStaticMarkup(element());
+	};
+}
+
+/** The props of the element the last render made that `which` picks. */
+function propsOf(which: (props: Record<string, unknown>, type: unknown) => boolean): Record<string, unknown> {
+	const found = hooks.made.find(({ type, props }) => which(props, type));
+	if (found === undefined) throw new Error("no such element in the render");
+	return found.props;
+}
+const labelled = (label: string) => (props: Record<string, unknown>) => props["aria-label"] === label;
+/** The element whose own text, its children's strings, is `text`. */
+const saying = (text: string) => (props: Record<string, unknown>) =>
+	[props.children].flat(3).some((child) => child === text);
+const confirming = (action: string, title: string) => (props: Record<string, unknown>) =>
+	props.action === action && props.title === title && typeof props.onConfirm === "function";
+
+/** The pressed control, as markup: its tag and attributes. */
+const controlIn = (markup: string, label: RegExp) => {
+	const tags = markup.match(/<(button|div)\b[^>]*>/g) ?? [];
+	return tags.find((tag) => label.test(tag));
+};
+
+type Site = {
+	/** The site, refusing or not. */
+	render: (refuse: boolean) => ReactElement;
+	/** Press it, from the last render's props; `draw` renders again, for a press that opens a confirm first. */
+	press: (draw: () => string) => void;
+	/** What the line says did not happen. */
+	what: string;
+	/** The pressed control's tag, among the markup's. */
+	control: RegExp;
+	/** Text before the line and after it: the line is in place, under what was pressed. */
+	after?: string;
+	before?: string;
+};
+
+/** Press `site` refused, then again with a daemon that takes it. */
+async function refusedThenRetried(site: Site) {
+	let refuse = true;
+	const draw = mount(() => site.render(refuse));
+	draw();
+	site.press(draw);
+	// under way: the control says so and takes no second press, but keeps the focus (aria-disabled, never disabled)
+	const going = draw();
+	const busy = controlIn(going, site.control);
+	expect(busy).toContain('aria-busy="true"');
+	expect(busy).toContain('aria-disabled="true"');
+	expect(busy).not.toMatch(/\sdisabled=""/);
+	await settle();
+	const refused = draw();
+	// the line, in place, in the daemon's words
+	expect(refused).toContain(said(site.what));
+	const line = /<p id="([^"]+)" role="alert"[^>]*>([^<]*)<\/p>/.exec(refused);
+	expect(line?.[2]).toBe(said(site.what));
+	if (site.after !== undefined) expect(refused.indexOf(site.after)).toBeLessThan(refused.indexOf(said(site.what)));
+	if (site.before !== undefined) expect(refused.indexOf(said(site.what))).toBeLessThan(refused.indexOf(site.before));
+	// the focus stays: the control is there, not disabled, and described by the line
+	const control = controlIn(refused, site.control);
+	expect(control).toBeDefined();
+	expect(control).not.toMatch(/\s(aria-)?disabled=/);
+	expect(control).toContain(`aria-describedby="${line?.[1]}"`);
+	// pressed again, and taken: the line goes
+	refuse = false;
+	draw();
+	site.press(draw);
+	await settle();
+	const taken = draw();
+	expect(taken).not.toContain('role="alert"');
+	expect(taken).not.toContain("Couldn&#x27;t");
+	expect(toasts.said).toEqual([]);
+}
+
+/** A press of the element `which` picks, by the handler named `handler`, with `args`. */
+const pressing =
+	(which: (props: Record<string, unknown>, type: unknown) => boolean, handler: string, ...args: unknown[]) =>
+	() =>
+		(propsOf(which)[handler] as (...args: unknown[]) => unknown)(...args);
+
+const answer = (refuse: boolean) => (refuse ? refusing() : Promise.resolve());
+
+describe("pausing every routine", () => {
+	it("from Settings is refused under its switch", async () => {
+		await refusedThenRetried({
+			render: (refuse) => createElement(PauseAll, { paused: false, onPause: () => answer(refuse) }),
+			press: pressing((props) => typeof props.onCheckedChange === "function", "onCheckedChange", true),
+			what: "pause all routines",
+			control: /role="switch"/,
+			after: "Pause all routines",
+		});
+	});
+
+	it("from an agent's routines is refused under its switch", async () => {
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(Routines, {
+					agent: "Mara",
+					routines: [],
+					watching: true,
+					onAllPaused: () => answer(refuse),
+				}),
+			press: pressing((props) => typeof props.onCheckedChange === "function", "onCheckedChange", false),
+			what: "pause all routines",
+			control: /role="switch"/,
+			after: "Watching on",
+		});
+	});
+});
+
+describe("signing out", () => {
+	it("of a site in an agent's browser is refused under its row", async () => {
+		const sites = [
+			{ agent: { id: "mara", name: "Mara", face: defaultAvatarFace() }, site: "github.com", when: "May 2" },
+			{ agent: { id: "octo", name: "Octo", face: defaultAvatarFace() }, site: "gitlab.com", when: "May 3" },
+		];
+		await refusedThenRetried({
+			render: (refuse) => createElement(SignedIn, { sites, onSignOut: () => answer(refuse) }),
+			press: pressing(confirming("Sign out", "Sign out of github.com?"), "onConfirm"),
+			what: "sign out of github.com",
+			control: /destructive/,
+			after: "github.com",
+			before: "gitlab.com",
+		});
+	});
+
+	const providers = [
+		{ id: "anthropic", name: "Anthropic", by: "key" as const, connected: true, signedIn: true },
+		{ id: "openai", name: "OpenAI", by: "key" as const, connected: true },
+	];
+	it("of a provider is refused under its row", async () => {
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(ModelProviders, { current: "anthropic", providers, onSignOut: () => answer(refuse) }),
+			press: pressing(confirming("Sign out", "Sign out of Anthropic?"), "onConfirm"),
+			what: "sign out of Anthropic",
+			control: /aria-label="More for Anthropic"/,
+			after: "Anthropic",
+			before: "OpenAI",
+		});
+	});
+
+	it("of a provider's account that never connected is refused under its row", async () => {
+		const failed = [
+			...providers,
+			{ id: "openai-2", provider: "openai", name: "OpenAI", label: "Work", by: "key" as const, connected: false },
+		];
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(ModelProviders, { current: "anthropic", providers: failed, onSignOut: () => answer(refuse) }),
+			press: pressing((props) => /^Remove /.test(String(props["aria-label"])), "onClick"),
+			what: `remove ${providerTitle(failed[2] as ProviderRow, failed, true)}`,
+			control: /aria-label="Remove [^"]+"/,
+		});
+	});
+
+	it("of a connection's account is refused under its accounts", async () => {
+		const account = (id: string, label: string) =>
+			({ account: id, label, agents: [], scopes: [] }) as unknown as AccountView;
+		const view = {
+			name: "github",
+			state: "connected",
+			tools: [],
+			draws: [],
+			accounts: [account("a1", "@bandarra"), account("a2", "@acme")],
+		} as unknown as ConnectionView;
+		const details = (refuse: boolean) => ({
+			view,
+			service: "GitHub",
+			mode: "details" as const,
+			agents: [],
+			agentsFor: [],
+			onSignOut: () => answer(refuse),
+		});
+		await refusedThenRetried({
+			render: (refuse) => createElement(ConnectionDetailsView, details(refuse)),
+			// the row's menu asks first; the confirm signs out
+			press: (draw) => {
+				pressing((props) => saying("Sign out")(props) && typeof props.onSelect === "function", "onSelect")();
+				draw();
+				pressing((props) => typeof props.onConfirm === "function", "onConfirm")();
+			},
+			what: "sign out of @bandarra",
+			control: /aria-label="More for @bandarra"/,
+			after: "@acme",
+		});
+	});
+});
+
+describe("a group's panel", () => {
+	const members = [
+		{ id: "mara", name: "Mara", face: defaultAvatarFace() },
+		{ id: "octo", name: "Octo", face: defaultAvatarFace() },
+	] as never;
+	const others = [{ id: "atlas", name: "Atlas", face: defaultAvatarFace() }] as never;
+
+	it("says a refused archive under Archive the group", async () => {
+		await refusedThenRetried({
+			render: (refuse) => createElement(GroupPanel, { name: "Trip", members, others, onArchive: () => answer(refuse) }),
+			press: pressing(confirming("Archive", "Archive Trip?"), "onConfirm"),
+			what: "archive it",
+			control: /destructive/,
+			after: "Archive the group",
+		});
+	});
+
+	it("says a refused removal under its members", async () => {
+		await refusedThenRetried({
+			render: (refuse) => createElement(GroupPanel, { name: "Trip", members, others, onRemove: () => answer(refuse) }),
+			press: pressing(confirming("Remove", "Remove Mara?"), "onConfirm"),
+			what: "remove Mara",
+			control: /destructive/,
+			after: "Octo",
+			before: "Add to the group",
+		});
+	});
+
+	it("says a refused addition under who may join", async () => {
+		await refusedThenRetried({
+			render: (refuse) => createElement(GroupPanel, { name: "Trip", members, others, onAdd: () => answer(refuse) }),
+			press: pressing(
+				(props, type) => type === "button" && typeof props.onClick === "function" && "aria-busy" in props,
+				"onClick",
+			),
+			what: "add Atlas",
+			control: /text-left hover:bg-paper-3/,
+			after: "Atlas",
+		});
+	});
+
+	it("keeps the name form open on a refused rename, and says why under it", async () => {
+		let refuse = true;
+		const draw = mount(() =>
+			createElement(GroupPanel, { name: "Trip", members, others, onRename: () => answer(refuse) }),
+		);
+		draw();
+		(propsOf(labelled("Trip: rename")).onClick as () => void)();
+		draw();
+		const submit = () =>
+			(propsOf((_, type) => type === "form").onSubmit as (event: unknown) => void)({
+				preventDefault: () => {},
+				currentTarget: {},
+			});
+		vi.stubGlobal(
+			"FormData",
+			class {
+				get = () => "Road trip";
+			},
+		);
+		submit();
+		await settle();
+		const refused = draw();
+		expect(refused).toContain(said("rename it"));
+		expect(refused).toContain('aria-label="The group&#x27;s name"');
+		expect(controlIn(refused, /type="submit"/)).not.toMatch(/\s(aria-)?disabled=/);
+		refuse = false;
+		submit();
+		await settle();
+		const taken = draw();
+		expect(taken).not.toContain('role="alert"');
+		expect(taken).not.toContain('aria-label="The group&#x27;s name"');
+		expect(toasts.said).toEqual([]);
+		vi.unstubAllGlobals();
+	});
+});
+
+describe("revoking a permission", () => {
+	it("is refused under its row", async () => {
+		const permissions = [
+			{ id: "p1", what: "send email as you", scope: "Any address" },
+			{ id: "p2", what: "post to Slack", scope: "#general" },
+		];
+		await refusedThenRetried({
+			render: (refuse) => createElement(Permissions, { agent: "Mara", permissions, onRevoke: () => answer(refuse) }),
+			press: pressing(
+				(props) => typeof props.onConfirm === "function" && String(props.body).includes("send email"),
+				"onConfirm",
+			),
+			what: "take it back",
+			control: /destructive/,
+			after: "Any address",
+			before: "post to Slack",
+		});
+	});
+});
+
+describe("the agent's browser", () => {
+	it("says a refused take-over on the chat's card, which opens nothing", async () => {
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(ViewCard, { host: "github.com", title: "Pull requests", onTakeOver: () => answer(refuse) }),
+			press: pressing(saying("Take over"), "onClick"),
+			what: "take over",
+			control: /aria-busy|aria-describedby|ml-auto/,
+		});
+	});
+
+	it("says a refused take-over under its bar", async () => {
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(BrowserWindow, {
+					agent: "Mara",
+					host: "github.com",
+					title: "Pull requests",
+					onTakeOver: () => answer(refuse),
+				}),
+			press: pressing(saying("Take over"), "onClick"),
+			what: "take over",
+			control: /ml-1/,
+		});
+	});
+
+	it("says a refused stop under its bar", async () => {
+		await refusedThenRetried({
+			render: (refuse) =>
+				createElement(BrowserWindow, {
+					agent: "Mara",
+					host: "github.com",
+					title: "Pull requests",
+					onStop: () => answer(refuse),
+				}),
+			press: pressing(saying("Stop"), "onClick"),
+			what: "stop it",
+			control: /destructive/,
+		});
+	});
+});

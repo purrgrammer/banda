@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 declare module "../lib/shell.ts" {
@@ -194,8 +195,10 @@ export function useProviderConnect() {
 					pending.current = undefined;
 					setWaiting(undefined);
 					if (again.current) return;
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					await changeModels({ provider: picked.id }).catch(() => {});
+					// signed in, the band thinks with it: refused, the providers say why, where the sign-in was started
+					await changeModels({ provider: picked.id }).catch((reason: unknown) =>
+						setError(`Couldn't think with ${found.provider.name}. ${failureWords(reason)}`),
+					);
 					await readTiers();
 				} else if (!picked.connecting) {
 					// ended without failing: cancelled, from here or another tab, or the daemon restarted
@@ -283,11 +286,15 @@ export function useProviderConnect() {
 			setWaiting(undefined);
 		}
 	};
+	/** Sign out of an account: a refusal rejects with why, for the row it was given on to say. */
 	const signOut = async (id: string) => {
 		setError(undefined);
-		await disconnectProvider(id).catch(failed);
-		await readTiers();
-		await refresh();
+		try {
+			await disconnectProvider(id);
+		} finally {
+			await readTiers();
+			await refresh();
+		}
 	};
 	const rename = async (id: string, label: string) => {
 		setError(undefined);

@@ -427,6 +427,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "settings-about", title: "Settings, about", group: "agent", status: "app", sources: [SETTINGS] },
 	{ id: "settings-providers", title: "Settings, providers", group: "agent", status: "app", sources: [SETTINGS] },
 	{
+		id: "settings-refused",
+		title: "Settings, refused",
+		group: "agent",
+		status: "app",
+		sources: [SETTINGS, PANEL, "web/src/chat/Browser.tsx", "web/src/chat/Act.tsx"],
+	},
+	{
 		id: "settings-custom-providers",
 		title: "Settings, adding a provider",
 		group: "agent",
