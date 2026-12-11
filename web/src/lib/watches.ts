@@ -76,7 +76,8 @@ export function untilWords(watch: WatchView): string | undefined {
 
 /**
  * What the watch last saw, in words: "Saw today 09:10: ana approved"; "Looked today 09:10, nothing new"; what ended it
- * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); and, while it cannot look,
+ * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); why it can read nothing,
+ * as the daemon says it, before any look ("GitHub's connection here can't read workflow runs, …"); while it cannot look,
  * since when, never "nothing new" ("Can't reach GitHub since today 09:10: …"); stopped by the owner's switch on a tool
  * it reads ("Stopped: You turned off …"); paused at its wakes a day ("Paused
  * itself: it woke 24 times today, the most it may"); behind, that some may be missing
@@ -86,6 +87,7 @@ export function untilWords(watch: WatchView): string | undefined {
 export function sawWords(watch: WatchView, now: number): string | undefined {
 	if (watch.done !== undefined)
 		return `${watch.done.authority === true ? "Ended" : "Done"} ${near(watch.done.at, now)}: ${watch.done.why}`;
+	if (watch.unreadable !== undefined) return watch.unreadable;
 	if (watch.paused === "limit") {
 		const limit = watch.accepted?.watch?.wakesADay;
 		return limit === undefined
@@ -153,7 +155,7 @@ export function watchRows(
 					paused: watch.paused !== undefined,
 					done: watch.done !== undefined,
 					ended: watch.done?.authority === true,
-					failing: watch.done === undefined && watch.failed !== undefined,
+					failing: watch.done === undefined && (watch.failed !== undefined || watch.unreadable !== undefined),
 					stopped: watch.done === undefined && watch.failed?.off === true,
 					behind:
 						watch.done === undefined &&

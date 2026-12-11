@@ -267,6 +267,14 @@ export const WATCHES: readonly WatchRowView[] = [
 		stopped: true,
 		failing: true,
 	},
+	// written before banda refused a kind its connection cannot read: it reads nothing, and says why
+	{
+		id: "banda-run-9",
+		name: "purrgrammer/banda · run 9",
+		service: "GitHub",
+		saw: "GitHub's connection here can't read workflow runs, so this can't be watched. Pull requests, issues and repositories can be.",
+		failing: true,
+	},
 ];
 
 /** Mara's watch on #142 as the daemon sends it, which its detail opens on. */

@@ -30,6 +30,7 @@ import {
 	accountFor,
 	boxWatchTexts,
 	cannotFollow,
+	cannotRead,
 	DEFAULT_WAKES_A_DAY,
 	Followed,
 	folderState,
@@ -342,17 +343,60 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		}),
 		ctx,
 	);
+	// a watch whose connection, as listed now, cannot read its kind says so, whatever its last look was: it reads nothing
+	const unreadable = await unreadables(
+		harness,
+		views.flatMap((view) => {
+			if (view.done !== undefined) return [];
+			const box = boxed?.get(view.id);
+			const text =
+				view.change !== undefined && view.change.kind !== "removed" && box !== undefined && "text" in box
+					? box.text
+					: accepted[view.path]?.text;
+			return text === undefined ? [] : [{ id: view.id, name: view.name, text }];
+		}),
+		ctx,
+	);
 	return (
 		views
 			.map((view) => {
 				const retarget = moving.get(view.id);
-				return retarget === undefined || view.change === undefined || view.change.kind === "removed"
-					? view
-					: { ...view, change: { ...view.change, retarget } };
+				const why = unreadable.get(view.id);
+				const shown =
+					why === undefined
+						? view
+						: { ...view, unreadable: why, state: view.state === "active" ? ("failing" as const) : view.state };
+				return retarget === undefined || shown.change === undefined || shown.change.kind === "removed"
+					? shown
+					: { ...shown, change: { ...shown.change, retarget } };
 			})
 			// an id says nothing to order by: among watches of one name, by where their files are
 			.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
 	);
+}
+
+/**
+ * For each watch's file (the change waiting, else the one in effect), why its connection, with the tools its server
+ * lists now, cannot read what it follows (`cannotRead`), by id; none for one it can, or that resolves to nothing. In a
+ * commit that writes nothing.
+ */
+async function unreadables(
+	harness: Harness,
+	files: readonly { id: string; name: string; text: string }[],
+	ctx: Context,
+): Promise<Map<string, string>> {
+	if (files.length === 0) return new Map();
+	return harness.commit(async (tx) => {
+		const out = new Map<string, string>();
+		for (const { id, name, text } of files) {
+			const parsed = parseWatch(name, text);
+			if (!("watch" in parsed)) continue;
+			const found = await followed(tx, parsed.watch.object);
+			const why = found === undefined ? undefined : await cannotRead(tx, found.connection, found.ref.kind);
+			if (why !== undefined) out.set(id, why);
+		}
+		return out;
+	}, ctx);
 }
 
 /**

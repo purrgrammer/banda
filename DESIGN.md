@@ -937,7 +937,10 @@ or not the model remembers it.
   from the whole ("all checks green again", so it wakes once), which changes wake and which only tell, each said in
   words from the reading's fields, what ends it, and when it is busy. The daemon makes the reads with the account's
   credentials, in the daemon: no box, no model. Any link the connection recognises as that kind can be followed; a
-  kind without the declaration cannot, and the card says so.
+  kind without the declaration cannot, and the card says so. Nor can a kind whose required reads the connection, as
+  its server lists its tools now, does not offer: the `watch` tool refuses it when it is written, in words naming the
+  kinds that can be, so the owner is never asked to allow what reads nothing; one written before says the same on its
+  row, and stays until removed or the server lists what it needs.
 - **One reading per object, a cursor per watch.** The daemon keeps one reading per (connection, account, object)
   while any watch holds it, with the few before it, and the same reading draws the object's card, so a followed
   object's card is always current, and five watches on one object ask the service once: a look takes the reading

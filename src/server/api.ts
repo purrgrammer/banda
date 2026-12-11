@@ -849,6 +849,12 @@ export type WatchView = {
 		 */
 		readonly version?: number;
 	};
+	/**
+	 * Why it can read nothing, in the daemon's words: its connection, with the tools its server lists now, cannot read
+	 * its kind ("GitHub's connection here can't read workflow runs, so this can't be watched. …"). Its row says this
+	 * instead of how its looks went; it stays until the owner removes it or the connection lists what it needs.
+	 */
+	readonly unreadable?: string;
 	/** When it last looked, and when it looks next. */
 	readonly looked?: number;
 	readonly next?: number;

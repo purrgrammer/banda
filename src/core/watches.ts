@@ -34,7 +34,6 @@ import {
 import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
-import { toolWords } from "./ask.ts";
 import {
 	acceptedConnection,
 	acceptedNames,
@@ -721,6 +720,43 @@ export async function cannotFollow(tx: Tx, object: string): Promise<string> {
 	return `${connection.service} cannot follow a ${kind}`;
 }
 
+/** A kind's words, more than one: "workflow_run" → "workflow runs", "repository" → "repositories". */
+const kindsWords = (kind: string) => {
+	const words = kind.replaceAll("_", " ");
+	return /[^aeiou]y$/.test(words)
+		? `${words.slice(0, -1)}ies`
+		: /(s|x|sh|ch)$/.test(words)
+			? `${words}es`
+			: `${words}s`;
+};
+
+/**
+ * Why `connection`, with the tools its server lists now, cannot read an object of `kind` for a watch, in the owner's
+ * words; none when it can, or when it is not listed at its version yet (then it is not connected, which is said
+ * elsewhere). What a kind needs is its own required reads, as its definition declares them: no table of kinds here.
+ */
+export async function cannotRead(
+	tx: Tx,
+	connection: Connection & { readonly version: string },
+	kind: string,
+): Promise<string | undefined> {
+	const objects = connection.objects ?? {};
+	const wanted = objects[kind];
+	if (wanted === undefined || (await unlistedReads(tx, connection, wanted)).length === 0) return undefined;
+	const can: string[] = [];
+	for (const [other, each] of Object.entries(objects))
+		if (each.follow !== undefined && (await unlistedReads(tx, connection, each)).length === 0)
+			can.push(kindsWords(other));
+	const last = can.pop();
+	const others =
+		last === undefined
+			? ""
+			: ` ${[can.join(", "), last].filter((part) => part !== "").join(" and ")} can be.`.replace(/ ./, (first) =>
+					first.toUpperCase(),
+				);
+	return `${connection.service}'s connection here can't read ${kindsWords(kind)}, so this can't be watched.${others}`;
+}
+
 /**
  * The account a watch looks with, among those agent `agent` has of `connection`: the one the watch names, or the
  * agent's one account; "" for a connection nobody signs in to. With it, its `id`, which a watch's file keeps because a
@@ -1190,12 +1226,10 @@ export function defineWatches(options: WatchesOptions) {
 		const access = await objectStanding(tx, chat, ref, picked.account);
 		if (access === undefined) {
 			// connected, but its server lists none of a tool the kind must read with: said so, not "not connected"
-			const unlisted = await unlistedReads(tx, connection, kind);
 			return {
 				why:
-					unlisted.length > 0
-						? `${connection.service} here has no ${unlisted.map((tool) => `"${toolWords(tool)}"`).join(" or ")} tool, so a ${ref.kind.replaceAll("_", " ")} cannot be followed through it`
-						: `${connection.service} is not connected for ${await agentWords(tx, agent)}`,
+					(await cannotRead(tx, connection, ref.kind)) ??
+					`${connection.service} is not connected for ${await agentWords(tx, agent)}`,
 			};
 		}
 		if (access.off !== undefined) return { off: access.off };
@@ -2099,6 +2133,9 @@ export function defineWatches(options: WatchesOptions) {
 			const found = await followed(tx, object);
 			if (found === undefined) throw new WatchRefused(`Not written: ${await cannotFollow(tx, object)}.`);
 			const { ref, kind, connection } = found;
+			// a kind its connection, as listed now, cannot read is never written: the owner would allow what reads nothing
+			const unreadable = await cannotRead(tx, connection, ref.kind);
+			if (unreadable !== undefined) throw new WatchRefused(`Not written: ${unreadable}`);
 			const ends = Object.keys(kind.follow.ends);
 			if (args.until !== undefined && !ends.includes(args.until))
 				throw new WatchRefused(
