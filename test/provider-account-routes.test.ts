@@ -104,6 +104,8 @@ describe("provider accounts in the app", () => {
 				await s.api("/providers/anthropic/accounts", post({ label: "Work", type: "api_key", key: "sk-two" })),
 			).toEqual({
 				id: WORK,
+				// the faux Anthropic has no address to check the key at (`test/provider-key-check.test.ts` checks keys)
+				check: expect.objectContaining({ result: "unchecked" }),
 			});
 			// a label is the account's own among its backend's
 			expect(
@@ -176,7 +178,7 @@ describe("provider accounts in the app", () => {
 		try {
 			expect(
 				await s.api("/providers/anthropic/accounts", post({ label: "Personal", type: "api_key", key: "sk-one" })),
-			).toEqual({ id: "anthropic" });
+			).toEqual({ id: "anthropic", check: expect.objectContaining({ result: "unchecked" }) });
 			expect(await s.anthropic()).toMatchObject([{ id: "anthropic", label: "Personal", connected: true }]);
 			// this backend takes no sign-in: the account it refused is not left registered
 			const refused = await s.call("/providers/anthropic/accounts", post({ label: "Work", type: "oauth" }));

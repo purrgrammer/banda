@@ -18,8 +18,10 @@
  */
 import type { AuthPrompt } from "@earendil-works/pi-ai";
 import { accountsOf, registerAccount } from "../../core/account-provider.ts";
+import { checkKey, KEY_ROUTES } from "../../core/check-key.ts";
 import { redact } from "../../core/custom-provider.ts";
 import { isCustomProvider } from "../../core/custom-providers.ts";
+import { KEY_REFUSED_STATUS, type KeyCheck, keyCheckWords } from "../../core/key-check.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import {
 	accountSlug,
@@ -122,6 +124,7 @@ async function view(
 	pending: ReadonlyMap<string, Attempt>,
 	failures: ReadonlyMap<string, string>,
 	adding: Adding,
+	checks: ReadonlyMap<string, KeyCheck>,
 ) {
 	const labels = await new FileCredentialStore(deps.home).labels();
 	return (
@@ -139,6 +142,8 @@ async function view(
 							label: labels[id] ?? adding.get(id) ?? parseAccount(id).account ?? provider.name,
 							connected,
 							...(signedIn ? { signedIn } : {}),
+							// a key saved here, and what its check said; it is the key in use only while no other is stored
+							...(connected && !signedIn && ambient !== true && checks.has(id) ? { check: checks.get(id) } : {}),
 							...(ambient ? { ambient } : {}),
 							...(source === undefined ? {} : { source }),
 							connecting: attempt !== undefined,
@@ -220,8 +225,15 @@ function catalogOf(deps: Deps, id: string, refreshed: ReadonlyMap<string, number
 	};
 }
 
-export function providersArea(options: { readonly timeoutMs?: number } = {}): AreaModule {
+export function providersArea(
+	options: {
+		readonly timeoutMs?: number;
+		/** How a key's check reaches the provider, and how long it waits (`../../core/check-key.ts`). */
+		readonly keyCheck?: { readonly timeoutMs?: number; readonly fetch?: typeof globalThis.fetch };
+	} = {},
+): AreaModule {
 	const timeoutMs = options.timeoutMs ?? SIGN_IN_TIMEOUT_MS;
+	const keyCheck = options.keyCheck ?? {};
 	/** When each provider's list was last refreshed from the provider itself, in this daemon's life. */
 	const refreshed = new Map<string, number>();
 	return {
@@ -229,6 +241,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			const pending = new Map<string, Attempt>();
 			const failures = new Map<string, string>();
 			const adding = new Map<string, string>();
+			/** What checking each account's key said when it was saved, in this daemon's life; a sign-in has none. */
+			const checks = new Map<string, KeyCheck>();
 			const store = new FileCredentialStore(deps.home);
 			/** End `id`'s attempt, if any, quietly, and wait until its flow has let go of what it opened. */
 			const end = async (id: string, why: string) => {
@@ -283,6 +297,15 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					const already = await holding(deps, id, key);
 					if (already !== undefined) throw new BadRequest(`that key is connected already, as ${already}`, 409);
 				}
+				// a key alone is checked with the provider before it is kept; a cloud's form (an account, a region, a
+				// profile) is kept as given, unchecked
+				const check: KeyCheck | undefined =
+					type !== "api_key" || key === undefined
+						? undefined
+						: form === undefined
+							? await checkKey(provider.baseUrl, KEY_ROUTES[backendOf(id)], key, keyCheck)
+							: { result: "unchecked", why: "no-check" };
+				if (check?.result === "rejected") throw new BadRequest(keyCheckWords(check, provider.name), KEY_REFUSED_STATUS);
 				// connecting from Add a provider says nothing about using it: the owner picks Use after
 				const use = body.use !== false;
 				// the latest attempt wins: the earlier one ends, and its callback server with it, before this one binds
@@ -352,6 +375,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 							await store.modify(id, async (current) =>
 								current?.type === "api_key" ? { ...current, env: { ...current.env, ...settings } } : undefined,
 							);
+						if (check === undefined) checks.delete(id);
+						else checks.set(id, check);
 						const label = adding.get(id);
 						if (label !== undefined) {
 							await store.label(id, label);
@@ -375,7 +400,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				if (type === "api_key") {
 					void link.catch(() => undefined);
 					await attempt.ended;
-					return {};
+					// the login failed (its words are in the view): it says no more than it did before
+					return checks.get(id) === check && check !== undefined ? { check } : {};
 				}
 				return { url: await link };
 			};
@@ -414,7 +440,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			return {
 				route: async (request) => {
 					if (request.path === "/providers" && request.method === "GET")
-						return { body: await view(deps, pending, failures, adding) };
+						return { body: await view(deps, pending, failures, adding, checks) };
 					const listing = /^\/providers\/([^/]+)\/(models|refresh)$/.exec(request.path);
 					if (listing !== null) {
 						const id = decodeURIComponent(listing[1] ?? "");
@@ -454,6 +480,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						// the label goes with the credential; an account of its own goes from the models too
 						await store.delete(id);
 						adding.delete(id);
+						checks.delete(id);
 						if (isClone(id)) deps.models.deleteProvider(id);
 						await leaveProvider(deps, id);
 						failures.delete(id);
