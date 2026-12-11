@@ -273,7 +273,16 @@ describe("the processes a forked store remembers", () => {
 				try {
 					await fork.made.reconcile(fork.harness, context);
 					fork.harness.resume();
-					await until(async () => (await fork.sessions())[task]?.ended !== undefined);
+					const ended = await until(async () => {
+						const one = (await fork.sessions())[task];
+						return one?.ended === undefined ? undefined : one;
+					});
+					// ended there with its line, its agent not woken to take it up
+					expect({ state: ended.state, outcome: ended.outcome, woken: fork.woken }).toEqual({
+						state: "failed",
+						outcome: HARNESS_ELSEWHERE,
+						woken: [],
+					});
 				} finally {
 					await fork.harness.close(context);
 				}
