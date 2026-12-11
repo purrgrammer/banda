@@ -4,6 +4,7 @@
  * Pure: no DOM, so it is unit-tested.
  */
 import { accountTitle } from "../../../src/core/provider-accounts.ts";
+import { near } from "../lib/watches.ts";
 import type { ProviderRow } from "./Settings.tsx";
 
 const backend = (row: ProviderRow) => row.provider ?? row.id;
@@ -24,3 +25,9 @@ export function providerTitle(row: ProviderRow, providers: readonly ProviderRow[
  */
 export const offersConnect = (row: ProviderRow, here: boolean): boolean =>
 	here && !(row.connected && row.ambient !== true);
+
+/** A sign-in that stopped renewing, in words where a sentence goes on: "sign-in expired since today 03:10". */
+export const signInExpired = (since: number, now: number): string => `sign-in expired since ${near(since, now)}`;
+
+/** `words` opening a sentence. */
+export const sentence = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);

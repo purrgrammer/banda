@@ -92,6 +92,7 @@ export function SettingsProviders({
 				by: provider.oauth ? ("sign-in" as const) : ("key" as const),
 				connected: account.connected,
 				...(account.signedIn === true ? { signedIn: true } : {}),
+				...(account.expired === undefined ? {} : { expired: account.expired }),
 				...(account.ambient === true ? { ambient: true as const } : {}),
 				...(account.source === undefined ? {} : { source: account.source }),
 				connecting: account.connecting,

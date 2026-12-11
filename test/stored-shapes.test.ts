@@ -23,6 +23,7 @@ import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { RoutineRuns, Routines } from "../src/core/routines.ts";
 import { type RunStat, RunStats } from "../src/core/run-stats.ts";
+import { SignInTrouble } from "../src/core/sign-in-trouble.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
 import { Followed, Watches } from "../src/core/watches.ts";
@@ -1040,6 +1041,28 @@ it("reopens the lead's greeting as stored: its turn, its tries, its provider, an
 	const after = await open(home);
 	try {
 		expect(await after.snapshot(Greeting, context)).toEqual(greeting);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens the sign-ins that stopped renewing as stored, by provider account, without a migration", async () => {
+	const home = await tempHome();
+	const shape = {
+		providers: {
+			anthropic: { since: 1_000, last: 901_000, expires: 500, check: 7 },
+			"anthropic@work": { since: 2_000, last: 2_000, expires: 1_500, check: 9 },
+		},
+		chat: 3,
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign(await tx.doc(SignInTrouble), structuredClone(shape));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(SignInTrouble, context)).toEqual(shape);
 	} finally {
 		await after.close(context);
 	}

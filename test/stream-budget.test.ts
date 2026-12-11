@@ -60,6 +60,8 @@ const SHELL_CAPS: Record<string, number> = {
 	band: 70,
 	devices: 100,
 	capabilities: 9_450,
+	// the provider accounts whose sign-in expired: none in a home whose sign-ins renew
+	providers: 40,
 };
 /**
  * Sent, and not capped: `harnesses` lists the coding agents this computer has installed and how to install the rest, so

@@ -12,6 +12,7 @@ import {
 	ADD_PROVIDERS,
 	ATLAS,
 	CUSTOM_PROVIDERS,
+	EXPIRED_PROVIDERS,
 	ROWS,
 	SANCHO,
 	SERVER_LISTING,
@@ -136,7 +137,14 @@ const defaultModels: TiersView["models"] = {
 };
 const catalog = Object.values(defaultModels);
 
-function SettingsExample({ tab }: { tab?: "model" | "usage" | "connections" | "agents" }) {
+function SettingsExample({
+	tab,
+	expired = false,
+}: {
+	tab?: "model" | "usage" | "connections" | "agents";
+	/** Opened by a sign-in that expired: on Model, its tab dotted, the expired accounts in it. */
+	expired?: boolean;
+}) {
 	const [models, setModels] = useState(defaultModels);
 	const onChange = (tier: Tier, id: string | null) => {
 		const selected = catalog.find((one) => one.id === id);
@@ -151,10 +159,11 @@ function SettingsExample({ tab }: { tab?: "model" | "usage" | "connections" | "a
 	return (
 		<AppSettings
 			{...(tab === undefined ? {} : { tab })}
+			{...(expired ? { tab: "model", waiting: "model" } : {})}
 			data={{ ...SETTINGS, archived: [{ ...ATLAS, when: "2 Oct" }] }}
 			tierModels={{ models, catalog, onChange }}
 			usage={usage}
-			providers={<ModelProviders current="anthropic" providers={SETTINGS_PROVIDERS} />}
+			providers={<ModelProviders current="anthropic" providers={expired ? EXPIRED_PROVIDERS : SETTINGS_PROVIDERS} />}
 		/>
 	);
 }
@@ -185,7 +194,10 @@ export function SettingsSections() {
 					<SettingsExample />
 				</SettingsPage>
 			</Section>
-			<Section id="settings-tabs" note="Model, Usage, Connections and Agents, as each opens.">
+			<Section
+				id="settings-tabs"
+				note="Model, Usage, Connections and Agents, as each opens; and Settings opened by a sign-in that expired, on Model with its dot."
+			>
 				{(["model", "usage", "connections", "agents"] as const).map((tab) => (
 					<div key={tab} className="h-[30rem] overflow-hidden rounded-tile border border-line-soft">
 						<SettingsPage title="Settings" phone={phone}>
@@ -193,6 +205,11 @@ export function SettingsSections() {
 						</SettingsPage>
 					</div>
 				))}
+				<div className="h-[30rem] overflow-hidden rounded-tile border border-line-soft">
+					<SettingsPage title="Settings" phone={phone}>
+						<SettingsExample expired />
+					</SettingsPage>
+				</div>
 			</Section>
 			<Section
 				id="settings-web-search"
@@ -265,6 +282,12 @@ export function SettingsSections() {
 				</SettingsPage>
 				<SettingsPage title="Settings, on a device" phone={phone}>
 					<ModelProviders current="anthropic" providers={SETTINGS_PROVIDERS} here={false} />
+				</SettingsPage>
+				<SettingsPage title="Settings, a sign-in that expired: the one in use, and another" phone={phone}>
+					<ModelProviders current="anthropic" providers={EXPIRED_PROVIDERS} />
+				</SettingsPage>
+				<SettingsPage title="Settings, a sign-in that expired, on a device" phone={phone}>
+					<ModelProviders current="anthropic" providers={EXPIRED_PROVIDERS} here={false} />
 				</SettingsPage>
 			</Section>
 			<Section

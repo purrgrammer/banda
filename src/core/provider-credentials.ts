@@ -8,6 +8,7 @@ import { appendFile, mkdir, open, readdir, readFile, readlink, realpath, rename,
 import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AuthOperationOptions, Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { ModelsError } from "@earendil-works/pi-ai/models";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { withFileLock } from "./file-lock.ts";
@@ -83,7 +84,22 @@ export type FileCredentialStoreOptions = {
 	readonly hit?: (point: CredentialPoint) => void;
 	/** How long a change waits for another process's (default a minute: pi-ai bounds a refresh at 15 s). */
 	readonly waitMs?: number;
+	/**
+	 * Told, outside the lock, what a change or a read says of `providerId`'s sign-in (`SignInSaid`). A failure of the
+	 * store's own (the lock, the disk) says nothing. What it throws is never the change's or the read's.
+	 */
+	readonly signIn?: (providerId: string, said: SignInSaid) => Promise<void>;
 };
+
+/**
+ * What the store saw of a provider's sign-in: `broken`, its OAuth refresh threw (`refreshFailed`), on the credential
+ * that expires at `expires`; else a credential was stored, kept or removed in a change (no `expires`), or a read holds a
+ * sign-in that expires at `expires`, which is news only when it is newer than the one whose renewal failed (renewed
+ * in another process, a fork, the CLI). Never a token.
+ */
+export type SignInSaid =
+	| { readonly broken: true; readonly expires: number }
+	| { readonly broken: false; readonly expires?: number };
 
 export class FileCredentialStore implements CredentialStore {
 	readonly home: string;
@@ -95,7 +111,10 @@ export class FileCredentialStore implements CredentialStore {
 	}
 
 	async read(providerId: string, _options?: AuthOperationOptions): Promise<Credential | undefined> {
-		return (await this.load()).credentials[providerId];
+		const credential = (await this.load()).credentials[providerId];
+		// a sign-in held: newer than one whose renewal failed, it puts that right, whoever renewed it
+		if (credential?.type === "oauth") await this.tell(providerId, { broken: false, expires: credential.expires });
+		return credential;
 	}
 
 	async list(_options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
@@ -105,10 +124,30 @@ export class FileCredentialStore implements CredentialStore {
 		}));
 	}
 
-	modify(
+	async modify(
 		providerId: string,
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
 		options?: AuthOperationOptions,
+	): Promise<Credential | undefined> {
+		let refused: number | undefined;
+		let changed: Credential | undefined;
+		try {
+			changed = await this.change(providerId, fn, options, (expires) => {
+				refused = expires;
+			});
+		} catch (error) {
+			if (refused !== undefined) await this.tell(providerId, { broken: true, expires: refused });
+			throw error;
+		}
+		await this.tell(providerId, { broken: false });
+		return changed;
+	}
+
+	private change(
+		providerId: string,
+		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
+		options: AuthOperationOptions | undefined,
+		refused: (expires: number) => void,
 	): Promise<Credential | undefined> {
 		return this.exclusive(options?.signal, async (path) => {
 			const saved = await this.load();
@@ -131,6 +170,7 @@ export class FileCredentialStore implements CredentialStore {
 				next = await fn(before);
 			} catch (error) {
 				await record(failureOf(error));
+				if (before?.type === "oauth" && refreshFailed(error)) refused(before.expires);
 				throw error;
 			}
 			if (next === undefined) {
@@ -153,8 +193,8 @@ export class FileCredentialStore implements CredentialStore {
 	}
 
 	/** Forget `providerId`'s credential, and its label with it. */
-	delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
-		return this.exclusive(options?.signal, async (path) => {
+	async delete(providerId: string, options?: AuthOperationOptions): Promise<void> {
+		await this.exclusive(options?.signal, async (path) => {
 			const saved = await this.load();
 			if (saved.credentials[providerId] === undefined && saved.accounts?.[providerId] === undefined) return;
 			const { [providerId]: _, ...credentials } = saved.credentials;
@@ -165,6 +205,7 @@ export class FileCredentialStore implements CredentialStore {
 				await syncDirectory(join(this.home, "auth"));
 			} else await this.save(path, { credentials, ...(Object.keys(accounts).length === 0 ? {} : { accounts }) });
 		});
+		await this.tell(providerId, { broken: false });
 	}
 
 	/** The labels the owner gave accounts, by provider id. */
@@ -178,6 +219,13 @@ export class FileCredentialStore implements CredentialStore {
 			const saved = await this.load();
 			await this.save(path, { ...saved, accounts: { ...saved.accounts, [providerId]: { label } } });
 		});
+	}
+
+	/** Tell `signIn`, outside the lock: bookkeeping never fails a change or a read. */
+	private async tell(providerId: string, said: SignInSaid): Promise<void> {
+		try {
+			await this.#options.signIn?.(providerId, said);
+		} catch {}
 	}
 
 	/** Run `run` with the file's real path, alone among this process's changes and every other process's. */
@@ -290,6 +338,15 @@ async function sweepDrafts(path: string): Promise<void> {
 			await rm(join(dirname(path), entry), { force: true });
 	}
 }
+
+/**
+ * Whether `error`, thrown by a change's `fn`, is its provider's refresh failing: pi-ai wraps the provider's
+ * `oauth.refresh()`, and only that, in a `ModelsError` coded `oauth` inside `modify` (`refreshStoredOAuthCredential`). By
+ * where it failed, never by what it says: a lost network and a refused grant look alike here
+ * (`./sign-in-trouble.ts` tells them apart by time); an abort, a key or anything of the store's own is not this.
+ * test/sign-in-trouble.test.ts holds pi-ai to it.
+ */
+const refreshFailed = (error: unknown): boolean => error instanceof ModelsError && error.code === "oauth";
 
 /** Whether `theirs` is an OAuth credential that outlives `ours`: a newer token, kept over an older one. */
 function newer(theirs: Credential | undefined, ours: Credential): theirs is Credential {
