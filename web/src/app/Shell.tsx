@@ -31,6 +31,7 @@ import {
 	runsOnDevice,
 	setPaused,
 	signOutSite,
+	startComputer,
 } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
@@ -899,6 +900,7 @@ function Main() {
 						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 						onPause={(paused) => void setPaused(paused)}
 						onPrepareBrowser={prepareBrowser}
+						onStartComputer={startComputer}
 						onConnect={() => go({ name: "connections" })}
 						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 						onSignOut={(agent, site) => void signOutSite(agent, site).then(showCapabilities)}

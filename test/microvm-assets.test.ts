@@ -110,6 +110,7 @@ describe("installed computer assets", () => {
 		await rename(root, exported);
 		vi.stubEnv("BANDA_COMPUTER_BUNDLE", exported);
 		await expect(installedMicrovmAssets()).rejects.toThrow(/BANDA_COMPUTER_BUNDLE is not supported/);
+		await expect(installedMicrovmAssets()).rejects.toMatchObject({ problem: "failed" });
 	});
 	it("rejects an old runtime without borrowed-execution build provenance", async () => {
 		const { root, manifest } = await fixture();
@@ -117,6 +118,18 @@ describe("installed computer assets", () => {
 		expect(omitted.execution).toBe("require-running");
 		await writeFile(join(root, "manifest.json"), JSON.stringify(old));
 		await expect(readMicrovmAssets(root)).rejects.toThrow(/manifest/);
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
+	});
+	it("calls a bundle that is not there missing, and one whose manifest or files are not the bundle's corrupt", async () => {
+		const gone = join(tmpdir(), `banda-no-bundle-${process.pid}-${Date.now()}`);
+		await expect(readMicrovmAssets(gone)).rejects.toMatchObject({ problem: "bundle-missing" });
+		const { root } = await fixture();
+		await rm(join(root, "box.tar"));
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
+		await rm(join(root, "manifest.json"));
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-missing" });
+		await writeFile(join(root, "manifest.json"), "{");
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 	});
 	it("loads a Mac candidate before its distribution inputs have been reviewed", async () => {
 		const { root, manifest } = await fixture();
@@ -135,6 +148,7 @@ describe("installed computer assets", () => {
 		]) {
 			await writeFile(join(root, "manifest.json"), JSON.stringify({ ...manifest, runtimeBuild }));
 			await expect(readMicrovmAssets(root)).rejects.toThrow(/manifest|native inputs|baseline/);
+			await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 		}
 	});
 	it("loads a relocated self-contained bundle without its original directory", async () => {
@@ -154,6 +168,7 @@ describe("installed computer assets", () => {
 			const { root } = await fixture();
 			await writeFile(join(root, path), "altered");
 			await expect(readMicrovmAssets(root)).rejects.toThrow(/SHA-256/);
+			await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 		},
 	);
 	it("rejects traversal and unpinned versions in the manifest", async () => {
@@ -163,8 +178,10 @@ describe("installed computer assets", () => {
 			JSON.stringify({ ...manifest, msb: { ...manifest.msb, path: "../msb" } }),
 		);
 		await expect(readMicrovmAssets(root)).rejects.toThrow(/manifest/);
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 		await writeFile(join(root, "manifest.json"), JSON.stringify({ ...manifest, version: "latest" }));
 		await expect(readMicrovmAssets(root)).rejects.toThrow(/manifest/);
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 	});
 	it("rejects a symlink outside the bundle even when its bytes match", async () => {
 		const { root } = await fixture();
@@ -173,12 +190,14 @@ describe("installed computer assets", () => {
 		homes.push(outside);
 		await symlink(outside, join(root, "msb"));
 		await expect(readMicrovmAssets(root)).rejects.toThrow(/outside/);
+		await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 	});
 	it("rejects a browser descriptor outside the fixed publisher or with a mismatched content filename", async () => {
 		const { root, manifest } = await fixture();
 		for (const url of ["http://127.0.0.1/browser.tar", browser.url.replace(browser.sha256, "0".repeat(64))]) {
 			await writeFile(join(root, "manifest.json"), JSON.stringify({ ...manifest, browser: { ...browser, url } }));
 			await expect(readMicrovmAssets(root)).rejects.toThrow(/manifest|filename/);
+			await expect(readMicrovmAssets(root)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 		}
 	});
 	it("leaves other release targets operational without microVM inputs", async () => {
@@ -263,6 +282,7 @@ describe("installed computer assets", () => {
 			expect(loaded.target).toBe(target);
 			expect(loaded.firmware).toBe(join(await realpath(root), vendor.firmware));
 			await expect(readMicrovmAssets(root, "darwin-arm64")).rejects.toThrow(/different operating system or CPU/);
+			await expect(readMicrovmAssets(root, "darwin-arm64")).rejects.toMatchObject({ problem: "bundle-corrupt" });
 			await writeFile(join(root, "manifest.json"), JSON.stringify({ ...linux, redistribution: "reviewed" }));
 			if (target === "linux-x64")
 				await expect(readMicrovmAssets(root, target)).resolves.toHaveProperty("target", target);

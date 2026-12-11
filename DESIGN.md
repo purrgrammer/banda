@@ -49,7 +49,8 @@ code holds the details. If a sentence here only restates code, delete it.
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
 account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
-the UI; a harness alone has two, "harness" in code and docs and "coding agent" in what the owner reads.
+the UI; a harness and the box alone have two, "harness" in code and docs and "coding agent" in what the owner reads,
+"box" in code and docs and "the band's computer" in what the owner reads.
 The words the rules lean on:
 - **band**: the owner's agents, as the sidebar lists them.
 - **origin**: where a message came from (gateway, peer, thread); **replyTo**: the origin a Turn's messages and asks go
@@ -70,6 +71,8 @@ The words the rules lean on:
   connection whose account is the owner's code folder. A **session** is one piece of work a harness does, from the
   agent's ask to its end. The owner never reads "harness": the app says the harness's own name (Claude Code), and
   "coding agent" for the kind ("Add a coding agent").
+- **box**: the one computer the agents work in (The box). The owner never reads "box": the app says "the band's
+  computer", and under a heading that already names it, its state alone ("Off", "Starting…").
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
 - **citation**: a numbered note in a message whose address the chat read; what it shows (its title, address and
   description) is the read's, never the message's ("Messages").
@@ -138,7 +141,7 @@ one that gives them one more thing to manage stays out.
   that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
   description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
   app draws passes for a message the agent did not send.
-  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
+  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("The band's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
   the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
@@ -344,9 +347,10 @@ answered by a control, never by typing its id.
 - A messaging app's density, not a dashboard's: 56px rows, bubbles, grouped messages, day separators, times on
   demand. Bubbles, never a flat transcript, because messages arrive out of turn.
 - Copy is short, plain, second person; no exclamation marks; nothing counts, streaks or nags. An error names who,
-  what and the fix ("Mara's computer is off · Start it"), never the daemon's insides. A tap always says in words what
-  it will do, and an answer the daemon refuses says so where it was given, in the words the daemon wrote for the
-  owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's. The agent says when it is unsure, in words.
+  what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's insides. A tap always
+  says in words what it will do, and an answer the daemon refuses says so where it was given, in the words the daemon
+  wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's.
+  The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says
   whether it is in the app, a proposal or an exploration, and which component it shows; it never shows a copy of one.
@@ -1150,6 +1154,19 @@ and images ship in the app: the owner installs nothing, and Docker is never need
 in Docker brings those three folders out of Docker the first time it opens, once. Where banda ships no computer
 (Windows), the box is a container in Docker, as it is anywhere the owner asks for one by name (`serve --box container`).
 
+**When it does not start.** The app calls the box the band's computer. Off, it is off for one of a closed list of
+reasons, each set by the code where the failure is born and never read back out of the failure's words:
+`docker-missing`, `docker-stopped`, `docker-denied` and `docker-old` (the container's Docker: not installed, its
+engine's socket not there or refusing, out of this account's reach, too old), `no-kvm` (Linux without KVM for this account), `bundle-missing` and
+`bundle-corrupt` (the runtime the app ships is not there, or does not verify), `restart` (what only a restart of banda
+mends: an image the runtime lost again after banda loaded it, or an earlier version's folder put where the runtime's
+link belongs while banda runs, which a restart retires before any machine of its own runs), `no-space` (a write the disk had
+no room for, as the system said it), and `failed` for anything else. The app says each in its own words with the
+owner's fix, and offers Start it wherever starting again can help: never for the bundle or a restart, which only the
+owner mends. Start it answers once the attempt it asked for is over (or after a while, still
+starting), and an attempt that left it off is said as one ("Still off"), never as if nothing happened. The failure's
+own message is for the log and a developer, never the owner's words.
+
 **Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
 disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
 backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
@@ -1158,7 +1175,9 @@ a Mac, so it is given a short name in the temporary folder that is only a link t
 before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
 all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
 app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
-app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+app's verified copy and the machine made, once; a second refusal is the owner's to read. Files gone from under a running daemon are made again at its next start:
+first its own generation's machines, which no runtime knows then and which mount the same folders, are stopped,
+and no other's; only a daemon's first opening retires an earlier version's folder. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
 started with. The files say which home they were made for: those that came with a copied or moved home are another
 home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
 `cache/` is left out of Time Machine too.
@@ -1168,7 +1187,7 @@ own. It resolves no outside names and has no route out; only the proxy reaches t
 certificate authority, the only one the box trusts, and pins the address it resolves; a request whose Host or TLS name
 names another server than its tunnel's is refused. A command reaches the proxy as its chat, by a login only the daemon
 can mark, so what the box sends is always someone's. The daemon talks to the proxy over the runtime's exec channel alone. With no
-proxy the box does not run: the app says its computer is offline, never that its network is open. Host mode
+proxy the box does not run: the app says the band's computer is off, never that its network is open. Host mode
 (`serve --box host`) is the one exception, opt-in by name and never a fallback: there is no box, commands run on the
 daemon's own machine in the home's workspace and drop every guarantee here, and the CLI and the app say so for as
 long as it runs.
