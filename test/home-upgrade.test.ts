@@ -22,7 +22,8 @@ import { cp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createRegistry } from "@earendil-works/pi-durable";
+import { createRegistry, createSession, defineDoc, type JsonObject } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { describe, expect, it } from "vitest";
 import { Accepted } from "../src/core/agents.ts";
 import { Connected } from "../src/core/connections.ts";
@@ -152,4 +153,76 @@ describe("a home an earlier build left", () => {
 			await store.close(context);
 		}
 	});
+});
+
+describe("a home 0.1.0-alpha.8 left with no connection banda ships accepted", () => {
+	// the step to format 10 then adds nothing and commits nothing: what reads the connections doc as that build stored
+	// it (version 2, or 3 after a start that failed on it) is Connected's own migrate, alone
+	it.each(["0.1.0-alpha.8", "0.1.0-alpha.8-failed-on-0.2.0"])(
+		"opens, its connections as they were: %s",
+		async (name) => {
+			const home = await tempHome();
+			await cp(join(HOMES, name), home, { recursive: true });
+			const expected = JSON.parse(await readFile(join(home, "expected.json"), "utf8")) as Expected;
+			// the variant: the same home with GitHub's accepted file taken out, edited as stored, no step run on it
+			const AsStored = defineDoc<{ files: { [path: string]: JsonObject } }>({
+				kind: "banda.accepted",
+				version: 1,
+				scope: "session",
+				initial: () => ({ files: {} }),
+				checkpointWhen: () => true,
+			});
+			const raw = createSession(await openNodeSqliteStorage(join(home, "durable.db")));
+			try {
+				await raw.commit(async (tx) => {
+					const { files } = await tx.doc(AsStored);
+					expect(Object.keys(files).filter((path) => path.startsWith("connections/"))).toEqual([
+						"connections/github.md",
+					]);
+					delete files["connections/github.md"];
+				}, context);
+			} finally {
+				await raw.close(context);
+			}
+
+			const faux = fauxProvider();
+			const models = createModels();
+			models.setProvider(faux.provider);
+			faux.setResponses([
+				fauxAssistantMessage([fauxToolCall("message_user", { text: "Still here." }, { id: "c1" })], {
+					stopReason: "toolUse",
+				}),
+				fauxAssistantMessage("Told them."),
+			]);
+			const daemon = await startDaemon({ home, port: 0, models, log: () => {}, box: hostBox(home) });
+			try {
+				const { stdout } = await promisify(execFile)(process.execPath, [
+					"src/cli/index.ts",
+					"say",
+					"--thread",
+					"work",
+					"once more",
+					"--home",
+					home,
+				]);
+				expect(stdout).toBe("Still here.\n");
+			} finally {
+				await daemon.close();
+			}
+			const store = await openStore(home, { models: createModels(), registry: createRegistry() });
+			try {
+				const kept = expected.connected as { accounts: unknown; on: unknown; off: unknown };
+				const { added, accounts, on, off } = (await store.snapshot(Connected, context))!;
+				// nothing added, and what was signed in and switched kept, read in today's shape
+				expect({ added, accounts, on, off }).toEqual({
+					added: {},
+					accounts: kept.accounts,
+					on: kept.on,
+					off: kept.off,
+				});
+			} finally {
+				await store.close(context);
+			}
+		},
+	);
 });
