@@ -66,10 +66,68 @@ took the daemon for a bot.
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
 
+## `web_fetch` and a PDF
+
+An answer whose type is `application/pdf`, or whose body starts `%PDF-`, comes back as the text its pages draw, each
+page under a `[page N]` line, inside the same `<page>` frame, with its title and page count. The box downloads, the
+daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothing of them.
+
+**What reading may cost.** Two bounds, each for what the other cannot see:
+- *The parser's budget*, the same for the file preview: 64 MB of input, 4 MB a stream, 16 MB inflated in all, and a
+  budget of work, 32 million a file and 12 million of it a page, paid for each character lexed, each character a
+  string shows, each dictionary or array made, each entry a CMap or a font's widths add, each font set up and each
+  form drawn again. A ToUnicode map gives one code 32 characters at most, a string is cut where its text, spelled
+  out (a ligature's letters counted, never half a surrogate pair), reaches the 50,000-character bound, a font reads
+  only its 256 codes' widths and no name longer than 127 bytes, and what many fonts share (a ToUnicode CMap,
+  widths, an encoding, a font program's encoding) is read once. What ToUnicode maps keep is held to 64 MB a file
+  (past it a map keeps no more codes). A stream's checksum is not looked at, so one whose only fault is a wrong
+  Adler-32 reads as it is (the price: a stream damaged where deflate cannot tell, as in a stored block, reads as
+  altered text, which the checksum would have caught); a stream that breaks part way through inflating pays the
+  most it could have inflated, up to 4 MB of the 16, and when that runs out the reading stops there and says so. A
+  file that spends it all is read as far as it got, and the answer says where it stopped. The most a real file has
+  used is 11 million (a 142-page IRS publication, to the 50,000-character bound). That is a bound measured, not
+  proven: against the files four reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.78 s
+  to read whole and 0.3 s to preview on a Mac (on a shared GitHub CI runner the slowest test files took 1.7 to
+  2.0 s), and about 500 MB of the process (400 to 523 MB across runs of the same file); a way to spend work the
+  budget does not price would pass it.
+- *A thread of its own* (`src/core/pdf-thread.ts`, as a face is checked): `web_fetch`'s reading never holds the
+  daemon's event loop. It is stopped 10 seconds after it starts, or when its heap passes 512 MB (a ceiling on many
+  small objects, not on one large string: what bounds those is the parser's), and says so; a reading larger than
+  its bounds is never handed back. Two PDFs are read at once and eight wait, each for 10 seconds at most, and past
+  that the answer is that banda is busy. The queue is one, first come first served, for every agent: two files that
+  each take the whole 10 seconds, asked for again as often, keep every other PDF waiting up to 10 seconds and then
+  turn it away as busy. That is a known limit, not a fault; sharing the threads by caller is left for when it
+  bites. The file preview reads the first page on the daemon's thread, within the budget alone.
+
+**The bound.** A page is read up to 2 MB. A PDF that bound cut short is asked for again, once, up to 16 MB and with
+90 seconds instead of 30: a second GET of the same address, logged as the first is. Its answer is taken only when it
+brought more than the first; a request that ran out of time part way counts as cut short. Past 16 MB it is read as
+far as it came, and says so. The text is cut at 50,000 characters like any page's, and the note says which page it reached
+("as far as page 12 of 75").
+
+**What it reads.** Text drawn with fonts that say what their codes mean: a ToUnicode map, a named encoding with its
+`/Differences`, a Type 1 font's own encoding (TeX's fonts), a composite font in a Unicode encoding. Words and lines
+are told apart by where each string is drawn, in the order the file draws them. A right-to-left line is turned back
+to reading order. Text inside a form a page draws is read too.
+
+**What it does not, and says.** Each of these is named in the answer, and none comes back as noise:
+- no OCR: a scan, or any page that draws no text, has none ("no text on pages 3, 4");
+- no decryption: an encrypted PDF is not read at all, even one that opens without a password;
+- no font without a way to Unicode (glyph numbers in an embedded font, a CFF font's own encoding, the CJK encodings
+  that are not Unicode): a page drawn mostly in such fonts is left out, and a few such characters among text that
+  reads are left out and counted ("about 6% of the characters");
+- no LZW or ASCII85 content streams, no annotations or form fields, no vertical writing.
+
+Reading order is drawing order: columns and tables come out as the file drew them, and a word hyphenated at a line's
+end stays so. On 27 real PDFs (papers, manuals, datasheets, an invoice, tax forms, slides, Wikipedia in four
+scripts, scans, encrypted files) the words of those with text matched poppler's `pdftotext` at 91 to 100%
+(`evidence/web-pdf/measurement.md`). Were a class of PDF to matter that this cannot read, the next step is
+`pdftotext` in the box's image, the owner's decision: it changes the image.
+
 ## Open
 
 - More keyed search providers, as Brave Search is: Tavily, Exa, Firecrawl, Jina.
-- `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), a PDF's text (the daemon's parser),
-  GitHub objects through the owner's connection when it is on for the agent.
+- `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), GitHub objects through the
+  owner's connection when it is on for the agent.
 - A long result's whole text kept in the box for `read`, past the 50,000-character cut.
 - Never: the model provider's own search over a subscription sign-in (it would pass for that provider's own client).
