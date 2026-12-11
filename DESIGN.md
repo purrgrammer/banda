@@ -349,7 +349,10 @@ answered by a control, never by typing its id.
 - Copy is short, plain, second person; no exclamation marks; nothing counts, streaks or nags. An error names who,
   what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's insides. A tap always
   says in words what it will do, and an answer the daemon refuses says so where it was given, in the words the daemon
-  wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's. A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts; the owner reads banda's words at the edge, wherever it leaves the daemon.
+  wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's.
+  A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
+  the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
+  sign-in is banda's own fact; a provider's text is never read for advice it cannot be sure of).
   The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says
