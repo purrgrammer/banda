@@ -122,10 +122,11 @@ one that gives them one more thing to manage stays out.
   by any way in (a key, a sign-in, a credential from the environment taken as the pick, a server of the owner's), the
   app asks the daemon for the greeting: one turn into the lead's chat with the daemon's words, queued as a routine's
   wake is, nobody's input, drawn as nothing; the lead's reply is the chat's first message, and the real greeting is the
-  check of the credential. The greeting is one message: its turn has `message_user` alone, told of the other tools
-  in words, so it never waits on a tool and pays for no tool's schema; the chat has its tools from the next turn on.
-  The screen says the lead is greeting the owner, with Cancel from the first moment, and never
-  waits for the agents' computer: a workspace that was never made holds no memory, and nothing waits for it. If the
+  check of the credential. The greeting's turn is the chat's first as any other: the same tools and the same prompt
+  as the turns after it, so what the lead says it does is what it has, and the prefix the provider caches is shared.
+  The screen says the lead is greeting the owner, with Cancel from the first moment, and that its computer is
+  getting ready while it is, since a tool that runs there waits for it; the prompt itself never waits for the
+  computer: a workspace that was never made holds no memory, and nothing waits for it. If the
   turn fails for any reason (a refused key, no network, a quota, a model that is not there), the same screen says so
   in the words the chat uses for that failure and the way on that screen offers, with three ways on: try again, pick
   another provider or change its key, and go in without a greeting, so no one is locked out by a provider's outage;

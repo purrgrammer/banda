@@ -5,7 +5,6 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
-	AgentDoc,
 	AssistantEntry,
 	CompactionEntry,
 	type ConversationHandle,
@@ -1288,15 +1287,8 @@ export function defineCore(options: CoreOptions) {
 						});
 					}
 					if (answer !== undefined) await check(tx, task.input, answer);
-					// the lead's greeting ran with message_user alone (`greeting.ts`): the chat has its tools back now, and
-					// how the greeting ended is the first-run screen's to say, never a notice in the chat
+					// how the lead's greeting ended is the first-run screen's to say, never a notice in the chat
 					const greeted = internal?.kind === GREETING;
-					if (greeted) {
-						// every tool again, then the agent's own set as its file and the daemon name it, when they do
-						delete (await tx.doc(AgentDoc, chat as ConversationId)).tools;
-						const lead = await acceptedAgent(tx, (await tx.doc(Routes)).chats[chat]?.agent ?? LEAD);
-						if (lead !== undefined) await refreshChat(tx, chat as ConversationId, lead);
-					}
 					// its run is over: it is no longer one of the agent's chats, which a definition's change reaches
 					if (ran !== undefined && !(await turnsLeft(tx, task.input.chat, Number(task.id))))
 						delete agents[task.input.chat];

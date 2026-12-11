@@ -12,7 +12,6 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
-	AgentDoc,
 	type ConversationId,
 	type Cursor,
 	defineDoc,
@@ -25,7 +24,7 @@ import {
 import { LEAD } from "./agent-id.ts";
 import { GREETING } from "./inputs.ts";
 import { context } from "./store.ts";
-import { isMessageTool, MESSAGE_USER } from "./toolsets.ts";
+import { isMessageTool } from "./toolsets.ts";
 import { Routes, rowOf, type TurnResult } from "./turn.ts";
 
 export { GREETING };
@@ -175,16 +174,14 @@ export async function greetingOf(harness: Harness, ctx: Context = context): Prom
  * nobody's input. A failed greeting is tried again: a new try, on `provider`, which the band thinks with now. A lead
  * that cannot greet (archived) skips the greeting: the owner goes in, never a screen with no way on.
  *
- * The greeting's turn has `message_user` alone: a greeting that reached for a box tool would wait for the computer
- * being built, and every tool's schema is paid for in a request that only has to say hello. The chat's other tools,
- * `tools` (each a name and a line, as the registry describes them), are told to the lead in the input, after the
- * owner's words, so it can say what it does; the Turn's end gives the chat its tools back (`turn.ts`).
+ * The greeting's turn is the lead's chat's first, as any: the same tools and the same system prompt as the turns
+ * after it, so the lead can say what it does from what it has, and the prefix the provider caches is the one every
+ * later request shares. A tool the lead reaches for that runs in the computer waits for it; the screen says so.
  */
 export async function greet(
 	harness: Harness,
 	core: GreetingCore,
 	provider: string,
-	tools: readonly { readonly name: string; readonly line: string }[],
 	fault?: (point: string) => void,
 	ctx: Context = context,
 ): Promise<GreetingState> {
@@ -202,24 +199,15 @@ export async function greet(
 		const tries = doc.tries + 1;
 		doc.turn = await core.followUp(tx, chat, {
 			key: `greeting:${tries}`,
-			text: greetingInput(tools),
+			text: GREETING_TEXT,
 			entry: { kind: GREETING, data: { tries } },
 		});
-		(await tx.doc(AgentDoc, chat as ConversationId)).tools = [MESSAGE_USER];
 		doc.tries = tries;
 		doc.provider = provider;
 		fault?.("greeting");
 		return { state: "running" };
 	}, ctx);
 }
-
-/** The greeting's input: the owner's words, exactly, then the chat's other tools, which this turn does not have. */
-export const greetingInput = (tools: readonly { readonly name: string; readonly line: string }[]): string =>
-	tools.length === 0
-		? GREETING_TEXT
-		: `${GREETING_TEXT}\n\nFor this message you have message_user alone. From your next turn on you also have these tools:\n${tools
-				.map(({ name, line }) => `- ${name}: ${line}`)
-				.join("\n")}`;
 
 /**
  * The owner enters without a greeting: the word is kept, so first run never comes back for one, and a greeting

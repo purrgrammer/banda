@@ -89,9 +89,8 @@ describe("the lead's greeting", () => {
 			// the chat holds the greeting's input, with the owner's exact words, and the lead's answer went to them
 			const [entry, ...more] = await s.greetings();
 			expect(more).toEqual([]);
-			const content = entry?.model?.[0]?.content;
-			expect(typeof content === "string" && content.startsWith(GREETING_TEXT)).toBe(true);
-			expect(s.gateway.sent.map(({ to, out }) => [to.peer, out.text])).toEqual([[OWNER, `re: ${content}`]]);
+			expect(entry?.model?.[0]).toMatchObject({ role: "user", content: GREETING_TEXT });
+			expect(s.gateway.sent.map(({ to, out }) => [to.peer, out.text])).toEqual([[OWNER, `re: ${GREETING_TEXT}`]]);
 		} finally {
 			await s.harness.close(context);
 		}
@@ -277,52 +276,6 @@ describe("the lead's greeting", () => {
 		}
 	});
 
-	it("has message_user alone, with the other tools told in the input; the owner's next turn has them all", async () => {
-		const faux = fauxProvider();
-		const models = createModels();
-		models.setProvider(faux.provider);
-		const requests: { text: string; tools: string[] }[] = [];
-		faux.setResponses(
-			Array.from({ length: 20 }, () => (request: { messages: readonly { role: string; content: unknown }[] }) => {
-				const last = request.messages.at(-1);
-				if (last?.role === "toolResult") return fauxAssistantMessage("done");
-				const tools = new Set<string>();
-				for (const message of request.messages) {
-					if (message.role !== "system") continue;
-					for (const tool of (message as { toolsAdded?: { name: string }[] }).toolsAdded ?? []) tools.add(tool.name);
-					for (const tool of (message as { toolsRemoved?: { name: string }[] }).toolsRemoved ?? [])
-						tools.delete(tool.name);
-				}
-				requests.push({ text: typeof last?.content === "string" ? last.content : "", tools: [...tools] });
-				return fauxAssistantMessage([fauxToolCall("message_user", { text: "hello" })], { stopReason: "toolUse" });
-			}),
-		);
-		const s = await setup(models);
-		try {
-			await s.call("POST", "/greeting");
-			await s.settled();
-			await until(async () => (await s.call("GET", "/greeting")).state === "answered");
-			const greeting = requests[0];
-			expect(greeting?.tools).toEqual(["message_user"]);
-			// the owner's exact words first, then the other tools, each by name and a line of the registry's
-			expect(greeting?.text.startsWith(`${GREETING_TEXT}\n\n`)).toBe(true);
-			expect(greeting?.text).toContain("- ask_user: ");
-			expect(greeting?.text).not.toContain("- message_user: ");
-			const got = await s.core.receive(s.harness, {
-				id: "m1",
-				origin: { gateway: "web", peer: OWNER, thread: "main" },
-				text: "hi",
-			});
-			if (!("turn" in got)) throw new Error(JSON.stringify(got));
-			await s.harness.waitForTask(got.turn as TaskId<TurnResult>, context);
-			const next = requests[1];
-			expect(next?.tools.length).toBeGreaterThan(5);
-			expect(next?.tools).toContain("ask_user");
-		} finally {
-			await s.harness.close(context);
-		}
-	});
-
 	it("hides only the greeting's own failure: a later run that fails, woken by an input nobody draws, shows it", async () => {
 		const faux = fauxProvider();
 		const models = createModels();
@@ -476,7 +429,7 @@ describe("the greeting through the daemon", () => {
 			expect(await store.list()).toEqual([{ providerId: "anthropic", type: "api_key" }]);
 			const rows = await d.api<{ chat: number; main?: true; excerpt?: string; by?: string }[]>("/chats");
 			const main = rows.find((row) => row.main);
-			expect(main).toMatchObject({ excerpt: expect.stringMatching(/^re: This is your first message/), by: "agent" });
+			expect(main).toMatchObject({ excerpt: `re: ${GREETING_TEXT}`, by: "agent" });
 			// the greeting's input is nobody's words: the chat shows the lead's message and nothing before it
 			const page = await d.api<{ items: { role: string }[] }>(`/chats/${main!.chat}/items`);
 			expect(page.items[0]?.role).toBe("assistant");
@@ -525,8 +478,7 @@ describe("the greeting through the daemon", () => {
 			]);
 			expect([a, b]).toEqual([{ state: "running" }, { state: "running" }]);
 			await until(async () => (await d.api<GreetingView>("/greeting")).state === "answered");
-			expect(d.inputs.length).toBe(1);
-			expect(d.inputs[0]?.startsWith(GREETING_TEXT)).toBe(true);
+			expect(d.inputs).toEqual([GREETING_TEXT]);
 		} finally {
 			await d.close();
 		}
