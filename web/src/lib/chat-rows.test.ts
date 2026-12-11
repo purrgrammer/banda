@@ -19,11 +19,12 @@ const row = (chat: number): fc.Arbitrary<ChatRow> =>
 			state: fc.constantFrom("idle", "working") as fc.Arbitrary<ChatRow["state"]>,
 			unanswered: fc.nat(3),
 			unread: fc.nat(3),
+			reactions: fc.nat(3),
 			read: fc.nat(9),
 			tier: fc.constantFrom(...TIERS),
 			custom: fc.constant(true as const),
 		},
-		{ requiredKeys: ["chat", "origin", "agent", "title", "state", "unanswered", "unread", "read"] },
+		{ requiredKeys: ["chat", "origin", "agent", "title", "state", "unanswered", "unread", "reactions", "read"] },
 	);
 const rows = fc.uniqueArray(fc.nat(20), { maxLength: 6 }).chain((chats) => fc.tuple(...chats.map(row)));
 

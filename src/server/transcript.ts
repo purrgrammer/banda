@@ -55,8 +55,11 @@ import {
 	type ProposalEdits,
 } from "../core/proposals.ts";
 import { RELEASED } from "../core/release.ts";
+import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
 	Control,
+	type EndedData,
+	ROUTINE_ENDED,
 	ROUTINE_SAID,
 	ROUTINE_TASK,
 	RoutineRuns,
@@ -387,6 +390,18 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const data = entry.data as unknown as TroubleData;
 		return { id, role: "notice", text: troubleText(data), routine: data, at: data.at };
 	}
+	if (entry.kind === ROUTINE_ENDED) {
+		const data = entry.data as unknown as EndedData;
+		return {
+			id,
+			role: "ended",
+			routine: data.routine,
+			name: data.name,
+			text: data.description,
+			why: data.why,
+			at: data.at,
+		};
+	}
 	if (entry.kind === WATCH_TROUBLE) {
 		const data = entry.data as unknown as WatchTroubleData;
 		return { id, role: "notice", text: watchTroubleText(data), watch: data, at: data.at };
@@ -533,12 +548,12 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			return {
 				...row,
 				...(isAgentMain(row.origin) ? { main: true as const } : {}),
-				unread: await unread(harness, row.chat, reads[row.chat] ?? 0, ctx),
+				...(await unread(harness, row.chat, reads[row.chat] ?? 0, ctx)),
 				read: reads[row.chat] ?? 0,
 				...(last === undefined
 					? {}
 					: { excerpt: last.text, by: last.by, ...(last.at === undefined ? {} : { said: last.at }) }),
-				...(wait === undefined ? {} : { ask: askWords(wait.ask) }),
+				...(wait === undefined ? {} : askOf(wait.ask)),
 				...(face === undefined ? {} : { look: face }),
 				...(tier === undefined ? {} : { tier: tier.tier, ...(tier.custom === true ? { custom: true as const } : {}) }),
 				title: await title(harness, row.chat, ctx),
@@ -557,6 +572,11 @@ export function troubleText(data: TroubleData): string {
 	return `${what} paused: it ran ${data.runsADay} times today, the most it may`;
 }
 
+/** A routine a run ended, as its line says it: its title, as its row says it, and why. */
+export function endedText(item: { readonly name: string; readonly text: string; readonly why: string }): string {
+	return endedWords(routineTitle(item.name, item.text), item.why);
+}
+
 /** A watch unable to look for an hour, or paused alone at its wakes a day, in the daemon's words. */
 export function watchTroubleText(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
@@ -565,12 +585,18 @@ export function watchTroubleText(data: WatchTroubleData): string {
 }
 
 /**
- * Count what reached the owner: speaking calls that show a reply, a routine's trouble and a watch's, never the
- * model's notes or tool results.
+ * Count what reached the owner after entry `after`: as `unread`, speaking calls that show words, files or a browser, a
+ * routine's trouble and a watch's, a routine a run ended, never a question (its ask says it), the model's notes or tool
+ * results; as `reactions`, emoji on the owner's messages, which are never unread.
  */
-async function unread(harness: Harness, id: number, after: number, ctx: Context): Promise<number> {
+async function unread(
+	harness: Harness,
+	id: number,
+	after: number,
+	ctx: Context,
+): Promise<{ unread: number; reactions: number }> {
 	const chat = await harness.conversation(id as ConversationId, ctx);
-	if (chat === undefined) return 0;
+	if (chat === undefined) return { unread: 0, reactions: 0 };
 	const calls: ToolCall[] = [];
 	const results = new Map<string, Extract<Item, { role: "tool" }>>();
 	let troubles = 0;
@@ -579,7 +605,12 @@ async function unread(harness: Harness, id: number, after: number, ctx: Context)
 		const page = await chat.entries({ minEntryId: (after + 1) as EntryId, order: "ascending" }, PAGE, cursor, ctx);
 		for (const entry of page.items) {
 			const item = itemOf(entry);
-			if (item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) troubles++;
+			// a routine a run ended is news too, though no trouble: something the owner allowed stopped
+			if (
+				(item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) ||
+				item?.role === "ended"
+			)
+				troubles++;
 			if (item?.role === "tool") results.set(item.call, item);
 			if (item?.role === "assistant")
 				calls.push(
@@ -590,26 +621,25 @@ async function unread(harness: Harness, id: number, after: number, ctx: Context)
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
+	const words = (part: unknown) => typeof part === "string" && part.trim() !== "";
 	const replies = calls.filter((call) => {
 		const args = call.args;
-		const result = results.get(call.id);
-		const words = (part: unknown) => typeof part === "string" && part.trim() !== "";
-		const undelivered =
-			result?.error === true && /^(Not sent|Not delivered|The message was cancelled)/.test(result.text);
+		// a message that asks is never unread, open or answered, its words with it: its ask says it while open, and
+		// answered (a notification will do) the owner has acted on it
+		if (words(args.question)) return false;
 		return (
 			words(args.text) ||
 			(Array.isArray(args.files) && args.files.some((path) => typeof path === "string")) ||
-			args.view === "browser" ||
-			(words(args.question) && !undelivered) ||
-			(words(args.reaction) && result?.error !== true)
+			args.view === "browser"
 		);
 	}).length;
-	return replies + troubles;
+	const reactions = calls.filter((call) => words(call.args.reaction) && results.get(call.id)?.error !== true).length;
+	return { unread: replies + troubles, reactions };
 }
 
 /**
  * The newest thing that reached the owner in chat `id`, as the band's row shows it and orders by: the owner's own
- * message, an agent's message (its words, else its question, its files, its reaction, its browser), or the open ask
+ * message, an agent's message (its words, else its question, its files, its browser), or the open ask
  * `ask` names by its call; one plain line, who it came from and when. A run's own steps never count: a row moves only
  * when something reaches the owner. Undefined before anything did.
  */
@@ -623,10 +653,16 @@ function lastWords(
 		// a routine in trouble reached the owner: its line is news, as a reply is
 		if (item?.role === "notice" && item.routine !== undefined)
 			return { text: line(item.text), by: "agent", ...(item.at === undefined ? {} : { at: item.at }) };
-		// an approval the owner answered is the owner's newest act in the chat: it orders the row as a message does
-		if (item?.role === "wait" && item.ask.type === "approval" && item.outcome === "answered")
+		if (item?.role === "ended") return { text: line(endedText(item)), by: "agent", at: item.at };
+		// an ask the owner answered is the owner's newest act in the chat: it orders the row as a message does, and its
+		// words say it is done, so an answered question never reads as the open one it was
+		if (item?.role === "wait" && item.outcome === "answered")
 			return {
-				text: line(`${item.answer === "approve" ? "Approved" : "Declined"}: ${item.label ?? askWords(item.ask)}`),
+				text: line(
+					item.ask.type === "approval"
+						? `${item.answer === "approve" ? "Approved" : "Declined"}: ${item.label ?? askWords(item.ask)}`
+						: `Answered: ${askWords(item.ask)}`,
+				),
 				by: "owner",
 				at: item.at,
 			};
@@ -646,13 +682,12 @@ function lastWords(
 		for (const call of [...(item.calls ?? [])].reverse()) {
 			if (ask?.call !== undefined && call.id === ask.call) return { text: line(ask.words), by: "agent", ...at };
 			if (call.name === MESSAGE_GROUP || !isMessageTool(call.name)) continue;
-			const { text, question, files, reaction, view } = messageArgs(call.name, call.args);
+			// a reaction is never news: the row keeps the words before it, and its place
+			const { text, question, files, view } = messageArgs(call.name, call.args);
 			const words = [text, question].find((part) => typeof part === "string" && part.trim() !== "");
 			if (typeof words === "string") return { text: line(words), by: "agent", ...at };
 			if (Array.isArray(files) && files.length > 0)
 				return { text: `Sent ${files.map(name).filter(Boolean).join(", ")}`, by: "agent", ...at };
-			if (typeof reaction === "string" && reaction.trim() !== "")
-				return { text: `Reacted ${reaction.trim()}`, by: "agent", ...at };
 			if (view === "browser") return { text: "Shared what it sees in its browser", by: "agent", ...at };
 		}
 	}
@@ -660,6 +695,11 @@ function lastWords(
 }
 
 /** An open ask in a few words, for the row: the question, or what the approval would do. */
+/** What a row says of the ask open in it: its few words, and whether it is a question for the owner. */
+export function askOf(ask: Ask): { readonly ask: string; readonly question?: true } {
+	return ask.type === "question" ? { ask: askWords(ask), question: true } : { ask: askWords(ask) };
+}
+
 export function askWords(ask: Ask): string {
 	const words = ask.type === "question" ? ask.question : (ask.label ?? ask.tool);
 	return plain(words).slice(0, 120);

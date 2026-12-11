@@ -257,6 +257,19 @@ export type Item =
 			readonly watch?: import("../core/watches.ts").WatchTroubleData;
 			readonly at?: number;
 	  }
+	/**
+	 * A run ended its routine: which, its name and what it was for (`text`), and why, in the run's words. Not an
+	 * error: it is what tells the owner.
+	 */
+	| {
+			readonly id: number;
+			readonly role: "ended";
+			readonly routine: string;
+			readonly name: string;
+			readonly text: string;
+			readonly why: string;
+			readonly at: number;
+	  }
 	/** An effect ran without asking, within a permission the owner gave: what ran, in the daemon's words, and the permission. */
 	| {
 			readonly id: number;
@@ -365,8 +378,10 @@ export type ChatRow = {
 	readonly at?: number;
 	readonly state: State;
 	readonly unanswered: number;
-	/** Visible agent replies after the owner's last opening of this chat. */
+	/** Visible agent replies after the owner's last opening of this chat; a reaction is never one. */
 	readonly unread: number;
+	/** The agent's reactions to the owner's messages after the owner's last opening of this chat. */
+	readonly reactions: number;
 	/** The newest entry the owner read: the unread divider sits after it. */
 	readonly read: number;
 	/** The newest thing said, one plain line, and who said it: the row's excerpt ("You: …" when the owner did). */
@@ -374,8 +389,10 @@ export type ChatRow = {
 	readonly by?: "owner" | "agent";
 	/** When the newest thing that reached the owner came (epoch ms): the band orders and times its rows by it. */
 	readonly said?: number;
-	/** An ask open in it, in a few words: the row reads "Waiting: …". */
+	/** An ask open in it, in a few words: the row's excerpt says it. */
 	readonly ask?: string;
+	/** That ask is a question for the owner, not a permission: its agent's face asks with a "?". */
+	readonly question?: true;
 	/**
 	 * Its face's look once nothing runs or waits, in banda's words: `failed` while its newest turn failed (a provider's
 	 * error, a sign-in that expired, a reply cut off mid tool call), one of its routines keeps failing, or a task of it
@@ -691,7 +708,9 @@ export type RoutineView = {
 	readonly week?: readonly number[];
 	/** Its newest run, and what came of it. */
 	readonly last?: RoutineRun;
-	readonly paused?: "owner" | "limit";
+	readonly paused?: "owner" | "limit" | "ended";
+	/** A run of it ended it (`paused` is `ended`): why, in the run's words. */
+	readonly ended?: string;
 	/** A one-time routine that ran, when. */
 	readonly done?: number;
 	/** When it last woke the companion. */

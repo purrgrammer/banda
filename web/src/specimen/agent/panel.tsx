@@ -496,6 +496,31 @@ export function PanelSections() {
 							/>
 						</Panel>
 					</Specimen>
+					<Specimen label="Ended by its run">
+						<Panel name="Mara">
+							<RoutineDetail
+								routine={{
+									title: "PR 142 check",
+									when: "Every 10 minutes",
+									paused: true,
+									ended: "PR #142 merged this morning.",
+									runs: rows([
+										{
+											at: at(0),
+											state: "said",
+											said: "PR #142 merged. I ended this check.",
+											line: { chat: 12, entry: 61 },
+										},
+										{ at: at(0) - 10 * 60_000, state: "quiet" },
+									]),
+									earlier: false,
+								}}
+								onBack={() => {}}
+								onEdit={() => {}}
+								onPause={() => {}}
+							/>
+						</Panel>
+					</Specimen>
 					<Specimen label="Paused itself; Resume refused">
 						<Panel name="Mara">
 							<RoutineDetail

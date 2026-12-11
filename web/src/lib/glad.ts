@@ -4,38 +4,46 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { HAPPY_BEAT_MS } from "../avatar/scene.ts";
+import type { Glad } from "../chat/face-words.ts";
 
-/** Until when each agent is glad (epoch ms). */
-const until = new Map<string, number>();
+/** Until when each agent is glad (epoch ms), and how: glad, or nodding after a yes of the owner's. */
+const until = new Map<string, { readonly at: number; readonly glad: "glad" | "nod" }>();
 const listeners = new Set<() => void>();
 const tell = () => {
 	for (const listener of listeners) listener();
 };
 
 /** Glad now, by the moments it was gladdened: pure, for the hook and its test. */
-export const gladAt = (moments: ReadonlyMap<string, number>, agent: string | undefined, now: number): boolean =>
-	agent !== undefined && (moments.get(agent) ?? Number.NEGATIVE_INFINITY) > now;
+export const gladAt = (
+	moments: ReadonlyMap<string, { readonly at: number; readonly glad: "glad" | "nod" }>,
+	agent: string | undefined,
+	now: number,
+): Glad => {
+	const moment = agent === undefined ? undefined : moments.get(agent);
+	if (moment === undefined || moment.at <= now) return false;
+	return moment.glad === "nod" ? "nod" : true;
+};
 
 /** The agent is glad for one beat, from now. */
-export function gladden(agent: string | undefined, now = Date.now()): void {
+export function gladden(agent: string | undefined, glad: "glad" | "nod" = "glad", now = Date.now()): void {
 	if (agent === undefined) return;
-	until.set(agent, now + HAPPY_BEAT_MS);
+	until.set(agent, { at: now + HAPPY_BEAT_MS, glad });
 	tell();
 	setTimeout(() => {
-		if ((until.get(agent) ?? 0) <= Date.now()) until.delete(agent);
+		if ((until.get(agent)?.at ?? 0) <= Date.now()) until.delete(agent);
 		tell();
 	}, HAPPY_BEAT_MS);
 }
 
-/** For a yes of the owner's, once it went through: its agent is glad, and the result passes on unchanged. */
+/** For a yes of the owner's, once it went through: its agent nods, glad, and the result passes on unchanged. */
 export const gladOnYes =
 	(agent: string | undefined) =>
 	<T>(result: T): T => {
-		gladden(agent);
+		gladden(agent, "nod");
 		return result;
 	};
 
-export function useGlad(agent: string | undefined): boolean {
+export function useGlad(agent: string | undefined): Glad {
 	return useSyncExternalStore(
 		(listener) => {
 			listeners.add(listener);

@@ -25,15 +25,20 @@ export const ConversationContent = ({ className, ...props }: ConversationContent
 	<StickToBottom.Content className={cn("flex flex-col gap-4", className)} {...props} />
 );
 
-/** Back to the newest, while the reader is scrolled up: how many arrived meanwhile, when known. */
+/**
+ * Back to the newest, while the reader is scrolled up: how many arrived meanwhile, when known. It floats over the log
+ * at its foot, or, `inline`, takes its place in a row of floats that positions it.
+ */
 export const ConversationScrollButton = ({
 	className,
 	count,
 	label = "Latest",
+	inline = false,
 }: {
 	className?: string;
 	count?: number;
 	label?: string;
+	inline?: boolean;
 }) => {
 	const { isAtBottom, scrollToBottom } = useStickToBottomContext();
 	if (isAtBottom) return null;
@@ -49,7 +54,8 @@ export const ConversationScrollButton = ({
 			type="button"
 			onClick={jump}
 			className={cn(
-				"absolute bottom-3 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-paper px-3 text-meta font-medium text-ink shadow-composer",
+				"inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-paper px-3 text-meta font-medium text-ink shadow-composer",
+				!inline && "absolute bottom-3 left-1/2 -translate-x-1/2",
 				className,
 			)}
 		>
