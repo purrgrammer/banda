@@ -3,11 +3,15 @@
  * is doing, and when it is off, the fix and Start it where pressing helps. Settings → The band's computer says the same
  * at length; the browser is said there and in the agent's work line, never here.
  */
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { ComputerView } from "../../../src/server/api.ts";
 import { chatComputerNotice } from "../lib/computer-notice.ts";
 import { useStartComputer } from "../lib/use-start-computer.ts";
+
+/** How long a start the owner did not ask for runs before the line says so: one over sooner is never said. */
+const UNASKED_START_MS = 1000;
 
 export function ComputerNotice({
 	computer,
@@ -24,7 +28,20 @@ export function ComputerNotice({
 	className?: string;
 }) {
 	const { pending, outcome, press } = useStartComputer(computer?.state, onStart);
-	const notice = chatComputerNotice(computer, { reachable, pending, outcome });
+	const said = chatComputerNotice(computer, { reachable, pending, outcome });
+	// presentation timing only, the state stays the daemon's: off, or a start the owner pressed, shows at once; one
+	// that came from elsewhere shows once it has run a second, so a start over sooner never flashes a line nobody can
+	// read; once shown, it stays until the computer is up or banda does not answer
+	const saying = said !== undefined;
+	const atOnce = said?.state === "offline" || pending;
+	const [shown, setShown] = useState(false);
+	useEffect(() => {
+		if (!saying) return setShown(false);
+		if (atOnce) return setShown(true);
+		const timer = setTimeout(() => setShown(true), UNASKED_START_MS);
+		return () => clearTimeout(timer);
+	}, [saying, atOnce]);
+	const notice = atOnce || shown ? said : undefined;
 	const action = onStart === undefined ? undefined : notice?.action;
 	const off = notice?.state === "offline";
 	return (

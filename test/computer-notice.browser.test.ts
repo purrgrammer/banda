@@ -4,15 +4,16 @@
  * says it is starting, then that the computer is still off, with its fix, the focus still on the button. On a phone the
  * button sits beneath the words, across the width and 44px tall; where pressing cannot help there is none.
  */
-import { writeFile } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ComputerError } from "../src/box/problem.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { echoModels, tempHome, webServer } from "./helpers.ts";
-import { hasChrome, withPage } from "./smoke/chrome.ts";
+import { echoModels, tempHome, type WebServer, webServer } from "./helpers.ts";
+import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 
 const group = (label: string) =>
 	`[...document.querySelectorAll("p")].find((p) => p.textContent === ${JSON.stringify(`Computer notice: ${label}`)})?.parentElement`;
@@ -128,3 +129,116 @@ it.skipIf(!hasChrome())(
 	},
 	150_000,
 );
+
+/**
+ * The notice driven through test/fixtures/computer-notice-page.ts on the specimen's page: the daemon's state and each
+ * press's answer are the test's, so a sequence the real box takes minutes or a tool call to make is a few lines.
+ */
+describe.skipIf(!hasChrome())("the notice, driven", () => {
+	let web: WebServer;
+	beforeAll(async () => {
+		web = await webServer();
+	}, 120_000);
+	afterAll(() => web?.close());
+	const OFF = { state: "offline", problem: "docker-stopped" } as const;
+	const driven = async (first: object, use: (page: Page) => Promise<void>) =>
+		withPage(section(web.origin, "desktop"), { width: 1440, height: 900 }, async (page) => {
+			await page.until(`Boolean(${button})`, 90_000);
+			const fixture = await realpath(fileURLToPath(new URL("./fixtures/computer-notice-page.ts", import.meta.url)));
+			await page.run(
+				`import(${JSON.stringify(`/@fs${fixture}`)}).then((m) => { window.n = m.mount(${JSON.stringify(first)}); })`,
+			);
+			await use(page);
+			expect(page.errors()).toEqual([]);
+		});
+	const OFF_LINE = "The band's computer is off · Start Docker.";
+	const STARTING = "The band's computer is starting…";
+
+	it("forgets what a press came to once the computer was anything but off: off later is off, with no refusal", async () => {
+		await driven(OFF, async (page) => {
+			await page.until(`window.n.line() === ${JSON.stringify(OFF_LINE)}`);
+			await page.run("window.n.button().click()");
+			await page.until("window.n.presses.length === 1");
+			await page.run(`window.n.answer(${JSON.stringify(OFF)})`);
+			await page.until(`window.n.line() === "The band's computer is still off · Start Docker."`);
+			await page.run(`window.n.set({ state: "up" })`);
+			await page.until(`window.n.line() === ""`);
+			await page.run(`window.n.set(${JSON.stringify(OFF)})`);
+			await page.until(`window.n.line() !== ""`);
+			expect(await page.run("window.n.line()")).toBe(OFF_LINE);
+			// a refusal goes the same way
+			await page.run("window.n.button().click()");
+			await page.until("window.n.presses.length === 1");
+			await page.run(`window.n.refuse("There is no computer to start here.", 409)`);
+			await page.until(`window.n.alert() === "There is no computer to start here."`);
+			await page.run(`window.n.set({ state: "up" })`);
+			await page.until(`window.n.line() === ""`);
+			await page.run(`window.n.set(${JSON.stringify(OFF)})`);
+			await page.until(`window.n.line() !== ""`);
+			expect(await page.run("({ line: window.n.line(), alert: window.n.alert() })")).toEqual({
+				line: OFF_LINE,
+				alert: null,
+			});
+		});
+	}, 150_000);
+
+	it("says a start from elsewhere once it has run a second, never one over sooner; the owner's press at once", async () => {
+		await driven({ state: "up" }, async (page) => {
+			// a 300 ms bring-up: nothing, at any moment, and a second after it the same
+			await page.run(
+				`new Promise((done) => { window.n.set({ state: "starting" }); setTimeout(() => { window.n.set({ state: "up" }); setTimeout(done, 1500); }, 300); })`,
+			);
+			expect(await page.run("window.n.seen.filter((s) => s.text !== '')")).toEqual([]);
+			// a 3 s one: said once it has run about a second, and gone at once when it is up
+			const from = await page.run<number>(`window.n.set({ state: "starting" })`);
+			await page.until(`window.n.line() === ${JSON.stringify(STARTING)}`, 5_000);
+			const after = await page.run<number>(`window.n.seen.find((s) => s.text !== "").at - ${from}`);
+			expect(after).toBeGreaterThanOrEqual(950);
+			expect(after).toBeLessThan(2_000);
+			await page.run(`new Promise((done) => setTimeout(done, 2000 - ${after}))`);
+			expect(await page.run("window.n.line()")).toBe(STARTING);
+			await page.run(`window.n.set({ state: "up" })`);
+			expect(await page.run("window.n.line()")).toBe("");
+			// off, at once; the owner's press, at once and without a gap while the start it asked for runs on
+			const off = await page.run<number>(`(window.n.seen.length = 0, window.n.set(${JSON.stringify(OFF)}))`);
+			await page.until(`window.n.line() === ${JSON.stringify(OFF_LINE)}`);
+			expect(await page.run<number>(`window.n.seen[0].at - ${off}`)).toBeLessThan(200);
+			await page.run("window.n.button().click()");
+			expect(await page.run("window.n.line()")).toBe(STARTING);
+			await page.run(`(window.n.set({ state: "starting" }), window.n.answer({ state: "starting" }))`);
+			await page.run("new Promise((done) => setTimeout(done, 500))");
+			expect(await page.run("window.n.line()")).toBe(STARTING);
+			await page.run(`window.n.set({ state: "up" })`);
+			await page.until(`window.n.line() === ""`);
+			const texts = await page.run<string[]>("window.n.seen.map((s) => s.text)");
+			expect(texts).toEqual([OFF_LINE, STARTING, ""]);
+		});
+	}, 150_000);
+
+	it("takes one press while one runs, the keyboard's included, and says a wordless failure in banda's words", async () => {
+		await driven(OFF, async (page) => {
+			await page.until(`window.n.line() === ${JSON.stringify(OFF_LINE)}`);
+			await page.run("window.n.button().focus()");
+			const enter = async () => {
+				// a button acts on the key's text, as a real Enter carries it
+				for (const type of ["keyDown", "keyUp"])
+					await page.input("Input.dispatchKeyEvent", {
+						type,
+						key: "Enter",
+						code: "Enter",
+						windowsVirtualKeyCode: 13,
+						...(type === "keyDown" ? { text: "\r" } : {}),
+					});
+			};
+			await enter();
+			await page.until(`window.n.button().getAttribute("aria-disabled") === "true"`);
+			await enter();
+			await page.run("new Promise((done) => setTimeout(done, 200))");
+			expect(await page.run("window.n.presses.length")).toBe(1);
+			await page.run(`window.n.refuse("HTTP 500", 500, false)`);
+			await page.until("window.n.alert() !== null");
+			expect(await page.run("window.n.alert()")).toBe("banda on this computer hit a problem. Try again in a moment.");
+			expect(await page.run("document.body.innerText.includes('HTTP 500')")).toBe(false);
+		});
+	}, 150_000);
+});

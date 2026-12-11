@@ -5,7 +5,7 @@
  */
 import type { ComputerProblem } from "../../../src/box/problem.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
-import { Refused } from "./refusals.ts";
+import { failureWords } from "./attempt.ts";
 
 export type ComputerWords = {
 	/** The whole sentence, where nothing around it names the band's computer (the chat). */
@@ -66,12 +66,12 @@ export function computerWords(
 /** What a press of Start it came to: the computer as the attempt left it, or why it could not be asked. */
 export type StartOutcome = { readonly view: ComputerView } | { readonly refused: string };
 
-/** Press Start it with `start`; never rejects: a refusal is its reason, in the daemon's words for it or ours. */
+/** Press Start it with `start`; never rejects: a refusal is its reason, in the daemon's words for it or ours (`failureWords`). */
 export async function pressStart(start: () => Promise<ComputerView>): Promise<StartOutcome> {
 	try {
 		return { view: await start() };
 	} catch (error) {
-		return { refused: error instanceof Refused ? error.message : "banda did not answer. Try again." };
+		return { refused: failureWords(error) };
 	}
 }
 

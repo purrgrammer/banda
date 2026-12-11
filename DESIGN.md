@@ -143,7 +143,8 @@ one that gives them one more thing to manage stays out.
   app draws passes for a message the agent did not send.
   Returning owners open straight into their last chat. While the box starts, the chat says so in a line above the
   composer ("The band's computer is starting…"), never only a footer notice; off, the line says the fix and offers Start
-  it where starting again can help. It speaks of the computer only (its browser is said in Settings and the work line),
+  it where starting again can help. A start the owner did not press is said once it has run a second, so one over
+  sooner flashes nothing. It speaks of the computer only (its browser is said in Settings and the work line),
   and says nothing while banda itself does not answer, whose notice is the one that is true then. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
   the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
