@@ -87,6 +87,18 @@ const spawnWorker = (home: string, schedule: Fault[]) =>
 		),
 	);
 
+/** Resolves once the worker `started` on `home` holds the lock; fails at once if it ends first, or after 20 s. */
+async function heldBy(started: Promise<{ signal: NodeJS.Signals | null }>, home: string): Promise<void> {
+	let ended: string | undefined;
+	started.then((result) => (ended = `ended (${result.signal ?? "exit"})`));
+	const deadline = Date.now() + 20_000;
+	while (!existsSync(join(home, "locked"))) {
+		if (ended !== undefined) throw new Error(`the worker ${ended} before it held the lock`);
+		if (Date.now() > deadline) throw new Error("the worker did not hold the lock within 20 s");
+		await new Promise((resolve) => setTimeout(resolve, 5));
+	}
+}
+
 /** An expired credential in `home`, as stored, with no worker having refreshed it. */
 const seedExpired = (home: string) => {
 	mkdirSync(join(home, "auth"), { recursive: true, mode: 0o700 });
@@ -105,26 +117,37 @@ it("lets the other process go on when one of two contending for the lock is kill
 			// the one to be cut holds the lock first, with an expired credential, so it reaches its boundary; the other
 			// starts once it does, and waits on the lock
 			const cutting = spawnWorker(home, [{ point, hit: 1, kind: "kill" }]);
-			while (!existsSync(join(home, "locked"))) await new Promise((resolve) => setTimeout(resolve, 5));
+			await heldBy(cutting, home);
 			const [cut, other] = await Promise.all([cutting, spawnWorker(home, [])]);
 			expect(cut.signal).toBe("SIGKILL");
 			// the survivor never waited the lock out, and never saw a torn file
 			expect(other.stderr).toBe("");
 			expect(other.signal).toBeNull();
 			expect(other.last).toBeDefined();
-			// the provider issued one token, to the cut one, and the file is whole
-			const recovered = await run([]);
-			expect(recovered.last.issued).toBe(1);
-			expect(recovered.last.left).toEqual([]);
+			// what the same home holds after both, read by a worker with no faults: the provider issued one token, to the
+			// cut one, and the file is whole
+			const recovered = (await runWorker("test/fault/provider-credentials-worker.ts", [home], [])).last as Result;
+			expect(recovered.issued).toBe(1);
+			expect(recovered.latest).toBe("r0+");
+			expect(recovered.left).toEqual([]);
 			if (point === "credentials:changed" || point === "credentials:synced") {
-				// the killed one died with the provider's answer: the survivor, after it, was refused, and the record says so
+				// the killed one died with the provider's answer: the survivor, after it, was refused, and the record says so;
+				// the token is lost, so the home still holds r0 and the recovery run is refused too
 				expect(other.last?.rejected).toBe(true);
 				expect(other.last?.records).toEqual(["started", "started", "invalid_grant"]);
-				expect(recovered.last.stored).toBe("r0");
+				expect(other.last?.stored).toBe("r0");
+				expect(recovered.stored).toBe("r0");
+				expect(recovered.rejected).toBe(true);
 			} else {
-				// killed holding the lock before asking, or after the rename: the survivor refreshed, or found it fresh
+				// killed holding the lock before asking (the survivor refreshed) or after the rename (it found the token
+				// fresh): the home holds the issued token, and the recovery run finds it current
 				expect(other.last?.rejected).toBe(false);
-				expect(recovered.last.stored).toBe(recovered.last.latest);
+				expect(other.last?.stored).toBe("r0+");
+				expect(other.last?.records).toEqual(
+					point === "credentials:locked" ? ["started", "ok"] : ["started", "started", "current"],
+				);
+				expect(recovered.stored).toBe("r0+");
+				expect(recovered.records.at(-1)).toBe("current");
 			}
 		}),
 	);
