@@ -127,6 +127,8 @@ const SWEEP_EVERY_MS = 6 * 60 * 60_000;
 const SENT_SWEEP_MS = 60_000;
 /** How soon a proxy that could be neither told nor stopped is tried again. */
 const PROXY_RETRY_MS = 5_000;
+/** How long `POST /computer/start` waits for the attempt it asked for before it answers with the state as it is. */
+const START_WAIT_MS = 20_000;
 
 export type DaemonOptions = {
 	readonly home: string;
@@ -787,7 +789,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			const now = agentBox.state();
 			return {
 				state: now.state,
-				...(now.state === "offline" ? { why: now.why } : {}),
+				...(now.state === "offline" ? { problem: now.problem, why: now.why } : {}),
 				box: agentBox.kind,
 				network: agentBox.egress === undefined ? "none" : "guarded",
 				browser: agentBox.browser?.state() ?? { state: "unavailable" },
@@ -946,6 +948,17 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					file: async (chat, call, n) => {
 						const attachment = await messageFile(open, chat, call, n);
 						return attachment === undefined ? undefined : { attachment, bytes: await blobs.read(attachment.sha) };
+					},
+					startComputer: async () => {
+						let waited: NodeJS.Timeout | undefined;
+						await Promise.race([
+							agentBox.start(),
+							new Promise<void>((done) => {
+								waited = setTimeout(done, START_WAIT_MS);
+							}),
+						]);
+						clearTimeout(waited);
+						return computer();
 					},
 					prepareBrowser: () => {
 						if (agentBox.browser === undefined) return false;
