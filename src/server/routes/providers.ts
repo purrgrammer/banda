@@ -383,7 +383,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 							const words =
 								controller.signal.aborted && reason instanceof Error
 									? reason.message
-									: "signing in did not finish: what it said is in banda's log";
+									: "the provider's reason is in banda's log";
 							if (attempt.quiet !== true) failures.set(id, words);
 							fail(new BadRequest(`${provider.name} didn't finish: ${words}`, 502));
 							deps.changed();

@@ -132,7 +132,7 @@ describe("a provider's sign-in", () => {
 			// a code from another attempt is refused, and says so
 			await call("POST", "/providers/anthropic/answer", { value: "code#not-this-attempt" });
 			await until(async () => (await anthropic()).error !== undefined);
-			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
+			expect((await anthropic()).error).toBe("the provider's reason is in banda's log");
 			expect(logs.join("\n")).toMatch(/state mismatch/);
 		} finally {
 			await area.stop?.();
@@ -225,7 +225,7 @@ describe("a provider's sign-in that fails", () => {
 					?.accounts.find((row) => row.id === "kimi-coding");
 			const failed = await until(async () => (await kimi())?.error);
 			await started;
-			expect(failed).toBe("signing in did not finish: what it said is in banda's log");
+			expect(failed).toBe("the provider's reason is in banda's log");
 			const logged = logs.join("\n");
 			expect(logged).toContain("response missing fields");
 			for (const token of [access, refresh]) {
@@ -253,9 +253,9 @@ describe("a provider's sign-in that fails", () => {
 			await call("POST", "/providers/anthropic", { type: "oauth" });
 			await call("POST", "/providers/anthropic/answer", { value: "pasted#code1" });
 			await until(async () => (await anthropic()).error !== undefined);
-			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
+			expect((await anthropic()).error).toBe("the provider's reason is in banda's log");
 			await call("POST", "/providers/anthropic", { type: "api_key", key: "plainkey7" });
-			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
+			expect((await anthropic()).error).toBe("the provider's reason is in banda's log");
 			const logged = logs.join("\n");
 			expect(logged).toContain("the code [a credential, hidden] was refused");
 			expect(logged).toContain("the key [a credential, hidden] was refused");
