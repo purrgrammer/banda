@@ -1,3 +1,4 @@
+import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { GitHubMark } from "./Object.tsx";
@@ -11,6 +12,9 @@ const SHIPPED_MARKS = new Map([
 	["docs", "png"],
 	["slack", "svg"],
 ]);
+
+/** The search providers banda ships, which keep a key and have no page of their own to take a mark from. */
+const SEARCH_PROVIDERS = new Set(["brave"]);
 
 function serverFavicon(url: string | undefined): string | undefined {
 	if (!url) return undefined;
@@ -38,6 +42,9 @@ export function ConnectionIcon({
 	const src = mark !== undefined ? `/connections/${name}.${mark}` : serverFavicon(url);
 	const [failedSrc, setFailedSrc] = useState<string | undefined>();
 	if (name === "github") return <GitHubMark {...(className === undefined ? {} : { className })} />;
+	// a search provider goes by what it does: banda ships no mark of its own for it, and asks its host for none
+	if (SEARCH_PROVIDERS.has(name))
+		return <SearchIcon aria-hidden="true" className={cn("size-5 shrink-0 text-ink-2", className)} />;
 	return (
 		<span className={cn("relative inline-flex size-5 shrink-0 items-center justify-center", className)}>
 			{src === undefined || failedSrc === src ? (

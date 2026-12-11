@@ -439,11 +439,15 @@ export const bringable = () => api<BringView>("/bring");
 export const chooseBring = (skills: readonly BringPick[], agents: readonly BringPick[]) =>
 	api<BringView>("/bring", { method: "POST", body: JSON.stringify({ skills, agents }) });
 
+/** Choose where the band searches the web: DuckDuckGo, or a search provider connected with a key. */
+export const chooseSearch = (provider: string) =>
+	api<CapabilitiesView>("/capabilities/search", { method: "PUT", body: JSON.stringify({ provider }) });
+
 /** What the owner does to a connection or one of its tools. */
 export type CapabilityAct =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
-	| { readonly action: "key"; readonly name: string; readonly key: string }
+	| { readonly action: "key"; readonly name: string; readonly key: string; readonly agent?: string | undefined }
 	| { readonly action: "add"; readonly name: string }
 	| { readonly action: "address"; readonly url: string };
 
@@ -453,7 +457,9 @@ export const actOnCapability = (act: CapabilityAct) =>
 		? api<CapabilitiesView>("/capabilities/connections", { method: "POST", body: JSON.stringify({ url: act.url }) })
 		: api<CapabilitiesView>(`/capabilities/connections/${act.name}/${act.action}`, {
 				method: "POST",
-				body: JSON.stringify(act.action === "key" ? { key: act.key } : {}),
+				body: JSON.stringify(
+					act.action === "key" ? { key: act.key, ...(act.agent === undefined ? {} : { agent: act.agent }) } : {},
+				),
 			});
 
 /**

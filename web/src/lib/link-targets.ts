@@ -5,6 +5,12 @@
  */
 import { isSourceHref } from "../app/where.ts";
 
+/**
+ * The schemes of banda's own links, which the sanitizer keeps as a link's target: a blob, an object's id, an artifact and
+ * a source in the app (a chat's entry, a room's). One list, so the sanitizer and `linkKind` cannot drift apart.
+ */
+export const OWN_SCHEMES = ["sha256", "object", "artifact", "chat", "group"] as const;
+
 /** The blob a `sha256:` link names, or undefined when it names none. */
 export function linkedBlob(href: string | undefined): string | undefined {
 	const sha = href?.startsWith("sha256:") ? href.slice("sha256:".length) : undefined;
@@ -44,7 +50,8 @@ const NEVER = new Set(["javascript", "data", "vbscript"]);
 
 /**
  * What a message's link is, and so how it is drawn: an artifact (drawn by the message's text, never navigated), a
- * blob (the file itself), a source in the app (opened in place), its words alone, or an external page; only an
+ * blob (the file itself), a source in the app (opened in place), its words alone (a path, or a scheme that never
+ * opens), or an external page; only an
  * external page or a source carries an href to follow.
  */
 export type LinkKind =
@@ -63,6 +70,9 @@ export function linkKind(href: string | undefined): LinkKind {
 		return sha === undefined ? { kind: "words" } : { kind: "blob", sha };
 	}
 	if (scheme !== undefined && NEVER.has(scheme)) return { kind: "words" };
+	// a path with no scheme (`docs/web.md`, `./a.md`, `/path`) names a file in some repo, not a page: the app's own
+	// origin has nothing there. A fragment (`#/a/<id>`) is the app's own route.
+	if (scheme === undefined && !href.startsWith("#")) return { kind: "words" };
 	if (isSourceHref(href)) return { kind: "source", href };
 	return { kind: "external", href };
 }

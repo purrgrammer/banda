@@ -129,8 +129,12 @@ A banda daemon may be running from another checkout, possibly the one you are ru
 - To try the app with the owner's setup and conversations, fork the home instead of onboarding again:
   `npm run home:fork` copies the store (a consistent backup while its daemon runs), blobs, config, the owner's token,
   proxy credentials and the box's volumes into a temporary home, links the provider sign-in, and pauses routines there;
-  then serve it as it prints, on a port of its own. It only reads the source home. `--browser` also copies signed-in
-  sites.
+  then serve it as it prints, on a port of its own. Forking only reads the source home, but the fork shares one file
+  with it: `auth/providers.json` is a link, so the fork's daemon and `cache:probe` refresh the owner's real provider
+  sign-ins and write them back into the source home (the lock beside that file keeps them from refreshing at once with
+  the live daemon, and each refresh lands in the source home's `auth/refreshes.jsonl`). A source daemon built before
+  that lock takes none: restart it first. Signing a provider out in a fork signs it out of the source home too
+  (the last one only drops the fork's link). `--browser` also copies signed-in sites.
 - `npm run cache:audit -- --home <fork>` reports how a fork's real history used the prompt cache; `npm run cache:probe`
   sends invented text through a fork's sign-ins and spends real tokens, so it runs only when needed. Both refuse the live
   home. `test/cache-prefix.test.ts` guards the request's cached prefix offline.

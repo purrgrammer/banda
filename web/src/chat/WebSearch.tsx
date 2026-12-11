@@ -1,6 +1,6 @@
 /**
- * A `web_search` call as the owner sees it in Activity and the transcript: its query and how many results, and the
- * results as a list, each its title as a link to its address, the host, and its snippet. The list is read back from
+ * A `web_search` call as the owner sees it in Activity and the transcript: its query, how many results and the engine
+ * that gave them (whichever the owner chose), and the results as a list, each its title as a link to its address, the host, and its snippet. The list is read back from
  * the tool's own text (`src/core/web-search-text.ts`), so what the owner sees is what the model got, and a result's
  * words are foreign content: text, never markup, and a link only when its address is a web address.
  */
@@ -17,16 +17,29 @@ export const searchResultsOf = (text: string | undefined): readonly SearchResult
 export const queryOf = (args: Readonly<Record<string, unknown>>): string | undefined =>
 	typeof args.query === "string" && args.query.trim() !== "" ? args.query.replace(/\s+/g, " ").trim() : undefined;
 
-/** The one line over a search: its query in quotes and, once answered, how many results. */
+/**
+ * The engine that answered a search, as the tool's own first line names it ("DuckDuckGo", "Brave Search"): whichever
+ * the owner chose. Nothing when the text is not an answered search.
+ */
+export function searchedBy(text: string | undefined): string | undefined {
+	const first = text?.split("\n", 1)[0] ?? "";
+	return /^Searched the web for .*\(([^()]{1,60})\): (?:\d+ results?\.|no results\. Try other words\.)$/.exec(
+		first,
+	)?.[1];
+}
+
+/** The one line over a search: its query in quotes and, once answered, how many results and which engine gave them. */
 export function searchSummary(
 	args: Readonly<Record<string, unknown>>,
 	results: readonly SearchResult[] | undefined,
+	engine?: string | undefined,
 ): string | undefined {
 	const query = queryOf(args);
 	if (query === undefined) return undefined;
 	const quoted = `“${query}”`;
 	if (results === undefined) return quoted;
-	return `${quoted} · ${results.length} result${results.length === 1 ? "" : "s"}`;
+	const counted = `${quoted} · ${results.length} result${results.length === 1 ? "" : "s"}`;
+	return engine === undefined ? counted : `${counted} · ${engine}`;
 }
 
 /** A web address, or nothing: a result's link is only ever http or https. */

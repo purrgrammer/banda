@@ -31,6 +31,27 @@ use DuckDuckGo too", HTTP 202) at any time: the tool recognises the page by its 
 answered with a challenge instead of results, and about when to try again. It never passes for a person to get past
 one. Once a provider with a key can be connected, that sentence names it too; until then it names none.
 
+**A search provider with a key** is a connection with `auth: key` and no tools (`shipped/connections/brave.json`,
+Brave Search first). The owner pastes the key in the connect dialog; the daemon keeps it once one search for one
+result proves it, and no agent ever sees it or is switched on for it. Connecting one chooses nothing: Settings'
+Connections tab says which engine the band searches with (`web.search.provider` in `config.json`, DuckDuckGo
+unless the owner chose another) and who sees the searches, offers a provider still to connect, and only lists one
+that has a key. A chosen provider that loses its key is never shown as chosen: searches go to DuckDuckGo, and the
+line under the choice says why. A chosen provider that rejects its key at a search (an HTTP 401, or its own error
+answer naming the key or its plan, as its API documents: Brave's `SUBSCRIPTION_TOKEN_*` and `SUBSCRIPTION_NOT_FOUND`)
+stays chosen: the owner chose where their searches go, and banda never sends them elsewhere unasked. The daemon
+remembers the rejection in its own memory (never the store or `config.json`) until a new key, a search that finds
+results, or a restart; Settings says "rejected the key" with a new key and DuckDuckGo to turn to, and the model is
+told to tell the owner. Any other refusal (a 403 from a CDN or a proxy) fails that search by its status alone and
+blames no key. Only a `config.json` that is not there, or says nothing of web search, chooses DuckDuckGo; one there
+that cannot be read (a permission, too many open files, not JSON, a `web` that does not fit), or a chosen provider's
+key file there that cannot be read or is not in the shape banda writes, is not "nothing chosen" or "no key": searches fail with "banda could not read its
+settings", the log says why, and Settings says it could not read them. Banda never mends either file on its own.
+Only the owner's own choice in Settings writes `config.json`: a file that is JSON (an object) has its `web.search`
+replaced, a `web.search` that did not fit included, and every other key kept as it was; a `config.json` that is not
+JSON is never written over, and the choice is refused until the owner mends it. `duckduckgo` is the default engine's name and no connection's. The engine that answered is
+named in the search's line in Activity.
+
 **The gate** (`src/core/search-gate.ts`). A key-less engine serves people and answers a burst from one address with
 that bot check (seen live: a first search answered, the next two, 20 and 10 seconds later, were challenged). So the
 daemon asks as one patient person would: one request at a time with 1.5 s between the end of one and the start of
@@ -105,8 +126,7 @@ scripts, scans, encrypted files) the words of those with text matched poppler's 
 
 ## Open
 
-- Settings: the provider selector (DuckDuckGo · a connected search provider), with the line saying where queries go.
-- Keyed providers as connections (`auth: key`): Brave first, then Tavily, Exa, Firecrawl, Jina.
+- More keyed search providers, as Brave Search is: Tavily, Exa, Firecrawl, Jina.
 - `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), GitHub objects through the
   owner's connection when it is on for the agent.
 - A long result's whole text kept in the box for `read`, past the 50,000-character cut.

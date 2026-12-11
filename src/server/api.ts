@@ -1043,8 +1043,29 @@ export type ShippedView = {
 	readonly added: boolean;
 };
 
+/**
+ * Where `web_search` searches (`PUT /api/capabilities/search` with `provider` chooses): the engine in effect, which
+ * sees the owner's searches; what they may choose (DuckDuckGo, which needs no key, then each search provider connected
+ * with one); the search providers still to connect; `lapsed`, the provider they chose when it holds no key any
+ * more, so searches are back with DuckDuckGo; and `keyRefused`, the provider in effect when it rejected its key at a
+ * search, so searches with it fail until the owner gives a new key or chooses another. `settingUnreadable` when
+ * config.json is there and could not be read (`provider` is then "": no engine is in effect, and searches fail), and
+ * `keyUnreadable`, the provider in effect whose key's file is there and could not be read, so searches with it fail.
+ */
+export type WebSearchView = {
+	readonly provider: string;
+	readonly options: readonly { readonly id: string; readonly name: string }[];
+	readonly connect?: readonly { readonly id: string; readonly name: string }[];
+	readonly lapsed?: string;
+	readonly keyRefused?: string;
+	readonly settingUnreadable?: true;
+	readonly keyUnreadable?: string;
+};
+
 export type CapabilitiesView = {
 	readonly connections: readonly ConnectionView[];
+	/** Where the band's web searches go. */
+	readonly search?: WebSearchView;
 	/** The connections banda ships, to add with one tap. */
 	readonly shipped?: readonly ShippedView[];
 	/** Sites the owner signed in to in an agent's browser: sessions it keeps, until they sign it out; each with its agent. */

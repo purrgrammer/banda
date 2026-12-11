@@ -103,6 +103,7 @@ import {
 	remove as removeRoutine,
 	requested as requestedRoutine,
 } from "./server/routines.ts";
+import { searchSettings } from "./server/search-provider.ts";
 import { seenBy } from "./server/seen.ts";
 import { acceptSkill, acceptSkills, reconcileSkills, saveSkill, skills } from "./server/skills.ts";
 import {
@@ -296,7 +297,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const registry = toolRegistry();
 		registry.install(toolSearchExtension);
 		// what a watch looks with: the connections' reads, once they are open below
-		let reader: Pick<Capabilities, "readFor"> | undefined;
+		let reader: Capabilities | undefined;
 		const core = defineCore({
 			blobs,
 			registry,
@@ -358,12 +359,18 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				changed: () => workspaceChanged(),
 			}),
 		);
+		// where web_search searches: the owner's choice in config.json, over the search providers connected with a key
+		const webSearch = searchSettings(home, () => reader, log);
 		// reading the web: a GET from the box, through the proxy as the chat, acting as nobody; it asks no one. A search
 		// is a POST, so it is the daemon's own read, over its public fetch, as nobody too
 		registry.install(
 			defineExtension({
 				name: "banda.web",
-				tools: [webFetchTool(holding === undefined ? {} : { egress: holding }), webSearchTool()],
+				tools: [
+					webFetchTool(holding === undefined ? {} : { egress: holding }),
+					// where it searches is the owner's setting, read at every search
+					webSearchTool({ provider: (ctx) => webSearch.choice(ctx) }),
+				],
 			}),
 		);
 		// the browsers, in the box, one per agent: whose each one's requests are is what the proxy is told, with the rest
@@ -643,6 +650,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			const agents = (await open.snapshot(SignedIn, context))?.agents ?? {};
 			return {
 				...(await capabilities.view()),
+				search: await webSearch.view(),
 				signedIn: Object.entries(agents)
 					.flatMap(([agent, sites]) => Object.entries(sites).map(([site, { at }]) => ({ agent, site, at })))
 					.sort((a, b) => b.at - a.at),
@@ -1023,6 +1031,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					capability: async (act) => {
 						if (act.action === "remove") await capabilities.remove(act.name);
 						else if (act.action === "disconnect") await capabilities.disconnect(act.name);
+						else if (act.action === "search") await webSearch.choose(act.provider);
 						else if (act.action === "key") await capabilities.setKey(act.name, act.key, context, act.agent);
 						else if (act.action === "account")
 							await capabilities.switchAccount(act.agent, act.name, act.account, act.on, context, act.version);
