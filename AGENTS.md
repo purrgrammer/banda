@@ -175,7 +175,8 @@ green. A change that fits several kinds takes the strictest.
 - A pull request's proof is what its kind of change asks (Checks by change), attached to its description or a
   comment: before (`main`) and after (the branch). Record on a throwaway home with invented data, never a
   `home:fork`: the repo is public. Media are never committed: `gh` 2.99.0 or later (`gh pr comment --help` lists
-  `--attach`) uploads them once the pull request exists. Put the images and the comment's text, `proof.md`, in one
+  `--attach`) uploads them once the pull request exists. Proof never goes in the tree or in a branch
+  (`test/proof-out-of-tree.test.ts` holds images and video to the folders that ship or document the product). Put the images and the comment's text, `proof.md`, in one
   temporary folder, `cd` into it, and pass an `--attach` for every file the text names, written as it names it: for
   `![before, desktop](./before-1440.png)` and `![after, desktop](./after-1440.png)`, run
   `gh pr comment <N> --body-file proof.md --attach ./before-1440.png --attach ./after-1440.png`. Each named file

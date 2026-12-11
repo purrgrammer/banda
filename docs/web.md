@@ -108,7 +108,7 @@ daemon reads (`src/core/pdf.ts`, no library): it parses the bytes and runs nothi
   most it could have inflated, up to 4 MB of the 16, and when that runs out the reading stops there and says so. A
   file that spends it all is read as far as it got, and the answer says where it stopped. The most a real file has
   used is 11 million (a 142-page IRS publication, to the 50,000-character bound). That is a bound measured, not
-  proven: against the files four reviews built to be slow (evidence/web-pdf/measurement.md), the worst took 0.78 s
+  proven: against the files four reviews built to be slow ([the measurement on the pull request](https://github.com/purrgrammer/banda/pull/216#issuecomment-7634701548)), the worst took 0.78 s
   to read whole and 0.3 s to preview on a Mac (on a shared GitHub CI runner the slowest test files took 1.7 to
   2.0 s), and about 500 MB of the process (400 to 523 MB across runs of the same file); a way to spend work the
   budget does not price would pass it.
@@ -143,7 +143,7 @@ to reading order. Text inside a form a page draws is read too.
 Reading order is drawing order: columns and tables come out as the file drew them, and a word hyphenated at a line's
 end stays so. On 27 real PDFs (papers, manuals, datasheets, an invoice, tax forms, slides, Wikipedia in four
 scripts, scans, encrypted files) the words of those with text matched poppler's `pdftotext` at 91 to 100%
-(`evidence/web-pdf/measurement.md`). Were a class of PDF to matter that this cannot read, the next step is
+([the measurement on the pull request](https://github.com/purrgrammer/banda/pull/216#issuecomment-7634701548)). Were a class of PDF to matter that this cannot read, the next step is
 `pdftotext` in the box's image, the owner's decision: it changes the image.
 
 ## Open
