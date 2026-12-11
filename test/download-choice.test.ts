@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { pbtRuns } from "./pbt.ts";
 
 type Device = { ua: string; platform: string; maxTouchPoints: number; architecture?: string };
-type Choice = { href: string; label: string };
+type Choice = { href: string; label: string; system?: string };
 const context: {
 	bandaDownload?: { chooseDownload: (device: Device, find: (file: string) => string | undefined) => Choice };
 } = {};
@@ -75,8 +75,11 @@ describe("the hero's download", () => {
 								: device.system === "android"
 									? "phone/android/arm64/apk"
 									: undefined;
-					if (wanted !== undefined && published.includes(wanted)) expect(chosen.href).toBe(href(wanted));
-					else if (device.system === "ios")
+					if (wanted !== undefined && published.includes(wanted)) {
+						expect(chosen.href).toBe(href(wanted));
+						// a Mac's file opens the guide to macOS's Open Anyway; nothing else does
+						expect(chosen.system).toBe(device.system);
+					} else if (device.system === "ios")
 						expect(chosen).toEqual({ href: "https://app.banda.rocks/", label: "Open the web app" });
 					else if (device.system === "linux" && !arm)
 						expect(chosen).toEqual({ href: "https://github.com/purrgrammer/banda/releases", label: "View releases" });
