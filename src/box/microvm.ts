@@ -766,6 +766,12 @@ export function microvmBox(input: string): BoxSetup {
 			}),
 		},
 		ensure,
+		// the workspace is a folder of the home's computer storage, made at its first bring-up (`image`)
+		exists: () =>
+			lstat(join(homeArg, "computer", "workspace")).then(
+				(stat) => stat.isDirectory(),
+				() => false,
+			),
 		intact: () =>
 			!closed &&
 			!startup.signal.aborted &&

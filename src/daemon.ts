@@ -55,7 +55,7 @@ import { type Gateway, INLINE_IMAGES, mimeOf, OWNER, routeKey } from "./core/gat
 import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
-import { type MemoryFiles, MemoryLock, memoryExtension } from "./core/memory.ts";
+import { MemoryLock, memoryExtension } from "./core/memory.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -432,18 +432,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const effects = [...(agentBox.egress === undefined ? [] : [askHostsTool()]), ...(options.effects ?? [])];
 		if (effects.length > 0)
 			registry.install(defineExtension({ name: "banda.effects", tools: effects.map((tool) => core.effect(tool)) }));
-		// memory: files in the box, found through the one derived store
-		const memoryFiles = boxMemory({ env: () => agentBox.env(), root: agentBox.workspace });
-		// what the prompt reads of memory: the box's files while the computer is up. A computer not up (starting, or
-		// built on a first run, minutes) gives none, and the sections say so, so no request waits for a bring-up: the
-		// lead greets the owner before their computer is ready. Tools wait: they run in it.
-		const promptMemory: Pick<MemoryFiles, "read"> = {
-			read: (path, ctx) => {
-				const { state } = agentBox.state();
-				if (state !== "up") throw new Error(`the computer is ${state}`);
-				return memoryFiles.read(path, ctx);
-			},
-		};
+		// memory: files in the box, found through the one derived store; a workspace never made holds none, so a
+		// read answers at once rather than wait for a first bring-up (minutes), and a chat's first request, the lead's
+		// greeting among them, never waits for the computer. A workspace that exists is read as it is, after the box
+		// comes up: a restart loses no memory.
+		const memoryFiles = boxMemory({
+			env: () => agentBox.env(),
+			root: agentBox.workspace,
+			exists: () => agentBox.exists(),
+		});
 		const memoryLock = new MemoryLock();
 		const index = new Search(join(home, "search.db"));
 		search = index;
@@ -459,16 +456,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		registry.install(searchExtension(retrieval));
 		let memoryChanged = () => {};
 		registry.install(
-			memoryExtension({
-				files: memoryFiles,
-				prompt: promptMemory,
-				search: index,
-				lock: memoryLock,
-				changed: () => memoryChanged(),
-			}),
+			memoryExtension({ files: memoryFiles, search: index, lock: memoryLock, changed: () => memoryChanged() }),
 		);
 		// the date, the hour and how full memory is, for every agent, as a prompt section after the prompt's fixed start
-		registry.install(nowExtension(Date.now, promptMemory));
+		registry.install(nowExtension(Date.now, memoryFiles));
 		registry.install(toolDiscoveryExtension);
 		// each area's extensions, before the store opens: what it installs is there when anything resumes
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
