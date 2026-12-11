@@ -19,7 +19,7 @@ import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
-import { Routines } from "../src/core/routines.ts";
+import { RoutineRuns, Routines } from "../src/core/routines.ts";
 import { type RunStat, RunStats } from "../src/core/run-stats.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
@@ -802,6 +802,24 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
 		// one only a box file made
 		rxyz2345678: { path: "routines/standup.md" },
+		// ended by a run of it: held, with when and why, until the owner resumes it
+		rqrstuvwxyz: {
+			path: "agents/mara/routines/pr.md",
+			agent: "mara",
+			since: 5,
+			paused: "ended",
+			ended: { at: 9, why: "PR 142 merged." },
+		},
+	};
+	// the run that ended it says so, so a call replayed ends nothing twice
+	const runs = {
+		31: {
+			agent: "mara",
+			routine: "rqrstuvwxyz",
+			chat: 3,
+			wake: { routine: "rqrstuvwxyz", due: 8, description: "PR 142 check" },
+			ended: 9,
+		},
 	};
 	const watches = {
 		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
@@ -812,11 +830,13 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 	await before.commit(async (tx) => {
 		Object.assign((await tx.doc(Routines)).routines, structuredClone(routines));
 		Object.assign((await tx.doc(Watches)).watches, structuredClone(watches));
+		Object.assign((await tx.doc(RoutineRuns)).runs, structuredClone(runs));
 	}, context);
 	await before.close(context);
 	const after = await open(home);
 	try {
 		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await after.snapshot(RoutineRuns, context))?.runs).toEqual(runs);
 		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
 	} finally {
 		await after.close(context);

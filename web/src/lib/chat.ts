@@ -171,6 +171,17 @@ type CoreSegment =
 			readonly at?: number;
 	  }
 	/**
+	 * A run ended its routine (`end_routine`): one plain line with why, not an error; a tap opens the routine, whose
+	 * Resume brings it back.
+	 */
+	| {
+			readonly kind: "ended";
+			readonly key: string;
+			readonly text: string;
+			readonly routine: string;
+			readonly at: number;
+	  }
+	/**
 	 * A followed object changed (DESIGN.md "Watches"): the line's words, the watch, the object (its key draws its card
 	 * beneath), the changes; `tell` when the chat was only told and no run followed; `ended` on the watch's last wake.
 	 */
@@ -647,6 +658,14 @@ export function view(
 				...(item.watch === undefined ? {} : { watch: item.watch.watch }),
 				...(item.at === undefined ? {} : { at: item.at }),
 			});
+		else if (item.role === "ended")
+			segments.push({
+				kind: "ended",
+				key: `${item.id}`,
+				text: endedWords(item, context.routines),
+				routine: item.routine,
+				at: item.at,
+			});
 		else if (item.role === "effect")
 			segments.push({ kind: "effect", key: `${item.id}`, label: item.label, permission: item.permission });
 		else if (item.role === "wake" && item.ask !== undefined && context.run === true)
@@ -707,9 +726,9 @@ export function view(
 const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 
 /**
- * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words or the
- * next wake, shows nothing but its browsing draws neither its line nor that. A run that said something,
- * asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
+ * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words, a
+ * routine's end or the next wake, shows nothing but its browsing draws neither its line nor that. A run that said
+ * something, asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
  * line goes. The working line stays wherever it is.
  */
 export function quietRuns(segments: readonly Segment[]): Segment[] {
@@ -725,7 +744,7 @@ export function quietRuns(segments: readonly Segment[]): Segment[] {
 		let end = i + 1;
 		while (
 			end < segments.length &&
-			!["owner", "owner-message", "wake", "watch"].includes((segments[end] as Segment).kind)
+			!["owner", "owner-message", "wake", "watch", "ended"].includes((segments[end] as Segment).kind)
 		)
 			end++;
 		const run = segments.slice(i + 1, end);
@@ -791,6 +810,14 @@ export function troubleWords(data: TroubleData, routines?: readonly RoutineView[
 		return `${title} skipped its ${time} run: the last one is still going`;
 	}
 	return `${title} paused: it ran ${data.runsADay} times today, the most it may. Resume it in the panel`;
+}
+
+/** A routine a run ended, in the owner's words: which, and why. */
+export function endedWords(
+	item: { readonly routine: string; readonly text: string; readonly why: string },
+	routines?: readonly RoutineView[],
+): string {
+	return `${titleOf(routines, item.routine, item.text)} ended: ${item.why}`;
 }
 
 /**
@@ -880,6 +907,7 @@ export function shown(segment: Segment): string[] {
 			return [segment.to, segment.text];
 		case "notice":
 		case "wake":
+		case "ended":
 		case "working":
 			return [segment.text];
 		case "watch":
@@ -899,6 +927,7 @@ const CORE_KINDS: ReadonlySet<string> = new Set<CoreSegment["kind"]>([
 	"agentMessage",
 	"messaged",
 	"wake",
+	"ended",
 	"watch",
 	"working",
 ]);

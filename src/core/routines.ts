@@ -36,6 +36,7 @@ import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
 import { inputKind } from "./inputs.ts";
+import { RoutineRuns } from "./routine-runs.ts";
 import {
 	hostZone,
 	isZone,
@@ -49,6 +50,7 @@ import {
 	whenWords,
 } from "./schedule.ts";
 import { context } from "./store.ts";
+import { END_ROUTINE } from "./toolsets.ts";
 import { newKey } from "./wait.ts";
 
 /** A routine's name, which is its file's: lowercase words joined by `-`, as an agent's. */
@@ -267,8 +269,13 @@ export type RoutineRecord = {
 	 * change first; until the box holds it too, this says to write it there (again, after a restart).
 	 */
 	edit?: { sha: string; base: string | null };
-	/** Paused alone: by the owner, or by reaching its runs a day (`limit`). */
-	paused?: "owner" | "limit";
+	/**
+	 * Why it is held: the owner paused it, it reached its runs a day (`limit`), or a run of it ended it (`ended`, and
+	 * `ended` says when and why). Resume clears any of them.
+	 */
+	paused?: "owner" | "limit" | "ended";
+	/** A run of it said what it follows is over, and ended it: when, and why in the run's words. */
+	ended?: { at: number; why: string };
 	/** A one-time routine that ran, when. */
 	done?: number;
 	/**
@@ -406,26 +413,7 @@ export type WakeData = {
 };
 export const WAKE = inputKind("banda.routine-wake");
 
-/**
- * Each run's conversation, apart from its agent's chat (DESIGN.md "Routines"): the agent it runs as, the routine, the
- * chat what it sends is said in, the wake its line says, and that line once the chat drew it. Kept after the run ends: its usage is
- * read by routine.
- */
-export type RoutineRun = {
-	readonly agent: string;
-	readonly routine: string;
-	readonly chat: number;
-	readonly wake: WakeData;
-	/** Its line's entry in the chat, once it sent something. */
-	line?: number;
-};
-export const RoutineRuns = defineDoc<{ runs: { [run: string]: RoutineRun } }>({
-	kind: "banda.routine-runs",
-	version: 1,
-	scope: "session",
-	initial: () => ({ runs: {} }),
-	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
-});
+export { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
 
 /** What a run sent, said in its agent's chat: the chat draws it as the agent's message, and its model reads it. */
 export type RoutineSaidData = {
@@ -437,6 +425,18 @@ export type RoutineSaidData = {
 	readonly at: number;
 };
 export const ROUTINE_SAID = "banda.routine-said";
+
+/**
+ * A run ended its routine (`end_routine`), as its chat's entry says it: which routine, what it was for, and why, in the
+ * run's words. The chat draws it as a plain line, not an error: the routine did its job.
+ */
+export type EndedData = {
+	readonly routine: string;
+	readonly description: string;
+	readonly why: string;
+	readonly at: number;
+};
+export const ROUTINE_ENDED = "banda.routine-ended";
 
 /**
  * A routine in trouble, as its chat's entry says it: its newest run failed (`why`, in the daemon's words), a due time
@@ -481,7 +481,9 @@ export function wakeText(routine: Routine, due: number, owner = false): string {
 }
 
 /** What every wake ends with, after the routine's own words. */
-const WAKE_END = "\n\nSend only what is worth their attention: most runs need to say nothing.";
+const WAKE_END =
+	"\n\nSend only what is worth their attention: most runs need to say nothing. If what this routine follows is " +
+	`over or no longer needed, tell the owner and end it with ${END_ROUTINE}.`;
 
 /**
  * The routine's own words in a wake's text, as `wakeText` put them: what follows its first paragraph (one line: a
@@ -694,6 +696,11 @@ export function defineRoutines(options: RoutinesOptions) {
 					if (record.sha !== undefined) record.since = now;
 					record.sha = routine.sha;
 					delete record.done;
+					// a run ended what it followed; a new version allowed is a new ask, which runs
+					if (record.paused === "ended") {
+						delete record.paused;
+						delete record.ended;
+					}
 					drop(name, record);
 				}
 				record.since ??= now;
@@ -892,7 +899,9 @@ export function defineRoutines(options: RoutinesOptions) {
 			"computer you run on, not where the owner is. Say the time back in the place's zone. It writes your own " +
 			"agents/<your id>/routines/<name>.md, which runs once the owner allows it; writing the same name again changes " +
 			"that routine of yours. Another agent's routine, or a shared one in routines/, of the same name is a different " +
-			"routine: it never changes them.",
+			"routine: it never changes them. To follow something of a connection until it changes (a pull request, an " +
+			"issue, a CI run, a thread, a file), use `watch`, which ends on its own; a routine that follows something " +
+			`with an end is ended with ${END_ROUTINE} from its run once that end comes.`,
 		parameters: Type.Object({
 			...common,
 			every: Type.Optional(Type.String()),
@@ -929,7 +938,62 @@ export function defineRoutines(options: RoutinesOptions) {
 			}),
 	}) as ToolRegistration;
 
-	return { Routine, reconcile, runNow, tools: [schedule] };
+	/**
+	 * End the routine this run is for, at once and without asking: it stops waking, its file stays as it is, and the
+	 * owner's Resume brings it back. The run's conversation names its routine, so no other can be ended, and a chat
+	 * that is no run ends nothing. Its commit marks the run, so a call replayed ends nothing twice and draws one line.
+	 */
+	const endRoutine = defineTool({
+		name: END_ROUTINE,
+		description:
+			"End the routine this run is for, so it never runs again: when what it follows is over (the pull request " +
+			"merged, the launch happened) or no longer needed. It ends only this routine and leaves its file; the owner " +
+			"sees why and can resume it.",
+		parameters: Type.Object({
+			why: Type.String({
+				minLength: 1,
+				maxLength: 200,
+				description: "Why it is over, in one sentence the owner reads.",
+			}),
+		}),
+		replay: "safe",
+		execute: async (args, api, ctx) => {
+			const why = args.why.replace(/\s+/g, " ").trim();
+			if (why === "") return said("Not ended: say why in one sentence.", true);
+			const done = await api.commit(async (tx) => {
+				const ran = (await tx.doc(RoutineRuns)).runs[Number(api.conversationId)];
+				if (ran === undefined) return { refused: "Not ended: only a routine's run can end its routine." };
+				const record = (await tx.doc(Routines)).routines[ran.routine];
+				if (record === undefined || record.gone !== undefined)
+					return { refused: "Not ended: its routine is gone already." };
+				const name = routineRef(record).name;
+				// this run ended it already: a replayed call, or a second one, changes nothing
+				if (ran.ended !== undefined)
+					return record.paused === "ended"
+						? { name }
+						: { refused: "Not ended again: the owner resumed it after this run ended it." };
+				const now = api.now();
+				ran.ended = now;
+				record.paused = "ended";
+				record.ended = { at: now, why };
+				await log(tx, { at: now, routine: ran.routine, what: `ended by its run: ${why}` });
+				const data: EndedData = { routine: ran.routine, description: ran.wake.description, why, at: now };
+				// the chat's model reads it too, so the chat never promises a routine that no longer runs
+				await tx.appendEntry(ran.chat as ConversationId, {
+					kind: ROUTINE_ENDED,
+					data: data as unknown as JsonObject,
+					model: [
+						{ role: "user", content: `Your routine ${JSON.stringify(name)} ended itself: ${why}`, timestamp: now },
+					],
+				});
+				return { name };
+			}, ctx);
+			if (done.refused !== undefined) return said(done.refused, true);
+			return said(`Ended ${done.name}: it will not run again unless the owner resumes it.`);
+		},
+	}) as ToolRegistration;
+
+	return { Routine, reconcile, runNow, tools: [schedule, endRoutine] };
 }
 
 class Refused extends Error {}

@@ -6,6 +6,7 @@
 import {
 	BookOpenIcon,
 	BrainIcon,
+	CalendarCheckIcon,
 	CalendarClockIcon,
 	CalendarXIcon,
 	CircleAlertIcon,
@@ -913,6 +914,13 @@ function partOf(
 				/>
 			) : (
 				<Line icon={CalendarClockIcon} time={time(segment.at)} onClick={openRoutine}>
+					{segment.text}
+				</Line>
+			);
+		case "ended":
+			// a routine that did its job: a plain line, never an error; it opens the routine, whose Resume brings it back
+			return (
+				<Line icon={CalendarCheckIcon} time={time(segment.at)} onClick={openRoutine}>
 					{segment.text}
 				</Line>
 			);

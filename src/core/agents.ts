@@ -24,10 +24,12 @@ import { LEAD } from "./agent-id.ts";
 import { type AvatarFace, readAvatarFace, writeAvatarFace } from "./avatar-face.ts";
 import { DEFAULT_FACE, DEFAULT_NAME, DEFAULT_PERSONALITY, type StoredAvatarFace } from "./choices.ts";
 import { Companion, nameLine } from "./companion.ts";
+import { RoutineRuns } from "./routine-runs.ts";
 import { context } from "./store.ts";
 import { DEFAULT_TIER, isTier, modelFor, TIERS, type Tier } from "./tiers.ts";
 import {
 	DIRECT_META_TOOLS,
+	END_ROUTINE,
 	EVERY_AGENT,
 	GROUP_TOOLS,
 	groupToolsName,
@@ -400,13 +402,15 @@ export function toolsOf(agent: Pick<Agent, "id" | "tools">, all: readonly string
  * The tools a chat of `agent` is sent now, derived from what is in effect, never kept as the truth: another agent's are what
  * every agent gets, its file's and those of the connections it names (`connected`); the lead's, every tool installed
  * (`all`) but the connections' (`<connection>__<tool>`) it was given no account of, which only `connected` names; or
- * none to write when `all` is unknown, which leaves the harness offering whatever is installed.
+ * none to write when `all` is unknown, which leaves the harness offering whatever is installed. A routine's run (`run`)
+ * is offered `end_routine` besides, and nothing else is, whatever its file or the tools installed say.
  */
 export function chatTools(
 	agent: Pick<Agent, "id" | "tools">,
 	all: readonly string[] | undefined,
 	connected: readonly string[],
 	group = false,
+	run = false,
 ): string[] | undefined {
 	const tools =
 		agent.id !== LEAD
@@ -422,9 +426,10 @@ export function chatTools(
 		tool !== PROPOSE_AVATAR && !DIRECT_META_TOOLS.includes(tool as (typeof DIRECT_META_TOOLS)[number]);
 	// a group member speaks to its room, and nowhere else does an agent post to one
 	const speaking = tools.filter(
-		(tool) => tool !== MESSAGE_USER && tool !== MESSAGE_GROUP && (!group || inGroupChat(tool)),
+		(tool) => tool !== MESSAGE_USER && tool !== MESSAGE_GROUP && tool !== END_ROUTINE && (!group || inGroupChat(tool)),
 	);
-	return group ? [MESSAGE_GROUP, ...speaking] : [MESSAGE_USER, ...speaking];
+	const own = run ? [...speaking, END_ROUTINE] : speaking;
+	return group ? [MESSAGE_GROUP, ...own] : [MESSAGE_USER, ...own];
 }
 
 /** Whether `chat`'s stored agent selects the group extensions: whether it is a group member's chat. */
@@ -458,8 +463,9 @@ export async function applyTools(
 	all: readonly string[] | undefined,
 	connected: readonly string[],
 ): Promise<void> {
+	const run = (await tx.doc(RoutineRuns)).runs[Number(chat)] !== undefined;
 	const state = await tx.doc(AgentDoc, chat);
-	const tools = chatTools(agent, all, connected, inGroup(state));
+	const tools = chatTools(agent, all, connected, inGroup(state), run);
 	if (tools === undefined) return;
 	const was = state.tools;
 	if (Array.isArray(was) && was.length === tools.length && was.every((tool, i) => tool === tools[i])) return;

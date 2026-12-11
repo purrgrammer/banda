@@ -187,6 +187,7 @@ function stateOf(view: Omit<RoutineView, "state">, record: RoutineRecord): Routi
 	if (record.done !== undefined) return "done";
 	if (record.paused === "owner") return "paused";
 	if (record.paused === "limit") return "limit";
+	if (record.paused === "ended") return "ended";
 	if (view.last?.result === "failed") return "failing";
 	return "active";
 }
@@ -256,6 +257,7 @@ export async function routines(
 				...(week.length === 0 ? {} : { week }),
 				...(last === undefined ? {} : { last }),
 				...(record.paused === undefined ? {} : { paused: record.paused }),
+				...(record.paused === "ended" && record.ended !== undefined ? { ended: { ...record.ended } } : {}),
 				...(record.done === undefined ? {} : { done: record.done }),
 				...(record.wakes?.length ? { lastRun: record.wakes.at(-1) } : {}),
 				...(turn !== undefined && turn.state.status !== "terminal" ? { running: true } : {}),
