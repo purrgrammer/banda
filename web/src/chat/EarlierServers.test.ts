@@ -86,7 +86,9 @@ describe("servers not carried over", () => {
 			}),
 		);
 		// what Check server does, in the owner's words
-		expect(text(html)).toContain("Check server removes your earlier sign-in to Charts. You sign in again next.");
+		expect(text(html)).toContain("Check server removes your earlier sign-in to Charts.");
+		// whether a sign-in comes next is known only once the server is checked: nothing is promised about it
+		expect(text(html)).not.toContain("sign in again");
 		expect(html).toMatch(/<input[^>]*type="url"[^>]*value="https:\/\/charts\.example\/mcp"/);
 		expect(html).toMatch(/<input[^>]*value="Charts"/);
 		expect(html).toContain('data-mcp-kind="address"');
@@ -97,8 +99,8 @@ describe("servers not carried over", () => {
 	});
 
 	it("start the review of the new sign-in with the agents the earlier one was on for", () => {
-		expect(chosenAtFirst([], undefined, CHARTS)).toEqual(["sancho"]);
-		expect(chosenAtFirst(["marea"], "marea", CHARTS)).toEqual(["marea", "sancho"]);
+		expect(chosenAtFirst([], undefined, CHARTS.agents)).toEqual(["sancho"]);
+		expect(chosenAtFirst(["marea"], "marea", CHARTS.agents)).toEqual(["marea", "sancho"]);
 		expect(chosenAtFirst([], undefined, undefined)).toEqual([]);
 	});
 
@@ -108,5 +110,14 @@ describe("servers not carried over", () => {
 		expect(parse(hrefOf(where))).toEqual(where);
 		// only while adding: a link that is not adding names no server
 		expect(parse("#/connections?again=charts")).toEqual({ name: "connections" });
+		// once added, the agents to choose for its sign-in stay in the route, so a reload keeps them
+		const added = { name: "connections", connection: "charts", add: true, agents: ["marea", "sancho"] } as const;
+		expect(hrefOf(added)).toBe("#/connections?connection=charts&add=true&agents=marea,sancho");
+		expect(parse(hrefOf(added))).toEqual(added);
+		expect(parse("#/connections?connection=charts&add=true&agents=Bad,..")).toEqual({
+			name: "connections",
+			connection: "charts",
+			add: true,
+		});
 	});
 });

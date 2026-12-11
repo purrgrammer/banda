@@ -1694,7 +1694,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		} = await harness.commit(
 			async (tx) => ({
 				names: await acceptedNames(tx),
-				earlier: earlierServers((await tx.doc(Accepted)).files, await tx.doc(Connected)),
+				earlier: await earlierOf(tx),
 				connected: JSON.parse(JSON.stringify(await tx.doc(Connected))) as {
 					connections: {
 						[name: string]: { version: string; tools: { [tool: string]: Listed }; notes?: string; notesOn?: string };
@@ -1946,10 +1946,25 @@ export function openCapabilities(options: CapabilityOptions) {
 		options.changed?.();
 	}
 
-	/** Server `name` from an earlier version, not carried over (`earlierServers`), in `tx`; reads only. */
+	/**
+	 * The servers from an earlier version, not carried over (`earlierServers`), in `tx`, each said against what this
+	 * banda ships and the addresses its connections have; reads only.
+	 */
+	async function earlierOf(tx: Tx): Promise<EarlierServer[]> {
+		const addresses = new Map<string, string>();
+		for (const each of await acceptedNames(tx)) {
+			const connection = await acceptedConnection(tx, each);
+			if (connection?.url !== undefined) addresses.set(connection.url, connection.service);
+		}
+		return earlierServers((await tx.doc(Accepted)).files, await tx.doc(Connected), {
+			shipped: (name) => definitions.get(name)?.service,
+			at: (url) => addresses.get(url),
+		});
+	}
+
+	/** Server `name` from an earlier version, not carried over, in `tx`; reads only. */
 	async function earlierIn(tx: Tx, name: string): Promise<EarlierServer | undefined> {
-		const { files } = await tx.doc(Accepted);
-		return earlierServers(files, await tx.doc(Connected)).find((each) => each.name === name);
+		return (await earlierOf(tx)).find((each) => each.name === name);
 	}
 
 	/**
@@ -2898,7 +2913,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string, again = false): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
-		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !again)))
+		// added again, its own earlier name is free to it, never one banda ships; a server's makes its commit refuse
+		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !(again && !definitions.has(named)))))
 			throw new BadRequest(`"${named}" is not a free connection name`);
 		const existing = await harness.commit(async (tx) => {
 			for (const each of await acceptedNames(tx)) {
@@ -2908,6 +2924,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			return undefined;
 		}, ctx);
 		if (existing !== undefined) {
+			// added again, it would only find the other one and leave its row: said, as the row says it
+			if (again) throw new BadRequest(`That address is already connected as ${existing.service}.`, 409);
 			if (
 				(config.auth !== "auto" && existing.auth !== config.auth) ||
 				existing.client !== config.client ||

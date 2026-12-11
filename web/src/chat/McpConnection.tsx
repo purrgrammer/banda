@@ -253,9 +253,7 @@ export function McpServerForm({
 						</FieldGroup>
 					</details>
 					{again?.signedIn ? (
-						<p className="text-ui text-ink-2">
-							Check server removes your earlier sign-in to {again.service}. You sign in again next.
-						</p>
+						<p className="text-ui text-ink-2">Check server removes your earlier sign-in to {again.service}.</p>
 					) : null}
 					<p className="text-ui text-ink-2">Nothing is given to your agents yet.</p>
 					<Button type="submit" disabled={busy || !url.trim()} className="self-start">

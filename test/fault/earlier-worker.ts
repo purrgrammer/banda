@@ -1,19 +1,21 @@
 /**
  * The process the earlier-servers fault suite kills: a home 0.1.0-alpha.8 made, brought to this build's format, whose
  * server Charts was not carried over. With "forget" the owner forgets it; with "again" the owner adds it again by its
- * address, which replaces the account the earlier version kept. Each process does the act again while its row is
- * there, as the owner would after a kill, then prints what the home holds: whether Charts' credentials are on disk, its
- * row, its record and accounts, and how a second Forget is answered.
+ * address, which replaces the account the earlier version kept. Faults are armed only around the act: a thrown one is
+ * told to the owner, who does it again on a daemon opened anew, and each process does it again while its row is there,
+ * as the owner would after a kill. Then it prints what the home holds: whether Charts' credentials are on disk, its
+ * row, its record and accounts, how a second Forget is answered, and how many commits the act made.
  *
  * argv: home, "forget" or "again", the fake server's origin, fault schedule JSON (Fault[])
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
+import type { Storage } from "@earendil-works/pi-durable";
 import { Connected } from "../../src/core/connections.ts";
 import { context } from "../../src/core/store.ts";
 import { openConnected } from "../fixtures/connected.ts";
-import { type Fault, Faults } from "./faults.ts";
+import { type Fault, type FaultPoint, Faults, InjectedFault } from "./faults.ts";
 
 const [home, mode, origin, scheduleJson] = process.argv.slice(2) as [string, "forget" | "again", string, string];
 const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
@@ -24,33 +26,72 @@ const routed: typeof fetch = (input, init) => {
 	if (!url.startsWith(`${CHARTS}/`)) return Promise.reject(new TypeError("no network in a test"));
 	return fetch(url.replace(CHARTS, origin), init);
 };
-const s = await openConnected({
-	home,
-	respond: () => fauxAssistantMessage("ok"),
-	wrapStorage: (storage) => faults.storage(storage),
-	fault: (point) => faults.hit(point as never),
-	fetch: routed,
-});
-const row = async () => (await s.capabilities.view()).earlier?.some((each) => each.name === "charts") === true;
-if (await row()) {
+let armed = false;
+const wrapStorage = (storage: Storage): Storage => {
+	const faulted = faults.storage(storage);
+	return new Proxy(storage, {
+		get(target, key) {
+			if (key === "commit")
+				return (...args: Parameters<Storage["commit"]>) => (armed ? faulted : target).commit(...args);
+			const value = Reflect.get(target, key, target) as unknown;
+			return typeof value === "function" ? value.bind(target) : value;
+		},
+	});
+};
+const injected = (error: unknown): boolean => {
+	for (let current = error; current instanceof Error; current = current.cause)
+		if (current instanceof InjectedFault) return true;
+	return false;
+};
+const open = () =>
+	openConnected({
+		home,
+		respond: () => fauxAssistantMessage("ok"),
+		wrapStorage,
+		fault: (point) => {
+			if (armed) faults.hit(point as FaultPoint);
+		},
+		fetch: routed,
+	});
+type Opened = Awaited<ReturnType<typeof open>>;
+const row = async (s: Opened) => (await s.capabilities.view()).earlier?.some((each) => each.name === "charts") === true;
+
+/** What the owner does while the row is there. */
+async function act(s: Opened): Promise<void> {
+	if (!(await row(s))) return;
 	if (mode === "forget") await s.capabilities.forgetEarlier("charts");
 	else await s.capabilities.addAgain("charts", { url: `${CHARTS}/mcp`, service: "Charts", auth: "key" });
 }
+
+let s = await open();
+for (;;) {
+	armed = true;
+	try {
+		await act(s);
+		armed = false;
+		break;
+	} catch (error) {
+		// a thrown fault: the owner is told, and does it again on a daemon opened anew; each fault fires once
+		armed = false;
+		if (!injected(error)) throw error;
+		await s.close().catch(() => {});
+		s = await open();
+	}
+}
 const connected = await s.harness.snapshot(Connected, context);
+const dir = join(home, "auth", "connections", "charts");
 const summary = {
-	row: await row(),
+	row: await row(s),
 	// a credential file of any account of it: the next start deletes those no account names, and may leave the folder
 	credentials:
-		existsSync(join(home, "auth", "connections", "charts")) &&
-		readdirSync(join(home, "auth", "connections", "charts"), { recursive: true }).some((path) =>
-			String(path).endsWith("credentials.json"),
-		),
+		existsSync(dir) && readdirSync(dir, { recursive: true }).some((path) => String(path).endsWith("credentials.json")),
 	record: connected?.servers.charts !== undefined,
 	accounts: Object.keys(connected?.accounts.charts ?? {}),
 	again: await s.capabilities.forgetEarlier("charts").then(
 		() => 200,
 		(error: { status?: number }) => error.status,
 	),
+	commits: faults.hits("commit:after"),
 };
 await s.close();
 console.log(JSON.stringify(summary));

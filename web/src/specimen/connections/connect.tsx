@@ -17,6 +17,12 @@ const EARLIER = [
 	{ name: "almanac", service: "Almanac" },
 	{ name: "charts", where: "charts.example", url: "https://charts.example/mcp", service: "Charts", signedIn: true },
 	{
+		name: "slack",
+		where: "slack.example",
+		refused: "Slack now comes with banda. Add it in Connections.",
+		service: "Slack",
+	},
+	{
 		name: "sneaky",
 		where: "evil.example",
 		// the daemon's words (`ADDRESS_REFUSED`), as it sends them
@@ -38,7 +44,7 @@ export function ConnectSections() {
 			</Section>
 			<Section
 				id="earlier-servers"
-				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one at an address the add form refuses, saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which removes the earlier sign-in, is what sends."
+				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one banda now ships, one at an address a connection has, or one the add form refuses, each saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which removes the earlier sign-in, is what sends."
 			>
 				<div className="grid gap-4 lg:grid-cols-2">
 					<Labelled label="In Connections">

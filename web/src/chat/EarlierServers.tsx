@@ -100,5 +100,5 @@ function EarlierRow({
 export const chosenAtFirst = (
 	active: readonly string[],
 	agent: string | undefined,
-	earlier: Pick<EarlierServer, "agents"> | undefined,
-): string[] => [...new Set([...active, ...(agent === undefined ? [] : [agent]), ...(earlier?.agents ?? [])])];
+	earlier: readonly string[] = [],
+): string[] => [...new Set([...active, ...(agent === undefined ? [] : [agent]), ...earlier])];

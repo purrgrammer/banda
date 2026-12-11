@@ -938,12 +938,23 @@ function Main() {
 								Loading…
 							</p>
 						) : (
-							<McpSetup
-								{...(where.connection === undefined ? {} : { connection: where.connection })}
-								{...(again === undefined ? {} : { again })}
-								onCreated={(connection) => go({ name: "connections", connection, add: true })}
-								onClose={() => go({ name: "connections" })}
-							/>
+							<>
+								{/* a link to one that was forgotten or added since */}
+								{where.again !== undefined && again === undefined ? (
+									<p role="status" className="mb-6 text-ui text-ink-2">
+										That earlier server is no longer listed.
+									</p>
+								) : null}
+								<McpSetup
+									{...(where.connection === undefined ? {} : { connection: where.connection })}
+									{...(again === undefined ? {} : { again })}
+									{...(where.agents === undefined ? {} : { earlierAgents: where.agents })}
+									onCreated={(connection, before) =>
+										go({ name: "connections", connection, add: true, ...(before?.length ? { agents: before } : {}) })
+									}
+									onClose={() => go({ name: "connections" })}
+								/>
+							</>
 						)}
 					</SettingsPage>
 				);

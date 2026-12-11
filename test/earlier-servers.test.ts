@@ -232,6 +232,91 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(Object.keys(connected.accounts.charts ?? {})).toEqual([account?.account]);
 	});
 
+	it("is refused if it was forgotten while its server was checked, and nothing is added", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const home = await oldHome();
+		const { sent, fetcher } = routedTo(fake);
+		let forgetting: Promise<unknown> | undefined;
+		let call: Awaited<ReturnType<typeof serve>>["call"] | undefined;
+		// the first request to its address waits for a Forget the owner pressed meanwhile, from another device
+		const racing: typeof fetch = async (input, init) => {
+			if (sent.length === 0 && call !== undefined) {
+				forgetting = call("/capabilities/earlier/charts/forget", {});
+				await forgetting;
+			}
+			return fetcher(input, init);
+		};
+		const served = await serve(home, { fetch: racing });
+		call = served.call;
+		await expect(
+			call("/capabilities/earlier/charts/again", { url: `${CHARTS}/mcp`, service: "Charts", auth: "auto" }),
+		).rejects.toMatchObject({ status: 404 });
+		expect(forgetting).toBeDefined();
+		await served.daemon.close();
+		open.length = 0;
+		const { connected } = await stored(home);
+		expect(connected.servers).toEqual({});
+	});
+
+	it("is not added again under a name banda now ships: only forgotten, and the row says where it is", async () => {
+		const home = await oldHome();
+		await withFile(home, "connections/slack.md", "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
+		const { daemon, call } = await serve(home);
+		const words = "Slack now comes with banda. Add it in Connections.";
+		expect((await call("/capabilities")).earlier?.find((each) => each.name === "slack")).toEqual({
+			name: "slack",
+			where: "slack.example",
+			service: "Slack",
+			refused: words,
+		});
+		const refused = await call("/capabilities/earlier/slack/again", {
+			url: "https://slack.example/mcp",
+			service: "Slack",
+		}).catch((error: Error & { status?: number }) => error);
+		expect(refused).toMatchObject({ status: 409 });
+		expect((refused as Error).message).toContain(words);
+		expect((await call("/capabilities/earlier/slack/forget", {})).earlier?.map((each) => each.name)).toEqual([
+			"almanac",
+			"charts",
+		]);
+		await daemon.close();
+		open.length = 0;
+		expect((await stored(home)).connected.servers).toEqual({});
+	});
+
+	it("is not added again at an address typed in its form that a connection already has", async () => {
+		const fake = await startFakeMcp({ auth: "none" });
+		open.push({ fake });
+		const home = await oldHome();
+		const { call } = await serve(home);
+		await call("/capabilities/mcp", { url: fake.url, service: "Graphs" });
+		const refused = await call("/capabilities/earlier/charts/again", { url: fake.url, service: "Charts" }).catch(
+			(error: Error & { status?: number }) => error,
+		);
+		expect(refused).toMatchObject({ status: 409 });
+		expect((refused as Error).message).toContain("That address is already connected as Graphs.");
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+	});
+
+	it("is not added again at an address a connection already has: the row says which, and it is only forgotten", async () => {
+		const fake = await startFakeMcp({ auth: "none" });
+		open.push({ fake });
+		const home = await oldHome();
+		const { fetcher } = routedTo(fake);
+		const { call } = await serve(home, { fetch: fetcher });
+		const other = await call<{ name: string }>("/capabilities/mcp", { url: `${CHARTS}/mcp`, service: "Charts" });
+		expect(other.name).toBe("charts-2");
+		const words = "That address is already connected as Charts.";
+		const row = (await call("/capabilities")).earlier?.find((each) => each.name === "charts");
+		expect(row).toMatchObject({ where: "charts.example", refused: words });
+		expect(row?.url).toBeUndefined();
+		await expect(
+			call("/capabilities/earlier/charts/again", { url: `${CHARTS}/mcp`, service: "Charts" }),
+		).rejects.toMatchObject({ status: 409 });
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+	});
+
 	it("keeps its name from a server added another way, which takes a name of its own", async () => {
 		const fake = await startFakeMcp({ auth: "none" });
 		open.push({ fake });

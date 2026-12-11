@@ -117,6 +117,7 @@ const reachable = (phase: McpPhase, view: ConnectionView | undefined, account: s
 export function McpSetup({
 	connection,
 	again,
+	earlierAgents,
 	onCreated,
 	agent,
 	onClose,
@@ -124,8 +125,11 @@ export function McpSetup({
 	connection?: string;
 	/** A server an earlier version had, to add again: nothing is sent until the owner confirms the form. */
 	again?: EarlierServer;
+	/** The agents the earlier sign-in of a server added again was on for, from the route once it is added. */
+	earlierAgents?: readonly string[];
 	agent?: { readonly id: string; readonly name: string };
-	onCreated?: (name: string) => void;
+	/** Added, under `name`; `earlierAgents`, the agents to choose for its sign-in, when it was added again. */
+	onCreated?: (name: string, earlierAgents?: readonly string[]) => void;
 	onClose: () => void;
 }) {
 	const shell = useShell();
@@ -201,10 +205,10 @@ export function McpSetup({
 		const key = `${name}/${account}/${view?.accepted?.version}`;
 		if (initialized.current === key) return;
 		initialized.current = key;
-		setSelected(chosenAtFirst(active, agent?.id, earlier));
+		setSelected(chosenAtFirst(active, agent?.id, earlier?.agents ?? earlierAgents));
 		setChosen({});
 		setLabel("");
-	}, [name, account, view, active, agent, earlier]);
+	}, [name, account, view, active, agent, earlier, earlierAgents]);
 	const update = (next: CapabilitiesView) => {
 		showCapabilities(next);
 		return next.connections.find((each) => each.name === name);
@@ -296,7 +300,7 @@ export function McpSetup({
 				showCapabilities(result.capabilities);
 				if (!alive.current) return;
 				setName(result.name);
-				onCreated?.(result.name);
+				onCreated?.(result.name, earlier?.agents);
 				const added = result.capabilities.connections.find((each) => each.name === result.name);
 				go(added?.state === "connected" ? "review" : "auth");
 			}),

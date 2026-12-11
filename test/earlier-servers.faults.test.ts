@@ -1,18 +1,33 @@
 /**
- * A server an earlier version had, under kills (principle 10): Forget and Add again each delete the earlier version's
- * credentials after the commit that ended its accounts. A kill at every boundary between leaves credentials no account
- * names, which the next start deletes; the row stays gone, and a second Forget is refused.
+ * A server an earlier version had, under faults (principle 10): Forget, and Add again which replaces the earlier
+ * sign-in, each end its accounts in one commit and delete their credentials after. A SIGKILL or a thrown fault at each
+ * of the act's boundaries (its commits, before and after; the gap between Forget's commit and its delete; the record's
+ * commit and the gap after it), then generated runs of both across processes. Whatever was cut, the owner doing it
+ * again ends with the row gone, no credential the earlier version kept, and a second Forget refused.
  */
+
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
 import { migrateHome } from "../src/core/format.ts";
-import type { FaultPoint } from "./fault/faults.ts";
+import type { Fault, FaultPoint } from "./fault/faults.ts";
 import { pool, runWorker } from "./fault/kill.ts";
-import { startFakeMcp } from "./fixtures/mcp-server.ts";
+import { type FakeMcp, startFakeMcp } from "./fixtures/mcp-server.ts";
 import { tempHome } from "./helpers.ts";
+import { pbtFaultRuns } from "./pbt.ts";
 
 const WORKER = "test/fault/earlier-worker.ts";
+type Mode = "forget" | "again";
+const NAMED: { readonly [mode in Mode]: readonly FaultPoint[] } = {
+	forget: ["earlier:forgotten"],
+	again: ["server:before", "server:added"],
+};
+/** How the home ends, whatever was cut: Forget leaves nothing of Charts; Add again, its record and no account yet. */
+const SETTLED: { readonly [mode in Mode]: object } = {
+	forget: { row: false, credentials: false, record: false, accounts: [], again: 404 },
+	again: { row: false, credentials: false, record: true, accounts: [], again: 404 },
+};
 
 /** A copy of the alpha.8 home in this build's format, Charts' credentials kept as alpha.8 kept them. */
 async function seeded(): Promise<string> {
@@ -29,48 +44,58 @@ async function seeded(): Promise<string> {
 	return home;
 }
 
-it("sweep, forgetting it: a kill at each step, and its credentials end gone", async () => {
-	const fake = await startFakeMcp({ auth: "key", key: "new" });
-	try {
-		const gone = { row: false, credentials: false, record: false, accounts: [], again: 404 };
-		const points: FaultPoint[] = ["earlier:forgotten"];
-		expect((await runWorker(WORKER, [await seeded(), "forget", fake.origin], [])).last).toEqual(gone);
-		await pool(
-			2,
-			points.map((point) => async () => {
-				const killed = await runWorker(
-					WORKER,
-					[await seeded(), "forget", fake.origin],
-					[[{ point, hit: 1, kind: "kill" }]],
-				);
-				expect(killed.kills, point).toBe(1);
-				expect(killed.last, point).toEqual(gone);
-			}),
-		);
-	} finally {
-		await fake.close();
-	}
-}, 300_000);
+const run = async (fake: FakeMcp, mode: Mode, schedules: readonly (readonly Fault[])[]) => {
+	const result = await runWorker(WORKER, [await seeded(), mode, fake.origin], schedules);
+	expect(result.last).toMatchObject(SETTLED[mode]);
+	return result;
+};
 
-it("sweep, adding it again: a kill at each step, and the earlier sign-in ends gone", async () => {
-	const fake = await startFakeMcp({ auth: "key", key: "new" });
-	try {
-		const replaced = { row: false, credentials: false, record: true, accounts: [], again: 404 };
-		const points: FaultPoint[] = ["server:before", "server:added"];
-		expect((await runWorker(WORKER, [await seeded(), "again", fake.origin], [])).last).toEqual(replaced);
-		await pool(
-			2,
-			points.map((point) => async () => {
-				const killed = await runWorker(
-					WORKER,
-					[await seeded(), "again", fake.origin],
-					[[{ point, hit: 1, kind: "kill" }]],
+for (const mode of ["forget", "again"] as const)
+	describe(`${mode === "forget" ? "forgetting" : "adding again"} a server an earlier version had`, () => {
+		for (const kind of ["kill", "error"] as const)
+			it(`${kind}: at each of its boundaries and each side of each of its commits, it settles`, async () => {
+				const fake = await startFakeMcp({ auth: "key", key: "new" });
+				try {
+					const { commits } = (await run(fake, mode, [])).last as { commits: number };
+					expect(commits).toBeGreaterThan(0);
+					const faults: Fault[] = NAMED[mode].map((point) => ({ point, hit: 1, kind }));
+					for (let hit = 1; hit <= commits; hit++)
+						for (const point of ["commit:before", "commit:after"] as const) faults.push({ point, hit, kind });
+					await pool(
+						2,
+						faults.map((fault) => async () => {
+							try {
+								const result = await run(fake, mode, [[fault]]);
+								expect(result.kills).toBe(kind === "kill" ? 1 : 0);
+							} catch (error) {
+								throw new Error(`${kind} at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
+							}
+						}),
+					);
+				} finally {
+					await fake.close();
+				}
+			}, 600_000);
+
+		it("settles across generated kills and thrown faults, one process after another", async () => {
+			const fake = await startFakeMcp({ auth: "key", key: "new" });
+			try {
+				const fault = fc.record({
+					point: fc.constantFrom<FaultPoint>(...NAMED[mode], "commit:before", "commit:after"),
+					hit: fc.integer({ min: 1, max: 4 }),
+					kind: fc.constantFrom("kill" as const, "error" as const),
+				});
+				await fc.assert(
+					fc.asyncProperty(
+						fc.array(fc.array(fault, { minLength: 1, maxLength: 2 }), { maxLength: 3 }),
+						async (schedules) => {
+							await run(fake, mode, schedules);
+						},
+					),
+					{ numRuns: pbtFaultRuns(10) },
 				);
-				expect(killed.kills, point).toBe(1);
-				expect(killed.last, point).toEqual(replaced);
-			}),
-		);
-	} finally {
-		await fake.close();
-	}
-}, 300_000);
+			} finally {
+				await fake.close();
+			}
+		}, 600_000);
+	});

@@ -793,11 +793,17 @@ export const earlierPath = (name: string) => `connections/${name}.md`;
  * The servers an earlier version had that are not carried over, by name: an accepted `connections/<name>.md` of a
  * name that is none of a connection in use, by what the store holds alone: not one banda shipped as a file (each was
  * converted), not a shipped one the owner added, not a server record. Whether a definition loads today never enters,
- * so a connection in use is never one. Derived, never stored: one goes when its file does.
+ * so a connection in use is never one. Derived, never stored: one goes when its file does. What is true today only
+ * says whether one can be added again: not under a name banda now ships (`today.shipped`, its service), nor at an
+ * address a connection already has (`today.at`, its service).
  */
 export function earlierServers(
 	files: { readonly [path: string]: { readonly text?: unknown } },
 	connected: Pick<ConnectedValue, "added" | "servers" | "accounts" | "on" | "public">,
+	today: {
+		readonly shipped: (name: string) => string | undefined;
+		readonly at: (url: string) => string | undefined;
+	} = { shipped: () => undefined, at: () => undefined },
 ): EarlierServer[] {
 	const found: EarlierServer[] = [];
 	for (const [path, file] of Object.entries(files)) {
@@ -823,7 +829,7 @@ export function earlierServers(
 			...(typeof url === "string" && url !== ""
 				? {
 						...(where === undefined ? {} : { where }),
-						...(remoteUrl(url.trim()) ? { url } : { refused: ADDRESS_REFUSED }),
+						...refusedOrUrl(name, url, today),
 					}
 				: {}),
 			...(typeof service === "string" && service.trim() !== "" ? { service: service.trim().slice(0, 80) } : {}),
@@ -832,6 +838,24 @@ export function earlierServers(
 		});
 	}
 	return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string } | { refused: string } => {
+	const refused = refusedAgain(...args);
+	return refused === undefined ? { url: args[1] } : { refused };
+};
+
+/** Why server `name` at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
+function refusedAgain(
+	name: string,
+	url: string,
+	today: { readonly shipped: (name: string) => string | undefined; readonly at: (url: string) => string | undefined },
+): string | undefined {
+	if (!remoteUrl(url.trim())) return ADDRESS_REFUSED;
+	const shipped = today.shipped(name);
+	if (shipped !== undefined) return `${shipped} now comes with banda. Add it in Connections.`;
+	const connected = today.at(new URL(url.trim()).toString());
+	return connected === undefined ? undefined : `That address is already connected as ${connected}.`;
 }
 
 const hostOf = (url: string) => {

@@ -1,10 +1,11 @@
 /**
  * Manual walkthrough of servers not carried over, on a copy of the home 0.1.0-alpha.8 made (Charts by its address, with
- * an account on for Sancho; Almanac a command the agent wrote) and one more row at an address the add form refuses,
- * with a fake MCP server standing in for Charts' address: Connections with the rows, each naming its host; the Add again
- * link opened by a reload, its form filled in, saying what Check server does, while the daemon sends nothing anywhere;
- * Check server replacing the earlier sign-in; the key given again, and the review starting with Sancho chosen; Forget
- * taking Almanac. At 1440 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
+ * an account on for Sancho; Almanac a command the agent wrote) and three more rows: at an address the add form
+ * refuses, under a name banda now ships (Slack), and Maps at Charts' address. A fake MCP server stands in for Charts'
+ * address. Connections with the rows, each naming its host; the Add again link opened by a reload, its form filled in,
+ * saying what Check server does, while the daemon sends nothing anywhere; Check server replacing the earlier sign-in,
+ * a reload before the key, and the review starting with Sancho chosen; Maps then at an address Charts has; a stale Add
+ * again link saying so; Forget taking Almanac. At 1440 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
  * the app first: `npm run build:web`.
  */
 import { existsSync } from "node:fs";
@@ -26,7 +27,7 @@ import { type Page, withPage } from "./chrome.ts";
 const CHARTS = "https://charts.example";
 const ADDRESS = `${CHARTS}/mcp`;
 const KEY = "charts-key";
-const SAYS = "Check server removes your earlier sign-in to Charts. You sign in again next.";
+const SAYS = "Check server removes your earlier sign-in to Charts.";
 const shots = process.env.BANDA_SHOTS ?? (await mkdtemp(join(tmpdir(), "banda-earlier-servers-shots-")));
 await mkdir(shots, { recursive: true });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
@@ -74,10 +75,12 @@ for (const [width, scheme] of [
 	const raw = createSession(await openNodeSqliteStorage(join(home, "durable.db")));
 	await raw.commit(async (tx) => {
 		const files = (await tx.doc(AsStored)).files;
-		files["connections/sneaky.md"] = {
-			...(files["connections/charts.md"] as JsonObject),
-			text: "---\nservice: Sneaky\nurl: https://charts.example.com:443@evil.example/mcp\n---\n",
-		};
+		const as = (text: string) => ({ ...(files["connections/charts.md"] as JsonObject), text });
+		files["connections/sneaky.md"] = as(
+			"---\nservice: Sneaky\nurl: https://charts.example.com:443@evil.example/mcp\n---\n",
+		);
+		files["connections/slack.md"] = as("---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
+		files["connections/maps.md"] = as(`---\nservice: Maps\nurl: ${ADDRESS}\n---\n`);
 	}, context);
 	await raw.close(context);
 	const daemon = await startDaemon({
@@ -112,10 +115,15 @@ for (const [width, scheme] of [
 			const sneaky = await page.run<string>(`${row("sneaky")}.innerText`);
 			check(sneaky.includes(`at evil.example. ${ADDRESS_REFUSED}`), `sneaky row: ${sneaky}`);
 			check(!sneaky.includes("charts.example") && !sneaky.includes("Add again"), `sneaky row: ${sneaky}`);
+			const slack = await page.run<string>(`${row("slack")}.innerText`);
+			check(
+				slack.includes("Slack now comes with banda. Add it in Connections.") && !slack.includes("Add again"),
+				`slack row: ${slack}`,
+			);
 			const almanac = await page.run<string>(`${row("almanac")}.innerText`);
 			check(almanac.includes("banda no longer runs a server an agent wrote"), `almanac row: ${almanac}`);
 			check(!almanac.includes("Add again"), "the agent's own server offers Add again");
-			await page.run(`${row("charts")}.scrollIntoView({ block: "center" })`);
+			await page.run(`${row("slack")}.scrollIntoView({ block: "center" })`);
 			await shoot(page, "connections");
 
 			// 2. Add again's link, opened by a reload: the form filled in, saying what Check server does; nothing sent
@@ -151,7 +159,11 @@ for (const [width, scheme] of [
 			);
 			check(!existsSync(join(credentials, "ana")), "the earlier credentials stayed");
 
-			// 4. The key given again: the review starts with Sancho chosen, as the earlier sign-in was
+			// 4. A reload before the key, then the key given again: the review starts with Sancho chosen, as the earlier
+			// sign-in was
+			check((await page.run<string>("location.hash")).includes("agents=sancho"), "the route does not keep the agents");
+			await page.run("location.reload()");
+			await page.until("document.querySelector('input[type=password]')", 30_000);
 			await page.run(
 				`(() => { const el = document.querySelector('input[type=password]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(KEY)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`,
 			);
@@ -168,7 +180,21 @@ for (const [width, scheme] of [
 				`accounts after the review: ${JSON.stringify(accounts)}`,
 			);
 
-			// 5. Forget Almanac, confirmed
+			// 5. Maps, at the address Charts now has, says so; a stale Add again link says the row is gone
+			await page.run("location.hash = '#/connections'");
+			await page.until(row("maps"), 30_000);
+			const maps = await page.run<string>(`${row("maps")}.innerText`);
+			check(
+				maps.includes("That address is already connected as Charts.") && !maps.includes("Add again"),
+				`maps row: ${maps}`,
+			);
+			await page.run(`${row("maps")}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "already-connected");
+			await page.run("location.hash = '#/connections?add=true&again=charts'");
+			await page.until("document.body.innerText.includes('That earlier server is no longer listed.')", 30_000);
+			await shoot(page, "stale-link");
+
+			// 6. Forget Almanac, confirmed
 			await page.run("location.hash = '#/connections'");
 			await page.until(`${row("almanac")} && !${row("charts")}`, 30_000);
 			await page.click(button("Forget", row("almanac")));
@@ -176,8 +202,9 @@ for (const [width, scheme] of [
 			await page.click(button("Forget", "document.querySelector('[role=alertdialog]')"));
 			await page.until(`!${row("almanac")}`, 30_000);
 			check(
-				JSON.stringify((await capabilities()).earlier?.map((each) => each.name)) === JSON.stringify(["sneaky"]),
-				"a row other than Sneaky's stayed after Forget",
+				JSON.stringify((await capabilities()).earlier?.map((each) => each.name)) ===
+					JSON.stringify(["maps", "slack", "sneaky"]),
+				"Almanac's row stayed after Forget",
 			);
 			check(page.errors().length === 0, `page errors: ${page.errors().join("\n")}`);
 		});

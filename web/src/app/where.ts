@@ -20,6 +20,11 @@ export type Where =
 			readonly add?: true;
 			/** Adding, a server an earlier version had again: the form opens filled in with it. */
 			readonly again?: string;
+			/**
+			 * Adding, the agents the earlier version's sign-in of the server added again was on for: chosen for its new one,
+			 * kept here so a reload between the check and the sign-in keeps them.
+			 */
+			readonly agents?: readonly string[];
 	  }
 	| { readonly name: "skills" }
 	| { readonly name: "skill"; readonly id: string }
@@ -32,6 +37,14 @@ const EXCHANGE = new RegExp(`^\\/x\\/(${AGENT_ID})\\/(${AGENT_ID})$`);
 const CALL = /^[\w.:-]{1,128}$/;
 const GROUP = /^\/g\/(\d{1,12})$/;
 const ARTIFACT = /^\/artifact\/([0-9a-z]{1,64})$/;
+
+/** Agents named in a link, comma-separated, each an agent's id; undefined when they are not that. */
+const agentsOf = (value: string | null): string[] | undefined => {
+	const ids = value?.split(",") ?? [];
+	return ids.length > 0 && ids.length <= 64 && ids.every((id) => new RegExp(`^${AGENT_ID}$`).test(id))
+		? ids
+		: undefined;
+};
 
 /** The hash as a place; anything else is home. */
 export function parse(hash: string): Where {
@@ -48,6 +61,9 @@ export function parse(hash: string): Where {
 			...(params.get("add") === "true" ? { add: true as const } : {}),
 			...(params.get("add") === "true" && /^[a-z][a-z0-9-]{0,63}$/.test(params.get("again") ?? "")
 				? { again: params.get("again") as string }
+				: {}),
+			...(params.get("add") === "true" && agentsOf(params.get("agents")) !== undefined
+				? { agents: agentsOf(params.get("agents")) as string[] }
 				: {}),
 		};
 	}
@@ -89,6 +105,7 @@ export function hrefOf(where: Where): string {
 				where.connection ? `connection=${where.connection}` : "",
 				where.add ? "add=true" : "",
 				where.add && where.again ? `again=${where.again}` : "",
+				where.add && where.agents?.length ? `agents=${where.agents.join(",")}` : "",
 			]
 				.filter((part) => part !== "")
 				.join("&");
