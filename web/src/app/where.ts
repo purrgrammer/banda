@@ -14,7 +14,13 @@ export type Where =
 	/** An artifact in the main pane; `v`, one of its versions (the newest when absent). */
 	| { readonly name: "artifact"; readonly id: string; readonly v?: number }
 	| { readonly name: "settings" }
-	| { readonly name: "connections"; readonly connection?: string; readonly add?: true }
+	| {
+			readonly name: "connections";
+			readonly connection?: string;
+			readonly add?: true;
+			/** Adding, a server an earlier version had again: the form opens filled in with it. */
+			readonly again?: string;
+	  }
 	| { readonly name: "skills" }
 	| { readonly name: "skill"; readonly id: string }
 	| { readonly name: "specimen" };
@@ -40,6 +46,9 @@ export function parse(hash: string): Where {
 			name: "connections",
 			...(connection !== null && /^[a-z][a-z0-9-]{0,63}$/.test(connection) ? { connection } : {}),
 			...(params.get("add") === "true" ? { add: true as const } : {}),
+			...(params.get("add") === "true" && /^[a-z][a-z0-9-]{0,63}$/.test(params.get("again") ?? "")
+				? { again: params.get("again") as string }
+				: {}),
 		};
 	}
 	if (path === "/skills") return { name: "skills" };
@@ -76,7 +85,11 @@ export function hrefOf(where: Where): string {
 		case "exchange":
 			return `#/x/${where.a}/${where.b}${where.call === undefined ? "" : `?call=${encodeURIComponent(where.call)}`}`;
 		case "connections": {
-			const query = [where.connection ? `connection=${where.connection}` : "", where.add ? "add=true" : ""]
+			const query = [
+				where.connection ? `connection=${where.connection}` : "",
+				where.add ? "add=true" : "",
+				where.add && where.again ? `again=${where.again}` : "",
+			]
 				.filter((part) => part !== "")
 				.join("&");
 			return `#/connections${query === "" ? "" : `?${query}`}`;

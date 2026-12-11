@@ -5,10 +5,18 @@ import { Button } from "@/components/ui/button";
 import { Band } from "../../chat/Band.tsx";
 import { Catalogue } from "../../chat/Catalogue.tsx";
 import { ConnectCard, ConnectDialog, type ConnectStep } from "../../chat/Connect.tsx";
+import { EarlierServers } from "../../chat/EarlierServers.tsx";
+import { McpServerForm } from "../../chat/McpConnection.tsx";
 import { SettingsPage } from "../../chat/Settings.tsx";
 import { scopesOfChoice } from "../../lib/connect.ts";
 import { choicesOf, MARA, OCTO, ROWS, SANCHO, SERVICES } from "../fixtures.ts";
 import { Labelled, Section, StageContext } from "../stage.tsx";
+
+/** Two servers an alpha.8 home kept as files: one by its address, one an agent wrote. */
+const EARLIER = [
+	{ name: "almanac", service: "Almanac" },
+	{ name: "charts", url: "https://charts.example/mcp", service: "Charts" },
+] as const;
 
 export function ConnectSections() {
 	const { width } = useContext(StageContext);
@@ -20,6 +28,23 @@ export function ConnectSections() {
 				<SettingsPage title="Connections" icon={PlugIcon} phone={phone}>
 					<Catalogue services={SERVICES} />
 				</SettingsPage>
+			</Section>
+			<Section
+				id="earlier-servers"
+				note="Servers an earlier version kept as files and this one did not carry over: one by its address, to add again or forget; the agent's own, only to forget. Add again opens the form filled in, and nothing is sent until Check server."
+			>
+				<div className="grid gap-4 lg:grid-cols-2">
+					<Labelled label="In Connections">
+						<EarlierServers servers={EARLIER} onAgain={() => {}} onForget={() => Promise.resolve()} />
+					</Labelled>
+					<Labelled label="Add again, filled in">
+						<McpServerForm
+							busy={false}
+							onSubmit={() => {}}
+							again={{ url: "https://charts.example/mcp", service: "Charts" }}
+						/>
+					</Labelled>
+				</div>
 			</Section>
 			<Section id="connect" note="One flow everywhere: Connect, sign in at the service, done.">
 				<div className="grid gap-4 lg:grid-cols-2">

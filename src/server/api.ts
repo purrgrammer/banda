@@ -1104,6 +1104,11 @@ export type CapabilitiesView = {
 	readonly search?: WebSearchView;
 	/** The connections banda ships, to add with one tap. */
 	readonly shipped?: readonly ShippedView[];
+	/**
+	 * The servers an earlier version had that this one did not carry over: each to add again by its address (`url`) or
+	 * forget; one without an address was the agent's own server, only to forget.
+	 */
+	readonly earlier?: readonly import("../core/connections.ts").EarlierServer[];
 	/** Sites the owner signed in to in an agent's browser: sessions it keeps, until they sign it out; each with its agent. */
 	readonly signedIn?: readonly { readonly agent: string; readonly site: string; readonly at: number }[];
 };

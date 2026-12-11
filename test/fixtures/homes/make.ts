@@ -46,6 +46,11 @@ export type Expected = {
 	readonly agents?: readonly string[];
 	/** Each group's name and members: kept by the 0.1.0-alpha.8 fixtures. */
 	readonly groups?: readonly { readonly name: string; readonly members: readonly string[] }[];
+	/**
+	 * The servers the home kept as accepted files that no later build carries over, as Connections shows them: kept by
+	 * the 0.1.0-alpha.8 fixture, which alpha.8's own make grew with one by its address and one by its command.
+	 */
+	readonly earlier?: readonly { readonly name: string; readonly url?: string; readonly service?: string }[];
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */

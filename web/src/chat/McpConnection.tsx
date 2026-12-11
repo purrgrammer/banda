@@ -30,16 +30,22 @@ export function McpServerForm({
 	busy,
 	onSubmit,
 	kind: initialKind = "address",
+	again,
 }: {
 	busy: boolean;
 	onSubmit: (config: RemoteMcpConfig | LocalMcpInput) => void;
 	/** Which way the form opens: the specimen shows each. */
 	kind?: McpServerKind;
+	/**
+	 * A server an earlier version had, added again: the form opens with its address and name filled in, by address only,
+	 * and sends nothing until the owner presses Check server.
+	 */
+	again?: { readonly url: string; readonly service: string };
 }) {
 	const id = useId();
-	const [kind, setKind] = useState<McpServerKind>(initialKind);
-	const [url, setUrl] = useState("");
-	const [service, setService] = useState("");
+	const [kind, setKind] = useState<McpServerKind>(again === undefined ? initialKind : "address");
+	const [url, setUrl] = useState(again?.url ?? "");
+	const [service, setService] = useState(again?.service ?? "");
 	const [auth, setAuth] = useState<RemoteMcpConfig["auth"]>("auto");
 	const [client, setClient] = useState("");
 	const [scopes, setScopes] = useState("");
@@ -131,30 +137,32 @@ export function McpServerForm({
 
 	return (
 		<div className="flex flex-col gap-6" data-mcp-kind={kind}>
-			<Field>
-				<FieldLabel id={`${id}-kind`}>Reach it by</FieldLabel>
-				<ToggleGroup
-					type="single"
-					variant="outline"
-					aria-labelledby={`${id}-kind`}
-					value={kind}
-					onValueChange={(value) => {
-						if (value === "address" || value === "command") {
-							setProblem("");
-							setKind(value);
-						}
-					}}
-					disabled={busy}
-					className="self-start"
-				>
-					<ToggleGroupItem value="address" className="px-4">
-						Address
-					</ToggleGroupItem>
-					<ToggleGroupItem value="command" className="px-4">
-						Command
-					</ToggleGroupItem>
-				</ToggleGroup>
-			</Field>
+			{again !== undefined ? null : (
+				<Field>
+					<FieldLabel id={`${id}-kind`}>Reach it by</FieldLabel>
+					<ToggleGroup
+						type="single"
+						variant="outline"
+						aria-labelledby={`${id}-kind`}
+						value={kind}
+						onValueChange={(value) => {
+							if (value === "address" || value === "command") {
+								setProblem("");
+								setKind(value);
+							}
+						}}
+						disabled={busy}
+						className="self-start"
+					>
+						<ToggleGroupItem value="address" className="px-4">
+							Address
+						</ToggleGroupItem>
+						<ToggleGroupItem value="command" className="px-4">
+							Command
+						</ToggleGroupItem>
+					</ToggleGroup>
+				</Field>
+			)}
 			{kind === "address" ? (
 				<form
 					className="flex flex-col gap-6"

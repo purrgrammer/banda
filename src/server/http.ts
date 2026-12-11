@@ -158,6 +158,11 @@ export type Routes = {
 	/** The owner adds an MCP server; `onDevice` when a paired device asks, which may not add one run by its command. */
 	readonly addMcp?: (config: unknown, onDevice: boolean) => Promise<{ name: string; capabilities: CapabilitiesView }>;
 	/**
+	 * The owner adds a server an earlier version had again, by the address the form they confirmed gives, under its
+	 * name: what it was named, and the capabilities after.
+	 */
+	readonly addAgain?: (name: string, config: unknown) => Promise<{ name: string; capabilities: CapabilitiesView }>;
+	/**
 	 * Start signing in to a connection: the page the owner's browser opens, or the code they type on the server's page.
 	 * `scopes`, what the account asks for (else the file's default); `account`, a known account signed in again.
 	 */
@@ -215,6 +220,8 @@ export type Routes = {
 export type CapabilityAction =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
+	/** A server an earlier version had, not carried over: its file, accounts and credentials forgotten. */
+	| { readonly action: "forget-earlier"; readonly name: string }
 	/** Where `web_search` searches: DuckDuckGo, or a search provider connected with a key. */
 	| { readonly action: "search"; readonly provider: unknown }
 	| { readonly action: "key"; readonly name: string; readonly key: unknown; readonly agent?: string }
@@ -819,6 +826,13 @@ export function handler(
 			return reply(res, 200, await routes.capability({ action: "search", provider: (await json(req)).provider }));
 		if (route === "POST /capabilities/mcp" && routes.addMcp !== undefined)
 			return reply(res, 200, await routes.addMcp(await json(req), device !== undefined));
+		// a server an earlier version had, not carried over: added again from the form the owner confirmed, or forgotten
+		const earlier = /^\/capabilities\/earlier\/([a-z0-9-]{1,64})\/(again|forget)$/.exec(path);
+		if (earlier !== null && req.method === "POST") {
+			const [, name = "", action] = earlier;
+			if (action === "forget") return reply(res, 200, await routes.capability({ action: "forget-earlier", name }));
+			if (routes.addAgain !== undefined) return reply(res, 200, await routes.addAgain(name, await json(req)));
+		}
 		// the owner adds a server by its address: the daemon finds how it signs in, writes its file and allows it
 		if (route === "POST /capabilities/connections")
 			return reply(res, 200, await routes.capability({ action: "address", url: (await json(req)).url }));

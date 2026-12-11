@@ -412,6 +412,15 @@ export const addMcp = (
 		method: "POST",
 		body: JSON.stringify(config),
 	});
+/** Add server `name` an earlier version had again, by the address the owner confirmed in the form, under its name. */
+export const addAgain = (name: string, config: import("../../../src/core/mcp-config.ts").RemoteMcpConfig) =>
+	api<{ name: string; capabilities: CapabilitiesView }>(`/capabilities/earlier/${name}/again`, {
+		method: "POST",
+		body: JSON.stringify(config),
+	});
+/** Forget server `name` an earlier version had: its file, its accounts and their credentials. */
+export const forgetEarlier = (name: string) =>
+	api<CapabilitiesView>(`/capabilities/earlier/${name}/forget`, { method: "POST", body: "{}" });
 export const refreshConnection = (name: string) =>
 	api<CapabilitiesView>(`/capabilities/connections/${name}/refresh`, { method: "POST", body: "{}" });
 /** Set connection `name`'s tools, each as given, for the `version` the owner saw: a stale view changes nothing. */

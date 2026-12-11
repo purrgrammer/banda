@@ -58,7 +58,7 @@
 		"versions": 0,
 		"added": {
 			"github": {
-				"at": 1796996722211
+				"at": 1797016347819
 			}
 		},
 		"accounts": {
@@ -67,11 +67,18 @@
 					"id": "ana",
 					"at": 1700000000000
 				}
+			},
+			"charts": {
+				"ana": {
+					"id": "ana",
+					"at": 1700000000000
+				}
 			}
 		},
 		"on": {
 			"sancho": {
-				"github": ["ana"]
+				"github": ["ana"],
+				"charts": ["ana"]
 			}
 		},
 		"off": {
@@ -83,6 +90,17 @@
 		{
 			"name": "Tides",
 			"members": ["sancho", "marea"]
+		}
+	],
+	"earlier": [
+		{
+			"name": "almanac",
+			"service": "Almanac"
+		},
+		{
+			"name": "charts",
+			"url": "https://charts.example/mcp",
+			"service": "Charts"
 		}
 	]
 }

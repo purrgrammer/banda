@@ -17,6 +17,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
+import { EarlierServers } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -26,6 +27,7 @@ import { SkillCatalogue } from "../chat/Skill.tsx";
 import {
 	actOnFact,
 	chooseSearch,
+	forgetEarlier,
 	prepareBrowser,
 	readMemory,
 	runsOnDevice,
@@ -918,6 +920,8 @@ function Main() {
 			const service =
 				capabilities?.connections.find((each) => each.name === where.connection)?.accepted?.connection?.service ??
 				capabilities?.shipped?.find((each) => each.name === where.connection)?.connection.service;
+			// a server an earlier version had, added again: the form opens filled in with it, and sends nothing on its own
+			const again = capabilities?.earlier?.find((each) => each.name === where.again && each.url !== undefined);
 			// adding keeps the setup, its route and its phases, through to the review; a connection there is one that is added
 			if (where.add)
 				return (
@@ -930,6 +934,7 @@ function Main() {
 					>
 						<McpSetup
 							{...(where.connection === undefined ? {} : { connection: where.connection })}
+							{...(again === undefined ? {} : { again })}
 							onCreated={(connection) => go({ name: "connections", connection, add: true })}
 							onClose={() => go({ name: "connections" })}
 						/>
@@ -988,6 +993,11 @@ function Main() {
 						</Button>
 						<AddHarnessButton />
 					</span>
+					<EarlierServers
+						servers={capabilities?.earlier ?? []}
+						onAgain={(server) => go({ name: "connections", add: true, again: server.name })}
+						onForget={(server) => forgetEarlier(server.name).then(showCapabilities)}
+					/>
 					<Catalogue
 						extra={(shell.harnesses?.harnesses ?? [])
 							.filter(({ name }) => shell.harnesses?.accounts[name] !== undefined)

@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import { defineDoc, type JsonObject, type Tx } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from "./agents.ts";
+import { Accepted, AGENT_NAME, type Agent, agentPath, frontmatter, LEAD, parseAgent } from "./agents.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
@@ -759,6 +759,44 @@ export async function acceptedNames(tx: Tx): Promise<string[]> {
 	const doc = await tx.doc(Connected);
 	const added = Object.keys(doc.added).filter((name) => shipped.has(name));
 	return [...added, ...Object.keys(doc.servers)].sort();
+}
+
+/**
+ * A server an earlier version had and this one did not carry over: up to 0.1.0-alpha.8 a server was an accepted file,
+ * `connections/<name>.md`, by its address (`url:`) or by a command the agent wrote (`command:`); since then a server is
+ * only a record the owner added. `url` is the address the file gave; without one it was the agent's own server, which
+ * banda no longer runs. `service` is what the file called it, when it did.
+ */
+export type EarlierServer = { readonly name: string; readonly url?: string; readonly service?: string };
+
+const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
+
+/** Where an earlier version kept server `name`'s accepted file. */
+export const earlierPath = (name: string) => `connections/${name}.md`;
+
+/**
+ * The servers an earlier version had that are not carried over, by name: an accepted `connections/<name>.md` whose
+ * name banda does not ship (`shipped`) and that no server record has (`servers`). Derived, never stored: one goes when
+ * a server of its name is added or its file is forgotten.
+ */
+export function earlierServers(
+	files: { readonly [path: string]: { readonly text?: unknown } },
+	shipped: { has(name: string): boolean },
+	servers: { readonly [name: string]: unknown },
+): EarlierServer[] {
+	const found: EarlierServer[] = [];
+	for (const [path, file] of Object.entries(files)) {
+		const name = EARLIER_PATH.exec(path)?.[1];
+		if (name === undefined || shipped.has(name) || Object.hasOwn(servers, name)) continue;
+		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
+		const [url, service] = [values?.get("url"), values?.get("service")];
+		found.push({
+			name,
+			...(typeof url === "string" && url !== "" ? { url } : {}),
+			...(typeof service === "string" && service.trim() !== "" ? { service: service.trim().slice(0, 80) } : {}),
+		});
+	}
+	return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

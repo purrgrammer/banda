@@ -1075,8 +1075,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						name: await capabilities.addMcp(config, undefined, onDevice),
 						capabilities: await capabilitiesView(),
 					}),
+					addAgain: async (name, config) => ({
+						name: await capabilities.addAgain(name, config),
+						capabilities: await capabilitiesView(),
+					}),
 					capability: async (act) => {
 						if (act.action === "remove") await capabilities.remove(act.name);
+						else if (act.action === "forget-earlier") await capabilities.forgetEarlier(act.name);
 						else if (act.action === "disconnect") await capabilities.disconnect(act.name);
 						else if (act.action === "search") await webSearch.choose(act.provider);
 						else if (act.action === "key") await capabilities.setKey(act.name, act.key, context, act.agent);

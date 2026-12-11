@@ -17,14 +17,17 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ACCOUNT_LABEL_MAX } from "../../../src/core/choices.ts";
+import type { EarlierServer } from "../../../src/core/connections.ts";
 import type { LocalMcpInput, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
 import type { Setting } from "../../../src/core/tool-kinds.ts";
 import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src/server/api.ts";
+import { problemWords } from "../chat/Act.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
 import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
+	addAgain,
 	addMcp,
 	labelAccount,
 	refreshConnection,
@@ -60,6 +63,8 @@ export type McpSetupState = {
 	readonly back?: McpPhase | undefined;
 	/** Which way the form opens, by address or by command: the address unless said. */
 	readonly kind?: McpServerKind | undefined;
+	/** A server an earlier version had, added again: the form opens filled in with its address and name. */
+	readonly again?: EarlierServer | undefined;
 };
 
 export type McpSetupActions = {
@@ -110,11 +115,14 @@ const reachable = (phase: McpPhase, view: ConnectionView | undefined, account: s
 
 export function McpSetup({
 	connection,
+	again,
 	onCreated,
 	agent,
 	onClose,
 }: {
 	connection?: string;
+	/** A server an earlier version had, to add again: nothing is sent until the owner confirms the form. */
+	again?: EarlierServer;
 	agent?: { readonly id: string; readonly name: string };
 	onCreated?: (name: string) => void;
 	onClose: () => void;
@@ -272,7 +280,16 @@ export function McpSetup({
 		},
 		addServer: (config) =>
 			void run(async () => {
-				const result = await addMcp(config);
+				// added again under the name it had, by the address the owner confirmed
+				const result =
+					again === undefined
+						? await addMcp(config)
+						: "url" in config
+							? await addAgain(again.name, config).catch((failed: unknown) => {
+									throw new Error(problemWords(`add ${again.service ?? again.name} again`, failed));
+								})
+							: undefined;
+				if (result === undefined) return;
 				showCapabilities(result.capabilities);
 				if (!alive.current) return;
 				setName(result.name);
@@ -361,7 +378,7 @@ export function McpSetup({
 	};
 	return (
 		<McpSetupView
-			state={{ phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back }}
+			state={{ phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, again }}
 			actions={actions}
 		/>
 	);
@@ -369,7 +386,8 @@ export function McpSetup({
 
 /** The setup as the owner sees it, from its state alone: no daemon, no network, nothing kept. */
 export function McpSetupView({ state, actions }: { state: McpSetupState; actions: McpSetupActions }) {
-	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, kind } = state;
+	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, kind, again } =
+		state;
 	const id = useId();
 	const heading = useRef<HTMLHeadingElement>(null);
 	const summary = view?.accepted?.connection;
@@ -401,7 +419,9 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 			<header className="flex flex-col gap-2">
 				<h1 ref={heading} tabIndex={-1} className="break-words text-heading font-semibold outline-none">
 					{phase === "setup"
-						? "Add an MCP server"
+						? again !== undefined
+							? `Add ${again.service ?? again.name} again`
+							: "Add an MCP server"
 						: phase === "auth"
 							? expired
 								? `Sign in to ${service} again`
@@ -424,7 +444,12 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 				</p>
 			) : null}
 			{phase === "setup" ? (
-				<McpServerForm busy={busy} onSubmit={actions.addServer} {...(kind === undefined ? {} : { kind })} />
+				<McpServerForm
+					busy={busy}
+					onSubmit={actions.addServer}
+					{...(kind === undefined ? {} : { kind })}
+					{...(again?.url === undefined ? {} : { again: { url: again.url, service: again.service ?? again.name } })}
+				/>
 			) : !view ? (
 				<p role="status" className="text-ui text-ink-2">
 					Loading connection…

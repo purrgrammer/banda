@@ -41,6 +41,7 @@ import {
 	LEAD,
 	parseAgent,
 	shaOf,
+	unaccept,
 	withList,
 } from "../core/agents.ts";
 import { EffectRun, type EffectTool, toolWords } from "../core/ask.ts";
@@ -69,6 +70,9 @@ import {
 	credentialsOf,
 	defaultAccountLabel,
 	definitionVersion,
+	type EarlierServer,
+	earlierPath,
+	earlierServers,
 	expiredAt,
 	fits,
 	forgetServerEnv,
@@ -1686,9 +1690,11 @@ export function openCapabilities(options: CapabilityOptions) {
 			inEffectNow,
 			settings,
 			current,
+			earlier,
 		} = await harness.commit(
 			async (tx) => ({
 				names: await acceptedNames(tx),
+				earlier: earlierServers((await tx.doc(Accepted)).files, definitions, (await tx.doc(Connected)).servers),
 				connected: JSON.parse(JSON.stringify(await tx.doc(Connected))) as {
 					connections: {
 						[name: string]: { version: string; tools: { [tool: string]: Listed }; notes?: string; notesOn?: string };
@@ -1892,7 +1898,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				draws: drawsOf(connection),
 			});
 		}
-		return { connections, shipped: await shippedView(ctx) };
+		return {
+			connections,
+			shipped: await shippedView(ctx),
+			...(earlier.length === 0 ? {} : { earlier: JSON.parse(JSON.stringify(earlier)) as EarlierServer[] }),
+		};
 	}
 
 	const isServer = (name: string, ctx: Context) =>
@@ -1934,6 +1944,67 @@ export function openCapabilities(options: CapabilityOptions) {
 		await endGone(ctx);
 		await install(ctx);
 		options.changed?.();
+	}
+
+	/** Server `name` from an earlier version, not carried over (`earlierServers`), in `tx`; reads only. */
+	async function earlierIn(tx: Tx, name: string): Promise<EarlierServer | undefined> {
+		const { files } = await tx.doc(Accepted);
+		return earlierServers(files, definitions, (await tx.doc(Connected)).servers).find((each) => each.name === name);
+	}
+
+	/**
+	 * The owner forgets server `name` from an earlier version: its accepted file, its accounts with all they hold, and
+	 * their credentials, in one commit, said in the activity. A server it no longer is (one added since, or forgotten
+	 * meanwhile) is refused. A kill after the commit leaves credentials no account names, which the next start forgets.
+	 */
+	async function forgetEarlier(name: string, ctx: Context = context): Promise<void> {
+		await withCredentials(home, name, async (locked) => {
+			const forgotten = await harness.commit(async (tx) => {
+				if ((await earlierIn(tx, name)) === undefined) return false;
+				await unaccept(tx, earlierPath(name), now());
+				const doc = await tx.doc(Connected);
+				delete doc.connections[name];
+				delete doc.public[name];
+				delete doc.reads[name];
+				for (const tool of Object.keys(doc.off)) if (tool.startsWith(`${name}__`)) delete doc.off[tool];
+				const settings = await tx.doc(ToolSettings);
+				for (const tool of Object.keys(settings.set)) if (tool.startsWith(`${name}__`)) delete settings.set[tool];
+				const why = `you forgot ${name}, a server from an earlier version`;
+				await endAccounts(tx, name, Object.keys(doc.accounts?.[name] ?? {}), why);
+				await retireInvalidPermissions(tx, now());
+				await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
+				return true;
+			}, ctx);
+			if (!forgotten) throw new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
+			fault("earlier:forgotten");
+			await locked.forget();
+		});
+		problems.delete(name);
+		await endGone(ctx);
+		await install(ctx);
+		options.changed?.();
+	}
+
+	/**
+	 * The owner adds server `name` from an earlier version again, from the form it opened filled in: by its address alone
+	 * (an agent's own server is never added again), under the same name, so its row goes and the accounts it kept stay
+	 * its own. Only when the owner confirmed the form: nothing calls this on its own.
+	 */
+	async function addAgain(name: string, input: unknown, ctx: Context = context): Promise<string> {
+		return serialized(async () => {
+			const earlier = await harness.commit((tx) => earlierIn(tx, name), ctx);
+			if (earlier === undefined) throw new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
+			if (earlier.url === undefined)
+				throw new BadRequest("banda no longer runs a server an agent wrote: forget it instead.", 409);
+			let config: McpConfig;
+			try {
+				config = mcpConfig(input);
+			} catch (error) {
+				throw new BadRequest((error as Error).message);
+			}
+			if ("command" in config) throw new BadRequest("Add it again by its address.", 400);
+			return addServer(config, ctx, name);
+		});
 	}
 
 	/** Remove what the owner no longer wants. */
@@ -3433,6 +3504,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		reconcile,
 		view,
 		remove,
+		forgetEarlier,
+		addAgain,
 		disconnect,
 		signIn,
 		callback,

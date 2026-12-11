@@ -16,10 +16,17 @@ import { tempHome } from "./helpers.ts";
 const open = (home: string) => openStore(home, { models: createModels(), registry: createRegistry() });
 
 const FILE = { sha: "f".repeat(64), text: "---\nservice: GitHub\n---\nGitHub.\n", at: 1_700_000_000_000 };
-/** What 0.1.0-alpha.8 accepted: GitHub, a server the owner added by address, and an entry no build kept so. */
+/**
+ * What 0.1.0-alpha.8 accepted: GitHub, a server by its address, one the agent wrote run by its command (its body names
+ * an address, which is not its frontmatter), and an entry no build kept so.
+ */
 const FILES = {
 	"connections/github.md": FILE,
 	"connections/tides.md": { ...FILE, text: "---\nservice: Tides\nurl: https://tides.example/mcp\n---\n" },
+	"connections/almanac.md": {
+		...FILE,
+		text: "---\nservice: Almanac\ncommand: almanac-mcp --port Vigo\n---\nOnce at https://almanac.example/mcp.\n",
+	},
 	"connections/gmail.md": { sha: "e".repeat(64) },
 	"agents/sancho.md": FILE,
 };
@@ -84,6 +91,7 @@ describe("the connections a home made by 0.1.0-alpha.8 or earlier had in effect"
 			expect(files).toEqual(FILES);
 			expect(said).toEqual([
 				expect.stringMatching(/^home: connections\/tides\.md was a server added by its address/),
+				"home: connections/almanac.md was a server an agent wrote, run by its command, in an earlier build; it is not carried over: banda no longer runs one",
 				expect.stringMatching(/^home: connections\/gmail\.md is not an accepted file .* gmail is not added/),
 			]);
 
