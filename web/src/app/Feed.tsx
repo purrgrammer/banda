@@ -33,6 +33,7 @@ import { Browsed, QuestionCard } from "../chat/Cards.tsx";
 import { Done, Settling } from "../chat/Done.tsx";
 import { EDITED_WORDS } from "../chat/EditableText.tsx";
 import { Bubble, DaySeparator, MessageActions, Run, UnreadDivider } from "../chat/Feed.tsx";
+import { openAskWords } from "../chat/floats.ts";
 import { Line } from "../chat/Line.tsx";
 import { ProposalCard } from "../chat/Proposal.tsx";
 import { RoutineProposal } from "../chat/Routine.tsx";
@@ -640,15 +641,17 @@ export function FeedView({
 			flush();
 			run = { side, items: [], key };
 		}
+		// an open ask's card is where its float takes the owner: it takes focus itself, never one of its answers
+		const asks = openAskWords(segment);
 		run.items.push(
 			<div
 				key={key}
 				data-entry={entryOf(segment.key)}
-				data-open-ask={
-					(segment.kind === "question" || segment.kind === "approval") && segment.open !== undefined ? "" : undefined
-				}
+				{...(asks === undefined
+					? {}
+					: { "data-open-ask": "", role: "group", tabIndex: -1, "aria-label": `${who.name} asks: ${asks}` })}
 				className={cn(
-					"flex max-w-full scroll-my-24 flex-col gap-1 rounded-tile transition-[background-color] duration-700 data-[found]:bg-paper-3",
+					"flex max-w-full scroll-my-24 flex-col gap-1 rounded-tile outline-none transition-[background-color] duration-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring data-[found]:bg-paper-3",
 					side === "owner" ? "items-end" : "items-start",
 				)}
 			>

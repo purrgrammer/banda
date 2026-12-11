@@ -18,6 +18,7 @@ const chat = (agent: string, at: number, more: Partial<ChatRow> = {}): ChatRow =
 	state: "idle",
 	unanswered: 0,
 	unread: 0,
+	reactions: 0,
 	read: 0,
 	at,
 	...more,
@@ -110,6 +111,7 @@ describe("band rows", () => {
 			asking: [],
 			read: 0,
 			unread: 1,
+			reactions: 0,
 		};
 		const [row] = bandRows(agents, [], [group], false, NOW);
 		expect(row).toMatchObject({

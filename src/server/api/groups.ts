@@ -55,14 +55,19 @@ export type GroupRow = {
 	readonly at: number;
 	/** The newest entry of its log, message or notice: it changes whenever the log grows. */
 	readonly latest: number;
+	/** Its newest message with words, files or objects: a reaction alone is never the row's excerpt, nor moves it. */
 	readonly last?: GroupMessageView;
 	/** Each member's own chat in the group, by agent: where its work runs, its browser tab among it. */
 	readonly executions: { readonly [agent: string]: number };
 	/** The asks its members wait on the owner for, by key: they change whenever one opens or ends. */
 	readonly asking: readonly string[];
-	/** The newest entry the owner read (`POST /api/groups/:room/read`), and the members' messages after it. */
+	/**
+	 * The newest entry the owner read (`POST /api/groups/:room/read`), the members' messages after it (a reaction alone is
+	 * never one), and the members' reactions after it.
+	 */
 	readonly read: number;
 	readonly unread: number;
+	readonly reactions: number;
 	/** When the owner archived it: it is out of the band, and Settings lists it to restore. */
 	readonly archived?: number;
 };

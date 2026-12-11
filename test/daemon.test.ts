@@ -7,6 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "
 import { describe, expect, it } from "vitest";
 import { type Daemon, startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
+import type { ChatRow } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { echoModels, tempHome, until } from "./helpers.ts";
 
@@ -66,6 +67,28 @@ describe("daemon", () => {
 				return stdout.includes("ask ") && stdout;
 			});
 			expect(listed).toMatch(/^cli\/owner {2}#\d+ {2}waiting, 1 unanswered$/m);
+			// the shell's row says the ask, and an ask is never also unread
+			const { token } = (await readDaemonFile(home))!;
+			const stream = new AbortController();
+			const events = await fetch(`http://127.0.0.1:${daemon.port}/api/events`, {
+				headers: { authorization: `Bearer ${token}` },
+				signal: stream.signal,
+			});
+			const reader = events.body!.getReader();
+			let streamed = "";
+			let row: ChatRow | undefined;
+			while (row === undefined) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				streamed += new TextDecoder().decode(value);
+				// every whole frame; the last piece may be one still arriving
+				for (const frame of streamed.split("\n\n").slice(0, -1)) {
+					const event = frame.startsWith("data: ") ? JSON.parse(frame.slice(6)) : undefined;
+					if (event?.type === "chats") row = (event.rows as ChatRow[]).find((each) => each.ask !== undefined);
+				}
+			}
+			stream.abort();
+			expect(row).toMatchObject({ ask: "Which port?", unread: 0, reactions: 0 });
 			const key = /^ask (\w+) in #\d+, until .+:$/m.exec(listed)?.[1];
 			expect(listed).toContain(`  Which port?\n    - port: a number (above 1024)\n  banda answer ${key} port=…\n`);
 			await expect(cli("answer", key!, "port=eighty")).rejects.toMatchObject({
