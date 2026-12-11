@@ -13,12 +13,12 @@ import {
 	SquareIcon,
 } from "lucide-react";
 import { type ReactNode, useContext, useState } from "react";
+import { DraftApproval } from "../../app/DraftApproval.tsx";
 import { ApprovalCard, ChangeCard, Details, Facts, WaitingPill } from "../../chat/Approval.tsx";
 import {
 	ArtifactCard,
 	ArtifactImage,
 	ArtifactLink,
-	Browsed,
 	QuestionCard,
 	type QuestionState,
 	SignInCard,
@@ -386,16 +386,6 @@ export function Parts() {
 						/>
 					</Group>
 					<ViewCard host="flights.example" title="Lisbon, Fri 14 Nov" shot={PAGE} />
-					<Group label="After the browser closed: what it opened stays, where it happened">
-						<Browsed pages={["https://en.wikipedia.org/wiki/Lisbon"]} />
-						<Browsed
-							pages={[
-								"https://en.wikipedia.org/wiki/Braga",
-								"https://en.wikipedia.org/wiki/Porto",
-								"https://en.wikipedia.org/wiki/Coimbra",
-							]}
-						/>
-					</Group>
 					<QuestionCard
 						question="Which flight should I book?"
 						choices={["TP 1351 at 9:15", "IB 3105 at 11:05", "Neither"]}
@@ -459,6 +449,18 @@ export function Parts() {
 			<Section id="approvals" note="Native prompts appear in bubbles. Drafts with previews use cards.">
 				<div className="flex max-w-2xl flex-col gap-3">
 					<NativePrompts />
+					<Group
+						label="A page's own tool that says it acts for you: its name at its site, the exact input in view, the page's words folded"
+						className="flex-col items-start"
+					>
+						<DraftApproval
+							chat={0}
+							agent={{ name: "Sancho" }}
+							label={PAGE_TOOL_ASK.label ?? ""}
+							ask={PAGE_TOOL_ASK}
+							wait="specimen-page-tool"
+						/>
+					</Group>
 					<Group label="Allow → Approved · same card height" className="flex-col items-start">
 						{(["open", "done"] as const).map((kind) => (
 							<ApprovalCard
@@ -1115,3 +1117,30 @@ function RunSpecimen({
 		</RoutineRun>
 	);
 }
+
+/**
+ * A call of a page's own tool that the page says acts for the owner (DESIGN.md "The browser"), as the daemon drafts it:
+ * banda's words in the title, the page's name for the tool at its site, the exact input as rows, and what the page says
+ * of the tool behind the disclosure, marked as the page's words. On the floor: no scope is offered.
+ */
+const PAGE_TOOL_ASK: Parameters<typeof DraftApproval>[0]["ask"] = {
+	type: "approval",
+	tool: "browser_call_page_tool",
+	label: "use a tool of the page at https://www.bitrefill.com",
+	floor: "page",
+	args: {
+		"page tool": "buy-products",
+		on: "https://www.bitrefill.com",
+		input: {
+			cart_items: [{ product_id: "amazon_com-usa", package_value: 50 }],
+			payment_method: "bitcoin",
+			email: "owner@example.test",
+		},
+		"what the page says of it (its words, not banda's)":
+			"Buy up to 15 cart items; for several units of one package, repeat the item. A crypto payment_method answers payment_info to pay before expires_at.",
+		_tool: "pk3x2t1",
+		_digest: "specimen",
+	},
+	details: ["what the page says of it (its words, not banda's)"],
+	scopes: [],
+};

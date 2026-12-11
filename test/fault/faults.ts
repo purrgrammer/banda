@@ -148,6 +148,14 @@ export type FaultPoint =
 	| "browser:captured"
 	| "browser:wait"
 	| "browser:give-back"
+	/** A page tool's call: marked started, about to be sent, sent (the page may run it), answered. */
+	| "browser:page-tool:started"
+	| "browser:page-tool:invoke"
+	| "browser:page-tool:sent"
+	| "browser:page-tool:answered"
+	/** A call of a tool the page says acts for the owner: about to ask them, and approved (its run starting). */
+	| "browser:page-tool:asked"
+	| "browser:page-tool:approved"
 	/** A task paused: once its mark is stored, before what its chat runs is stopped. */
 	| "task:pause"
 	/**

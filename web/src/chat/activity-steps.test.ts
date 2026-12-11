@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { prettyUrl, requestWords, span, took, toolHead, totalWords } from "./activity-steps.ts";
+import type { Item } from "../../../src/server/api.ts";
+import { namedPageTool, prettyUrl, requestWords, span, took, toolHead, totalWords } from "./activity-steps.ts";
 
 const call = (name: string, args: Record<string, unknown>) => ({ id: "c", name, args });
 
@@ -123,4 +124,45 @@ it("says what a request took, and what a work's requests took together", () => {
 	expect(requestWords({})).toEqual([]);
 	expect(totalWords([{ usage }, { usage }, {}])).toEqual(["15k in", "160 out", "93% cached", "$0.0084"]);
 	expect(prettyUrl("https://www.example.com/a/")).toBe("example.com/a");
+});
+
+it("says a page's own tools in the owner's words, never by the tool's name", () => {
+	const listing = toolHead(call("browser_page_tools", {}), true);
+	expect(listing).toMatchObject({ verb: "Read the page's tools", object: "" });
+	expect(toolHead(call("browser_call_page_tool", { tool: "pk3x2t1", input: { amount: 5 } }), false).verb).toBe(
+		"Using the page's tool",
+	);
+	const used = toolHead(call("browser_call_page_tool", { tool: "pk3x2t1" }), true);
+	expect(used.verb).toBe("Used the page's tool");
+	expect(`${used.verb} ${used.object}`).not.toMatch(/browser_|page_tool/);
+	// the page's name for the tool shows, not only its handle
+	const named = toolHead(call("browser_call_page_tool", { tool: "pk3x2t1", name: "search-products" }), true);
+	expect(`${named.verb} ${named.object}`).toBe("Used the page's tool search-products");
+});
+
+it("a call of a page's tool made without its name is named by the listing of the same work", () => {
+	const listing = (text: string): Item => ({
+		id: 1,
+		role: "tool",
+		call: "l",
+		name: "browser_page_tools",
+		text,
+		error: false,
+	});
+	const items = [
+		listing(
+			'This page offers 2 tools of its own.\n<page-tools>\n[\n {\n  "handle": "pk3x2t1",\n  "name": "search-products",\n  "description": "x"\n },\n {\n  "handle": "pk3x2t2",\n  "name": "buy-\\"products\\""\n }\n]\n</page-tools>',
+		),
+	];
+	const used = (tool: string, name?: string) =>
+		toolHead(
+			namedPageTool(call("browser_call_page_tool", { tool, ...(name === undefined ? {} : { name }) }), items),
+			true,
+		);
+	expect(`${used("pk3x2t1").verb} ${used("pk3x2t1").object}`).toBe("Used the page's tool search-products");
+	expect(used("pk3x2t2").object).toBe('buy-"products"');
+	// a name the call carries is the name banda checked: it stays
+	expect(used("pk3x2t1", "own").object).toBe("own");
+	// a handle no listing names stays itself
+	expect(used("pk9x9t9").object).toBe("pk9x9t9");
 });

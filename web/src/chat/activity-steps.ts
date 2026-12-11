@@ -46,6 +46,8 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 	browser_screenshot: ["Taking a screenshot", "Took a screenshot"],
 	browser_send: ["Sending from the browser", "Sent from the browser"],
 	browser_hand_over: ["Handing you the browser", "Handed you the browser"],
+	browser_page_tools: ["Reading the page's tools", "Read the page's tools"],
+	browser_call_page_tool: ["Using the page's tool", "Used the page's tool"],
 	remember: ["Remembering", "Remembered"],
 	recall: ["Recalling", "Recalled"],
 	forget: ["Forgetting", "Forgot"],
@@ -57,7 +59,7 @@ const VERBS: Readonly<Record<string, readonly [doing: string, done: string]>> = 
 /** Tools whose object is code: a path, a command. */
 const CODE = new Set(["read", "write", "edit"]);
 /** Tools whose preview says nothing the verb did not. */
-const BARE = new Set(["browser_snapshot", "browser_screenshot"]);
+const BARE = new Set(["browser_snapshot", "browser_screenshot", "browser_page_tools"]);
 
 /** An address as a person says it: no scheme, no `www.`, no trailing slash. Not an address, it stays itself. */
 export function prettyUrl(url: string): string {
@@ -66,6 +68,32 @@ export function prettyUrl(url: string): string {
 		.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
 		.replace(/^www\./, "")
 		.replace(/\/$/, "");
+}
+
+/** A page tool's handle and the page's name for it, as browser_page_tools lists them. */
+const LISTED = /"handle": "(p[0-9a-z]+x\d+t\d+)",\s*"name": ("(?:[^"\\]|\\.)*")/g;
+
+/**
+ * A call of a page's tool with its name, for one that has none (made before calls carried it): the name the page
+ * gave that handle where the same work listed the page's tools. A handle names one registration (DESIGN.md "The
+ * browser"), so the name listed with it is the tool's.
+ */
+export function namedPageTool(call: ToolCall, items: readonly Item[]): ToolCall {
+	if (call.name !== "browser_call_page_tool") return call;
+	const args = call.args as { tool?: unknown; name?: unknown };
+	if (typeof args.name === "string" && args.name !== "") return call;
+	if (typeof args.tool !== "string") return call;
+	for (const item of items) {
+		if (item.role !== "tool" || item.name !== "browser_page_tools") continue;
+		for (const [, handle, quoted = '""'] of item.text.matchAll(LISTED)) {
+			if (handle !== args.tool) continue;
+			try {
+				const name = JSON.parse(quoted) as unknown;
+				if (typeof name === "string" && name !== "") return { ...call, args: { ...call.args, name } };
+			} catch {}
+		}
+	}
+	return call;
 }
 
 /**

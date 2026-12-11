@@ -97,8 +97,31 @@ const KEY_PATTERN = new RegExp(
 	"g",
 );
 
+/**
+ * `text` with every key in it replaced by its handle, `[key kN]`: a key seen before keeps its handle in `keys`, a new
+ * one is added to it. For foreign text other than a snapshot's (a page tool's output), under the same handles.
+ */
+export function maskKeys(text: string, keys: Map<string, string>): string {
+	const byValue = new Map([...keys].map(([handle, value]) => [value, handle]));
+	return text.replace(KEY_PATTERN, (key) => {
+		let handle = byValue.get(key);
+		if (handle === undefined) {
+			handle = `k${keys.size + 1}`;
+			keys.set(handle, key);
+			byValue.set(key, handle);
+		}
+		return `[key ${handle}]`;
+	});
+}
+
 /** How long a snapshot may be: past it, the rest is cut and the agent told to scroll. */
 export const SNAPSHOT_CHARS = 24_000;
+
+const SECRET_WORDS = String.raw`passwd|\botp\b|one.?time|\b2fa\b|\bmfa\b|totp|\bcvc\b|\bcvv\b|\bcsc\b|card.?(number|num|no)\b|\bssn\b|secret|api.?key|access.?token|\bpin\b`;
+/** A field's name or label that says it holds a secret: a field named "pass" is one. */
+const SECRET_NAME = new RegExp(String.raw`pass(word|code|phrase)?\b|${SECRET_WORDS}`, "i");
+/** Prose that says a value is a secret: "pass" alone there is the verb ("pass a URL"), not a password. */
+export const SECRET_PROSE = new RegExp(String.raw`pass(word|code|phrase)\b|${SECRET_WORDS}`, "i");
 
 /** Whether a node is a field whose value must never be shown, given its DOM attributes. */
 export function sensitiveField(nodeName: string, attributes: Readonly<Record<string, string>>): boolean {
@@ -109,9 +132,7 @@ export function sensitiveField(nodeName: string, attributes: Readonly<Record<str
 	const named = [attributes.name, attributes.id, attributes["aria-label"], attributes.placeholder]
 		.filter((value): value is string => value !== undefined)
 		.join(" ");
-	return /pass(word|code|phrase)?\b|passwd|\botp\b|one.?time|\b2fa\b|\bmfa\b|totp|\bcvc\b|\bcvv\b|\bcsc\b|card.?(number|num|no)\b|\bssn\b|secret|api.?key|access.?token|\bpin\b/i.test(
-		named,
-	);
+	return SECRET_NAME.test(named);
 }
 
 const words = (value: unknown): string =>

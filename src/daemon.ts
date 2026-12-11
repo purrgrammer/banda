@@ -21,11 +21,13 @@ import { createNodePhotonImages } from "@earendil-works/pi-durable/images/node";
 import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { type Box, type BoxKind, type BoxSetup, chooseBox, HOST_WARNING, openBox } from "./box/box.ts";
 import { Refused } from "./box/browser.ts";
+import { webmcpEnabled } from "./box/browser-start.ts";
 import {
 	browserTools,
 	giveBrowserBack,
 	type KeyPlace,
 	keepSignedIn,
+	knownTools,
 	openingAt,
 	SignedIn,
 } from "./box/browser-tools.ts";
@@ -425,6 +427,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							await giveBrowserBack(harness, await agentBrowsers.for(chat));
 						},
 						signedIn: (site, chat) => signedIn(site, chat),
+						pageTools: webmcpEnabled(),
 					}),
 				}),
 			);
@@ -580,12 +583,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const workspace: Workspace = {
 			env: () => agentBox.env(),
 			root: agentBox.workspace,
-			// the speaking tools come with every chat, so a file need not name them; message_group with every group, so none may
+			// the speaking tools come with every chat, so a file need not name them; message_group with every group, so none may;
+			// the page's tools are known even when turned off, so a file naming them still saves
 			tools: () =>
-				registry
-					.snapshot()
-					.tools()
-					.flatMap(({ tool }) => (isMessageTool(tool.name) ? [] : [tool.name])),
+				knownTools(
+					registry
+						.snapshot()
+						.tools()
+						.flatMap(({ tool }) => (isMessageTool(tool.name) ? [] : [tool.name])),
+				),
 			known: (model) => models.getModel(model.provider, model.modelId) !== undefined,
 		};
 		let capabilitiesChanged = () => {};
