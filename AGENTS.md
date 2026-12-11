@@ -212,3 +212,5 @@ green. A change that fits several kinds takes the strictest.
   (test/home-upgrade.test.ts says how). A released step and a kept home never change, and a kept home that stops opening
   means a missing step, never a fixture to redo. A shape nothing released has stored yet changes in place.
   test/stored-shapes.test.ts covers the shapes doc by doc.
+  test/doc-shapes.test.ts holds each doc's version, fields and type in test/doc-shapes.json; after a deliberate change,
+  rewrite it with `BANDA_DOC_SHAPES=write npm run test:fast -- test/doc-shapes.test.ts`.

@@ -16,7 +16,6 @@ import {
 	customProvidersPath,
 	guardedFetch,
 	readCustomProviders,
-	redact,
 	registerCustomProviders,
 } from "../src/core/custom-provider.ts";
 import {
@@ -319,7 +318,6 @@ describe("a request to the endpoint", () => {
 		expect(answer.errorMessage).toMatch(/401/);
 		expect(answer.errorMessage).not.toContain("sk-wrong-key-abcdef123");
 		expect(answer.errorMessage).not.toContain("abcdef123");
-		expect(redact("Bearer abc.def and sk-1234567890abcdef", ["zzzz"])).toBe("Bearer [key] and [key]");
 	});
 });
 
