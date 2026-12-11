@@ -603,10 +603,15 @@ async function lastWords(
 		// a routine in trouble reached the owner: its line is news, as a reply is
 		if (item?.role === "notice" && item.routine !== undefined)
 			return { text: line(item.text), by: "agent", ...(item.at === undefined ? {} : { at: item.at }) };
-		// an approval the owner answered is the owner's newest act in the chat: it orders the row as a message does
-		if (item?.role === "wait" && item.ask.type === "approval" && item.outcome === "answered")
+		// an ask the owner answered is the owner's newest act in the chat: it orders the row as a message does, and its
+		// words say it is done, so an answered question never reads as the open one it was
+		if (item?.role === "wait" && item.outcome === "answered")
 			return {
-				text: line(`${item.answer === "approve" ? "Approved" : "Declined"}: ${item.label ?? askWords(item.ask)}`),
+				text: line(
+					item.ask.type === "approval"
+						? `${item.answer === "approve" ? "Approved" : "Declined"}: ${item.label ?? askWords(item.ask)}`
+						: `Answered: ${askWords(item.ask)}`,
+				),
 				by: "owner",
 				at: item.at,
 			};

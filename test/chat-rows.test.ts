@@ -84,6 +84,21 @@ describe("chat rows", () => {
 			[row] = await chats(harness);
 			expect(row).toMatchObject({ excerpt: "Approved: Comment on #34", by: "owner", said: 9_000 });
 
+			// a question the owner answered says so: it never reads as the ask it was
+			await harness.commit(async (tx) => {
+				await tx.appendEntry(chat as never, {
+					kind: WAIT,
+					data: {
+						ask: { type: "question", question: "Book the 9:15?" },
+						outcome: "answered",
+						answer: "Book it",
+						at: 9_500,
+					},
+				});
+			}, context);
+			[row] = await chats(harness);
+			expect(row).toMatchObject({ excerpt: "Answered: Book the 9:15?", by: "owner", said: 9_500 });
+
 			await readChat(harness, chat);
 			[row] = await chats(harness);
 			expect(row?.read).toBeGreaterThan(0);
