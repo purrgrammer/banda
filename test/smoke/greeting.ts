@@ -2,14 +2,14 @@
  * A manual run of the lead's greeting (AGENTS.md "Never touch a live banda"): a daemon on a throwaway home, on
  * pi-ai's faux provider, the host box and the built app (`npm run build:web` first), through first run as the owner
  * meets it, and screenshots of what it shows at desktop and phone width, light and dark, into the home. `GREETING`
- * picks the scene: `answer` (the lead answers; the chat opens on its message), `slow` (the lead takes its time, with
- * Cancel), `fail` (the provider refuses the key), `nomodel` (the model is not there), `silent` (a run with no word),
+ * picks the scene: `answer` (the lead answers; the chat opens on its message), `slow` (the lead takes its time while its computer is still starting, with Cancel), `fail` (the provider refuses the key), `nomodel` (the model is not there), `silent` (a run with no word),
  * `net` (no network), `retry` (refused, then Try again, then the chat) and
  * `skip` (refused, then in without a greeting, then the chat). No key, no real provider: `node test/smoke/greeting.ts`.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import type { BoxSetup } from "../../src/box/box.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { readDaemonFile, webLink } from "../../src/home.ts";
 import { WEB } from "../../src/server/http.ts";
@@ -55,7 +55,19 @@ async function open(name: string) {
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: HELLO })], { stopReason: "toolUse" });
 		}),
 	);
-	const daemon = await startDaemon({ home, port: 0, models, box: hostBox(home), web: WEB, log: () => {} });
+	// the slow scene: the computer is still starting while the lead takes its time, as on a first run
+	const box = hostBox(home);
+	const held: BoxSetup =
+		mode === "slow"
+			? {
+					...box,
+					ensure: (_building, shutdown) =>
+						new Promise<void>((_, reject) =>
+							shutdown?.addEventListener("abort", () => reject(new Error("The computer is closed")), { once: true }),
+						),
+				}
+			: box;
+	const daemon = await startDaemon({ home, port: 0, models, box: held, web: WEB, log: () => {} });
 	const file = await readDaemonFile(home);
 	if (file?.token === undefined) throw new Error("the daemon wrote no token");
 	const link = webLink(daemon.port, file.token);
