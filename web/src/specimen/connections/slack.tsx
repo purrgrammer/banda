@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import { DraftApproval } from "../../app/DraftApproval.tsx";
+import { useAct } from "../../chat/Act.tsx";
 import { ConnectionPermissions } from "../../chat/Connect.tsx";
 import { ConnectionIcon } from "../../chat/ConnectionIcon.tsx";
 import { Bubble } from "../../chat/Feed.tsx";
@@ -329,6 +330,7 @@ const CARDS: readonly (readonly [string, Messages])[] = [
 ];
 
 export function SlackSection() {
+	const followed = useAct();
 	const choices = choicesOf("slack");
 	const [scopes, setScopes] = useState<readonly string[]>(
 		choices?.required === undefined ? [] : scopesOfChoice(choices.required),
@@ -379,7 +381,8 @@ export function SlackSection() {
 							details={[["Read", "today 09:40"]]}
 							follow={{
 								ends: [],
-								onFollow: () => {},
+								onFollow: async () => {},
+								act: followed,
 								says: "A message that mentions you wakes Mara; every other message only tells. To follow words, or mentions in threads, follow a Slack search: slack/search/in:#general your words.",
 							}}
 						/>

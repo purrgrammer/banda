@@ -53,6 +53,7 @@ import {
 import { cn } from "@/lib/cn";
 import { sizeOf } from "../lib/size.ts";
 import { searchFacts, slackBlocks, slackEmoji, slackLine } from "../lib/slack-text.ts";
+import { type Act, answering, Going } from "./Act.tsx";
 import { Tile } from "./Cards.tsx";
 import { Bubble } from "./Feed.tsx";
 import { PlainFile } from "./Files.tsx";
@@ -378,11 +379,16 @@ function Where({
 export type FollowOffer = {
 	/** None: it never ends (a search), and is followed until the owner stops it. */
 	readonly ends: readonly string[];
-	/** Follow it, until the end named, or any of them. */
-	readonly onFollow: (until?: string) => void;
+	/** Follow it, until the end named, or any of them; rejects with the daemon's refusal, which `act` says. */
+	readonly onFollow: (until?: string) => Promise<unknown>;
+	/** The answer's state, held by the card, which draws its problem line (`ActProblem`) beneath itself. */
+	readonly act: Act;
 	/** What following it wakes the agent for and what only tells, when the kind's default needs saying (a channel's). */
 	readonly says?: string | undefined;
 };
+
+/** What following an object from its card does, in the words a refusal names it by. */
+export const FOLLOW = "follow it";
 
 /** Quiet manual actions and full reading details, reachable by touch or keyboard. */
 export function ObjectMenu({
@@ -399,6 +405,9 @@ export function ObjectMenu({
 	follow?: FollowOffer | undefined;
 	busy?: boolean | undefined;
 }) {
+	const act = follow?.act;
+	// the menu's button stands for Follow: busy while it goes (focus stays on it), described by its refusal
+	const run = (until?: string) => follow?.act.run(FOLLOW, () => follow.onFollow(until));
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
@@ -406,10 +415,11 @@ export function ObjectMenu({
 					variant="ghost"
 					size="icon-sm"
 					disabled={busy}
+					{...(act === undefined ? {} : answering(act, FOLLOW))}
 					aria-label={`Actions for ${name}`}
-					className="-my-1.5 -mr-1.5"
+					className="-my-1.5 -mr-1.5 aria-disabled:opacity-40"
 				>
-					<EllipsisIcon />
+					{act?.busy === FOLLOW ? <Going act={act} what={FOLLOW} /> : <EllipsisIcon />}
 				</Button>
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-72 max-w-[calc(100vw-2rem)]">
@@ -425,19 +435,19 @@ export function ObjectMenu({
 								? null
 								: follow.ends.length === 0
 									? [
-											<DropdownMenuItem key="follow" disabled={busy} onSelect={() => follow.onFollow()}>
+											<DropdownMenuItem key="follow" disabled={busy} onSelect={() => run()}>
 												Follow
 											</DropdownMenuItem>,
 										]
 									: [
 											...follow.ends.map((end) => (
-												<DropdownMenuItem key={end} disabled={busy} onSelect={() => follow.onFollow(end)}>
+												<DropdownMenuItem key={end} disabled={busy} onSelect={() => run(end)}>
 													Follow until {end}
 												</DropdownMenuItem>
 											)),
 											...(follow.ends.length > 1
 												? [
-														<DropdownMenuItem key="any" disabled={busy} onSelect={() => follow.onFollow()}>
+														<DropdownMenuItem key="any" disabled={busy} onSelect={() => run()}>
 															Follow until {follow.ends.join(" or ")}
 														</DropdownMenuItem>,
 													]

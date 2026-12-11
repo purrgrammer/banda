@@ -13,6 +13,7 @@ import { DEFAULT_WAKES_A_DAY, MAX_WAKES_A_DAY } from "../../../src/core/watch-li
 import type { WatchView } from "../../../src/server/api.ts";
 import { clickKey } from "../areas/routines.ts";
 import { actOnWatch, follow } from "../areas/watches.ts";
+import { type Acted, ActProblem, answering, Going, useAct } from "../chat/Act.tsx";
 import { Facts } from "../chat/Approval.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { PanelBar, type WatchRowView } from "../chat/Panel.tsx";
@@ -37,6 +38,25 @@ export const watchActions = {
 	follow: (made: Parameters<typeof follow>[0]) =>
 		follow(made).then(({ control, watches }) => showWatching({ control, watches })),
 };
+
+/**
+ * A row's menu answers, wired to the daemon: each returns its promise, so the row says a refusal beneath it.
+ */
+export const watchRowAnswers = {
+	onCheck: (id: string) => watchActions.check(id),
+	onPause: (id: string, paused: boolean) => watchActions.pause(id, paused),
+	onRemove: (id: string) => watchActions.remove(id),
+};
+
+/**
+ * The detail's answers on one watch, wired to the daemon: each returns its promise, so the detail says a refusal
+ * beside its buttons; a removal that holds goes back (`onDone`).
+ */
+export const watchDetailAnswers = (id: string, paused: boolean, onDone: () => void) => ({
+	check: () => watchActions.check(id),
+	pause: () => watchActions.pause(id, !paused),
+	remove: () => watchActions.remove(id).then(onDone),
+});
 
 /** Agent `agent`'s watches as its panel's rows, each answer wired to the daemon. */
 export const watchRows = (all: readonly WatchView[], agent: string, now: number): WatchRowView[] =>
@@ -70,6 +90,7 @@ export function WatchDetail({
 	watch,
 	now,
 	edit: opened = { step: "closed" },
+	acted,
 	onDone,
 }: {
 	/** The agent's id and name, whose chat it wakes. */
@@ -80,6 +101,8 @@ export function WatchDetail({
 	now: number;
 	/** The editor as it opens; closed unless the specimen shows it open. */
 	edit?: WatchEdit;
+	/** The specimen's answer, standing in for one the owner gave. */
+	acted?: Acted | undefined;
 	onDone: () => void;
 }) {
 	const file = watch.accepted?.watch;
@@ -255,73 +278,115 @@ export function WatchDetail({
 					</form>
 				)}
 				{edit.step !== "closed" ? null : (
-					<span className="grid grid-cols-2 gap-2">
-						{file === undefined ||
-						sha === undefined ||
-						watch.done !== undefined ||
-						watch.change !== undefined ? null : (
-							<Button
-								variant="outline"
-								size="sm"
-								onClick={() =>
-									setEdit({
-										step: "editing",
-										until: file.until ?? null,
-										wakesADay: String(file.wakesADay ?? DEFAULT_WAKES_A_DAY),
-										ask: file.ask,
-									})
-								}
-							>
-								Edit
-							</Button>
-						)}
-						{watch.done !== undefined ? null : (
-							// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-							<Button variant="outline" size="sm" onClick={() => void watchActions.check(watch.id)}>
-								Check now
-							</Button>
-						)}
-						{watch.done !== undefined ? null : (
-							// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-							<Button variant="outline" size="sm" onClick={() => void watchActions.pause(watch.id, !paused)}>
-								{paused ? "Resume" : "Pause"}
-							</Button>
-						)}
-						{watch.done === undefined ? (
-							// stopping is asked first, as every destructive action is
-							<Confirm
-								title={`Stop following ${title}?`}
-								body={`${agent.name} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
-								action="Stop"
-								keep="Keep following"
-								onConfirm={() =>
-									// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-									void watchActions.remove(watch.id).then(() => {
-										onDone();
-									})
-								}
-							>
-								<Button variant="destructive" size="sm">
-									Stop
-								</Button>
-							</Confirm>
-						) : (
-							<Button
-								variant="destructive"
-								size="sm"
-								onClick={() =>
-									// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-									void watchActions.remove(watch.id).then(() => {
-										onDone();
-									})
-								}
-							>
-								Remove
-							</Button>
-						)}
-					</span>
+					// keyed by what it answers about: a refusal is of the version shown, and goes while the editor is open
+					<WatchControls
+						key={`${sha ?? ""}\n${paused}`}
+						agent={agent.name}
+						title={title}
+						paused={paused}
+						done={watch.done !== undefined}
+						answers={watchDetailAnswers(watch.id, paused, onDone)}
+						acted={acted}
+						onEdit={
+							file === undefined || sha === undefined || watch.done !== undefined || watch.change !== undefined
+								? undefined
+								: () =>
+										setEdit({
+											step: "editing",
+											until: file.until ?? null,
+											wakesADay: String(file.wakesADay ?? DEFAULT_WAKES_A_DAY),
+											ask: file.ask,
+										})
+						}
+					/>
 				)}
 			</div>
 		</div>
+	);
+}
+
+/**
+ * The detail's actions: Edit, Check now, Pause or Resume, and Stop (asked first) or Remove. Each answer is one at a
+ * time: the pressed button says it is under way, and the daemon's refusal is one line above them, in its words, which
+ * the next answer clears.
+ */
+export function WatchControls({
+	agent,
+	title,
+	paused,
+	done,
+	answers,
+	acted,
+	onEdit,
+}: {
+	/** The agent's name, whose watch it is. */
+	agent: string;
+	title: string;
+	paused: boolean;
+	/** It ended: nothing to look at or pause, and Remove asks nothing. */
+	done: boolean;
+	answers: {
+		readonly check: () => Promise<unknown>;
+		readonly pause: () => Promise<unknown>;
+		readonly remove: () => Promise<unknown>;
+	};
+	/** The specimen's answer, standing in for one the owner gave. */
+	acted?: Acted | undefined;
+	/** Open the editor; none when it cannot be edited. */
+	onEdit?: (() => void) | undefined;
+}) {
+	const own = useAct();
+	const act = acted === undefined ? own : { ...own, ...acted };
+	const check = "check it";
+	const pause = paused ? "resume it" : "pause it";
+	const remove = done ? "remove it" : "stop following it";
+	return (
+		<span className="flex flex-col gap-2">
+			<ActProblem act={act} />
+			<span className="grid grid-cols-2 gap-2">
+				{onEdit === undefined ? null : (
+					<Button variant="outline" size="sm" onClick={onEdit}>
+						Edit
+					</Button>
+				)}
+				{done ? null : (
+					<Button variant="outline" size="sm" {...answering(act, check)} onClick={() => act.run(check, answers.check)}>
+						<Going act={act} what={check} />
+						Check now
+					</Button>
+				)}
+				{done ? null : (
+					<Button variant="outline" size="sm" {...answering(act, pause)} onClick={() => act.run(pause, answers.pause)}>
+						<Going act={act} what={pause} />
+						{paused ? "Resume" : "Pause"}
+					</Button>
+				)}
+				{done ? (
+					<Button
+						variant="destructive"
+						size="sm"
+						{...answering(act, remove)}
+						onClick={() => act.run(remove, answers.remove)}
+					>
+						<Going act={act} what={remove} />
+						Remove
+					</Button>
+				) : (
+					// stopping is asked first, as every destructive action is; the focus goes back to Stop
+					<Confirm
+						title={`Stop following ${title}?`}
+						body={`${agent} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
+						action="Stop"
+						keep="Keep following"
+						onConfirm={() => act.run(remove, answers.remove)}
+					>
+						<Button variant="destructive" size="sm" {...answering(act, remove)}>
+							<Going act={act} what={remove} />
+							Stop
+						</Button>
+					</Confirm>
+				)}
+			</span>
+		</span>
 	);
 }

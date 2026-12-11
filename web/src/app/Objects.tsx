@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { EmailCard as EmailObject } from "../../../src/core/objects.ts";
 import type { ObjectAsk, ObjectShown } from "../../../src/server/objects.ts";
+import { ActProblem, useAct } from "../chat/Act.tsx";
 import { Tile } from "../chat/Cards.tsx";
 import { ObjectLoading, ObjectUnavailable } from "../chat/Loading.tsx";
 import {
@@ -698,6 +699,12 @@ function useOldReading(shown: Extract<ObjectShown, { shown: "card" }>) {
 	return old;
 }
 
+/** Following object `object` from its card for agent `agent`, wired to the daemon: the promise is the card's to say. */
+export const followFrom =
+	(agent: string, object: string) =>
+	(until?: string): Promise<unknown> =>
+		watchActions.follow({ agent, object, ...(until === undefined ? {} : { until }) });
+
 function ReadingCard({
 	chat,
 	shown,
@@ -714,6 +721,8 @@ function ReadingCard({
 	busy: boolean | undefined;
 }) {
 	const old = useOldReading(shown);
+	// Follow's answer: its refusal is said beneath the card, until the next try
+	const followed = useAct();
 	const { card } = shown;
 	// Follow, when the kind can be followed and this agent does not yet; who follows it, when someone does
 	const followedBy = shown.follow?.by ?? [];
@@ -723,10 +732,9 @@ function ReadingCard({
 			? undefined
 			: {
 					ends: shown.follow.ends,
-					onFollow: (until?: string) =>
-						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-						void watchActions.follow({ agent: agent.id, object: shown.key, ...(until === undefined ? {} : { until }) }),
+					onFollow: followFrom(agent.id, shown.key),
 					says: followSays(card, agent.name),
+					act: followed,
 				};
 	const actions = hideActions ? null : (
 		<ObjectMenu name={shown.name} details={readingDetails(shown)} onRefresh={onRefresh} follow={follow} busy={busy} />
@@ -809,6 +817,7 @@ function ReadingCard({
 					{asOf === undefined ? null : <span className="text-meta text-ink-2">as of {asOf}</span>}
 				</NotificationCard>
 			)}
+			<ActProblem act={followed} />
 		</>
 	);
 }
