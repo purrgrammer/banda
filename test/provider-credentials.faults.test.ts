@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import fc from "fast-check";
 import { expect, it } from "vitest";
@@ -70,11 +70,11 @@ it("keeps the issued token across generated thrown faults", async () => {
 }, 120_000);
 
 /** A worker started by hand, beside another: resolves with its last line and how it ended. */
-const spawnWorker = (home: string, schedule: Fault[], go: string) =>
+const spawnWorker = (home: string, schedule: Fault[]) =>
 	new Promise<{ last: Result | undefined; signal: NodeJS.Signals | null; stderr: string }>((resolve) =>
 		execFile(
 			process.execPath,
-			["test/fault/provider-credentials-worker.ts", home, JSON.stringify(schedule), go],
+			["test/fault/provider-credentials-worker.ts", home, JSON.stringify(schedule)],
 			{ encoding: "utf8", timeout: 60_000 },
 			(error, stdout, stderr) => {
 				const line = stdout.trim().split("\n").at(-1);
@@ -87,31 +87,43 @@ const spawnWorker = (home: string, schedule: Fault[], go: string) =>
 		),
 	);
 
+/** An expired credential in `home`, as stored, with no worker having refreshed it. */
+const seedExpired = (home: string) => {
+	mkdirSync(join(home, "auth"), { recursive: true, mode: 0o700 });
+	writeFileSync(
+		join(home, "auth", "providers.json"),
+		JSON.stringify({ credentials: { anthropic: { type: "oauth", access: "a0", refresh: "r0", expires: 1 } } }),
+	);
+};
+
 it("lets the other process go on when one of two contending for the lock is killed at any boundary", async () => {
 	await pool(
 		2,
 		points.map((point) => async () => {
 			const home = await tempHome();
-			// the credential seeded before both start, so both read it expired
-			await runWorker("test/fault/provider-credentials-worker.ts", [home, "[]"], []).catch(() => {});
-			const go = join(home, "go");
-			const started = [spawnWorker(home, [{ point, hit: 1, kind: "kill" }], go), spawnWorker(home, [], go)];
-			await new Promise((resolve) => setTimeout(resolve, 200));
-			writeFileSync(go, "");
-			const [cut, other] = await Promise.all(started);
+			seedExpired(home);
+			// the one to be cut holds the lock first, with an expired credential, so it reaches its boundary; the other
+			// starts once it does, and waits on the lock
+			const cutting = spawnWorker(home, [{ point, hit: 1, kind: "kill" }]);
+			while (!existsSync(join(home, "locked"))) await new Promise((resolve) => setTimeout(resolve, 5));
+			const [cut, other] = await Promise.all([cutting, spawnWorker(home, [])]);
+			expect(cut.signal).toBe("SIGKILL");
 			// the survivor never waited the lock out, and never saw a torn file
 			expect(other.stderr).toBe("");
 			expect(other.signal).toBeNull();
 			expect(other.last).toBeDefined();
-			// whichever went first, the provider issued one token to the first refresh, and the file is whole
+			// the provider issued one token, to the cut one, and the file is whole
 			const recovered = await run([]);
 			expect(recovered.last.issued).toBe(1);
 			expect(recovered.last.left).toEqual([]);
-			if (cut.signal === "SIGKILL" && (point === "credentials:changed" || point === "credentials:synced")) {
-				// the killed one had the provider's answer: the survivor, after it, was refused
+			if (point === "credentials:changed" || point === "credentials:synced") {
+				// the killed one died with the provider's answer: the survivor, after it, was refused, and the record says so
 				expect(other.last?.rejected).toBe(true);
+				expect(other.last?.records).toEqual(["started", "started", "invalid_grant"]);
 				expect(recovered.last.stored).toBe("r0");
 			} else {
+				// killed holding the lock before asking, or after the rename: the survivor refreshed, or found it fresh
+				expect(other.last?.rejected).toBe(false);
 				expect(recovered.last.stored).toBe(recovered.last.latest);
 			}
 		}),
