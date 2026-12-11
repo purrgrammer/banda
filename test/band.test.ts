@@ -112,6 +112,7 @@ describe("band rows", () => {
 			last: { entry: 9, author: { agent: "sancho" }, text: "Saturday works", mentions: [], at: NOW - 1000 },
 			executions: {},
 			asking: [],
+			asks: 0,
 			read: 0,
 			unread: 1,
 			reactions: 0,
@@ -128,6 +129,27 @@ describe("band rows", () => {
 			{ ...agents[0], paused: false },
 			{ ...agents[1], paused: false, state: "working" },
 		]);
+		// a member's session asks and another's works: the daemon counts one ask, and the row says one coding session
+		const coding = (agent: string, chat: number, asks?: HarnessSessionView["asks"]): HarnessSessionView => ({
+			task: chat,
+			chat,
+			agent,
+			harness: "claude-code",
+			service: "Claude Code",
+			folder: "~/code/app",
+			state: asks === undefined ? "working" : "waiting",
+			at: 1,
+			steps: [],
+			dropped: 0,
+			...(asks === undefined ? {} : { asks }),
+		});
+		const sessions = [coding("sancho", 11, [{ id: "a", kind: "execute", command: "npm test" }]), coding("mara", 12)];
+		const asking = { ...group, executions: { sancho: 11, mara: 12 }, asks: 1 };
+		const [counted] = bandRows(agents, [], [asking], false, NOW, [], [], sessions);
+		expect(counted).toMatchObject({ ask: "1 coding session", asks: 1 });
+		expect(attentionOf(counted === undefined ? [] : [counted])).toEqual({ asks: 1, unread: 1 });
+		// the daemon counts nothing (answered, stopped, ended): a session still listed is not the count
+		expect(bandRows(agents, [], [{ ...asking, asks: 0 }], false, NOW, [], [], sessions)[0]?.ask).toBeUndefined();
 		// archived, it leaves the band; Settings lists it
 		expect(bandRows(agents, [], [{ ...group, archived: NOW }], false, NOW).some((each) => each.id === "g:7")).toBe(
 			false,

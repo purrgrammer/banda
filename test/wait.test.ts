@@ -405,6 +405,21 @@ describe("Wait", () => {
 		await answer(harness, after!.key, "approve", { gateway: "web", peer: OWNER }, "bearer");
 		await running;
 		expect((await status(harness)).chats[0]?.state).toBe("running");
+		// a coding session's ask beside the agent at work: the chat keeps working, and counts the ask
+		await harness.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[1] = {
+				...{ chat, agent: "sancho", harness: "fake", folder: "/tmp", prompt: "x", at: 1, steps: [], dropped: 0 },
+				state: "waiting",
+				notes: [],
+				asks: [{ id: "a1", kind: "execute", command: "npm test" }],
+			};
+			return undefined;
+		}, context);
+		expect((await status(harness)).chats[0]).toMatchObject({ state: "running", asks: 1 });
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(Harnesses)).sessions[1];
+			return undefined;
+		}, context);
 		await harness.close(context); // a crash in the middle of an unsafe effect
 
 		s.release();

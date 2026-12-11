@@ -58,6 +58,23 @@ export type BandRow = RowView & {
 /** A change an agent made that waits for the owner, as its row says it: its own file, or a routine it wrote. */
 export type Waiting = { readonly agent: string; readonly words: string };
 
+/**
+ * What a row says of its coding sessions' asks: how many sessions ask, never what they ask (the device notice names the
+ * harness and the kind of thing), with the daemon's count of the asks.
+ */
+function codingAsk(
+	sessions: readonly HarnessSessionView[],
+	asks: number,
+): { readonly ask: string; readonly asks: number; readonly notice?: string } {
+	const asking = Math.max(1, sessions.filter((session) => (session.asks?.length ?? 0) > 0).length);
+	const notice = askNotice(sessions);
+	return {
+		ask: `${asking} coding session${asking === 1 ? "" : "s"}`,
+		asks,
+		...(notice === undefined ? {} : { notice }),
+	};
+}
+
 export function bandRows(
 	agents: readonly ChatAgent[],
 	rows: readonly ChatRow[],
@@ -92,18 +109,7 @@ export function bandRows(
 			...(main?.ask !== undefined
 				? { ask: main.ask, asks: Math.max(1, main.asks) }
 				: (() => {
-						if ((main?.asks ?? 0) > 0) {
-							const asking = Math.max(
-								1,
-								delegated.sessions.filter((session) => (session.asks?.length ?? 0) > 0).length,
-							);
-							const notice = askNotice(delegated.sessions);
-							return {
-								ask: `${asking} coding session${asking === 1 ? "" : "s"}`,
-								asks: main?.asks,
-								...(notice === undefined ? {} : { notice }),
-							};
-						}
+						if (main !== undefined && main.asks > 0) return codingAsk(delegated.sessions, main.asks);
 						const change = waiting.find((each) => each.agent === agent.id);
 						return change === undefined ? {} : { ask: change.words, asks: 1 };
 					})()),
@@ -141,21 +147,15 @@ export function bandRows(
 				at,
 				unread: group.unread,
 				reactions: group.reactions,
-				...(group.asking.length === 0
-					? delegated.waiting
+				// how many asks wait is the daemon's count (its members' asks and their coding sessions'), as an agent's row
+				...(group.asks === 0
+					? {}
+					: group.asking.length > 0
 						? {
-								ask: `${delegated.sessions.length} coding session${delegated.sessions.length === 1 ? "" : "s"}`,
-								asks: delegated.sessions.length,
-								...(() => {
-									const notice = askNotice(delegated.sessions);
-									return notice === undefined ? {} : { notice };
-								})(),
+								ask: `${group.asking.length === 1 ? "a member asks" : `${group.asking.length} asks`}`,
+								asks: group.asks,
 							}
-						: {}
-					: {
-							ask: `${group.asking.length === 1 ? "a member asks" : `${group.asking.length} asks`}`,
-							asks: group.asking.length,
-						}),
+						: codingAsk(delegated.sessions, group.asks)),
 			};
 		});
 	return [...agentRows, ...groupRows].sort((a, b) => b.at - a.at);

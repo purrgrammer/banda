@@ -66,10 +66,15 @@ function unreadOf(
 /** Every open ask, as the app shows one. */
 const openAsks = async (harness: Harness) => (await status(harness)).waits.map(shownWait);
 
+/** How many asks wait on the owner in a group: those its members' chats show, as `status` counts them. */
+const asksIn = (asks: { readonly [chat: number]: number }, executions: { readonly [agent: string]: number }) =>
+	Object.values(executions).reduce((total, chat) => total + (asks[chat] ?? 0), 0);
+
 /** Every group, newest message (else newest group) first. */
 export async function groupRows(groups: GroupsApi, harness: Harness): Promise<GroupRow[]> {
 	const rows: GroupRow[] = [];
-	const waits = await openAsks(harness);
+	const now = await status(harness);
+	const waits = now.waits.map(shownWait);
 	const reads = (await harness.snapshot(GroupReads, context))?.rooms ?? {};
 	for (const room of await groups.rooms(harness)) {
 		const log = await groups.log(harness, room.room);
@@ -85,6 +90,7 @@ export async function groupRows(groups: GroupsApi, harness: Harness): Promise<Gr
 			...unreadOf(messages, read),
 			latest: log.at(-1)?.entry ?? 0,
 			asking: asks.map(({ wait }) => wait.key),
+			asks: asksIn(now.asks, room.executions),
 			...(last === undefined ? {} : { last: messageView(last) }),
 		});
 	}

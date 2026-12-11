@@ -56,6 +56,11 @@ export type Parked = {
 export type Status = {
 	readonly chats: readonly ChatStatus[];
 	readonly waits: readonly OpenWait[];
+	/**
+	 * How many asks wait on the owner, by the conversation whose row shows them (an agent's chat, or a member's chat in a
+	 * group): open Waits, and coding sessions' asks, a routine's run's shown in its chat as its approvals are.
+	 */
+	readonly asks: { readonly [chat: number]: number };
 	/** Tasks that cannot run because no registered definition takes them, which is a bug in the daemon. */
 	readonly parked: readonly Parked[];
 };
@@ -84,6 +89,24 @@ async function nodes(harness: Harness, ctx: Context): Promise<TaskGraphNode[]> {
 	} finally {
 		await graph.stop();
 	}
+}
+
+/**
+ * The chat whose row shows what conversation `chat` asks the owner, when `chat` is a routine's run: the chat the run
+ * speaks in, while that chat and the run are its agent's and neither is a group's. Undefined for any other conversation.
+ */
+async function runShownIn(tx: Tx, chat: number): Promise<number | undefined> {
+	const run = (await tx.doc(RoutineRuns)).runs[chat];
+	if (run === undefined) return undefined;
+	const routes = (await tx.doc(Routes)).chats;
+	const groups = (await tx.doc(Groups)).byExecution;
+	return routes[run.chat]?.agent === run.agent &&
+		routes[chat] === undefined &&
+		groups[chat] === undefined &&
+		groups[run.chat] === undefined &&
+		(await agentOfChat(tx, chat)) === run.agent
+		? run.chat
+		: undefined;
 }
 
 /** Open Waits, oldest first; a chat filter includes its routines' approvals without changing their ownership. */
@@ -115,22 +138,9 @@ export async function openWaits(
 		}),
 	);
 	const shown = await harness.commit(async (tx) => {
-		const runs = (await tx.doc(RoutineRuns)).runs;
-		const routes = (await tx.doc(Routes)).chats;
-		const groups = (await tx.doc(Groups)).byExecution;
 		const shown: (OpenWait & { id: number })[] = [];
 		for (const wait of open.flat()) {
-			const run = runs[wait.chat];
-			const displayChat =
-				wait.ask.type === "approval" &&
-				run !== undefined &&
-				routes[run.chat]?.agent === run.agent &&
-				routes[wait.chat] === undefined &&
-				groups[wait.chat] === undefined &&
-				groups[run.chat] === undefined &&
-				(await agentOfChat(tx, wait.chat)) === run.agent
-					? run.chat
-					: undefined;
+			const displayChat = wait.ask.type === "approval" ? await runShownIn(tx, wait.chat) : undefined;
 			shown.push({ ...wait, ...(displayChat === undefined ? {} : { displayChat }) });
 		}
 		return shown;
@@ -164,6 +174,32 @@ async function runChats(
 	return found;
 }
 
+/**
+ * The asks that wait on the owner, by the conversation whose row shows them: each open Wait, and each ask of a coding
+ * session still waiting. A session's task runs in the background, so its conversation's own tasks say nothing of its
+ * asks: they are read from the sessions themselves.
+ */
+async function asksByRow(
+	harness: Harness,
+	waits: readonly OpenWait[],
+	ctx: Context,
+): Promise<{ [chat: number]: number }> {
+	const asks: { [chat: number]: number } = {};
+	const add = (chat: number, n: number) => {
+		asks[chat] = (asks[chat] ?? 0) + n;
+	};
+	for (const wait of waits) add(wait.displayChat ?? wait.chat, 1);
+	const asking = Object.values((await harness.snapshot(Harnesses, ctx))?.sessions ?? {}).filter(
+		(session) => asksWaiting(session).length > 0,
+	);
+	if (asking.length > 0)
+		await harness.commit(async (tx) => {
+			for (const session of asking)
+				add((await runShownIn(tx, session.chat)) ?? session.chat, asksWaiting(session).length);
+		}, ctx);
+	return asks;
+}
+
 export async function status(harness: Harness, ctx: Context = context): Promise<Status> {
 	const live = await nodes(harness, ctx);
 	const waits = await openWaits(harness, undefined, ctx, live);
@@ -177,25 +213,21 @@ export async function status(harness: Harness, ctx: Context = context): Promise<
 	const runs = await runChats(harness, apart, homes, ctx);
 	// a run that waits on the owner is not at work
 	const routines = new Set([...runs].flatMap(([run, chat]) => (stateOf(working, run) === "running" ? [chat] : [])));
-	// a coding session's task runs in the background, so its chat's own tasks say nothing of its asks: the asks are read
-	// from the sessions themselves
-	const coding = new Map<number, number>();
-	for (const session of Object.values((await harness.snapshot(Harnesses, ctx))?.sessions ?? {}))
-		coding.set(session.chat, (coding.get(session.chat) ?? 0) + asksWaiting(session).length);
+	const asks = await asksByRow(harness, waits, ctx);
 	const chats: ChatStatus[] = Object.entries(homes).map(([id, { origin, agent }]) => {
 		const chat = Number(id);
 		const own = stateOf(working, chat);
-		const asks = waits.filter((wait) => (wait.displayChat ?? wait.chat) === chat).length + (coding.get(chat) ?? 0);
+		const open = asks[chat] ?? 0;
 		// a chat with nothing of its own going says what waits on the owner here (a routine's approval shown in this
 		// chat, a coding session's ask), else what its agent's routines do
-		const state = own !== "idle" ? own : asks > 0 ? "waiting" : routines.has(chat) ? "running" : "idle";
+		const state = own !== "idle" ? own : open > 0 ? "waiting" : routines.has(chat) ? "running" : "idle";
 		return {
 			origin,
 			chat,
 			// a chat from before agents had files ran the lead
 			agent: (agent as string | undefined) ?? LEAD,
 			state,
-			asks,
+			asks: open,
 			unanswered: live.filter((node) => Number(node.conversationId) === chat && node.kind === "banda.turn").length,
 		};
 	});
@@ -213,7 +245,7 @@ export async function status(harness: Harness, ctx: Context = context): Promise<
 			},
 		];
 	});
-	return { chats, waits, parked };
+	return { chats, waits, asks, parked };
 }
 
 /**

@@ -16,6 +16,7 @@ import { AgentChats } from "../../core/agents.ts";
 import {
 	addHarness,
 	answerAsk,
+	asksWaiting,
 	connectHarness,
 	continuedProject,
 	defineHarnesses,
@@ -26,6 +27,7 @@ import {
 	type HarnessAccount,
 	type HarnessDefinition,
 	Harnesses,
+	type HarnessSession,
 	type HarnessStep,
 	harnessName,
 	harnessPlatform,
@@ -53,7 +55,7 @@ import {
 	words,
 } from "../../core/harness-files.ts";
 import { context } from "../../core/store.ts";
-import type { HarnessesView } from "../api.ts";
+import type { HarnessesView, HarnessSessionView } from "../api.ts";
 import { BadRequest } from "../http.ts";
 import type { AreaModule } from "./area.ts";
 
@@ -286,6 +288,43 @@ function harnessToolsExtension(accounts: { readonly [harness: string]: HarnessAc
 	});
 }
 
+/** A session as the app sees it: its files named from its folder, and only the asks still waiting on the owner. */
+export function sessionView(
+	task: number,
+	session: HarnessSession,
+	known: ReadonlyMap<string, HarnessDefinition>,
+): HarnessSessionView {
+	return {
+		task,
+		// the folder's real path: the web cuts only paths under it, never paths that merely share its name
+		...(folderPath(session.folder) === undefined ? {} : { root: folderPath(session.folder) }),
+		chat: session.chat,
+		...(session.call === undefined ? {} : { call: session.call }),
+		agent: session.agent,
+		harness: session.harness,
+		service: known.get(session.harness)?.service ?? session.harness,
+		...(known.get(session.harness)?.provider === undefined ? {} : { provider: known.get(session.harness)?.provider }),
+		...(known.get(session.harness)?.logo === undefined ? {} : { logo: known.get(session.harness)?.logo }),
+		folder: session.folder,
+		...(session.continues === undefined ? {} : { continues: session.continues }),
+		...(session.continuation === undefined ? {} : { continuation: session.continuation }),
+		...(session.stoppedBy === undefined ? {} : { stoppedBy: session.stoppedBy }),
+		...(session.followUps === undefined ? {} : { followUps: session.followUps }),
+		state: session.state,
+		at: session.at,
+		...(session.ended === undefined ? {} : { ended: session.ended }),
+		...(session.outcome === undefined ? {} : { outcome: session.outcome }),
+		steps: relative(session.steps, session.folder),
+		dropped: session.dropped,
+		// only what still waits on the owner: an answered ask stays stored until the session hands it on
+		...(asksWaiting(session).length === 0 ? {} : { asks: [...asksWaiting(session)] }),
+		// its turn is over and the agent reports work running on: the card says it works in the background
+		...(session.ended === undefined && session.background?.foreground === "idle" && session.background.running > 0
+			? { background: session.background.running }
+			: {}),
+	};
+}
+
 export const harnessesArea: AreaModule = {
 	install: (boot) => {
 		const files = shippedHarnesses(SHIPPED_HARNESSES, boot.log);
@@ -351,38 +390,7 @@ export const harnessesArea: AreaModule = {
 				accounts: doc.accounts,
 				suggested: SUGGESTED,
 				sessions: Object.entries(doc.sessions)
-					.map(([task, session]) => ({
-						task: Number(task),
-						// the folder's real path: the web cuts only paths under it, never paths that merely share its name
-						...(folderPath(session.folder) === undefined ? {} : { root: folderPath(session.folder) }),
-						chat: session.chat,
-						...(session.call === undefined ? {} : { call: session.call }),
-						agent: session.agent,
-						harness: session.harness,
-						service: known.get(session.harness)?.service ?? session.harness,
-						...(known.get(session.harness)?.provider === undefined
-							? {}
-							: { provider: known.get(session.harness)?.provider }),
-						...(known.get(session.harness)?.logo === undefined ? {} : { logo: known.get(session.harness)?.logo }),
-						folder: session.folder,
-						...(session.continues === undefined ? {} : { continues: session.continues }),
-						...(session.continuation === undefined ? {} : { continuation: session.continuation }),
-						...(session.stoppedBy === undefined ? {} : { stoppedBy: session.stoppedBy }),
-						...(session.followUps === undefined ? {} : { followUps: session.followUps }),
-						state: session.state,
-						at: session.at,
-						...(session.ended === undefined ? {} : { ended: session.ended }),
-						...(session.outcome === undefined ? {} : { outcome: session.outcome }),
-						steps: relative(session.steps, session.folder),
-						dropped: session.dropped,
-						...(session.asks === undefined || session.asks.length === 0 ? {} : { asks: session.asks }),
-						// its turn is over and the agent reports work running on: the card says it works in the background
-						...(session.ended === undefined &&
-						session.background?.foreground === "idle" &&
-						session.background.running > 0
-							? { background: session.background.running }
-							: {}),
-					}))
+					.map(([task, session]) => sessionView(Number(task), session, known))
 					.sort((a, b) => b.at - a.at),
 			};
 		}

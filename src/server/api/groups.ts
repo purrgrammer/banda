@@ -61,6 +61,8 @@ export type GroupRow = {
 	readonly executions: { readonly [agent: string]: number };
 	/** The asks its members wait on the owner for, by key: they change whenever one opens or ends. */
 	readonly asking: readonly string[];
+	/** What waits on the owner in it: its members' open asks and their coding sessions' asks, as a chat's row counts them. */
+	readonly asks: number;
 	/**
 	 * The newest entry the owner read (`POST /api/groups/:room/read`), the members' messages after it (a reaction alone is
 	 * never one), and the members' reactions after it.
@@ -95,7 +97,7 @@ export type GroupNoticeView = {
 };
 
 /** `GET /api/groups/:room`: the group and its whole log, oldest first: its messages, and the daemon's notices. */
-export type GroupView = GroupRow & {
+export type GroupView = Omit<GroupRow, "asks"> & {
 	readonly messages: readonly GroupMessageView[];
 	readonly notices: readonly GroupNoticeView[];
 	/** What its members ask the owner, open now: questions and approvals, oldest first. */

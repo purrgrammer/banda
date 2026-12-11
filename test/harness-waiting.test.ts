@@ -1,76 +1,148 @@
-/** A coding session that waits on the owner counts as a wait in its chat: the chat says so, and counts it once. */
-import { createRegistry } from "@earendil-works/pi-durable";
+/** A coding session that waits on the owner counts as a wait in the chat that shows it: the chat says so, and counts it once. */
+import { type ConversationId, createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { Accepted, AgentChats, agentPath, LEAD_TEXT } from "../src/core/agents.ts";
 import { Harnesses, type HarnessSession } from "../src/core/harness.ts";
+import { RoutineRuns } from "../src/core/routines.ts";
 import { status } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
+import { groupRows } from "../src/server/routes/groups.ts";
+import { sessionView } from "../src/server/routes/harnesses.ts";
 import { echoModels } from "./fixtures/models.ts";
 import { tempHome } from "./helpers.ts";
 
-const CHAT = 7;
 const ASK = { id: "a1", kind: "execute", command: "npm test" };
-
-const session = (more: Partial<HarnessSession> = {}): HarnessSession => ({
-	chat: CHAT,
+const BASE: HarnessSession = {
+	chat: 1,
 	agent: "sancho",
 	harness: "fake",
 	folder: "/tmp/project",
-	prompt: "fix the tests",
+	prompt: "fix it",
 	state: "working",
 	at: 1,
 	steps: [],
 	dropped: 0,
 	notes: [],
-	...more,
-});
+};
 
+/** A store with the lead's chat, and a routine's run that speaks in it: each its own conversation, as the daemon makes them. */
 async function store() {
 	const harness = await openStore(await tempHome(), { models: echoModels().models, registry: createRegistry() });
-	await harness.commit(async (tx) => {
-		(await tx.doc(Routes)).chats[CHAT] = {
-			origin: { gateway: "web", peer: "owner", thread: "main" },
+	const { chat, run } = await harness.commit(async (tx) => {
+		const made = async () => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id);
+		const chat = await made();
+		const run = await made();
+		(await tx.doc(Accepted)).files[agentPath("sancho")] = { sha: "s", text: LEAD_TEXT, at: 1 };
+		(await tx.doc(AgentChats)).chats[chat] = "sancho";
+		(await tx.doc(Routes)).chats[chat] = { origin: { gateway: "web", peer: "owner", thread: "main" }, agent: "sancho" };
+		(await tx.doc(RoutineRuns)).runs[run] = {
 			agent: "sancho",
+			routine: "ci",
+			chat,
+			wake: { routine: "ci", due: 1, description: "Watch CI" },
 		};
-		return undefined;
+		return { chat, run };
 	}, context);
+	expect(await harness.conversation(run as ConversationId, context)).toBeDefined();
+	const session = (more: Partial<HarnessSession> = {}): HarnessSession => ({
+		chat,
+		agent: "sancho",
+		harness: "fake",
+		folder: "/tmp/project",
+		prompt: "fix the tests",
+		state: "working",
+		at: 1,
+		steps: [],
+		dropped: 0,
+		notes: [],
+		...more,
+	});
 	const put = (sessions: { [task: string]: HarnessSession }) =>
 		harness.commit(async (tx) => {
 			(await tx.doc(Harnesses)).sessions = sessions;
 			return undefined;
 		}, context);
-	const row = async () => (await status(harness)).chats.find((chat) => chat.chat === CHAT);
-	return { harness, put, row };
+	const row = async () => (await status(harness)).chats.find((one) => one.chat === chat);
+	return { harness, chat, run, session, put, row };
 }
 
 describe("a coding session waiting on the owner", () => {
 	it("counts once while it asks, and no more once answered, stopped or ended", async () => {
 		const s = await store();
 		// only working: nothing waits on the owner
-		await s.put({ 1: session() });
+		await s.put({ 1: s.session() });
 		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
 		// it asks: the chat waits on the owner, one ask
-		await s.put({ 1: session({ state: "waiting", asks: [ASK] }) });
+		await s.put({ 1: s.session({ state: "waiting", asks: [ASK] }) });
 		expect(await s.row()).toMatchObject({ state: "waiting", asks: 1 });
 		// two sessions, one asking twice, one working: three asks, the working one counts nothing
 		await s.put({
-			1: session({ state: "waiting", asks: [ASK, { ...ASK, id: "a2" }] }),
-			2: session({ state: "waiting", asks: [ASK] }),
-			3: session(),
+			1: s.session({ state: "waiting", asks: [ASK, { ...ASK, id: "a2" }] }),
+			2: s.session({ state: "waiting", asks: [ASK] }),
+			3: s.session(),
 		});
 		expect(await s.row()).toMatchObject({ state: "waiting", asks: 3 });
 		// answered, before the session hands the answer on: it no longer waits on the owner
-		await s.put({ 1: session({ state: "waiting", asks: [ASK], answers: { a1: true } }) });
+		await s.put({ 1: s.session({ state: "waiting", asks: [ASK], answers: { a1: true } }) });
 		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
 		// stopped by the owner, before it ends
-		await s.put({ 1: session({ state: "waiting", asks: [ASK], stop: true }) });
+		await s.put({ 1: s.session({ state: "waiting", asks: [ASK], stop: true }) });
 		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
 		// ended
-		await s.put({ 1: session({ state: "stopped", asks: [ASK], ended: 2 }) });
+		await s.put({ 1: s.session({ state: "stopped", asks: [ASK], ended: 2 }) });
 		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
-		// a session in another chat says nothing of this one
-		await s.put({ 1: session({ chat: CHAT + 1, state: "waiting", asks: [ASK] }) });
+		// a session in a conversation no row shows says nothing of this one
+		await s.put({ 1: s.session({ chat: s.run + 1, state: "waiting", asks: [ASK] }) });
 		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
 		await s.harness.close(context);
+	});
+
+	it("started by a routine's run, counts in the chat the run speaks in, as the run's approvals do", async () => {
+		const s = await store();
+		await s.put({ 1: s.session({ chat: s.run, state: "waiting", asks: [ASK] }) });
+		expect(await s.row()).toMatchObject({ state: "waiting", asks: 1 });
+		expect((await status(s.harness)).asks).toEqual({ [s.chat]: 1 });
+		await s.put({ 1: s.session({ chat: s.run, state: "waiting", asks: [ASK], answers: { a1: false } }) });
+		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
+		await s.put({ 1: s.session({ chat: s.run, state: "done", asks: [ASK], ended: 2 }) });
+		expect(await s.row()).toMatchObject({ state: "idle", asks: 0 });
+		await s.harness.close(context);
+	});
+
+	it("in a group, one member's asking session counts once, another's working one not at all", async () => {
+		const s = await store();
+		const [sancho, mara] = await s.harness.commit(async (tx) => {
+			const made = async () => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id);
+			return [await made(), await made()];
+		}, context);
+		const room = {
+			room: 1,
+			name: "Trip",
+			at: 1,
+			members: ["sancho", "mara"],
+			working: [],
+			executions: { sancho, mara },
+		};
+		const groups = { rooms: async () => [room], log: async () => [] } as unknown as Parameters<typeof groupRows>[0];
+		await s.put({
+			1: s.session({ chat: sancho ?? 0, state: "waiting", asks: [ASK] }),
+			2: s.session({ chat: mara ?? 0, agent: "mara" }),
+		});
+		expect(await groupRows(groups, s.harness)).toMatchObject([{ room: 1, asks: 1, asking: [] }]);
+		await s.put({ 1: s.session({ chat: sancho ?? 0, state: "waiting", asks: [ASK], answers: { a1: true } }) });
+		expect(await groupRows(groups, s.harness)).toMatchObject([{ room: 1, asks: 0 }]);
+		await s.harness.close(context);
+	});
+
+	it("is offered to the app only while its asks still wait: an answered one is not", () => {
+		const view = (more: Partial<HarnessSession>) => sessionView(1, { ...BASE, ...more }, new Map()).asks;
+		expect(view({ state: "waiting", asks: [ASK, { ...ASK, id: "a2" }] })).toEqual([ASK, { ...ASK, id: "a2" }]);
+		expect(view({ state: "waiting", asks: [ASK, { ...ASK, id: "a2" }], answers: { a1: true } })).toEqual([
+			{ ...ASK, id: "a2" },
+		]);
+		expect(view({ state: "waiting", asks: [ASK], answers: { a1: false } })).toBeUndefined();
+		expect(view({ state: "waiting", asks: [ASK], stop: true })).toBeUndefined();
+		expect(view({ state: "failed", asks: [ASK], ended: 2 })).toBeUndefined();
 	});
 });
