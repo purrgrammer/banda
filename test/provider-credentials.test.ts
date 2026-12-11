@@ -1,20 +1,20 @@
-import { execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import {
+	existsSync,
 	lstatSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
-	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { mkdir, realpath, symlink } from "node:fs/promises";
+import { mkdir, open, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Credential } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileLockTimeout } from "../src/core/file-lock.ts";
 import { FileCredentialStore, failureOf, RefreshRecord } from "../src/core/provider-credentials.ts";
 
@@ -59,7 +59,7 @@ const run = (args: readonly string[]) =>
 
 const expired = (refresh: string): Credential => ({ type: "oauth", access: "old", refresh, expires: Date.now() - 1 });
 
-/** A process that lives until the test ends, and one that is gone: to stand for a lock's holder. */
+/** A process that is gone, to stand for a killed writer. */
 const deadPid = async () => {
 	const child = spawn(process.execPath, ["-e", ""]);
 	await new Promise((resolve) => child.once("exit", resolve));
@@ -103,55 +103,85 @@ describe("across processes", () => {
 				.trim()
 				.split("\n")
 				.map((line) => JSON.parse(line));
-			expect(records.map((record) => record.outcome).sort()).toEqual(["current", "ok"]);
+			expect(records.map((record) => record.outcome).sort()).toEqual(["current", "ok", "started", "started"]);
 		},
 		30_000,
 	);
 
-	it("takes over a lock its holder left when it died", async () => {
+	it("goes on at once, drafts swept, when the lock's holder was killed inside it", async () => {
 		const root = home();
-		const credentials = new FileCredentialStore(root, { waitMs: 2_000 });
+		const credentials = new FileCredentialStore(root, { waitMs: 10_000 });
 		await credentials.modify("openai", async () => ({ type: "api_key", key: "first" }));
-		const lock = join(await realpath(join(root, "auth")), "providers.json.lock");
+		const holder = await holding(root, 300);
 		const pid = await deadPid();
-		writeFileSync(lock, JSON.stringify({ pid, nonce: "0123456789abcdef" }));
-		// and the draft and the half-written file a killed process leaves
-		writeFileSync(`${lock}.${pid}.0123456789abcdef`, "");
+		// what a killed write left: the dead process's draft, swept; the lock file itself stays
 		writeFileSync(join(root, "auth", `providers.json.${pid}.abcd1234.tmp`), "{");
+		const started = Date.now();
 		await credentials.modify("openai", async () => ({ type: "api_key", key: "second" }));
+		// the holder held the lock until it died, and nobody waited past that
+		expect(Date.now() - started).toBeGreaterThanOrEqual(200);
+		expect(holder.signalCode).toBe("SIGKILL");
 		expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "second" });
-		expect(readdirSync(join(root, "auth")).sort()).toEqual(["providers.json"]);
-	});
-
-	it("takes over a lock nobody touched, though its process lives (a reused pid)", async () => {
-		const root = home();
-		const credentials = new FileCredentialStore(root, { waitMs: 2_000 });
-		await credentials.modify("openai", async () => ({ type: "api_key", key: "first" }));
-		const lock = join(await realpath(join(root, "auth")), "providers.json.lock");
-		writeFileSync(lock, JSON.stringify({ pid: process.ppid, nonce: "0123456789abcdef" }));
-		const long = new Date(Date.now() - 60_000);
-		utimesSync(lock, long, long);
-		await credentials.modify("openai", async () => ({ type: "api_key", key: "second" }));
-		expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "second" });
+		expect(readdirSync(join(root, "auth")).sort()).toEqual(["providers.json", "providers.json.lock"]);
 	});
 
 	it("waits a bounded time for a holder that lives, then fails without writing", async () => {
 		const root = home();
 		const credentials = new FileCredentialStore(root, { waitMs: 300 });
 		await credentials.modify("openai", async () => ({ type: "api_key", key: "first" }));
-		const lock = join(await realpath(join(root, "auth")), "providers.json.lock");
-		writeFileSync(lock, JSON.stringify({ pid: process.ppid, nonce: "0123456789abcdef" }));
-		await expect(credentials.modify("openai", async () => ({ type: "api_key", key: "second" }))).rejects.toThrow(
-			FileLockTimeout,
-		);
-		const aborted = new AbortController();
-		aborted.abort(new Error("gone"));
-		await expect(
-			credentials.modify("openai", async () => ({ type: "api_key", key: "third" }), { signal: aborted.signal }),
-		).rejects.toThrow("gone");
-		expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "first" });
+		const holder = await holding(root, 60_000);
+		try {
+			await expect(credentials.modify("openai", async () => ({ type: "api_key", key: "second" }))).rejects.toThrow(
+				FileLockTimeout,
+			);
+			const aborted = new AbortController();
+			aborted.abort(new Error("gone"));
+			await expect(
+				credentials.modify("openai", async () => ({ type: "api_key", key: "third" }), { signal: aborted.signal }),
+			).rejects.toThrow("gone");
+			const abortedLater = new AbortController();
+			setTimeout(() => abortedLater.abort(new Error("gone later")), 50);
+			await expect(
+				credentials.modify("openai", async () => ({ type: "api_key", key: "fourth" }), {
+					signal: abortedLater.signal,
+				}),
+			).rejects.toThrow("gone later");
+			expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "first" });
+		} finally {
+			holder.kill("SIGKILL");
+		}
+		await new Promise((resolve) => holder.once("exit", resolve));
+		await credentials.modify("openai", async () => ({ type: "api_key", key: "fifth" }));
+		expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "fifth" });
+	});
+
+	it("refuses a forked home whose source is gone rather than write outside any home", async () => {
+		const fork = home();
+		const gone = join(fork, "was-the-source");
+		await mkdir(join(fork, "auth"), { recursive: true });
+		await symlink(join(gone, "auth", "providers.json"), join(fork, "auth", "providers.json"));
+		const credentials = new FileCredentialStore(fork);
+		expect(await credentials.read("openai")).toBeUndefined();
+		await expect(credentials.modify("openai", async () => ({ type: "api_key", key: "k" }))).rejects.toThrow(/gone/);
+		expect(existsSync(gone)).toBe(false);
+		expect(lstatSync(join(fork, "auth", "providers.json")).isSymbolicLink()).toBe(true);
+		expect(readdirSync(join(fork, "auth"))).toEqual(["providers.json"]);
 	});
 });
+
+/** A process that holds the credentials lock of `root` for `ms`, then kills itself inside it; resolves once it holds it. */
+async function holding(root: string, ms: number): Promise<ChildProcess> {
+	const code = `import { FileCredentialStore } from ${JSON.stringify(resolve("src/core/provider-credentials.ts"))};
+await new FileCredentialStore(${JSON.stringify(root)}).modify("openai", async () => {
+	console.log("holding");
+	await new Promise((resolve) => setTimeout(resolve, ${ms}));
+	process.kill(process.pid, "SIGKILL");
+	return undefined;
+});`;
+	const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+	await new Promise((resolve) => child.stdout.once("data", resolve));
+	return child;
+}
 
 it("never writes an older token over a newer one a process that skipped the lock stored meanwhile", async () => {
 	const root = home();
@@ -197,13 +227,17 @@ it("records each OAuth refresh with its outcome and never a token", async () => 
 		.split("\n")
 		.map((line) => JSON.parse(line) as unknown);
 	for (const record of records) expect(Value.Check(RefreshRecord, record)).toBe(true);
+	// a refresh starts on record before the provider is asked: a start with no end is a process that died with the answer
 	expect(records).toMatchObject([
+		{ provider: "anthropic", outcome: "started", pid: process.pid },
 		{ provider: "anthropic", outcome: "invalid_grant", pid: process.pid },
+		{ provider: "anthropic", outcome: "started" },
 		{ provider: "anthropic", outcome: "current" },
+		{ provider: "anthropic", outcome: "started" },
 		{ provider: "anthropic", outcome: "ok" },
 	]);
-	expect((records[0] as RefreshRecord).expiresInMs).toBeLessThan(0);
-	expect(Date.parse((records[0] as RefreshRecord).at)).toBeGreaterThan(Date.now() - 60_000);
+	expect((records[1] as RefreshRecord).expiresInMs).toBeLessThan(0);
+	expect(Date.parse((records[1] as RefreshRecord).at)).toBeGreaterThan(Date.now() - 60_000);
 	expect(statSync(join(root, "auth", "refreshes.jsonl")).mode & 0o777).toBe(0o600);
 });
 
@@ -215,6 +249,76 @@ it("names a failed refresh by its code alone", () => {
 	expect(failureOf(new Error("HTTP request failed. status=503; url=u; body=b"))).toBe("http_503");
 	expect(failureOf(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe("timeout");
 	expect(failureOf(new Error("socket hang up"))).toBe("unknown");
+	// and never throws, whatever it is given
+	const hostile = new Error("x");
+	hostile.cause = {
+		toString: () => {
+			throw new Error("no");
+		},
+	};
+	expect(failureOf(hostile)).toBe("unknown");
+	const cyclic = new Error("a");
+	cyclic.cause = cyclic;
+	expect(failureOf(cyclic)).toBe("unknown");
+	expect(failureOf(Object.create(null))).toBe("unknown");
+	const trap = new Error("x");
+	Object.defineProperty(trap, "cause", {
+		get() {
+			throw new Error("no cause for you");
+		},
+	});
+	expect(failureOf(trap)).toBe("unknown");
+});
+
+it("rolls the record over past its cap, keeping the older half once", async () => {
+	const root = home();
+	const credentials = new FileCredentialStore(root);
+	await credentials.modify("anthropic", async () => expired("r"));
+	const file = join(root, "auth", "refreshes.jsonl");
+	writeFileSync(file, "x".repeat(256 * 1024 + 1));
+	await credentials.modify("anthropic", async () => undefined);
+	expect(statSync(join(root, "auth", "refreshes.1.jsonl")).size).toBe(256 * 1024 + 1);
+	expect(
+		readFileSync(file, "utf8")
+			.split("\n")
+			.filter((line) => line !== ""),
+	).toHaveLength(2);
+});
+
+it("flushes the file before the rename and the folder after it", async () => {
+	const root = home();
+	const hits: string[] = [];
+	const credentials = new FileCredentialStore(root, { hit: (point) => hits.push(point) });
+	const probe = await open(join(root, "probe"), "w");
+	const sync = vi.spyOn(Object.getPrototypeOf(probe) as { sync: () => Promise<void> }, "sync");
+	await probe.close();
+	sync.mockImplementation(async function (this: unknown) {
+		hits.push("sync");
+	});
+	try {
+		await credentials.modify("openai", async () => ({ type: "api_key", key: "k" }));
+	} finally {
+		sync.mockRestore();
+	}
+	expect(hits).toEqual([
+		"credentials:locked",
+		"credentials:changed",
+		"sync",
+		"credentials:synced",
+		"credentials:renamed",
+		"sync",
+	]);
+});
+
+it("keeps a re-login the owner made over a token that would outlive it", async () => {
+	const root = home();
+	const credentials = new FileCredentialStore(root);
+	const far: Credential = { type: "oauth", access: "a", refresh: "r-far", expires: Date.now() + 7_200_000 };
+	await credentials.modify("anthropic", async () => far);
+	// nothing changed the file meanwhile: what fn returns is the owner's wish, however soon it expires
+	const relogin: Credential = { type: "oauth", access: "b", refresh: "r-new", expires: Date.now() + 3_600_000 };
+	expect(await credentials.modify("anthropic", async () => relogin)).toEqual(relogin);
+	expect(await credentials.read("anthropic")).toEqual(relogin);
 });
 
 it("drops only a forked home's link when its last credential goes", async () => {

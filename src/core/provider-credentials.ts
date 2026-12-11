@@ -38,13 +38,19 @@ type Saved = { credentials: Record<string, Credential>; accounts?: Record<string
 export type ProvidersFile = Static<typeof ProvidersFile>;
 
 /** Where a kill or a thrown failure may fall in a write (test/provider-credentials.faults.test.ts). */
-export type CredentialPoint = "credentials:changed" | "credentials:synced" | "credentials:renamed";
+export type CredentialPoint =
+	| "credentials:locked"
+	| "credentials:changed"
+	| "credentials:synced"
+	| "credentials:renamed";
 
 /**
  * One line of `auth/refreshes.jsonl`, the record of each change to a stored OAuth credential: what was asked, when, by
- * which process and how it ended. Never a token, a header or a body: `outcome` is `ok`, `current` (nothing to do: the
- * credential was fresh by the time the lock was held), `superseded` (a write that skipped the lock had stored a newer
- * one, kept), or the provider's error code (`invalid_grant`, `http_401`, `timeout`, `unknown`, ...).
+ * which process and how it ended. Never a token, a header or a body: `outcome` is `started` (the lock held, the
+ * provider about to be asked: a `started` with no end from the same pid is a process that died with the provider's
+ * answer), then `ok`, `current` (nothing to do: the credential was fresh by the time the lock was held), `superseded`
+ * (a write that skipped the lock had stored a newer one, kept), or the provider's error code (`invalid_grant`,
+ * `http_401`, `timeout`, `unknown`, ...).
  */
 export const RefreshRecord = Type.Object(
 	{
@@ -118,6 +124,7 @@ export class FileCredentialStore implements CredentialStore {
 							pid: process.pid,
 						})
 					: Promise.resolve();
+			await record("started");
 			let next: Credential | undefined;
 			try {
 				next = await fn(before);
@@ -187,6 +194,7 @@ export class FileCredentialStore implements CredentialStore {
 			return await withFileLock(
 				`${path}.lock`,
 				async () => {
+					this.#options.hit?.("credentials:locked");
 					await sweepDrafts(path);
 					return await run(path);
 				},
@@ -243,7 +251,10 @@ export class FileCredentialStore implements CredentialStore {
 	}
 }
 
-/** The file's real path, its folder made: a link (a forked home's) resolved, whether or not the file exists yet. */
+/**
+ * The file's real path: a link (a forked home's) resolved, whether or not the file exists yet. A link to a folder that
+ * is gone (the home this fork was made from was removed) is refused: nothing is written outside a home.
+ */
 async function realPath(path: string): Promise<string> {
 	try {
 		return await realpath(path);
@@ -251,17 +262,26 @@ async function realPath(path: string): Promise<string> {
 		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
 	const target = await readlink(path).catch(() => undefined);
-	const file = target === undefined ? path : resolve(dirname(path), target);
-	await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-	return join(await realpath(dirname(file)), basename(file));
+	if (target === undefined) {
+		await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+		return join(await realpath(dirname(path)), basename(path));
+	}
+	const file = resolve(dirname(path), target);
+	try {
+		return join(await realpath(dirname(file)), basename(file));
+	} catch {
+		throw new Error(
+			`auth/providers.json links to ${file}, which is gone: the home this one shares its sign-in with was removed`,
+		);
+	}
 }
 
-/** Remove what a killed write or lock left beside `path`: a draft whose process is gone. */
+/** Remove what a killed write left beside `path`: a draft whose process is gone. */
 async function sweepDrafts(path: string): Promise<void> {
 	const name = basename(path);
 	for (const entry of await readdir(dirname(path)).catch(() => [])) {
 		if (!entry.startsWith(`${name}.`)) continue;
-		const pid = Number(/^\.(?:lock\.(?:stale\.)?)?(\d+)\.[0-9a-f]+(?:\.tmp)?$/.exec(entry.slice(name.length))?.[1]);
+		const pid = Number(/^\.(\d+)\.[0-9a-f]+\.tmp$/.exec(entry.slice(name.length))?.[1]);
 		if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid && !alive(pid))
 			await rm(join(dirname(path), entry), { force: true });
 	}
@@ -289,10 +309,26 @@ const OAUTH_ERRORS = [
  * else a timeout. Messages carry the provider's body, so none of their text is kept beyond a code from this list.
  */
 export function failureOf(error: unknown): string {
+	try {
+		return codeOf(error);
+	} catch {
+		return "unknown";
+	}
+}
+
+function codeOf(error: unknown): string {
 	const chain: unknown[] = [];
 	for (let next = error; next !== undefined && next !== null && chain.length < 8; next = (next as Error).cause)
 		chain.push(next);
-	const text = chain.map((each) => (each instanceof Error ? each.message : String(each))).join("\n");
+	const text = chain
+		.map((each) => {
+			try {
+				return each instanceof Error ? each.message : String(each);
+			} catch {
+				return "";
+			}
+		})
+		.join("\n");
 	const code = OAUTH_ERRORS.find((each) => new RegExp(`\\b${each}\\b`).test(text));
 	if (code !== undefined) return code;
 	const status = /(?:status[=: ]\s*|\()([45]\d\d)\b/.exec(text)?.[1];
