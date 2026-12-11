@@ -44,14 +44,33 @@ async function fixture(success = false) {
 		await writeFile(
 			msb,
 			`#!${process.execPath}
-import { appendFileSync, existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 const args = process.argv.slice(2);
 const path = (name) => join(process.env.MSB_HOME, name + ".json");
-if (args[0] === "image") {
-  const digest = args[2] === "box" ? "base" : args[2];
-  process.stdout.write(JSON.stringify({ digest: "manifest", config: { digest }, architecture: "arm64", os: "linux" }));
+const sha = (text) => "sha256:" + createHash("sha256").update(text).digest("hex");
+const safe = (digest) => digest.replace(":", "_");
+// an image's files, as the runtime lays them out: each layer and its metadata an EROFS image, its descriptions
+const store = (ref) => {
+  const cache = join(process.env.MSB_HOME, "cache");
+  const erofs = Buffer.alloc(4096);
+  erofs.writeUInt32LE(0xe0f5e1e2, 1024);
+  for (const directory of ["layers", "fsmeta", "vmdk", "manifests"]) mkdirSync(join(cache, directory), { recursive: true });
+  writeFileSync(join(cache, "layers", safe(sha("layer:" + ref)) + ".erofs"), erofs);
+  writeFileSync(join(cache, "fsmeta", safe(sha("manifest:" + ref)) + ".erofs"), erofs);
+  writeFileSync(join(cache, "vmdk", safe(sha("manifest:" + ref)) + ".vmdk"), "descriptor");
+  const named = createHash("sha256").update("docker.io/library/" + ref + ":latest").digest("hex");
+  writeFileSync(join(cache, "manifests", named + ".json"), "{}");
+};
+if (args[0] === "image" && args[1] === "inspect") {
+  const ref = args[2];
+  const digest = ref === "box" ? "base" : ref;
+  process.stdout.write(JSON.stringify({ reference: ref, digest: sha("manifest:" + ref), config: { digest }, layers: [{ diff_id: sha("layer:" + ref) }], architecture: "arm64", os: "linux" }));
+} else if (args[0] === "image") {
+} else if (args[0] === "load") {
+  store(args[args.indexOf("--tag") + 1]);
 } else if (args[0] === "list") {
   process.stdout.write("[]");
 } else if (args[0] === "create") {
@@ -70,7 +89,7 @@ if (args[0] === "image") {
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--label") { const [key, value] = args[++i].split("="); labels[key] = value; }
   }
-  writeFileSync(path(name), JSON.stringify({ name, status: "Running", config: { labels, manifest_digest: "manifest", network: { ports: [] } } }));
+  writeFileSync(path(name), JSON.stringify({ name, status: "Running", config: { labels, manifest_digest: sha("manifest:" + args.at(-1)), network: { ports: [] } } }));
   if (name.endsWith("-browser")) appendFileSync(join(process.env.MSB_HOME, "browser-launches"), "launched\\n");
 } else if (args[0] === "stop" || args[0] === "start") {
   const vm = JSON.parse(readFileSync(path(args[1]), "utf8"));
