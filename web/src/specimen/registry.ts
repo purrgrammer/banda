@@ -607,7 +607,7 @@ export const SECTIONS: readonly Entry[] = [
 		title: "A new agent's chat",
 		group: "states",
 		status: "app",
-		sources: [FIRST_RUN, "web/src/app/first-words.ts"],
+		sources: [FIRST_RUN, "web/src/app/starters.ts"],
 	},
 	{
 		id: "states",

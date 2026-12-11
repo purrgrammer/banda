@@ -7,7 +7,7 @@ import { agentMainOf } from "./chats.ts";
  * anything. The lead's has no `tools`: it gets every one.
  */
 export type ChatAgent = Pick<Agent, "id" | "name" | "face"> &
-	Partial<Pick<Agent, "tools">> & { readonly since?: number };
+	Partial<Pick<Agent, "tools" | "description">> & { readonly since?: number };
 
 /**
  * Only accepted, active agents can start conversations; the first agent, by the companion's name, unless it is
@@ -19,7 +19,14 @@ export function chatAgents(agents: readonly AgentView[], companion: CompanionVie
 	return [
 		...(lead?.state === "archived"
 			? []
-			: [{ id: companion.id, name: companion.name ?? "Sancho", face: lead?.face ?? companion.face }]),
+			: [
+					{
+						id: companion.id,
+						name: companion.name ?? "Sancho",
+						face: lead?.face ?? companion.face,
+						...(lead === undefined ? {} : { description: lead.description }),
+					},
+				]),
 		...agents.flatMap(({ accepted }) =>
 			accepted?.agent?.state === "active" && accepted.agent.id !== companion.id
 				? [{ ...accepted.agent, ...(accepted.at === undefined ? {} : { since: accepted.at }) }]
