@@ -48,6 +48,9 @@ export const harnessPlatform = (platform: string = process.platform) => platform
 /** Why a session copied from another home ended where it was copied, without touching the computer. */
 export const HARNESS_ELSEWHERE = "it belongs to the copy of banda it was started in, so it was not started again here";
 
+/** Why a session an earlier build of banda recorded without its home was not started: which home it is cannot be known. */
+export const HARNESS_EARLIER = "it was opened by an earlier version of banda, so it was not started again";
+
 export const HARNESS_UNAVAILABLE =
 	"Coding agents are available on macOS and Linux. Windows process supervision is not supported yet.";
 
@@ -219,9 +222,10 @@ export type HarnessSession = {
 	/** The ask was sent: a restart past here reports it interrupted, never sends it again. */
 	prompted?: true;
 	/**
-	 * The identity of the home whose daemon opened it (`homeIdentity`): only that home's daemon starts it, kills what it
-	 * ran, or reopens the harness's own session. A record copied into another home's store (a fork, a backup restored, a
-	 * copy of the folder) is ended there. None: a build before sessions recorded it opened it, in this home.
+	 * The identity of the home whose daemon opened it (`homeIdentity`), stamped when it begins: only that home's daemon
+	 * starts it, kills what it ran, or reopens the harness's own session. A record copied into another home's store (a
+	 * fork, a backup restored, a copy of the folder) is ended there. An earlier build stored the home's path from its
+	 * launch, which its home takes for its own and stamps; and none before, or once it ended, which no home takes up.
 	 */
 	home?: string;
 	/** Set in the environment of the harness and of everything it starts: what a restart, or its end, kills. */
@@ -797,19 +801,30 @@ export function defineHarnesses(options: HarnessOptions) {
 	const fault = (point: string) => options.fault?.(point);
 	// read once, as the daemon starts under its lock: a home's folder does not change identity while it runs
 	const identity = homeIdentity(options.home);
+	/** What an earlier build recorded as a session's home: its path, set when its harness was launched. */
+	const path = resolve(options.home);
 
 	/**
 	 * What a daemon before this one left running goes. A store can be copied (a fork, a backup put elsewhere) and its
 	 * records come along, naming processes another home's daemon is running: those authorize no kill here.
 	 */
 	/**
-	 * Whether another home opened it: this store is a copy of that home's. One with no identity recorded was opened by
-	 * this home's daemon, by a build before sessions recorded theirs.
+	 * Whether this home opened it: its identity, or this home's path as an earlier build recorded it at launch. Anything
+	 * else, none included (an earlier build's, not yet launched or ended), is not taken up: this store may be a copy.
 	 */
-	const elsewhere = (session: HarnessSession) => session.home !== undefined && session.home !== identity;
+	const own = (session: HarnessSession) => session.home === identity || session.home === path;
+
+	/** Why one not this home's is not started here: in a copy, or from an earlier build that recorded no home. */
+	const notOwn = (session: HarnessSession) =>
+		own(session) ? undefined : session.home === undefined ? HARNESS_EARLIER : HARNESS_ELSEWHERE;
+
+	/** An earlier build's record of this home, by its path, takes its identity: a copy of it later is then another's. */
+	const stamp = (session: HarnessSession) => {
+		if (session.home === path) session.home = identity;
+	};
 
 	function killLeftovers(session: HarnessSession | undefined) {
-		if (session === undefined || elsewhere(session)) return;
+		if (session === undefined || !own(session)) return;
 		killMarked(session.marker);
 		killGroups(session.groups);
 	}
@@ -844,7 +859,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				.trim()
 				.slice(0, 300);
 		// one that may not run here wakes nobody: its agent, a copy too, would take the work up again on this computer
-		if (elsewhere(session)) return prune(doc);
+		if (!own(session)) return prune(doc);
 		const woke = await options.followUp(tx, session.chat, {
 			key: `harness:${task}`,
 			text,
@@ -922,13 +937,15 @@ export function defineHarnesses(options: HarnessOptions) {
 					const doc = await tx.doc(Harnesses);
 					const session = doc.sessions[id];
 					if (session === undefined || session.ended !== undefined) return terminal;
-					// opened by another home's daemon (this store is a copy): ended here, nothing started on this computer
-					if (elsewhere(session)) {
-						await ending(tx, id, "failed", service, HARNESS_ELSEWHERE);
+					// not this home's (this store is a copy, or an earlier build's): ended here, nothing started on this computer
+					const not = notOwn(session);
+					if (not !== undefined) {
+						await ending(tx, id, "failed", service, not);
 						return terminal;
 					}
 					// what a process before this one left running goes, whatever happens next
 					killLeftovers(session);
+					stamp(session);
 					if (session.prompted === true) {
 						// one that was settling had finished on evidence: only a follow-up it may have started is lost (or it was
 						// being stopped, as the owner asked)
@@ -1594,7 +1611,7 @@ export function defineHarnesses(options: HarnessOptions) {
 				: {
 						continues,
 						// the harness's own session is reopened only where it was opened: another home's is its source's, live there
-						...(earlier.sessionId === undefined || elsewhere(earlier) ? {} : { resume: earlier.sessionId }),
+						...(earlier.sessionId === undefined || !own(earlier) ? {} : { resume: earlier.sessionId }),
 						recap: recapOf(copy(earlier)),
 					}),
 			chat,
@@ -1638,11 +1655,13 @@ export function defineHarnesses(options: HarnessOptions) {
 					const found = await tx.task(task as TaskId);
 					if (found !== undefined && found.state.status !== "terminal") return 0;
 					const definition = options.definitions().get(session.harness);
-					if (elsewhere(session)) {
-						await ending(tx, task, "failed", definition?.service ?? session.harness, HARNESS_ELSEWHERE);
+					const not = notOwn(session);
+					if (not !== undefined) {
+						await ending(tx, task, "failed", definition?.service ?? session.harness, not);
 						return 1;
 					}
 					killLeftovers(session);
+					stamp(session);
 					// one that was settling had finished on evidence, whatever ended its task after
 					if (session.state === "settling") await ending(tx, task, "done", definition?.service ?? session.harness);
 					else await ending(tx, task, "failed", definition?.service ?? session.harness, "banda stopped while it ran");

@@ -15,6 +15,7 @@ import { LEAD } from "../src/core/agent-id.ts";
 import { Accepted, AgentChats, acceptedAgent, agentPath, agentText, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
 import { connectHarness, defineHarnesses, HARNESS_ENDED, Harnesses } from "../src/core/harness.ts";
+import { homeIdentity } from "../src/core/home-identity.ts";
 import { inputKind } from "../src/core/inputs.ts";
 import { RoutineRuns, Routines, routinePath } from "../src/core/routines.ts";
 import { Search } from "../src/core/search.ts";
@@ -107,6 +108,7 @@ async function setup() {
 			return found?.state.status === "terminal" ? found.state.outcome : undefined;
 		}, context);
 	return {
+		home,
 		harness,
 		core,
 		made,
@@ -246,17 +248,19 @@ describe("a routine's run woken twice", () => {
 
 describe("a start after a daemon died", () => {
 	it("ends every session it left: in its agent's chat, in a routine's run, in a chat nobody answers any more", async () => {
-		const { harness, made, logged, folder, run, agent, agentChat, session } = await setup();
+		const { home, harness, made, logged, folder, run, agent, agentChat, session } = await setup();
 		// a conversation routed nowhere and no routine's run: nobody is there to wake
 		const gone = await harness.commit(
 			async (tx) => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id),
 			context,
 		);
+		// what this build left: every session it opens carries its home's identity
 		const left = (chat: number) => ({
 			chat,
 			agent,
 			harness: "fake",
 			folder,
+			home: homeIdentity(home),
 			prompt: "say first",
 			state: "working" as const,
 			at: Date.now(),
@@ -281,11 +285,12 @@ describe("a start after a daemon died", () => {
 
 describe("a start after a daemon died, one of the sessions it left failing to end", () => {
 	/** What a killed daemon leaves: a session recorded as running, its task gone. */
-	const left = (chat: number, agent: string, folder: string) => ({
+	const left = (chat: number, agent: string, folder: string, home: string) => ({
 		chat,
 		agent,
 		harness: "fake",
 		folder,
+		home: homeIdentity(home),
 		prompt: "say first",
 		state: "working" as const,
 		at: Date.now(),
@@ -306,16 +311,16 @@ describe("a start after a daemon died, one of the sessions it left failing to en
 			.map((entry) => (entry.data as { task: number }).task);
 
 	it("ends the others, says which one it could not, and ends that one at the next start, each waking its agent once", async () => {
-		const { harness, made, logged, faulty, folder, run, agent, agentChat, session } = await setup();
+		const { home, harness, made, logged, faulty, folder, run, agent, agentChat, session } = await setup();
 		await until(async () => (await harness.snapshot(AgentChats, context))?.chats[run] === undefined);
 		// four left sessions; the second one's end fails, as a wake that throws does
 		const LEFT = { first: 999_996, failing: 999_997, run: 999_998, last: 999_999 };
 		await harness.commit(async (tx) => {
 			const doc = await tx.doc(Harnesses);
-			doc.sessions[LEFT.first] = left(agentChat, agent, folder);
-			doc.sessions[LEFT.failing] = left(agentChat, agent, folder);
-			doc.sessions[LEFT.run] = left(run, agent, folder);
-			doc.sessions[LEFT.last] = left(agentChat, agent, folder);
+			doc.sessions[LEFT.first] = left(agentChat, agent, folder, home);
+			doc.sessions[LEFT.failing] = left(agentChat, agent, folder, home);
+			doc.sessions[LEFT.run] = left(run, agent, folder, home);
+			doc.sessions[LEFT.last] = left(agentChat, agent, folder, home);
 		}, context);
 		faulty.add(LEFT.failing);
 		expect(await made.reconcile(harness, context)).toBe(3);
@@ -339,10 +344,10 @@ describe("a start after a daemon died, one of the sessions it left failing to en
 	});
 
 	it("ends none and says so when the daemon is stopping: what is left ends at the next start", async () => {
-		const { harness, made, logged, folder, agent, agentChat, session } = await setup();
+		const { home, harness, made, logged, folder, agent, agentChat, session } = await setup();
 		await harness.commit(async (tx) => {
-			(await tx.doc(Harnesses)).sessions[999_998] = left(agentChat, agent, folder);
-			(await tx.doc(Harnesses)).sessions[999_999] = left(agentChat, agent, folder);
+			(await tx.doc(Harnesses)).sessions[999_998] = left(agentChat, agent, folder, home);
+			(await tx.doc(Harnesses)).sessions[999_999] = left(agentChat, agent, folder, home);
 		}, context);
 		const stopping = withAbortSignal(AbortSignal.abort(new Error("banda is stopping")), context);
 		await expect(made.reconcile(harness, stopping)).rejects.toThrow();

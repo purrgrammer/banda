@@ -211,7 +211,8 @@ it("kills nothing in a copy of the home: its records name what the source's daem
 		// from the process table: a killed child shows as a zombie until this process reaps it, and kill(pid, 0) passes
 		const stat = execFileSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).trim();
 		expect(stat).not.toMatch(/^Z/);
-		expect(existsSync(join(copy, "run", "mcp", "alby.json"))).toBe(false);
+		// not its own: left as it was, neither killed nor forgotten
+		expect(existsSync(join(copy, "run", "mcp", "alby.json"))).toBe(true);
 	} finally {
 		rmSync(parent, { recursive: true, force: true });
 	}

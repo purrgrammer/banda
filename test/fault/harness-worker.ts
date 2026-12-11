@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-durable";
 import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../../src/core/harness.ts";
+import { homeIdentity } from "../../src/core/home-identity.ts";
 import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { echoModels } from "../fixtures/models.ts";
@@ -98,6 +99,8 @@ const task = await harness.commit(async (tx) => {
 			dropped: 0,
 			notes: [],
 			sessionId: "earlier-session",
+			// this build stamps every session it opens with its home's identity
+			home: homeIdentity(home),
 		};
 	const begun = await made.begin(tx, {
 		chat,

@@ -114,9 +114,10 @@ export function sweepLocalServers(home: string, log: (line: string) => void = ()
 		try {
 			if (file.endsWith(".json")) {
 				const recorded = JSON.parse(readFileSync(path, "utf8")) as Recorded;
-				// another home's record (this home is a copy of it) names processes that daemon runs: never killed here
-				const own = recorded.home === undefined || recorded.home === identity;
-				if (own && typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
+				// another home's record (this home is a copy of it) names processes that daemon runs: never killed here,
+				// and kept, so whatever a later look at this folder finds is what was copied
+				if (recorded.home !== undefined && recorded.home !== identity) continue;
+				if (typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
 			}
 		} catch {
 			// a temporary file a killed daemon left: the record it was to replace, if any, is read on its own

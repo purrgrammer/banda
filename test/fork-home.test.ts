@@ -15,7 +15,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -25,9 +25,11 @@ import { HOME_FORMAT } from "../src/core/format.ts";
 import {
 	answerAsk,
 	defineHarnesses,
+	HARNESS_EARLIER,
 	HARNESS_ELSEWHERE,
 	type HarnessDefinition,
 	Harnesses,
+	type HarnessSession,
 } from "../src/core/harness.ts";
 import { homeIdentity } from "../src/core/home-identity.ts";
 import { MARKER, marked, treeGroups } from "../src/core/processes.ts";
@@ -371,14 +373,27 @@ describe("the processes a forked store remembers", () => {
 			expect({ launched: launched(), woken: copy.woken }).toEqual({ launched: 0, woken: [] });
 
 			// a follow-up there is a new session of its own, never a reopening of the source's
-			const again = await open(to);
+			// it runs there, as the copy's own: whatever a person asks in a copy is theirs to ask
+			const theirs = join(dir("banda-launches-"), "launches");
+			const again = await open(to, theirs);
 			try {
 				const next = await again.harness.commit(
 					(tx) =>
-						again.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "go on", continues: sent }),
+						again.made.begin(tx, {
+							chat,
+							agent: "sancho",
+							harness: "fake",
+							folder,
+							ask: "ask npm test",
+							continues: sent,
+						}),
 					context,
 				);
-				expect((await again.sessions())[next]?.resume).toBeUndefined();
+				const begun = (await again.sessions())[next];
+				expect({ resume: begun?.resume, home: begun?.home }).toEqual({ resume: undefined, home: homeIdentity(to) });
+				again.harness.resume();
+				await until(async () => (await again.sessions())[next]?.asks?.[0]);
+				expect(readFileSync(theirs, "utf8")).toBe("launched\n");
 			} finally {
 				await again.harness.close(context);
 			}
@@ -409,61 +424,102 @@ describe("the processes a forked store remembers", () => {
 			}
 		});
 
-	it("goes on with sessions recorded before they named their home: they are this home's", async () => {
+	it("takes up an earlier build's sessions only in their own home, by its path, and stamps them; a copy takes none", async () => {
 		const from = dir("banda-main-");
 		const folder = dir("banda-folder-");
 		const launches = join(dir("banda-launches-"), "launches");
 		const launched = () => (existsSync(launches) ? readFileSync(launches, "utf8").split("\n").length - 1 : 0);
+		const marker = `fork-test-main-${process.pid}-${Date.now()}`;
+		// the store as main left it: the path from a launch (sent, its harness's process alive), none before or after
+		const left = sleeper({ [MARKER]: marker });
 		const main = await open(from, launches);
-		const { chat, waiting, sent } = await (async () => {
+		const { chat, sent, waiting, ended } = await (async () => {
 			try {
 				const chat = await main.chat();
 				return await main.harness.commit(async (tx) => {
-					const waiting = await main.made.begin(tx, {
-						chat,
-						agent: "sancho",
-						harness: "fake",
-						folder,
-						ask: "ask npm test",
-					});
-					const sent = await main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "say hi" });
+					const begin = (ask: string) => main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask });
+					const sent = await begin("say hi");
+					const waiting = await begin("ask npm test");
+					const ended = await begin("say first");
 					const sessions = (await tx.doc(Harnesses)).sessions;
-					Object.assign(sessions[sent] ?? {}, { prompted: true, state: "working", sessionId: "its-own" });
-					// as an earlier build stored them: no home
-					delete sessions[waiting]?.home;
-					delete sessions[sent]?.home;
-					return { chat, waiting, sent };
+					const shaped = (task: number, as: Partial<HarnessSession>) => {
+						const one = sessions[task];
+						if (one === undefined) throw new Error(`no session ${task}`);
+						delete one.home;
+						Object.assign(one, as);
+					};
+					shaped(sent, { home: resolve(from), prompted: true, state: "working", marker, sessionId: "sent-own" });
+					shaped(waiting, {});
+					shaped(ended, { state: "done", ended: 2, sessionId: "ended-own" });
+					return { chat, sent, waiting, ended };
 				}, context);
 			} finally {
 				await main.harness.close(context);
 			}
 		})();
+		const followUps = async (at: Awaited<ReturnType<typeof open>>) =>
+			at.harness.commit(async (tx) => {
+				const goOn = (continues: number) =>
+					at.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "go on", continues });
+				const [a, b] = [await goOn(sent), await goOn(ended)];
+				const sessions = (await tx.doc(Harnesses)).sessions;
+				return [sessions[a]?.resume, sessions[b]?.resume];
+			}, context);
 
+		// copied by hand: nothing of it starts, its process is left alone, nothing reopens natively
+		const to = join(dir("banda-copy-"), "home");
+		execFileSync("cp", ["-a", from, to]);
+		const copy = await open(to, launches);
+		try {
+			await copy.made.reconcile(copy.harness, context);
+			copy.harness.resume();
+			const sessions = await until(async () => {
+				const all = await copy.sessions();
+				return [sent, waiting].every((task) => all[task]?.ended !== undefined) ? all : undefined;
+			});
+			expect([sessions[sent]?.outcome, sessions[waiting]?.outcome]).toEqual([HARNESS_ELSEWHERE, HARNESS_EARLIER]);
+			expect({ launched: launched(), woken: copy.woken, alive: running(left.pid) }).toEqual({
+				launched: 0,
+				woken: [],
+				alive: true,
+			});
+		} finally {
+			await copy.harness.close(context);
+		}
+		const inCopy = await open(to);
+		try {
+			expect(await followUps(inCopy)).toEqual([undefined, undefined]);
+		} finally {
+			await inCopy.harness.close(context);
+		}
+
+		// its own home, upgraded: the launched one's process killed, it is interrupted, woken, stamped and reopens natively;
+		// the one never launched recorded no home, so it is not started; the one ended before reopens with a recap
 		const source = await open(from, launches);
 		try {
 			await source.made.reconcile(source.harness, context);
 			source.harness.resume();
-			await until(async () => (await source.sessions())[waiting]?.asks?.[0]);
-			const interrupted = await until(async () => {
-				const one = (await source.sessions())[sent];
-				return one?.ended === undefined ? undefined : one;
+			const sessions = await until(async () => {
+				const all = await source.sessions();
+				return [sent, waiting].every((task) => all[task]?.ended !== undefined) ? all : undefined;
 			});
-			expect({ state: interrupted.state, woken: source.woken, launched: launched() }).toEqual({
-				state: "interrupted",
+			expect(await left.exit).toBe("SIGKILL");
+			expect({
+				sent: [sessions[sent]?.state, sessions[sent]?.home],
+				waiting: [sessions[waiting]?.state, sessions[waiting]?.outcome],
+				woken: source.woken,
+				launched: launched(),
+			}).toEqual({
+				sent: ["interrupted", homeIdentity(from)],
+				waiting: ["failed", HARNESS_EARLIER],
 				woken: [chat],
-				launched: 1,
+				launched: 0,
 			});
-			const next = await source.harness.commit(
-				(tx) =>
-					source.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "go on", continues: sent }),
-				context,
-			);
-			expect((await source.sessions())[next]?.resume).toBe("its-own");
+			expect(await followUps(source)).toEqual(["sent-own", undefined]);
 		} finally {
 			await source.harness.close(context);
 		}
 	});
-
 	it("goes on with its sessions in a home moved within its volume, as the same home it is", async () => {
 		const parent = dir("banda-moved-");
 		const from = join(parent, "before");
