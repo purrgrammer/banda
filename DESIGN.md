@@ -71,6 +71,8 @@ The words the rules lean on:
   agent's ask to its end. The owner never reads "harness": the app says the harness's own name (Claude Code), and
   "coding agent" for the kind ("Add a coding agent").
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
+- **citation**: a numbered note in a message whose address the chat read; what it shows (its title, address and
+  description) is the read's, never the message's ("Messages").
 - **artifact**: a work product the agent made (a document, a table, a page), shown beside the chat and versioned in
   the store.
 - **work**: an agent's panel's first tab, what it made and what it does on its own: its **Library** (the artifacts its
@@ -170,7 +172,9 @@ one that gives them one more thing to manage stays out.
   an open ask it does not wait on stays. The line goes once no one is left on it. A tap opens their activity. The feed has no other
   working sign, never a tool row, never a typing indicator of its own (the faces on the line think, beside "Thinking…"), and a reply carries
   no face it did not have before. A page an agent read (`web_fetch`) or a search it made (`web_search`) is no row
-  either, however many: the sources an answer rests on are in its words, as links, and every read and search, failed
+  either, however many: the sources an answer rests on are in its words, as links and as the notes that cite them
+  ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
+  model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
   that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
@@ -705,7 +709,30 @@ carries:
   so what it checks is what is drawn: a reference, an entity or an escape counts, code does not; an artifact in an
   image or in raw HTML is refused. A file's name or path in the words shows the owner nothing: what they see of an
   artifact is its card or this link. The call's result says which they see, a card left out as already drawn in the
-  run included, naming by title only this chat's artifacts (another's by its id, as the refusal lists them);
+  run included, naming by title only this chat's artifacts (another's by its id, as the refusal lists them).
+  A source is cited by a numbered note, written as a footnote: `[^1]` after the claim, `[^1]: <address>` as the
+  note. The model only points. Before the message is sent the daemon checks each note's address, read with that
+  same parser, against what the chat read: the results a `web_search` of it returned and the pages a `web_fetch` of
+  it read, a bounded stretch of its newest entries back, so an answer cites what an earlier run read without
+  reading it again and never what another chat read. A note that passes is a **citation**, in the shape the app's
+  inline citation takes, and everything it holds is the read's: its number as written, a title (the engine's or the
+  page's, else the address's host), the address as the read gave it (where a fetch ended), a description (the
+  engine's snippet, or what the page's head says of it), its host, and whether a search or a fetch brought it; the
+  words as one line of text, never markup. None of it is the model's words: only the model wrote them, and they
+  could name one page and describe another. A search's results are read back from its stored result, which the
+  daemon wrote; a fetch says in its result's details what it read, apart from its text, which is the page's and
+  could claim a read of its own. A fetch is the box's curl, so it is as true as the box: the request runs the
+  system's programs by path, never one the agent installed, but an agent with code in its box still controls what
+  its box sees, and only a record of the egress proxy, outside the box, would prove the read. Any other note stays
+  the footnote it is, its link an ordinary one: an address the chat did not read, a note that is not a plain small
+  number, a definition that links no address or more than one, a note or a definition in code or in raw HTML; a
+  message carries a bounded number of citations, the first its words use. Two addresses are one page without
+  their tracking parameters and their fragment, unless the fragment is a route (`#/…`, `#!…`), which names another
+  view of a page that routes by it; the scheme, the host and the port as a URL parser reads them, and nothing else
+  folded; a fetch answers to the address it was asked as and to the one a redirect ended at. A citation says the
+  chat read the page, not that the page says what the claim does. The citations are kept in the result of the
+  message's call, whatever becomes of a question it asked, so an old message shows what it was sent with, and the
+  words go out as written: a shell that knows no citation shows footnotes;
 - **file**: a path in the box, sent as an attachment and shown inline where it can be;
 - **artifacts**: ids of artifacts in the Library (`publish` returns its id), each drawn as its card at the version
   current when it was sent; an id the Library does not hold is refused before anything is sent. An artifact is shown
@@ -1084,6 +1111,19 @@ no `auth/`, no store, no host home. It runs as an ordinary user with limits on m
 and images ship in the app: the owner installs nothing, and Docker is never needed. A home from a version whose box ran
 in Docker brings those three folders out of Docker the first time it opens, once. Where banda ships no computer
 (Windows), the box is a container in Docker, as it is anywhere the owner asks for one by name (`serve --box container`).
+
+**Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
+disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
+backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
+untouched for a few days. The runtime binds its sockets below the folder it is given, and a socket's path is short on
+a Mac, so it is given a short name in the temporary folder that is only a link to those files; the link is checked
+before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
+all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
+app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
+app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+started with. The files say which home they were made for: those that came with a copied or moved home are another
+home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
+`cache/` is left out of Time Machine too.
 
 **Network.** The box has no network of its own: its one way out is a socket to the egress proxy, a machine of its
 own. It resolves no outside names and has no route out; only the proxy reaches the internet. The proxy terminates TLS with the app's own

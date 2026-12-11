@@ -66,6 +66,28 @@ took the daemon for a bot.
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
 "Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
 
+## Citations
+
+A message cites a page with a numbered note, `[^1]` and `[^1]: <address>`, and the daemon checks the address against
+what the chat read before the message is sent (DESIGN.md "Messages"; `src/core/citations.ts`, the part in
+`src/core/parts/citations.ts`). No record of the reads is kept for it: a search's results are read back from its
+stored result with `parseResultsText`, and a `web_fetch` that read a page says so in its result's details
+(`read: { url, asked?, title?, description? }`, the description its head gives, `og:description` else `description`,
+one clean line of at most 300 characters); a failed call, an error page, a bot check and a page with no text are no
+read. A PDF that gave text is a read as a page is (`{ url, asked?, title? }`, its title from its metadata, no
+description); one encrypted, scanned or drawing no text is not. The fetch runs `/bin/bash` and `/usr/bin/curl` by path with a fixed `PATH`, so a tool the agent put on
+`/tools/bin` never answers it. The message call's result holds what passed (`details.citations`), also when the
+message asked a question, and the transcript's item for that result carries it as `citations`, each
+`{ number, title, url, description?, host, via }`: the shape ai-elements' `inline-citation` takes (`number` a
+string, `title` always there, the host when the read named nothing), with `host` and `via` beside. It is checked on
+every read against what was promised when it was written: its schema, one clean line per title and description,
+each number once.
+
+How often a model cites what it used is measured on real use, never assumed: `npm run citations:audit -- --home <fork>`
+counts, over a fork of a home, the messages sent after their chat read the web, those with numbered notes, those that
+only link a page they read, and the notes that name a page the chat read. It works the check out again from the
+store, so it reads history from before citations too, and prints no message text.
+
 ## `web_fetch` and a PDF
 
 An answer whose type is `application/pdf`, or whose body starts `%PDF-`, comes back as the text its pages draw, each
@@ -126,6 +148,17 @@ scripts, scans, encrypted files) the words of those with text matched poppler's 
 
 ## Open
 
+- Citations where a message is drawn apart from its call: a group's room and a routine's line in its agent's chat
+  do not carry them yet (the member's and the run's own chats do).
+- Citations of what was read another way: a page in the browser, a connection's object.
+- The web part draws citations with `inline-citation`, and a citation links `citation.url`, never the href the model
+  wrote in the note: a note to an open redirector that ended elsewhere would show one host and lead to another.
+- A fetch's read proved outside the box: a citation `via: "fetch"` is as true as the box, whose system curl runs it
+  but whose agent can still replace the box's own processes. The strong proof is the egress proxy's record of the
+  chat's request (address asked, address answered), crossed with `details.read`, or the GET made by the daemon.
+- The check's scan of the chat's entries runs in the part's `prepare`, under the blobs' lock like every part's: bounded
+  and run only for a message with a numbered note, but unmeasured on a large store. Taking it out of the lock needs
+  a step of a part that runs before it.
 - More keyed search providers, as Brave Search is: Tavily, Exa, Firecrawl, Jina.
 - `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), GitHub objects through the
   owner's connection when it is on for the agent.
