@@ -11,18 +11,23 @@ const HOUR = 60 * 60_000;
 /** A provider whose sign-in fails to renew, and the task that checks it until it works. */
 export type SignInFailing = { readonly provider: string; readonly check: number };
 
+/** The live check a hold for `provider` waits on, started if none is (`held` in ./sign-in-trouble.ts). In `tx`, after its reads. */
+export type SignInHeld = (tx: Tx, provider: string) => Promise<number | undefined>;
+
 /**
  * A task's wait for `failing` to end, going on at `checkpoint`: on its check, which ends once a renewal works or
- * anything clears it (a sign-in, a renewal elsewhere, a sign-out), so the wait ends with it, with no clock. While no
- * check runs (a crash loop ended it) it looks again hourly: a start's reconcile, or the next failure, starts one.
- * Reads only, before the caller's writes.
+ * anything clears it (a sign-in, a renewal elsewhere, a sign-out), so the wait ends with it, with no clock. `held` keeps
+ * that check alive; only a core given none (a test's, with no checks) looks again hourly. In `tx`, after its reads.
  */
 export async function waitOut<S, R>(
 	tx: Tx,
-	failing: Pick<SignInFailing, "check">,
+	failing: SignInFailing,
 	checkpoint: S,
 	now: number,
+	held: SignInHeld | undefined,
 ): Promise<NextTaskState<S, R>> {
+	const alive = await held?.(tx, failing.provider);
+	if (alive !== undefined) return { status: "waiting", on: [alive as TaskId], policy: "any", checkpoint };
 	const check = await tx.task(failing.check as TaskId);
 	return check !== undefined && check.state.status !== "terminal"
 		? { status: "waiting", on: [check.id], policy: "any", checkpoint }

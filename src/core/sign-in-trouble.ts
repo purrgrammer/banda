@@ -105,6 +105,10 @@ export type SignInTroubleOptions = {
 
 type CheckState = { phase: "wait" } | { phase: "check" };
 
+const CHECK_TASK = "banda.sign-in-check";
+/** The states of a task not yet ended. */
+const ALIVE = ["pending", "running", "waiting", "sleeping", "completing"] as const;
+
 export function defineSignInTrouble(options: SignInTroubleOptions) {
 	/**
 	 * One provider's check, while its renewal fails: it sleeps until its next try, renews, and ends once that worked or
@@ -112,7 +116,7 @@ export function defineSignInTrouble(options: SignInTroubleOptions) {
 	 * and its commit renews again, which pi-ai does once per need.
 	 */
 	const SignInCheck = defineTask<{ provider: string }, CheckState, { readonly ended: string }>({
-		name: "banda.sign-in-check",
+		name: CHECK_TASK,
 		version: 1,
 		initial: () => ({ phase: "wait" }),
 		phases: {
@@ -211,27 +215,67 @@ export function defineSignInTrouble(options: SignInTroubleOptions) {
 			if (!goesOn(failing, now) && expiredSince(failing) === undefined) failing.since = now;
 			failing.last = Math.max(failing.last, now);
 			failing.expires = said.expires;
-			if (check === undefined || check.state.status === "terminal") failing.check = await startCheck(tx, doc, provider);
+			if (check === undefined || check.state.status === "terminal") await recheck(tx, doc, provider);
 			return undefined;
 		}, ctx);
 		if (asleep !== undefined) await harness.abortTask(asleep as TaskId, ctx);
 	}
 
-	/** At a start: a check for each provider still failing whose check is gone (a crash loop ends a task for good). */
-	async function reconcile(harness: Harness, ctx: Context = context): Promise<void> {
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(SignInTrouble);
-			const gone: string[] = [];
-			for (const [provider, failing] of Object.entries(doc.providers))
-				if (!(await live(tx, failing.check))) gone.push(provider);
-			for (const provider of gone) {
-				const failing = doc.providers[provider];
-				if (failing !== undefined) failing.check = await startCheck(tx, doc, provider);
-			}
-		}, ctx);
+	/**
+	 * The rule every wait for a sign-in rests on: while anything is held for a failing provider, a check for it is alive
+	 * and due by a schedule this daemon set. Held work never wakes itself, so only a check ending can free it, and this is
+	 * where that is kept: every hold goes through `held`, which starts a check when none is alive (a crash loop ended
+	 * it), and a start goes through `reconcile`, which starts a check due at once in place of every one a stopped daemon
+	 * left asleep (the owner may have signed in meanwhile). Both are `recheck`.
+	 */
+	async function recheck(
+		tx: Tx,
+		doc: { providers: { [provider: string]: SignInFailing }; chat?: number },
+		provider: string,
+	) {
+		const failing = doc.providers[provider];
+		if (failing !== undefined) failing.check = await startCheck(tx, doc, provider);
 	}
 
-	return { SignInCheck, told, reconcile };
+	/**
+	 * In `tx`, after its reads, as work is held for `provider`: the check it waits on, alive, started if none was (the rule
+	 * above); undefined while `provider` does not fail.
+	 */
+	async function held(tx: Tx, provider: string): Promise<number | undefined> {
+		const doc = await tx.doc(SignInTrouble);
+		const failing = doc.providers[provider];
+		if (failing === undefined) return undefined;
+		if (!(await live(tx, failing.check))) await recheck(tx, doc, provider);
+		return failing.check;
+	}
+
+	/**
+	 * At a start, before anything resumes: every provider still failing is checked at once, on a check started now (the
+	 * rule above), and every check alive before it is ended, so what waited on one wakes and waits on the new one. A
+	 * kill before the ends leaves them to the next start.
+	 */
+	async function reconcile(harness: Harness, ctx: Context = context): Promise<void> {
+		const before = await harness.commit(async (tx) => {
+			// reads first: a transaction reads tables only until its first write
+			const doc = await tx.doc(SignInTrouble);
+			const before: number[] = [];
+			if (doc.chat !== undefined)
+				for (const status of ALIVE) {
+					let cursor: Parameters<Tx["scanTasks"]>[2];
+					do {
+						const query = { kind: CHECK_TASK, status, conversationId: doc.chat as ConversationId };
+						const page = await tx.scanTasks(query, 100, cursor);
+						before.push(...page.items.map((task) => Number(task.id)));
+						cursor = page.next;
+					} while (cursor !== undefined);
+				}
+			for (const provider of Object.keys(doc.providers)) await recheck(tx, doc, provider);
+			return before;
+		}, ctx);
+		for (const check of before) await harness.abortTask(check as TaskId, ctx);
+	}
+
+	return { SignInCheck, told, held, reconcile };
 }
 
 const ended = (why: string) => ({

@@ -153,9 +153,11 @@ one that gives them one more thing to manage stays out.
   provider's check and a watch goes on looking while waking its agent waits, burning no run, counting no failure and
   writing nothing to a chat. What waits is derived from the provider the agent thinks with now, never a pause of its
   own: another provider failing holds nothing, and an agent moved to another provider goes on with it. The owner's Run
-  now and Check now are tried anyway, and a renewal that works clears it. Once it works, a routine runs once for every
-  due time that came meanwhile, and a watch wakes once with all it saw. The lists say so: "Waits for your Anthropic
-  sign-in", "Still looking · waking Mara waits for your Anthropic sign-in".
+  now and Check now are tried anyway, and a renewal that works clears it. Held work never wakes itself: while anything
+  waits for a provider, its check is alive, and a start checks it at once. Once it works, a routine runs once for
+  every due time that came meanwhile, its wake saying it runs late and for how many, and a watch wakes once with all
+  it saw. The lists say so, with the fix once the sign-in is called expired: "Waits for your Anthropic sign-in · Sign
+  in again", "Still looking · waking Mara waits for your Anthropic sign-in · Sign in again".
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and

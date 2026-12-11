@@ -84,6 +84,7 @@ import {
 } from "./objects.ts";
 import { Control } from "./routines.ts";
 import { localTime, parseEvery } from "./schedule.ts";
+import type { SignInHeld } from "./sign-in-waits.ts";
 import { context } from "./store.ts";
 import { missed, newestWithin, readTail } from "./tail.ts";
 import { newKey } from "./wait.ts";
@@ -796,10 +797,12 @@ export type WatchesOptions = {
 		ctx: Context,
 	) => Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }>;
 	/**
-	 * Whether the provider chat `chat` thinks with cannot renew its sign-in (`failingFor`): waking it waits. Reads only;
+	 * The provider chat `chat` thinks with, while it cannot renew its sign-in (`failingFor`): waking it waits. Reads only;
 	 * none, and nothing waits.
 	 */
-	readonly signInFails?: (tx: Tx, chat: number) => Promise<boolean>;
+	readonly signInFails?: (tx: Tx, chat: number) => Promise<string | undefined>;
+	/** What keeps the check of a provider a wake waits for alive (`held` in ./sign-in-trouble.ts). */
+	readonly signInHeld?: SignInHeld;
 	/** A fault point, for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/** The clock, read again once a look's reads end; `Date.now` unless given. */
@@ -1685,7 +1688,7 @@ export function defineWatches(options: WatchesOptions) {
 			// the last wake's run, if it still goes: what changes meanwhile joins that wake
 			const last = record.turn === undefined ? undefined : await tx.task(record.turn as TaskId);
 			// and while the chat's provider cannot renew its sign-in, what changes waits for it too
-			const signIn = (await options.signInFails?.(tx, chat)) === true;
+			const signIn = await options.signInFails?.(tx, chat);
 			const decision = decide({
 				seen,
 				record,
@@ -1700,7 +1703,7 @@ export function defineWatches(options: WatchesOptions) {
 				now,
 				click: click !== undefined,
 				running: last !== undefined && last.state.status !== "terminal",
-				signIn,
+				signIn: signIn !== undefined,
 				every,
 				gapped: gapped || missing,
 			});
@@ -1719,6 +1722,8 @@ export function defineWatches(options: WatchesOptions) {
 					record.burst = decision.burst;
 					record.held = copy(decision.held);
 					record.next = Math.max(decision.next, retry ?? 0);
+					// a wake held for a sign-in is freed only by its check: one is kept alive
+					if (signIn !== undefined) await options.signInHeld?.(tx, signIn);
 					outcome = { outcome: "held", why: "burst" };
 					return;
 				case "limit": {

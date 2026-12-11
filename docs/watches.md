@@ -10,7 +10,9 @@ Entry points: ../src/core/watches.ts (the file, the task, the looks), ../src/ser
 
 While the provider its agent's chat thinks with fails to renew its sign-in, a look that would wake holds instead
 (`decide`'s `signIn`), as it holds for a run still going: the cursor stays, what each look saw is kept, and it looks
-again at its cadence, so the first look once it works wakes once with all of it. Check now wakes anyway.
+again at its cadence, so the first look once it works wakes once with all of it; an object that ended meanwhile is held
+too, and that wake carries the ending. A hold keeps the provider's check alive (`held` in
+../src/core/sign-in-trouble.ts), since only the check can say it works again. Check now wakes anyway.
 
 ## How it works
 

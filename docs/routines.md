@@ -18,10 +18,13 @@ their own section ([Watches](watches.md)).
 A due time whose agent thinks with a provider whose sign-in fails to renew (`SignInTrouble`) is held: the task's
 checkpoint is `held`, naming the provider, and it waits on that provider's check task (`waitOut` in
 ../src/core/sign-in-waits.ts), so any clear (the check working, a sign-in, a renewal elsewhere, a sign-out) ends the wait
-with no clock; with no check alive it looks again hourly. Nothing is recorded meanwhile, and `fired` stays, so the run
-that follows is one for every due time that came. `reconcile` makes a held task again once its agent thinks with
-another provider (the daemon reconciles on every change of the companion's choice of models, and an agent's file on its
-acceptance). Run now goes around it.
+with no clock. Held work never wakes itself, so a check is kept alive and due for it (`held` and `reconcile` in
+../src/core/sign-in-trouble.ts): a hold that finds none alive starts one, and a start ends every check and starts one
+due at once, so a sign-in made while the daemon was stopped is seen at the start. Nothing is recorded meanwhile, and
+`fired` stays, so the run that follows is one for every due time that came, and its wake says it runs late, why, and
+for how many due times. `reconcile` makes a held task again once its agent thinks with another provider (the daemon
+reconciles on every change of the companion's choice of models, and an agent's file on its acceptance). Run now goes
+around it.
 
 Entry points: ../src/core/routines.ts, ../src/core/schedule.ts, ../src/core/control.ts, ../src/server/routines.ts,
 ../web/src/app/routines.tsx and ../web/src/chat/RoutineEditor.tsx.

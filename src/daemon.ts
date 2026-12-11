@@ -305,9 +305,19 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const registry = toolRegistry();
 		registry.install(toolSearchExtension);
 		// what a watch looks with: the connections' reads, once they are open below
+		// a provider's sign-in that stops renewing, kept in the store and checked until it works again; a renewal before
+		// the store is open is told by the next one, or the check that a failure starts
+		const signIns = defineSignInTrouble({
+			renew: async (provider) => {
+				await models.getAuth(provider);
+				return true;
+			},
+		});
 		let reader: Capabilities | undefined;
 		const core = defineCore({
 			blobs,
+			// what routines and watches held for a sign-in wait on is kept alive
+			signInHeld: (tx, provider) => signIns.held(tx, provider),
 			registry,
 			read: watchRead(() => reader),
 			writeSkill: async (chat, requestId, entry, ctx) => {
@@ -479,14 +489,6 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// each area's extensions, before the store opens: what it installs is there when anything resumes
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
-		// a provider's sign-in that stops renewing, kept in the store and checked until it works again; a renewal before
-		// the store is open is told by the next one, or the check that a failure starts
-		const signIns = defineSignInTrouble({
-			renew: async (provider) => {
-				await models.getAuth(provider);
-				return true;
-			},
-		});
 		registry.install(defineExtension({ name: "banda.sign-in", tasks: [signIns.SignInCheck] }));
 		const credentials = new FileCredentialStore(home, {
 			signIn: async (provider, said) => {

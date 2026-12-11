@@ -49,6 +49,12 @@ describe("what waits for a provider's sign-in, in the lists", () => {
 		const shown = text(renderToStaticMarkup(createElement(Routines, { routines: rows, agent: "Mara" })));
 		expect(shown).toContain("Every 10 minutesWaits for your Anthropic sign-in");
 		expect(shown).not.toContain("Next");
+		// with nothing to do about it yet (not called expired), no act; once it is, the fix beside it
+		expect(shown).not.toContain("Sign in again");
+		const fix = text(
+			renderToStaticMarkup(createElement(Routines, { routines: rows, agent: "Mara", onSignIn: () => {} })),
+		);
+		expect(fix).toContain("Waits for your Anthropic sign-in · Sign in again");
 		// once it works the daemon says nothing of it, and the row is as before
 		const after = routineRows([{ ...ROUTINE, waits: undefined } as unknown as RoutineView], "mara", NOW);
 		expect(text(renderToStaticMarkup(createElement(Routines, { routines: after, agent: "Mara" })))).not.toContain(
@@ -61,6 +67,11 @@ describe("what waits for a provider's sign-in, in the lists", () => {
 		expect(rows[0]?.waits).toBe("Anthropic");
 		const shown = text(renderToStaticMarkup(createElement(Watching, { watches: rows, agent: "Mara" })));
 		expect(shown).toContain("Still looking · waking Mara waits for your Anthropic sign-in");
+		expect(shown).not.toContain("Sign in again");
+		const fix = text(
+			renderToStaticMarkup(createElement(Watching, { watches: rows, agent: "Mara", onSignIn: () => {} })),
+		);
+		expect(fix).toContain("Still looking · waking Mara waits for your Anthropic sign-in · Sign in again");
 		const paused = watchRows([{ ...WATCH, paused: "owner" }], "mara", NOW);
 		expect(text(renderToStaticMarkup(createElement(Watching, { watches: paused, agent: "Mara" })))).not.toContain(
 			"sign-in",
