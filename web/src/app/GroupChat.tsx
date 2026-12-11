@@ -12,17 +12,14 @@ import {
 	UserMinusIcon,
 	UserPlusIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import {
-	Conversation,
-	ConversationContent,
-	ConversationScrollButton,
-	useConversation,
-} from "@/components/ai-elements/conversation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Conversation, ConversationContent, useConversation } from "@/components/ai-elements/conversation";
 import { archiveGroup, groupOf, postToGroup } from "../areas/groups.ts";
 import { QuestionCard } from "../chat/Cards.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { Bubble, MessageActions, Run } from "../chat/Feed.tsx";
+import { Floats } from "../chat/Floats.tsx";
+import type { Arrival } from "../chat/floats.ts";
 import { Header } from "../chat/Header.tsx";
 import { Line } from "../chat/Line.tsx";
 import { ChatLoading, GroupEmpty } from "../chat/Loading.tsx";
@@ -143,6 +140,14 @@ export function GroupChat({
 		return chat === undefined ? [] : [{ chat, name: member.name, face: member.face, heading: name }];
 	});
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
+	// the messages: the owner's, and the members' (a reaction alone sits on the owner's bubble and is none)
+	const arrivals = useMemo(
+		() =>
+			(group?.messages ?? []).flatMap((message): Arrival[] =>
+				reactionOnly(message) ? [] : [{ entry: message.entry, mine: "owner" in message.author }],
+			),
+		[group?.messages],
+	);
 
 	const others = agents
 		.filter((agent) => !all.some((member) => member.id === agent.id))
@@ -179,7 +184,7 @@ export function GroupChat({
 				<Conversation className="flex flex-col">
 					<ConversationContent
 						scrollClassName="min-h-0 flex-1 overflow-y-auto"
-						className="mx-auto w-full max-w-[44rem] px-4 pt-4 pb-5"
+						className="mx-auto w-full max-w-[44rem] px-4 pt-4 pb-[calc(1.25rem+var(--floats,0px))]"
 					>
 						{group === undefined && unread ? (
 							<Line
@@ -325,9 +330,7 @@ export function GroupChat({
 						/>
 					</ConversationContent>
 					<OpenAt at={at} ready={group !== undefined} />
-					<div className="relative">
-						<ConversationScrollButton className="-top-11 bottom-auto" />
-					</div>
+					<Floats group arrivals={arrivals} />
 					<GroupFoot
 						to={name}
 						keep={`g:${room}`}

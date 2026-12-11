@@ -8,6 +8,7 @@ import { ArrowDownIcon, ArrowUpIcon, MicIcon, PaperclipIcon } from "lucide-react
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { WaitingPill } from "../../chat/Approval.tsx";
+import { floats } from "../../chat/floats.ts";
 import { Row } from "../../chat/Row.tsx";
 import type { RowView, Who } from "../../chat/types.ts";
 import { MARA, OCTO, SANCHO } from "../fixtures.ts";
@@ -22,8 +23,8 @@ type Attention = {
 	readonly unread: number;
 };
 
-/** Where the owner is in the open chat: whether the open ask is on screen, and how much is new below. */
-type View = { readonly askInView: boolean; readonly newBelow: number };
+/** Where the owner is in the open chat: whether the open ask is on screen, at the bottom, and how much is new below. */
+type View = { readonly askInView: boolean; readonly atBottom: boolean; readonly newBelow: number };
 
 type Chat = {
 	readonly id: string;
@@ -32,6 +33,8 @@ type Chat = {
 	readonly excerpt: string;
 	readonly by?: string;
 	readonly time: string;
+	/** A group's asks sit at its feed's end, so the way to the newest reaches them. */
+	readonly group?: boolean;
 };
 
 type Scenario = {
@@ -43,7 +46,7 @@ type Scenario = {
 	readonly feed: ReactNode;
 };
 
-const rowOf = (chat: Chat, attention: Attention): RowView => {
+const rowOf = ({ group: _, ...chat }: Chat, attention: Attention): RowView => {
 	const [ask] = attention.asks;
 	return {
 		...chat,
@@ -129,8 +132,7 @@ function Latest({ count }: { count: number }) {
 function Frame({ scenario }: { scenario: Scenario }) {
 	const { attention, view } = scenario;
 	const [ask] = attention.asks;
-	const floatAsk = ask !== undefined && !view.askInView;
-	const floatLatest = view.newBelow > 0;
+	const shown = floats({ ask, ...view, group: scenario.chat.group === true });
 	return (
 		<div className="flex w-[340px] max-w-full flex-col gap-1.5">
 			<p className="text-meta font-medium text-ink-2">{scenario.label}</p>
@@ -138,15 +140,28 @@ function Frame({ scenario }: { scenario: Scenario }) {
 				<Row row={{ ...rowOf(scenario.chat, attention), id: `edge-${scenario.id}` }} />
 			</div>
 			<div className="relative flex h-[300px] shrink-0 flex-col overflow-hidden rounded-card border border-line-soft bg-paper">
-				<div className="flex min-h-0 flex-1 flex-col justify-end gap-2 overflow-hidden p-3">{scenario.feed}</div>
+				{/* while the floats show, the feed's foot gives them room: they cover no message */}
+				<div
+					className={cn(
+						"flex min-h-0 flex-1 flex-col justify-end gap-2 overflow-hidden p-3",
+						shown.length > 0 && "pb-[3.25rem]",
+					)}
+				>
+					{scenario.feed}
+				</div>
 				<div className="relative px-2 pb-2">
-					{floatAsk || floatLatest ? (
-						// over the feed, never in its flow: it comes and goes without moving a message
+					{shown.length === 0 ? null : (
+						// one group over the feed, never in its flow: it comes and goes without moving a message
 						<div className="absolute inset-x-2 bottom-full mb-2 flex justify-center gap-2">
-							{floatAsk ? <WaitingPill ask={ask} /> : null}
-							{floatLatest ? <Latest count={view.newBelow} /> : null}
+							{shown.map((float) =>
+								float.kind === "ask" ? (
+									<WaitingPill key="ask" ask={float.words} />
+								) : (
+									<Latest key="latest" count={float.count} />
+								),
+							)}
 						</div>
-					) : null}
+					)}
 					<Composer to={scenario.chat.name} />
 				</div>
 			</div>
@@ -161,10 +176,11 @@ const TRIP: Chat = {
 	excerpt: "Saturday it is.",
 	by: "You",
 	time: "10:42",
+	group: true,
 };
 
 const none: Attention = { asks: [], reactions: 0, unread: 0 };
-const bottom: View = { askInView: true, newBelow: 0 };
+const bottom: View = { askInView: true, atBottom: true, newBelow: 0 };
 
 const SCENARIOS: readonly Scenario[] = [
 	{
@@ -211,10 +227,10 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 	{
 		id: "ask-out-of-view",
-		label: "Scrolled up: the ask and the newest float",
+		label: "Scrolled up: the ask and the newest float, the feed's foot gives them room",
 		chat: { id: "mara", name: "Mara", faces: [MARA], excerpt: "Found three under €300.", time: "10:44" },
 		attention: { ...none, asks: ["book the 9:15 to Lisbon?"], unread: 2 },
-		view: { askInView: false, newBelow: 2 },
+		view: { askInView: false, atBottom: false, newBelow: 2 },
 		feed: (
 			<>
 				<Line mine>Can you plan a weekend in Lisbon?</Line>
@@ -226,10 +242,10 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 	{
 		id: "busy",
-		label: "Busy group: 2 asks, reactions, 120 unread",
+		label: "Busy group: its asks wait at the end, so only the newest floats",
 		chat: { ...TRIP, excerpt: "I'll hold the hotel too.", by: "Sancho", time: "10:51" },
 		attention: { asks: ["2 asks", "2 asks"], reactions: 2, unread: 120 },
-		view: { askInView: false, newBelow: 120 },
+		view: { askInView: false, atBottom: false, newBelow: 120 },
 		feed: (
 			<>
 				<Line mine>Can you two find a weekend for Lisbon?</Line>
@@ -239,14 +255,14 @@ const SCENARIOS: readonly Scenario[] = [
 	},
 	{
 		id: "long",
-		label: "A long ask, out of view",
+		label: "A long ask, out of view, read up to the newest",
 		chat: { id: "octo", name: "Octo", faces: [OCTO], excerpt: "Green, except one flaky e2e.", time: "10:31" },
 		attention: {
 			asks: ["merge #34 now, or wait for the flaky e2e run to finish a second time?"],
 			reactions: 1,
 			unread: 0,
 		},
-		view: { askInView: false, newBelow: 0 },
+		view: { askInView: false, atBottom: true, newBelow: 0 },
 		feed: (
 			<>
 				<Line mine>Rerun CI on #34.</Line>
@@ -262,7 +278,7 @@ export function ComposerEdge() {
 		<Section
 			id="composer-edge"
 			wide
-			note="Each chat as the list shows it (the real row), then open. A reaction is on your bubble and an ask is its card; above the composer float only the open ask and the newest, and only while out of view."
+			note="Each chat as the list shows it (the real row), then open. A reaction is on your bubble and an ask is its card; above the composer float only the open ask (in an agent's chat) and the newest, and only while out of view, as the app decides it (chat/floats.ts). While they show, the feed's foot makes room for them."
 		>
 			<div className="flex flex-wrap gap-4">
 				{SCENARIOS.map((scenario) => (

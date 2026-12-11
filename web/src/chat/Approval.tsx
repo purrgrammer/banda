@@ -278,20 +278,20 @@ export function HostsWarning({ warning }: { warning: string }) {
 	);
 }
 
-/** Above the composer when an open ask is out of view: one tap scrolls to it. */
+/**
+ * Above the composer when an open ask is out of view: one tap goes to it. The hand and the fill say it waits, so the
+ * words get the room; its name says it in full.
+ */
 export function WaitingPill({ ask, onClick }: { ask: string; onClick?: () => void }) {
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			className="inline-flex h-8 max-w-full items-center gap-2 rounded-full bg-ink px-3.5 text-meta font-medium text-paper shadow-composer"
+			aria-label={`Waiting on you: ${ask}`}
+			className="inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-full bg-ink px-3.5 text-meta font-medium text-paper shadow-composer"
 		>
 			<HandIcon aria-hidden="true" className="size-3.5 shrink-0" />
-			{/* what it waits on gives way, never that it waits */}
-			<span className="flex min-w-0 gap-1">
-				<span className="shrink-0">Waiting on you:</span>
-				<span className="min-w-0 truncate">{ask}</span>
-			</span>
+			<span className="min-w-0 truncate">{ask}</span>
 		</button>
 	);
 }
