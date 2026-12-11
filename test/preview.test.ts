@@ -3,6 +3,7 @@ import { crc32, deflateRawSync, deflateSync } from "node:zlib";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { FULL, GLIMPSE, type Preview, preview } from "../src/core/preview.ts";
+import { ligatures } from "./fixtures/pdf.ts";
 import { pbtRuns } from "./pbt.ts";
 
 const bin = (s: string) => new Uint8Array(Buffer.from(s, "latin1"));
@@ -221,6 +222,85 @@ describe("preview", () => {
 	it("survives nesting past any depth and an object that never closes", () => {
 		const deep = bin(`%PDF-1.4\n1 0 obj\n${"[".repeat(100_000)}\nendobj\n2 0 obj << /Type /Page`);
 		expect(preview("d.pdf", "", deep)).toEqual({ kind: "pdf", pages: 1, lines: [] });
+	});
+
+	it("draws a PDF built to be slow in under a second: a long word, many trailers, a CMap many fonts share", () => {
+		const quick = (file: Uint8Array) => {
+			const start = performance.now();
+			const shown = preview("slow.pdf", "application/pdf", file, FULL);
+			// a guard against catastrophe only (under a second on a Mac, twice that on a shared CI runner): what each
+			// file shows, the work it was paid, is what the assertions hold
+			expect(performance.now() - start).toBeLessThan(10_000);
+			return shown;
+		};
+		const page = (resources: string, content: string, ...extra: string[]) =>
+			pdf(
+				[
+					"<< /Type /Catalog /Pages 2 0 R >>",
+					"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+					`<< /Type /Page /Parent 2 0 R /Resources << ${resources} >> /Contents 4 0 R >>`,
+					stream("", content),
+					...extra,
+				],
+				"<< /Root 1 0 R >>",
+			);
+		// a run of digits ending in a letter took the number pattern quadratic time: 26 s for this one
+		const helvetica = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+		const digits = page("/Font << /F1 5 0 R >>", `BT /F1 12 Tf (hello) Tj ET ${"1".repeat(300_000)}x`, helvetica);
+		expect(quick(digits)).toEqual({ kind: "pdf", pages: 1, lines: ["hello"] });
+		expect(quick(bin(`%PDF-1.7\n${"trailer<</A ".repeat(20)}${"1".repeat(30_000)}x>>\n`))).toMatchObject({
+			kind: "pdf",
+			lines: [],
+		});
+		// 400 fonts naming one CMap of 16 ranges over every two-byte code, each expanding it again: 5.6 s and 1.5 GB
+		const fonts = 400;
+		const cmap = `begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 16 beginbfrange ${Array.from(
+			{ length: 16 },
+			() => "<0000> <FFFF> <0000>",
+		).join(" ")} endbfrange endcmap`;
+		const shared = page(
+			`/Font << ${Array.from({ length: fonts }, (_, i) => `/F${i} ${6 + i} 0 R`).join(" ")} >>`,
+			`BT ${Array.from({ length: fonts }, (_, i) => `/F${i} 12 Tf <0041> Tj`).join(" ")} ET`,
+			stream("", cmap),
+			...Array.from({ length: fonts }, () => "<< /Type /Font /Subtype /Type0 /ToUnicode 5 0 R >>"),
+		);
+		expect(quick(shared)).toEqual({ kind: "pdf", pages: 1, lines: ["A".repeat(fonts)] });
+		// a ToUnicode map whose one code names 500,000 spaces, shown 5,000 times a line each: 5 s here, the spaces
+		// made and trimmed away on every line without being paid for; and one string of 3,100 codes worth 170,000
+		// letters each, flattened into one line: 4.3 s and 640 MB
+		const mapped = (units: string, content: string) =>
+			page(
+				"/Font << /F1 5 0 R >>",
+				content,
+				"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+				stream(
+					"",
+					`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${units}> endbfchar endcmap`,
+				),
+			);
+		const spaces = mapped("0020".repeat(500_000), `BT /F1 1 Tf 0 0 Td ${"(\x01\x01) Tj 0 -1 Td\n".repeat(5_000)} ET`);
+		expect(quick(spaces)).toEqual({ kind: "pdf", pages: 1, lines: [] });
+		const letters = mapped("0061".repeat(170_000), `BT /F1 1 Tf 0 0 Td (${"\x01".repeat(3_100)}) Tj ET`);
+		expect(quick(letters)).toEqual({ kind: "pdf", pages: 1, lines: ["a".repeat(400)] });
+		// 25,000 strings of 50 codes, each code 32 spaces by its font's map, then "end" in another font: 40 million
+		// characters made from 1.6 million lexed. Each line made only to what a line keeps and paid for, the work runs
+		// out before "end"; made whole and not paid for, it took 2.8 s here and drew "end"
+		const made = page(
+			"/Font << /F1 5 0 R /F2 7 0 R >>",
+			`BT /F1 1 Tf 0 0 Td ${`(${"\x01".repeat(50)}) Tj 0 -1 Td\n`.repeat(25_000)}/F2 1 Tf (end) Tj ET`,
+			"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
+			stream(
+				"",
+				`begincmap 1 begincodespacerange <00> <FF> endcodespacerange 1 beginbfchar <01> <${"0020".repeat(32)}> endbfchar endcmap`,
+			),
+			helvetica,
+		);
+		expect(quick(made)).toEqual({ kind: "pdf", pages: 1, lines: [] });
+		// a page of 60,000 ligatures: each line kept to its 400 characters
+		const shown = quick(ligatures(60_000));
+		expect(shown.kind === "pdf" && shown.lines.length > 0 && shown.lines.every((line) => line.length <= 400)).toBe(
+			true,
+		);
 	});
 
 	it("reads an xlsx's first sheet by the workbook's order, cells placed by column", () => {

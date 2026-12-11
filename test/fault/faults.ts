@@ -13,6 +13,8 @@ export type FaultPoint =
 	| import("../../src/server/agent-publication.ts").AgentPublicationPoint
 	/** A home's backup and its restore: each stage filled, checked and renamed into place. */
 	| import("../../src/core/backup.ts").BackupPoint
+	/** A provider credential changed in auth/providers.json: the provider answered, the bytes flushed, renamed in. */
+	| import("../../src/core/provider-credentials.ts").CredentialPoint
 	/** A home brought to the build's format: the runner's boundaries, and those inside a test step. */
 	| import("../../src/core/format.ts").FormatPoint
 	| import("./format-scenario.ts").StepPoint
@@ -133,6 +135,8 @@ export type FaultPoint =
 	/** A web_search: before its request goes, and once it answered, before the search is logged. */
 	| "search"
 	| "search:answered"
+	/** The owner's web search setting: config.json written beside, before it is renamed into place. */
+	| "search-setting:written"
 	/**
 	 * The browser: its start, each action, a page's write sent through the proxy, a key kept and once it is; a call
 	 * about to wait for the owner to give it back, and the owner giving it back.

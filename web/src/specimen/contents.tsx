@@ -29,7 +29,7 @@ import { WalletSections } from "./connections/wallet.tsx";
 import { AppIcon } from "./explorations/app-icon.tsx";
 import { Controls } from "./foundation/controls.tsx";
 import { Copy } from "./foundation/copy.tsx";
-import { Faces } from "./foundation/faces.tsx";
+import { FacePlayground, FaceStates, Faces } from "./foundation/faces.tsx";
 import { Foundation } from "./foundation/foundation.tsx";
 import { HarnessSection } from "./harness/harness.tsx";
 import type { GroupId } from "./registry.ts";
@@ -42,6 +42,8 @@ export const CONTENTS: Readonly<Record<GroupId, readonly (readonly [string, Comp
 	foundation: [
 		["foundation", Foundation],
 		["faces", Faces],
+		["face-states", FaceStates],
+		["face-playground", FacePlayground],
 		["controls", Controls],
 		["copy", Copy],
 	],

@@ -46,7 +46,7 @@ import { cn } from "@/lib/cn";
 import { computerWords, outcomeAfter, pressStart, type StartOutcome, shownComputer } from "@/lib/computer-words";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
-import type { ModelView, TiersView } from "../lib/api.ts";
+import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
 import { Confirm } from "./Confirm.tsx";
 import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Face, FaceStack } from "./Face.tsx";
@@ -59,6 +59,7 @@ import { ProviderSignIn, type SignInWay } from "./ProviderSignIn.tsx";
 import { offersConnect, providerTitle, shownProviders } from "./provider-rows.ts";
 import type { Who } from "./Row.tsx";
 import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
+import { WebSearchSetting } from "./WebSearchSetting.tsx";
 
 /** A settings page: a bar with back and the title, then sections at a reading width. */
 export function SettingsPage({
@@ -603,6 +604,8 @@ export type ConnectionLine = {
 	readonly agents: readonly string[];
 	/** An account's sign-in no longer fits what the connection asks. */
 	readonly stale?: boolean;
+	/** A search provider: it keeps a key for web search, and no agent is switched on for it. */
+	readonly search?: boolean;
 };
 
 export type SettingsData = {
@@ -617,6 +620,8 @@ export type SettingsData = {
 	/** The owner's limits on every group; undefined until the daemon said. */
 	readonly groupLimits?: GroupLimits | undefined;
 	readonly theme: "system" | "light" | "dark";
+	/** The finish of every face on this device. */
+	readonly finish?: "flat" | "fluffy" | "glass";
 	/** The pinned agents' tiles sit in the middle of the band's top row while they fit in one; left-aligned otherwise. */
 	readonly centred?: boolean;
 	/** Every routine is paused. */
@@ -639,6 +644,8 @@ export type SettingsData = {
 	 * said, or for one older than 0.2.0, which says none).
 	 */
 	readonly builds?: { readonly app: string; readonly daemon: string | undefined } | undefined;
+	/** Where the band's web searches go; undefined until the daemon said, or for one that does not say. */
+	readonly search?: WebSearchView | undefined;
 };
 
 /** The builds in use, as text to select and copy into a report. */
@@ -661,6 +668,7 @@ export type SettingsActions = {
 	/** Start the band's computer, when it is off: the computer as that attempt left it; rejects with why it could not ask. */
 	readonly onStartComputer?: () => Promise<ComputerView>;
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
+	readonly onFinish?: (finish: NonNullable<SettingsData["finish"]>) => void;
 	readonly onCentred?: (centred: boolean) => void;
 	readonly onPause?: (paused: boolean) => void;
 	readonly onConnect?: () => void;
@@ -675,6 +683,8 @@ export type SettingsActions = {
 	readonly onRestoreGroup?: (room: number) => Promise<unknown> | undefined;
 	/** Set one of the limits on every group; a refusal rejects with why. */
 	readonly onGroupLimits?: (limits: Partial<GroupLimits>) => Promise<unknown> | undefined;
+	/** Choose where the band searches the web; a refusal rejects with why. */
+	readonly onSearch?: (provider: string) => Promise<unknown> | undefined;
 };
 
 /** The owner's limits on every group: the agents one holds, how deep agents ask each other (1: never), their turns. */
@@ -891,7 +901,7 @@ export function ArchivedAgents({
 /**
  * Settings, in tabs as the agent's panel has them: General (appearance, notifications, routines, the computer),
  * Memory (the shared facts and each agent's own, one set, never copies), Model (the provider and the models the
- * tiers use), Usage (model spend and caching), Connections (every account), Agents (the limits on groups; the archived agents and groups, to restore),
+ * tiers use), Usage (model spend and caching), Connections (every account, and where the band searches the web), Agents (the limits on groups; the archived agents and groups, to restore),
  * Devices (the phones paired, and pairing one).
  */
 export type SettingsTab = "general" | "memory" | "model" | "usage" | "connections" | "agents" | "wallets" | "devices";
@@ -960,6 +970,29 @@ export function AppSettings({
 								{one}
 							</button>
 						))}
+					</div>
+					<div className="flex flex-col gap-1.5">
+						<span className="text-ui text-ink">Faces</span>
+						<div role="radiogroup" aria-label="Faces" className="flex self-start rounded-field bg-paper-3 p-0.5">
+							{(["flat", "fluffy", "glass"] as const).map((one) => (
+								// biome-ignore lint/a11y/useSemanticElements: a segment of a segmented control
+								<button
+									key={one}
+									type="button"
+									role="radio"
+									aria-checked={(data.finish ?? "flat") === one}
+									onClick={() => act.onFinish?.(one)}
+									className={cn(
+										"rounded-[6px] px-3.5 py-1.5 text-ui text-ink-2 capitalize",
+										(data.finish ?? "flat") === one &&
+											"bg-paper font-medium text-ink shadow-[0_0_0_1px_var(--line-soft)]",
+									)}
+								>
+									{one}
+								</button>
+							))}
+						</div>
+						<span className="text-meta text-ink-2">Every agent's face, on this device.</span>
 					</div>
 					<Rows>
 						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
@@ -1068,6 +1101,14 @@ export function AppSettings({
 			)}
 			<TabsContent value="connections" className="flex flex-col gap-8">
 				<ConnectionRows connections={data.connections} act={act} />
+				{data.search === undefined ? null : (
+					<WebSearchSetting
+						search={data.search}
+						onChoose={act.onSearch}
+						onConnect={act.onConnect}
+						onKey={act.onDetails}
+					/>
+				)}
 				<SignedIn sites={data.signedIn ?? []} onSignOut={act.onSignOut} />
 			</TabsContent>
 			<TabsContent value="agents" className="flex flex-col gap-8">
@@ -1442,8 +1483,16 @@ function ConnectionRows({ connections, act }: { connections: readonly Connection
 							connection.stale
 								? "Sign in again to use it"
 								: [
-										connection.logins.length === 0 ? "No sign-in needed" : connection.logins.join(", "),
-										connection.agents.length === 0 ? "No agent uses it" : `Used by ${connection.agents.join(", ")}`,
+										connection.logins.length === 0
+											? connection.search
+												? "No key yet"
+												: "No sign-in needed"
+											: connection.logins.join(", "),
+										connection.search
+											? "For web search"
+											: connection.agents.length === 0
+												? "No agent uses it"
+												: `Used by ${connection.agents.join(", ")}`,
 									].join(" · ")
 						}
 						end={

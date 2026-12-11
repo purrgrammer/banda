@@ -156,7 +156,7 @@ export function FirstBring({
 	return (
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-paper px-4 py-12">
 			<div className="flex w-full max-w-md shrink-0 flex-col items-center gap-3 text-center">
-				<Face face={FIRST_FACE} name="Sancho" size="hero" />
+				<Face face={FIRST_FACE} name="Sancho" size="hero" glad />
 				<h1 className="mt-2 text-display font-semibold text-ink">Bring your skills and agents</h1>
 				<p className="text-body text-ink-2">
 					You already work with {listOf(harnesses.map((one) => one.service))} here. banda can copy what they have; the

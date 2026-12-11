@@ -16,6 +16,8 @@ import {
 	connectStep,
 	startingScopes as firstScopes,
 	freshAccounts,
+	keyStep,
+	keyWhy,
 	type Phase,
 	scopeChoicesOf,
 	signInBody,
@@ -50,11 +52,17 @@ function useConnection(connection: string, agent: Who | undefined, why: string |
 	// Google and Slack sign in through the computer banda runs on: their redirect is that computer's loopback address.
 	const loopback =
 		connection === "slack" || currentScopes.some((scope) => scope.startsWith("https://www.googleapis.com/auth/"));
+	// a connection that takes a key has no page to sign in on; a search provider's key is web_search's to use
+	const takesKey = (view?.accepted?.connection ?? shipped?.connection)?.auth === "key";
+	const search = capabilities?.search;
+	const searches = [...(search?.options ?? []), ...(search?.connect ?? [])].some((each) => each.id === connection);
 	const reason = [
 		why ??
-			(agent === undefined
-				? "Sign in once; then switch it on for the agents that may use it."
-				: `${agent.name} reads with it and asks before anything it writes.`),
+			(takesKey
+				? keyWhy(service, searches)
+				: agent === undefined
+					? "Sign in once; then switch it on for the agents that may use it."
+					: `${agent.name} reads with it and asks before anything it writes.`),
 		runsOnDevice && loopback
 			? `Sign in${connection === "gmail" ? " and change Gmail access" : ` to ${service}`} on the computer Banda runs on. Connected accounts are available on this device.`
 			: undefined,
@@ -69,6 +77,8 @@ function useConnection(connection: string, agent: Who | undefined, why: string |
 		currentScopes,
 		onComputerOnly: runsOnDevice && loopback,
 		reason,
+		takesKey,
+		searches,
 	};
 }
 
@@ -97,13 +107,14 @@ export function ConnectFlow({
 	quiet?: boolean | undefined;
 }) {
 	const shell = useShell();
-	const { view, shipped, service, connectionUrl, currentScopes, onComputerOnly, reason } = useConnection(
-		connection,
-		agent,
-		signingAgain === undefined
-			? why
-			: `Sign in as ${signingAgain.label} on ${serviceOf(connection, shell.capabilities)} to change its access. Signing in as anyone else changes nothing for it.`,
-	);
+	const { view, shipped, service, connectionUrl, currentScopes, onComputerOnly, reason, takesKey, searches } =
+		useConnection(
+			connection,
+			agent,
+			signingAgain === undefined
+				? why
+				: `Sign in as ${signingAgain.label} on ${serviceOf(connection, shell.capabilities)} to change its access. Signing in as anyone else changes nothing for it.`,
+		);
 	const offered = scopeChoicesOf(shipped?.access, shipped?.connection.required);
 	// the access it asks for starts as what it has now, as far as the definition still offers it
 	const startingScopes = firstScopes(signingAgain, offered, currentScopes);
@@ -202,19 +213,41 @@ export function ConnectFlow({
 			setBusy(false);
 		}
 	};
-	const step = connectStep({
-		naming,
-		account,
-		nameProblem,
-		agent,
-		login,
-		band,
-		choosing,
-		busy,
-		state,
-		phase,
-		finishedNow,
-	});
+	// for a connection that takes a key, the dialog is the field the key is pasted in
+	const [keyTaken, setKeyTaken] = useState(false);
+	const [keyProblem, setKeyProblem] = useState<string>();
+	const connectWithKey = async (key: string) => {
+		setBusy(true);
+		setKeyProblem(undefined);
+		try {
+			if (view?.accepted?.connection === undefined) {
+				if (shipped === undefined) throw new Error(`${service} is not one banda can connect yet.`);
+				showCapabilities(await actOnCapability({ action: "add", name: connection }));
+			}
+			showCapabilities(await actOnCapability({ action: "key", name: connection, key, agent: agent?.id }));
+			setKeyTaken(true);
+			if (!quiet) toast.success(`${service} connected`);
+		} catch (error) {
+			setKeyProblem(wordsOf(error));
+		} finally {
+			setBusy(false);
+		}
+	};
+	const step = takesKey
+		? keyStep({ service, search: searches, detail: reason, taken: keyTaken, problem: keyProblem })
+		: connectStep({
+				naming,
+				account,
+				nameProblem,
+				agent,
+				login,
+				band,
+				choosing,
+				busy,
+				state,
+				phase,
+				finishedNow,
+			});
 	return (
 		<ConnectDialog
 			open
@@ -238,6 +271,7 @@ export function ConnectFlow({
 			onUse={(login) => void use(login)}
 			onAgent={(id, on) => void toggle(id, on)}
 			onName={(name) => void nameAccount(name)}
+			onKey={(key) => void connectWithKey(key)}
 		/>
 	);
 }
@@ -254,9 +288,14 @@ export function ConnectFlowCard({
 	why?: string | undefined;
 	onDismiss?: (() => void) | undefined;
 }) {
-	const { view, service, connectionUrl, reason } = useConnection(connection, agent, why);
+	const { view, service, connectionUrl, reason, takesKey, searches } = useConnection(connection, agent, why);
 	const [open, setOpen] = useState(false);
-	const state = connectState(view, { kind: "idle" }, agent?.id, reason);
+	// a search provider with its key is connected, whoever asked: no agent is switched on for it
+	const keyed = takesKey && searches ? freshAccounts(view)[0] : undefined;
+	const state =
+		keyed !== undefined
+			? ({ kind: "done", login: keyed.label } as const)
+			: connectState(view, { kind: "idle" }, agent?.id, reason);
 	return (
 		<>
 			<ConnectCard

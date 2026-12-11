@@ -215,6 +215,8 @@ export type Routes = {
 export type CapabilityAction =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
+	/** Where `web_search` searches: DuckDuckGo, or a search provider connected with a key. */
+	| { readonly action: "search"; readonly provider: unknown }
 	| { readonly action: "key"; readonly name: string; readonly key: unknown; readonly agent?: string }
 	| {
 			readonly action: "account";
@@ -805,6 +807,8 @@ export function handler(
 			return file === undefined ? reply(res, 404, { error: "no such authorized attachment" }) : reply(res, 200, file);
 		}
 		if (route === "GET /capabilities") return reply(res, 200, await routes.capabilities());
+		if (route === "PUT /capabilities/search")
+			return reply(res, 200, await routes.capability({ action: "search", provider: (await json(req)).provider }));
 		if (route === "POST /capabilities/mcp" && routes.addMcp !== undefined)
 			return reply(res, 200, await routes.addMcp(await json(req), device !== undefined));
 		// the owner adds a server by its address: the daemon finds how it signs in, writes its file and allows it

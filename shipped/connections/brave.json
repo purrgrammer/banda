@@ -1,0 +1,8 @@
+{
+	"service": "Brave Search",
+	"about": "Search the web with your own key",
+	"url": "https://api.search.brave.com/res/v1/web/search",
+	"api": "brave",
+	"auth": "key",
+	"reads": []
+}
