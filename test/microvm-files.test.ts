@@ -68,7 +68,8 @@ const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("nod
 const home = process.env.MSB_HOME;
 const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(join(bundle, "asked"))}, home + " " + args.join(" ") + "\\n");
-if (args[0] === "machine") setInterval(() => {}, 1000);
+// a machine runs on, but never past a minute: one a killed test run left behind ends by itself
+if (args[0] === "machine") setTimeout(() => process.exit(0), 60_000);
 else {
   appendFileSync(home + "/asked", args.join(" ") + "\\n");
   const machines = existsSync(home + "/machines.json") ? JSON.parse(readFileSync(home + "/machines.json", "utf8")) : [];
