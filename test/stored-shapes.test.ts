@@ -14,6 +14,7 @@ import { ConnectionCalls } from "../src/core/connection-calls.ts";
 import { Connected, ToolSettings } from "../src/core/connections.ts";
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
 import { HOME_FORMAT } from "../src/core/format.ts";
+import { Greeting, type GreetingDoc } from "../src/core/greeting.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
@@ -932,6 +933,23 @@ it("reopens connection calls as stored, by connection, account, tool and source,
 	const after = await open(home);
 	try {
 		expect((await after.snapshot(ConnectionCalls, context))?.connections).toEqual(connections);
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens the lead's greeting as stored: its turn, its tries, its provider, and the owner's word to go in without", async () => {
+	const home = await tempHome();
+	// the newest try's turn, on the provider the band thought with then, after one that failed; skipped by the owner
+	const greeting: GreetingDoc = { turn: 12, tries: 2, provider: "openai", skipped: true };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign(await tx.doc(Greeting), structuredClone(greeting));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Greeting, context)).toEqual(greeting);
 	} finally {
 		await after.close(context);
 	}

@@ -120,9 +120,24 @@ one that gives them one more thing to manage stays out.
   sign-in. One screen, no other step. A credential found outside banda (an ANTHROPIC_API_KEY around the daemon) is
   named by where it came from wherever providers show, never passes for one connected here, and can be connected
   over; first run stays until the owner picks it, so a key they never saw is never what the band silently thinks with.
-  Then the chat opens with the agent's first words (who it is and what to try) and
-  complete, broadly useful requests a tap sends as written, none needing a connection; every new agent's chat starts
-  so, and the first words stay at the chat's beginning (the starters go once the owner has written).
+  **First run ends when the lead has answered the owner once, not when a credential is saved.** A provider picked,
+  by any way in (a key, a sign-in, a credential from the environment taken as the pick, a server of the owner's), the
+  app asks the daemon for the greeting: one turn into the lead's chat with the daemon's words, queued as a routine's
+  wake is, nobody's input, drawn as nothing; the lead's reply is the chat's first message, and the real greeting is the
+  check of the credential. The greeting's turn is the chat's first as any other: the same tools and the same prompt
+  as the turns after it, so what the lead says it does is what it has, and the prefix the provider caches is shared.
+  The screen says the lead is greeting the owner, with Cancel from the first moment, and that its computer is
+  getting ready while it is, since a tool that runs there waits for it; the prompt itself never waits for the
+  computer: a workspace that was never made holds no memory, and nothing waits for it. If the
+  turn fails for any reason (a refused key, no network, a quota, a model that is not there), the same screen says so
+  in the words the chat uses for that failure and the way on that screen offers, with three ways on: try again, pick
+  another provider or change its key, and go in without a greeting, so no one is locked out by a provider's outage;
+  the credential stays, and the chat never draws the failure: it is the screen's. A lead that cannot greet lets the
+  owner in. Asked twice, by two tabs, after a reload or a crash, it is one greeting. A home that already has any
+  chat, with any agent by any way, never greets, and no agent made later does: a greeting is a paid turn. A chat
+  that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
+  description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
+  app draws passes for a message the agent did not send.
   Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
@@ -1096,7 +1111,8 @@ checkpoint with its reason, tokens before and after, cost and summary.
 ## State
 All truth is in `durable.db`. A bookkeeping doc exists only for a fact that cannot be derived from entries or tasks,
 and is written in the commit of the thing it records: message refs, routes, drafts, permissions, blobs, artifacts,
-readings, read cursors, group membership, accounts' switches, each chat's tier, and the accepted versions of the
+readings, read cursors, group membership, accounts' switches, each chat's tier, the lead's greeting (its turn, its
+tries, and the owner's word to go in without one), and the accepted versions of the
 workspace's "before" files. Agent identity lives in its accepted file, not a second document. Indexes are pruned with
 what they index.
 

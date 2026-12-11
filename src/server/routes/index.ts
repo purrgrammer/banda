@@ -9,6 +9,7 @@ import { band } from "./band.ts";
 import { customProviders } from "./custom-providers.ts";
 import { exchanges } from "./exchanges.ts";
 import { faces } from "./faces.ts";
+import { greeting } from "./greeting.ts";
 import { groups } from "./groups.ts";
 import { harnessesArea } from "./harnesses.ts";
 import { permissions } from "./permissions.ts";
@@ -23,6 +24,7 @@ import { watches } from "./watches.ts";
 export const AREAS: readonly AreaModule[] = [
 	tiers,
 	providers,
+	greeting,
 	customProviders,
 	usage,
 	permissions,
