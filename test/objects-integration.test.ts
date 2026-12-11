@@ -465,6 +465,21 @@ it.each(["signout", "switch", "regrant", "definition"] as const)(
 		expect(Object.keys((await s.harness.snapshot(Readings, context))?.readings ?? {})).toHaveLength(0);
 	},
 );
+it("a service's failure is said in banda's words; what the service said goes to the log alone", async () => {
+	const s = await setup();
+	const page = "<!DOCTYPE html><html><body>502 Bad Gateway nginx</body></html>";
+	s.fake.onCall = async () => ({ text: page, isError: true });
+	const ask = { ref: "https://github.com/acme/banda/issues/35" };
+	const [refused] = await s.service.show(s.chat, [ask], true);
+	expect(refused).toMatchObject({ shown: "failed", why: "GitHub refused to read it." });
+	expect(s.logs.some((line) => line.includes("nginx"))).toBe(true);
+	s.fake.onCall = async () => {
+		throw new Error(page);
+	};
+	const [unanswered] = await s.service.show(s.chat, [ask], true);
+	expect(unanswered?.shown).toBe("failed");
+	expect(JSON.stringify(unanswered)).not.toContain("nginx");
+});
 it("a failure is never passively retried, but an immediate deliberate retry really reads", async () => {
 	const s = await setup();
 	const original = s.fake.onCall!;

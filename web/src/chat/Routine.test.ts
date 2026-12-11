@@ -6,7 +6,7 @@ vi.hoisted(() => {
 	Object.assign(globalThis, { location: { hash: "", pathname: "/", search: "" } });
 });
 
-import { problemWords } from "./Routine.tsx";
+import { problemWords } from "./Act.tsx";
 
 describe("an answer the daemon refused", () => {
 	it("names what did not happen, then why: a routine gone reads apart from one changed since", async () => {

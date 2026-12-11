@@ -144,7 +144,7 @@ describe("a server run by its command", () => {
 		expect((await s.capabilities.view()).connections.find((each) => each.name === name)).toBeUndefined();
 	});
 
-	it("is refused when it does not answer, saying what it said without its environment, and leaves nothing", async () => {
+	it("is refused in banda's words when it does not answer, what it said only in the log, and leaves nothing", async () => {
 		const s = await open();
 		const failed = await s.capabilities
 			.addMcp({ command: process.execPath, args: [SERVER, "--die-at-start"], env: { SAY_ON_START: TOKEN } })
@@ -152,9 +152,11 @@ describe("a server run by its command", () => {
 				() => "added",
 				(error: Error) => error.message,
 			);
-		expect(failed).toMatch(/did not answer as an MCP server/);
-		expect(failed).toContain("cannot start");
-		expect(failed).not.toContain(TOKEN);
+		expect(failed).toMatch(/did not start as an MCP server: what it said is in banda's log\.$/);
+		expect(failed).not.toContain("cannot start");
+		const logged = s.logs.find((line) => line.includes("did not start as an MCP server"));
+		expect(logged).toContain("cannot start");
+		expect(logged).not.toContain(TOKEN);
 		expect((await s.harness.snapshot(Connected, context))?.servers ?? {}).toEqual({});
 		expect(readdirSync(join(s.home, "auth", "servers"))).toEqual([]);
 	});

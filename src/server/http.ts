@@ -315,14 +315,22 @@ export function handler(
 	areas: readonly Area[] = [],
 	/** Requests over Iroh; without it, every one is refused. */
 	remote?: RemoteGate,
+	/** Where an error the daemon did not mean is written: its words are its insides, never an answer's. */
+	log: (line: string) => void = (line) => console.error(line),
 ): RequestListener {
 	const icons = avatarIcons();
 	const defaultFace = defaultAvatarFace();
 	return (req, res) => {
 		void serve(req, res).catch((error: unknown) => {
-			const message = error instanceof Error ? error.message : String(error);
-			if (!res.headersSent) reply(res, error instanceof BadRequest ? error.status : 500, { error: message });
-			else res.destroy();
+			// a refusal speaks to the owner, in its words; any other error is the daemon's own: logged, and answered
+			// without words, so an answer that has words is one the daemon wrote for the owner
+			if (!(error instanceof BadRequest))
+				log(
+					`${req.method} ${(req.url ?? "").split("?")[0]}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+				);
+			if (res.headersSent) res.destroy();
+			else if (error instanceof BadRequest) reply(res, error.status, { error: error.message });
+			else reply(res, 500, {});
 		});
 	};
 
@@ -1200,7 +1208,10 @@ export function apiOf(header: string | string[] | undefined): number {
 	return typeof header === "string" && /^\d{1,9}$/.test(header) ? Number(header) : 0;
 }
 
-/** A request the daemon refuses, with why; `status` 400 unless said otherwise (413 for a body too large). */
+/**
+ * A request the daemon refuses, with why, in words for the owner; `status` 400 unless said otherwise (413 for a body too
+ * large, 502 for a service that would not answer). Any other error is answered 500 without words (`handler`).
+ */
 export class BadRequest extends Error {
 	readonly status: number;
 	constructor(message: string, status = 400) {

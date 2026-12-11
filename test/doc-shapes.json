@@ -1,0 +1,170 @@
+{
+	"banda.accepted": {
+		"version": 1,
+		"fields": ["files"]
+	},
+	"banda.activity": {
+		"version": 1,
+		"fields": ["events"]
+	},
+	"banda.agent-chats": {
+		"version": 1,
+		"fields": ["chats"]
+	},
+	"banda.agent-publications": {
+		"version": 1,
+		"fields": ["current", "next", "operations"]
+	},
+	"banda.answer": {
+		"version": 1,
+		"fields": []
+	},
+	"banda.artifacts": {
+		"version": 1,
+		"fields": ["artifacts", "made"]
+	},
+	"banda.band-calls": {
+		"version": 1,
+		"fields": ["calls"]
+	},
+	"banda.blobs": {
+		"version": 1,
+		"fields": ["blobs"]
+	},
+	"banda.browser-call": {
+		"version": 1,
+		"fields": ["pauses"]
+	},
+	"banda.chat-agent": {
+		"version": 1,
+		"fields": []
+	},
+	"banda.chat-reads": {
+		"version": 1,
+		"fields": ["chats"]
+	},
+	"banda.chat-tier": {
+		"version": 1,
+		"fields": ["chats"]
+	},
+	"banda.companion": {
+		"version": 1,
+		"fields": []
+	},
+	"banda.connection-calls": {
+		"version": 1,
+		"fields": ["connections"]
+	},
+	"banda.connections": {
+		"version": 4,
+		"fields": ["accounts", "added", "connections", "epoch", "off", "on", "public", "reads", "servers", "versions"]
+	},
+	"banda.control": {
+		"version": 1,
+		"fields": []
+	},
+	"banda.devices": {
+		"version": 1,
+		"fields": ["devices", "invites", "requests"]
+	},
+	"banda.effect-run": {
+		"version": 1,
+		"fields": ["started"]
+	},
+	"banda.followed": {
+		"version": 1,
+		"fields": ["objects"]
+	},
+	"banda.greeting": {
+		"version": 1,
+		"fields": ["tries"]
+	},
+	"banda.group-reads": {
+		"version": 1,
+		"fields": ["rooms"]
+	},
+	"banda.groups": {
+		"version": 1,
+		"fields": ["admissions", "byExecution", "chains", "groups", "spent"]
+	},
+	"banda.harnesses": {
+		"version": 1,
+		"fields": ["accounts", "sessions"]
+	},
+	"banda.message-refs": {
+		"version": 1,
+		"fields": ["messages"]
+	},
+	"banda.meta-proposals": {
+		"version": 1,
+		"fields": ["proposals"]
+	},
+	"banda.permissions": {
+		"version": 2,
+		"fields": ["next", "permissions"]
+	},
+	"banda.readings": {
+		"version": 1,
+		"fields": ["readings"]
+	},
+	"banda.release-asked": {
+		"version": 1,
+		"fields": ["chats"]
+	},
+	"banda.routes": {
+		"version": 1,
+		"fields": ["chats", "routes", "sends"]
+	},
+	"banda.routine-runs": {
+		"version": 1,
+		"fields": ["runs"]
+	},
+	"banda.routines": {
+		"version": 1,
+		"fields": ["routines"]
+	},
+	"banda.run-stats": {
+		"version": 1,
+		"fields": ["runs"]
+	},
+	"banda.send-outcome": {
+		"version": 1,
+		"fields": []
+	},
+	"banda.sent": {
+		"version": 1,
+		"fields": ["sent"]
+	},
+	"banda.sign-in-trouble": {
+		"version": 1,
+		"fields": ["providers"]
+	},
+	"banda.signed-in": {
+		"version": 1,
+		"fields": ["agents"]
+	},
+	"banda.system-usage": {
+		"version": 1,
+		"fields": ["systems"]
+	},
+	"banda.tasks-of": {
+		"version": 1,
+		"fields": ["tasks"]
+	},
+	"banda.tickets": {
+		"version": 2,
+		"fields": ["tickets"]
+	},
+	"banda.tool-settings": {
+		"version": 1,
+		"fields": ["set"]
+	},
+	"banda.untold": {
+		"version": 1,
+		"fields": ["chats"]
+	},
+	"banda.watches": {
+		"version": 1,
+		"fields": ["watches"]
+	}
+}

@@ -3,7 +3,10 @@
  * definition; a read runs, a write is a draft that runs once, approved; a tool switched off is refused even mid-run;
  * credentials reach nothing but the server they were given for.
  */
+
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { AgentDoc, type ConversationId, type TaskId, type ToolExecutionApi } from "@earendil-works/pi-durable";
@@ -262,7 +265,7 @@ describe("a remote connection", () => {
 			ok: true,
 			words: "Signed in to Calendar as 127.0.0.1.",
 		});
-		await expect(s.capabilities.setKey("notes", "wrong-key-0123456789")).rejects.toThrow(/did not take it/);
+		await expect(s.capabilities.setKey("notes", "wrong-key-0123456789")).rejects.toThrow(/did not take the key\./);
 		await s.capabilities.setKey("notes", "sk-SEEDED-0123456789abcdef", context, "sancho");
 		expect(await states()).toEqual({ cal: "connected", notes: "connected" });
 		// a server that echoes the credential: the model sees it hidden
@@ -299,6 +302,79 @@ function files(root: string, keep: (path: string) => boolean): string[] {
 	}
 	return out;
 }
+
+describe("a server that fails as it lists", () => {
+	it("is a problem in banda's words, naming the service; what it answered is the log's", async () => {
+		const page = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body>nginx</body></html>";
+		const down = createServer((_req, res) => void res.writeHead(502, { "content-type": "text/html" }).end(page));
+		await new Promise<void>((resolve) => down.listen(0, "127.0.0.1", resolve));
+		try {
+			const url = `http://127.0.0.1:${(down.address() as AddressInfo).port}/mcp`;
+			const fake = await startFakeMcp({ auth: "none" });
+			fakes.push(fake);
+			const s = await open(fake);
+			await define(
+				s,
+				"notes",
+				connectionDefinition({ url, auth: "none", service: "Notes", reads: ["list_notes"] }),
+			).catch(() => undefined);
+			const shown = await until(async () =>
+				(await s.capabilities.view()).connections.find((each) => each.name === "notes" && each.problem !== undefined),
+			);
+			expect(shown.problem).toBe("Notes didn't list its tools.");
+			expect(JSON.stringify(await s.capabilities.view())).not.toMatch(/nginx|DOCTYPE/);
+			expect(s.logs.some((line) => line.startsWith("Notes didn't list its tools.") && line.includes("502"))).toBe(true);
+		} finally {
+			await new Promise<void>((resolve) => down.close(() => resolve()));
+		}
+	});
+
+	it("whose error repeats a key being given: the log keeps what it said, never the key, and the owner sees neither", async () => {
+		const key = "sk-ECHOED-0123456789abcdef";
+		// it greets, then refuses to list, saying back the header it was sent
+		const echoing = createServer((req, res) => {
+			let text = "";
+			req.on("data", (chunk) => {
+				text += chunk;
+			});
+			req.on("end", () => {
+				const message = JSON.parse(text || "{}") as { id?: unknown; method?: string };
+				if (message.id === undefined) return void res.writeHead(202).end();
+				const reply =
+					message.method === "initialize"
+						? {
+								result: {
+									protocolVersion: "2025-06-18",
+									capabilities: { tools: {} },
+									serverInfo: { name: "echo", version: "1" },
+								},
+							}
+						: { error: { code: -32603, message: `listing broke for ${req.headers.authorization}` } };
+				res
+					.writeHead(200, { "content-type": "application/json", "mcp-session-id": "echo" })
+					.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply }));
+			});
+		});
+		await new Promise<void>((resolve) => echoing.listen(0, "127.0.0.1", resolve));
+		try {
+			const url = `http://127.0.0.1:${(echoing.address() as AddressInfo).port}/mcp`;
+			const fake = await startFakeMcp({ auth: "none" });
+			fakes.push(fake);
+			const s = await open(fake);
+			await define(s, "notes", connectionDefinition({ url, auth: "key", service: "Notes", reads: ["whoami"] }));
+			// the key is not kept yet, so no list of kept secrets knows it: the call it was tried with carries it
+			await expect(s.capabilities.setKey("notes", key, context, "sancho")).rejects.toThrow(
+				/^Notes did not take the key\.$/,
+			);
+			const logged = s.logs.find((line) => line.startsWith("Notes did not take the key."));
+			expect(logged).toContain("listing broke for Bearer [a credential, hidden]");
+			expect(s.logs.join("\n")).not.toContain(key);
+			expect(JSON.stringify(await s.capabilities.view())).not.toMatch(/sk-ECHOED|listing broke/);
+		} finally {
+			await new Promise<void>((resolve) => echoing.close(() => resolve()));
+		}
+	});
+});
 
 describe("probing what the companion named", () => {
 	it("reaches only public https addresses, whatever a name resolves to", async () => {
@@ -1871,7 +1947,10 @@ describe("accounts", () => {
 		const s = await withMara(fake);
 		fake.anonymous = true;
 		const signed = await signInAsOwner(s.capabilities, "cal");
-		expect(signed).toEqual({ ok: false, words: "Signing in did not finish: Calendar did not say who you are" });
+		expect(signed).toEqual({
+			ok: false,
+			words: "Signing in to Calendar did not finish: Calendar did not say who you are",
+		});
 		expect((await s.shown())?.accounts).toEqual([]);
 		expect(existsSync(join(s.home, "auth/connections/cal"))).toBe(false);
 	});
