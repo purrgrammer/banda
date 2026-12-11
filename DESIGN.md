@@ -140,7 +140,12 @@ one that gives them one more thing to manage stays out.
   app draws passes for a message the agent did not send.
   Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
-  ("Mara can't answer: your Anthropic sign-in expired · Sign in again").
+  ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
+  the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
+  checked again on its own, asking no model; called expired only once its checks kept failing, without a break, for a
+  quarter of an hour (a failure after a time nobody checked, the lid shut or the daemon stopped, starts the count again),
+  so a blip of the network says nothing; once confirmed it stays, a sleep included, and is cleared only by evidence: a
+  renewal that works, a newer sign-in read (renewed in another process), signing in again, or signing out.
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and
@@ -158,7 +163,8 @@ one that gives them one more thing to manage stays out.
   pages found in the app, then the chats' messages, each opening its chat scrolled to it) and a quiet
   "+" for a new agent or group, and one menu: Skills, Connections, Settings. A dot on the menu, and on its item, says
   something there waits on the owner, and the page it opens says what: a skill the box added or changed, to review; a
-  connection not reached, or an account to sign in to again. A skill the box removed has nothing to allow, and a
+  connection not reached, or an account to sign in to again; a provider whose sign-in expired, which Settings opens
+  on. A skill the box removed has nothing to allow, and a
   connection's change is answered in the chat, so neither lights it: the dot never cries wolf. The footer holds only the
   daemon's notices. Collapsed, the rail shows faces alone, the menu below them.
 - **The chat** is one timeline where the owner's words, the agent's messages, events and cards share the transcript.

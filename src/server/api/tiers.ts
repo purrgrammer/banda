@@ -43,3 +43,9 @@ export type TiersChange = {
 	readonly provider?: string;
 	readonly override?: { readonly tier: Tier; readonly modelId: string | null };
 };
+
+/**
+ * The provider accounts whose sign-in expired (`GET /api/providers` says since when, on each), pushed on the shell
+ * stream: they light Settings in the menu, which a sign-in again puts out.
+ */
+export type ProvidersShellEvent = { readonly type: "providers"; readonly expired: readonly string[] };
