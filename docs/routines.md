@@ -9,9 +9,10 @@ ended its Turn says how it ended and where its wake is in the chat; what it said
 reads it, so a run that spoke opens its line there and a quiet one opens nothing. A routine's id is minted in the
 store and says nothing of its file; its record holds the file's path, and nothing else joins the two (DESIGN.md
 "Routines"). A routine's run can end its routine with `end_routine`, the one tool only a run is offered (`chatTools`
-reads `RoutineRuns`): it marks the record `paused: "ended"` with when and why, marks the run so a replayed call ends
-nothing twice, and puts a plain `banda.routine-ended` line in the chat that counts as unread; Resume, or a new version
-allowed, brings it back. Its fault point is `end:before`/`end:after` in test/fault/routine-worker.ts. Watches have
+reads `RoutineRuns`): it marks the record `paused: "ended"` with when, why and the run, so that run's call replayed
+ends nothing twice, and puts one plain `banda.routine-ended` line in the chat ("<title> · done: <why>", as a watch
+that ends says it), which counts as unread; Resume, or a version from the box the owner allows (`accept`), brings it
+back, and the owner's own edit does not. Its fault point is `end:before`/`end:after` in test/fault/routine-worker.ts. Watches have
 their own section ([Watches](watches.md)).
 
 Entry points: ../src/core/routines.ts, ../src/core/schedule.ts, ../src/core/control.ts, ../src/server/routines.ts,

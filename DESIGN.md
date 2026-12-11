@@ -816,12 +816,14 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   says so.
 - **A routine that follows something with an end is ended by its run.** Following an object of a connection until it
   changes (a pull request, an issue, a CI run, a thread, a file) is a watch, which ends on its own, and `schedule`
-  says so. A routine that follows something else with an end (a fix, a launch) is ended by its run once that end has
-  come, with `end_routine`, saying why in one sentence; every wake says it may. Only a routine's run is offered the
-  tool, and it ends only the routine that run is for: no chat ends one, and no run ends another. It takes effect at
-  once, unasked, since it only stops spending and Resume undoes it. The file stays as it is: the routine is held,
-  marked as ended by its run with why, distinct from a pause by the owner or by its runs a day; its row says so with
-  Resume, and a new version the owner allows runs again.
+  says so. A routine that follows something else with an end is ended by its run once that end has come (merged,
+  closed, shipped, the date passed), with `end_routine` and why in one sentence; a run that only has nothing to say
+  ends nothing. Every wake says so. Only a routine's run is offered the tool, and it ends only the routine that run is
+  for: no chat ends one, and no run ends another. It takes effect at once, unasked, since it only stops spending and
+  Resume undoes it. Its line in the chat, with why, is what tells the owner: the run says nothing else. The file stays
+  as it is: the routine is held, marked as ended by its run, distinct from a pause by the owner or by its runs a day,
+  and its row says so. Two things bring it back: Resume, or a new version the agent wrote that the owner allows (a new
+  ask); the owner's own edit of it in the panel leaves it ended, as it leaves a paused one paused.
 
 ## Watches
 A watch follows one object outside, through a connection, and wakes its agent when it changes: a pull request until
