@@ -1,13 +1,14 @@
-import { type ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, execFile, execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { access, chmod, lstat, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, readdir, readFile, readlink, realpath, rm, symlink } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
+import { marked } from "../core/processes.ts";
 import type { BoxSetup } from "./box.ts";
 import type { BrowserPreparation } from "./browser-preparation.ts";
 import { BROWSER_UID, browserStart } from "./browser-start.ts";
@@ -40,8 +41,17 @@ const uid = process.getuid?.() ?? 0;
 const cachePrefix = `banda-msb-${uid}-`;
 const endpoint = "127.0.0.1:80";
 const cacheRoot = process.platform === "darwin" ? "/private/tmp" : "/tmp";
-const cachePath = (home: string) =>
+/**
+ * The runtime's `MSB_HOME`: a short name in the system's temporary folder, because the runtime binds its sockets below
+ * it and a socket's path holds 104 bytes on a Mac. It is only a link: the runtime's files (its database, images and
+ * machines) live in the home's `cache/computer/msb`, where no system cleaner reaches, and the link is all that is left
+ * in the temporary folder, which a Mac empties of files left untouched for three days. A real folder under this name
+ * is the runtime's files as earlier versions kept them, there.
+ */
+const linkPath = (home: string) =>
 	join(cacheRoot, `${cachePrefix}${createHash("sha256").update(home).digest("hex").slice(0, 16)}`);
+const FILES = join("cache", "computer", "msb");
+const filesPath = (home: string) => join(home, FILES);
 
 function parse<T extends TSchema>(schema: T, text: string): Static<T> {
 	const value: unknown = JSON.parse(text);
@@ -57,6 +67,44 @@ async function directory(path: string, mode = 0o700): Promise<void> {
 	if (!entry.isDirectory() || entry.uid !== uid)
 		throw new Error(`The computer directory must be your own directory, not a link: ${path}`);
 	await chmod(path, mode);
+}
+
+const absent = (error: unknown) => {
+	if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+	throw error;
+};
+
+/** A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. */
+export class EarlierRuntimeFiles extends Error {
+	readonly path: string;
+	constructor(path: string) {
+		super(`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`);
+		this.path = path;
+	}
+}
+
+/**
+ * Checks that the runtime's link is this user's link to exactly the home's runtime files, before every runtime command.
+ * A link that is gone (a restart empties the temporary folder, a cleaner may take it) is made again, to files that are
+ * there: nothing here makes a folder, so a home that is gone is never made again through its link.
+ */
+async function linked(home: string): Promise<void> {
+	const link = linkPath(home);
+	const target = filesPath(home);
+	for (let made = false; ; made = true) {
+		const entry = await lstat(link).catch(absent);
+		if (entry?.isDirectory()) throw new EarlierRuntimeFiles(link);
+		if (entry !== undefined && (!entry.isSymbolicLink() || entry.uid !== uid || (await readlink(link)) !== target))
+			throw new Error(`The computer's runtime link must be your own link to its files: ${link}`);
+		const files = await lstat(target).catch(absent);
+		if (files === undefined || !files.isDirectory() || files.uid !== uid)
+			throw new Error(`The computer's runtime files are missing from ${target}. Restart banda.`);
+		if (entry !== undefined) return;
+		if (made) throw new Error(`The computer's runtime link could not be made: ${link}`);
+		await symlink(target, link).catch((error: unknown) => {
+			if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+		});
+	}
 }
 
 async function canonicalHome(home: string): Promise<string> {
@@ -90,8 +138,13 @@ function execution(command: GuestCommand, mode: "stream" | "detach"): string[] {
 	return ["exec", "--require-running", `--${mode}`, "--user", command.user, command.name, "--", ...command.argv];
 }
 
-function runtime(assets: MicrovmAssets, home: string) {
-	const cache = cachePath(home);
+/**
+ * The runtime of `home`, its commands run with the link as `MSB_HOME`. With `earlier`, the real folder an earlier version
+ * kept under the link's name is used as it is, to retire what runs from it.
+ */
+function runtime(assets: MicrovmAssets, home: string, earlier = false) {
+	const cache = linkPath(home);
+	const files = earlier ? cache : filesPath(home);
 	const env = {
 		PATH: "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
 		HOME: homedir(),
@@ -100,13 +153,14 @@ function runtime(assets: MicrovmAssets, home: string) {
 		MSB_PATH: assets.msb,
 		MSB_LIBKRUNFW_PATH: assets.firmware,
 	};
-	const execute = (
+	const execute = async (
 		args: readonly string[],
 		input?: string,
 		timeoutMs = 60_000,
 		signal?: AbortSignal,
-	): Promise<string> =>
-		new Promise((yes, no) => {
+	): Promise<string> => {
+		if (!earlier) await linked(home);
+		return new Promise((yes, no) => {
 			const child = execFile(
 				assets.msb,
 				[...args],
@@ -120,6 +174,7 @@ function runtime(assets: MicrovmAssets, home: string) {
 			child.stdin?.on("error", () => {});
 			child.stdin?.end(input);
 		});
+	};
 	const run = (args: LifecycleCommand, input?: string, timeoutMs?: number, signal?: AbortSignal) =>
 		execute(args, input, timeoutMs, signal);
 	const exec = (command: GuestCommand, input?: string, timeoutMs?: number, signal?: AbortSignal) =>
@@ -143,7 +198,7 @@ function runtime(assets: MicrovmAssets, home: string) {
 		owned(vm, home);
 		await run(["remove", "--force", name], undefined, 30_000);
 	};
-	return { assets, home, cache, run, exec, detach, stream, inspect, remove };
+	return { assets, home, cache, files, earlier, run, exec, detach, stream, inspect, remove };
 }
 type Runtime = ReturnType<typeof runtime>;
 
@@ -165,11 +220,9 @@ async function openRuntime(home: string): Promise<Runtime> {
 			throw new Error("The computer's runtime bundle must stay outside its writable files.");
 	}
 	const computer = runtime(assets, home);
-	await directory(computer.cache);
-	const path = join(computer.cache, "home.json");
-	const temporary = `${path}.${process.pid}.${randomBytes(6).toString("hex")}`;
-	await writeFile(temporary, JSON.stringify({ home }), { mode: 0o600, flag: "wx" });
-	await rename(temporary, path);
+	// outside `computer/`, which the machines write: the runtime's files are the daemon's alone
+	for (const path of [join(home, "cache"), dirname(computer.files), computer.files]) await directory(path);
+	await linked(home);
 	return computer;
 }
 
@@ -867,8 +920,12 @@ export async function launchMicrovm(argv: readonly string[]): Promise<void> {
 }
 
 /**
- * Only abandoned caches of this OS user, bound to their exact absent home, are swept; with `within`, only those whose
+ * Only abandoned runtimes of this OS user, bound to their exact absent home, are swept; with `within`, only those whose
  * home is under one of those roots (as `sweepBoxes`). How many homes' it removed.
+ *
+ * A home's runtime files went with the home, so its machines are found by the variable they were started with, the
+ * home's own link as `MSB_HOME`, stopped, and the link removed. An earlier version's real folder under the link's
+ * name still holds them: they are removed through the runtime, then the folder.
  */
 export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly string[] } = {}): Promise<number> {
 	if (microvmTarget(process) === undefined) return 0;
@@ -876,35 +933,60 @@ export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly s
 	let assets: MicrovmAssets | undefined;
 	let swept = 0;
 	for (const entry of entries) {
-		if (!entry.isDirectory() || !entry.name.startsWith(cachePrefix)) continue;
-		const cache = join(cacheRoot, entry.name);
+		if (!entry.name.startsWith(cachePrefix) || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
+		const link = join(cacheRoot, entry.name);
 		try {
-			const stat = await lstat(cache);
+			const stat = await lstat(link);
 			if (stat.uid !== uid) continue;
-			const { home } = parse(CacheHome, await readFile(join(cache, "home.json"), "utf8"));
-			if (!isAbsolute(home) || cachePath(home) !== cache) continue;
+			let home: string;
+			if (stat.isSymbolicLink()) {
+				const target = await readlink(link);
+				if (!isAbsolute(target) || !target.endsWith(`/${FILES}`)) continue;
+				home = target.slice(0, -FILES.length - 1);
+			} else if (stat.isDirectory()) {
+				home = parse(CacheHome, await readFile(join(link, "home.json"), "utf8")).home;
+			} else continue;
+			if (!isAbsolute(home) || linkPath(home) !== link) continue;
 			if (roots !== undefined && !within(home, roots)) continue;
-			if (
-				await lstat(home).then(
-					() => true,
-					(error: unknown) => {
-						if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-						throw error;
-					},
-				)
-			)
-				continue;
-			assets ??= await installedMicrovmAssets();
-			await removeComputers(runtime(assets, home));
+			if ((await lstat(home).catch(absent)) !== undefined) continue;
+			if (stat.isSymbolicLink()) {
+				for (const pid of machinesOf(link))
+					try {
+						process.kill(pid, "SIGKILL");
+					} catch {
+						// gone already
+					}
+				await rm(link, { force: true });
+			} else {
+				assets ??= await installedMicrovmAssets();
+				await removeComputers(runtime(assets, home, true));
+			}
 			swept += 1;
 		} catch {
-			// A missing bundle or unreadable/foreign cache authorizes no process or byte deletion.
+			// A missing bundle or unreadable/foreign runtime authorizes no process or byte deletion.
 		}
 	}
 	return swept;
 }
 
-/** Every computer of the runtime's home, then its cache; none at all when one it lists is not the home's own. */
+/**
+ * The machines the runtime started with `link` as their MSB_HOME: processes carrying it in their environment, each
+ * running the runtime's `machine` for one of banda's computers. A command line that only mentions the link is not one.
+ */
+function machinesOf(link: string): number[] {
+	return marked(link, "MSB_HOME").filter((pid) => {
+		try {
+			const args = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8" }).trim();
+			return /(?:^|\/)msb machine --name banda-microvm-[a-f0-9]{10}-[a-f0-9]{12}(?:-proxy|-browser)?(?:\s|$)/.test(
+				args,
+			);
+		} catch {
+			return false;
+		}
+	});
+}
+
+/** Every computer of the runtime's home, then its files; none at all when one it lists is not the home's own. */
 async function removeComputers(current: Runtime): Promise<void> {
 	const listed = parse(Listing, await current.run(["list", "--format", "json"]));
 	if (listed.some((item) => !VM_NAME.test(item.name)))
@@ -914,6 +996,7 @@ async function removeComputers(current: Runtime): Promise<void> {
 		if (vm !== undefined) owned(vm, current.home);
 	}
 	for (const item of listed) await current.remove(item.name);
+	if (current.files !== current.cache) await rm(current.files, { recursive: true, force: true });
 	await rm(current.cache, { recursive: true, force: true });
 }
 

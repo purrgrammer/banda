@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -181,7 +181,10 @@ if (args[0] === "image") {
 		killGuard: async () => rm(join(cache, `${await proxy()}.guard`)),
 		vmNames: async () => (await readdir(cache)).filter((entry) => /^banda-microvm-.*\.json$/.test(entry)),
 		pauseBoxCreate: async () => {
-			await mkdir(cache, { recursive: true, mode: 0o700 });
+			// the runtime's link and its files, as opening the runtime makes them: the gate is listened on through the link
+			const files = join(home, "cache", "computer", "msb");
+			await mkdir(files, { recursive: true, mode: 0o700 });
+			await symlink(files, cache);
 			const sockets = new Set<Socket>();
 			let created = () => {};
 			const creating = new Promise<void>((resolve) => {
