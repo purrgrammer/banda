@@ -46,13 +46,67 @@ export function parseCsv(text: string): string[][] {
 export const PAGE_POLICY =
 	"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
 
+/** The cache the app writes pages into and its service worker answers them from (`web/public/sw.js`). */
+export const PAGES = "banda-pages";
+
+/** Where the app's service worker serves a version of a page. */
+export const pagePath = (artifact: string, n: number) => `/page/${encodeURIComponent(artifact)}/${n}`;
+
 /**
- * The document a page's sandboxed frame shows: its policy first, so it holds before anything of the page's is read,
- * then the page as the box wrote it (its own doctype dropped: one comes first already).
+ * First in every page, before anything of the page's is parsed: a document that is not sandboxed after all (a browser
+ * that ignored its policy) shows nothing of the page and runs none of it.
+ */
+const OPAQUE_ONLY = `<script>if (self.origin !== "null") { document.write("<plaintext hidden>"); stop(); }</script>`;
+
+/**
+ * The document a page's frame shows: its policy first, so it holds before anything of the page's is read, then the
+ * page as the box wrote it (its own doctype dropped: one comes first already).
  */
 export function pageDocument(html: string): string {
 	const page = html.replace(/^﻿?\s*<!doctype[^>]*>/i, "");
-	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">${page}`;
+	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">${OPAQUE_ONLY}${page}`;
+}
+
+/** A node of a page as `DOMParser` parsed it, which runs and loads nothing: what `pageScripts` reads of it. */
+export type PageNode = {
+	readonly nodeType: number;
+	readonly nodeName: string;
+	readonly nodeValue: string | null;
+	readonly attributes?: ArrayLike<{ readonly name: string; readonly value: string }>;
+	readonly childNodes: ArrayLike<PageNode>;
+};
+
+/** What a page never shows: a script, a style, what shows only without scripts, its head. */
+const UNSHOWN = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD"]);
+const SHOWN = new Set(["IMG", "SVG", "VIDEO"]);
+/** Whether a URL runs script: a browser drops tabs and newlines anywhere in it, and spaces and controls before it. */
+function runs(url: string): boolean {
+	const kept = url.replace(/[\t\n\r]/g, "");
+	let start = 0;
+	while (start < kept.length && kept.charCodeAt(start) <= 0x20) start++;
+	return kept.slice(start, start + 11).toLowerCase() === "javascript:";
+}
+
+/**
+ * Whether a page needs scripts, read from its parsed document (`documentElement`): "none"; "parts", when it shows
+ * something without them (text, an image, a drawing, a video); "all", when nothing is left. A script is a `<script>`
+ * element of any type, an `on…` attribute or a `javascript:` URL.
+ */
+export function pageScripts(root: PageNode): "none" | "parts" | "all" {
+	let scripts = false;
+	let shown = false;
+	const walk = (node: PageNode, unshown: boolean) => {
+		if (node.nodeType === 3 && !unshown && node.nodeValue?.trim()) shown = true;
+		if (node.nodeType !== 1) return;
+		const name = node.nodeName.toUpperCase();
+		if (name === "SCRIPT") scripts = true;
+		if (!unshown && SHOWN.has(name)) shown = true;
+		for (const { name: attribute, value } of Array.from(node.attributes ?? []))
+			if (/^on/i.test(attribute) || runs(value)) scripts = true;
+		for (const child of Array.from(node.childNodes)) walk(child, unshown || UNSHOWN.has(name));
+	};
+	walk(root, false);
+	return !scripts ? "none" : shown ? "parts" : "all";
 }
 
 /** Who made a version, in the app's words: the companion by its name, or "you". */

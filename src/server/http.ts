@@ -51,7 +51,7 @@ import {
 } from "./api.ts";
 import type { BringPick, BringView } from "./bring.ts";
 import type { ObjectAsk, ObjectShown } from "./objects.ts";
-import { SERVED_POLICY } from "./policy.ts";
+import { INERT_POLICY, SERVED_POLICY } from "./policy.ts";
 import { endpointOf } from "./remote.ts";
 import type { Area, AreaReply, AreaRequest } from "./routes/area.ts";
 import type { SkillView } from "./skills.ts";
@@ -1148,6 +1148,18 @@ function ownerInput(body: Record<string, unknown>): OwnerInput {
 	throw new BadRequest("input is a mouse action, a key, text, an address or back");
 }
 
+/** An inert document: sandboxed, running and loading nothing. */
+function inert(res: ServerResponse): void {
+	res.writeHead(404, {
+		"content-security-policy": INERT_POLICY,
+		"x-content-type-options": "nosniff",
+		"referrer-policy": "no-referrer",
+		"content-type": "text/plain; charset=utf-8",
+		"cache-control": "no-store",
+	});
+	res.end();
+}
+
 /** A file of the built UI; any path that is not a file is the app, which routes by its hash. */
 async function file(res: ServerResponse, web: string, pathname: string): Promise<void> {
 	let decoded: string;
@@ -1157,6 +1169,8 @@ async function file(res: ServerResponse, web: string, pathname: string): Promise
 		throw new BadRequest("bad path");
 	}
 	const relative = normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
+	// a page is the app's service worker's to answer (web/public/sw.js); here, never the app in its frame
+	if (relative === "/page" || relative.startsWith("/page/")) return inert(res);
 	const path = join(web, relative);
 	const headers = {
 		"content-security-policy": SERVED_POLICY,

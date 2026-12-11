@@ -1,9 +1,10 @@
 /**
  * ai-elements' web-preview (https://elements.ai-sdk.dev/components/web-preview), for an artifact rendered as a page.
  * Adapted to banda, as AGENTS.md requires of anything showing what the box wrote: the frame shows a document given
- * whole (`srcdoc`), never a URL. Its CSP permits inline interactions but no fetch or external resources; the sandbox
- * permits scripts, never same origin, forms, popups or navigation of the app. No caller can widen the sandbox, and
- * the opaque origin cannot read the token or API. The address bar and console stay behind the raw setting.
+ * whole (`srcdoc`, sandboxed here), or the page the app's service worker serves at `/page/…` as a document whose own
+ * policy sandboxes it; never another URL. Its CSP permits inline interactions but no fetch or external resources; the
+ * sandbox permits scripts, never same origin, forms, popups or navigation of the app. No caller can widen the sandbox,
+ * and the opaque origin cannot read the token or API. The address bar and console stay behind the raw setting.
  */
 
 import { ChevronDownIcon } from "lucide-react";
@@ -67,24 +68,35 @@ export const WebPreviewUrl = ({ className, ...props }: ComponentProps<"output">)
 	);
 };
 
-export type WebPreviewBodyProps = Omit<ComponentProps<"iframe">, "src" | "sandbox" | "srcDoc" | "allow"> & {
-	/** The whole document to show. */
-	document: string;
-};
+export type WebPreviewBodyProps = Omit<ComponentProps<"iframe">, "src" | "sandbox" | "srcDoc" | "allow"> &
+	(
+		| {
+				/** The whole document to show, in a sandboxed `srcdoc`. */
+				document: string;
+				page?: never;
+		  }
+		| {
+				/** A page the app's service worker serves (`/page/…`), which sandboxes itself. */
+				page: string;
+				document?: never;
+		  }
+	);
 
-export const WebPreviewBody = ({ className, document, title = "Preview", ...props }: WebPreviewBodyProps) => (
-	<div className="min-h-0 flex-1">
-		<iframe
-			className={cn("size-full bg-white", className)}
-			title={title}
-			referrerPolicy="no-referrer"
-			{...props}
-			// after the caller's props: no caller widens what the frame may do
-			sandbox="allow-scripts"
-			srcDoc={document}
-		/>
-	</div>
-);
+export const WebPreviewBody = ({ className, document, page, title = "Preview", ...props }: WebPreviewBodyProps) => {
+	if (page !== undefined && !page.startsWith("/page/")) throw new Error("a page's frame loads a page alone");
+	return (
+		<div className="min-h-0 flex-1">
+			<iframe
+				className={cn("size-full bg-white", className)}
+				title={title}
+				referrerPolicy="no-referrer"
+				{...props}
+				// after the caller's props: no caller widens what the frame may do
+				{...(page === undefined ? { sandbox: "allow-scripts", srcDoc: document } : { src: page })}
+			/>
+		</div>
+	);
+};
 
 export type WebPreviewConsoleProps = ComponentProps<"div"> & {
 	logs?: readonly { level: "log" | "warn" | "error"; message: string; timestamp: Date }[];

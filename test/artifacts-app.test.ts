@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ArtifactView, Item } from "../src/server/api.ts";
 import { APP_POLICY, FRAME_POLICY, SERVED_POLICY } from "../src/server/policy.ts";
-import { PAGE_POLICY, pageDocument, parseCsv } from "../web/src/lib/artifacts.ts";
+import { PAGE_POLICY, type PageNode, pageDocument, pagePath, pageScripts, parseCsv } from "../web/src/lib/artifacts.ts";
 import { view } from "../web/src/lib/chat.ts";
 
 const library: ArtifactView[] = [
@@ -268,8 +268,8 @@ describe("artifacts in the app", () => {
 		expect(view(refused, [], live).find((segment) => segment.kind === "artifact")).toMatchObject({ failed: true });
 	});
 
-	it("a page's frame navigates nowhere: the app's policy loads no frame, from the daemon and the dev server alike", async () => {
-		expect(FRAME_POLICY).toBe("frame-src 'none'");
+	it("the app frames its own origin alone, from the daemon and the dev server alike", async () => {
+		expect(FRAME_POLICY).toBe("frame-src 'self'");
 		// the daemon's whole policy is in web.test.ts; the dev server sends the frame's part of it
 		const { default: config } = await import("../web/vite.config.ts");
 		expect(config.server?.headers?.["content-security-policy"]).toBe(FRAME_POLICY);
@@ -304,12 +304,72 @@ describe("artifacts in the app", () => {
 			true,
 		);
 		expect(page.match(/<!doctype/gi)).toHaveLength(1);
+		// before anything of the page's: a document that is not sandboxed after all shows and runs none of it
+		expect(page.indexOf('self.origin !== "null"')).toBeLessThan(page.indexOf("<script>1</script>"));
 		expect(PAGE_POLICY).toMatch(/default-src 'none'/);
 		expect(PAGE_POLICY).toMatch(/script-src 'unsafe-inline'/);
 		expect(PAGE_POLICY).not.toMatch(/'unsafe-eval'|'self'|http:/);
 		expect(PAGE_POLICY).toMatch(/img-src data: https:;/);
 		const preview = readFileSync(new URL("../web/src/components/ai-elements/web-preview.tsx", import.meta.url), "utf8");
-		expect(preview).toContain('sandbox="allow-scripts"');
-		expect(preview).not.toContain('sandbox="allow-scripts allow-same-origin"');
+		expect(preview).toContain('sandbox: "allow-scripts"');
+		expect(preview).not.toContain("allow-same-origin");
+	});
+
+	it("a version's page has a path of its own under /page/", () => {
+		expect(pagePath("a1b2", 3)).toBe("/page/a1b2/3");
+		expect(pagePath("../x", 1)).toBe("/page/..%2Fx/1");
+	});
+});
+
+describe("whether a page needs scripts", () => {
+	const text = (value: string): PageNode => ({ nodeType: 3, nodeName: "#text", nodeValue: value, childNodes: [] });
+	const element = (name: string, attributes: Record<string, string>, ...children: PageNode[]): PageNode => ({
+		nodeType: 1,
+		nodeName: name,
+		nodeValue: null,
+		attributes: Object.entries(attributes).map(([key, value]) => ({ name: key, value })),
+		childNodes: children,
+	});
+	const page = (head: PageNode[], body: PageNode[]) =>
+		element("HTML", {}, element("HEAD", {}, ...head), element("BODY", {}, ...body));
+
+	it("a page with no script needs none, whatever it shows", () => {
+		expect(pageScripts(page([], [element("P", {}, text("Hello"))]))).toBe("none");
+		expect(pageScripts(page([], []))).toBe("none");
+		expect(pageScripts(page([], [element("A", { href: "https://example.com/javascript:" }, text("x"))]))).toBe("none");
+	});
+
+	it("a script, an on… attribute or a javascript: URL is a script, wherever it is", () => {
+		const scripted = [
+			page([element("SCRIPT", {}, text("draw()"))], [element("P", {}, text("Chart"))]),
+			page([], [element("P", {}, text("Chart")), element("SCRIPT", { type: "module" })]),
+			page([], [element("BUTTON", { onclick: "go()" }, text("Go"))]),
+			page([], [element("P", { ONMOUSEOVER: "go()" }, text("Go"))]),
+			page([], [element("A", { href: " \u0001JaVaScRiPt:go()" }, text("Go"))]),
+			page([], [element("A", { href: "java\tscript:go()" }, text("Go"))]),
+			page(
+				[],
+				[element("svg", {}, element("a", { "xlink:href": "javascript:go()" }), element("text", {}, text("Go")))],
+			),
+		];
+		for (const one of scripted) expect(pageScripts(one)).toBe("parts");
+	});
+
+	it("a page that shows nothing once its scripts are gone needs them all", () => {
+		expect(
+			pageScripts(page([], [element("DIV", { id: "chart" }), element("SCRIPT", {}, text("draw('a long text')"))])),
+		).toBe("all");
+		// its title, its styles and what shows only without scripts are not what it shows
+		expect(
+			pageScripts(
+				page(
+					[element("TITLE", {}, text("Chart")), element("STYLE", {}, text("p{}"))],
+					[element("NOSCRIPT", {}, text("Turn on scripts")), element("CANVAS", { onclick: "x()" }), text("  \n ")],
+				),
+			),
+		).toBe("all");
+		// an image, a drawing or a video shows without them
+		for (const shown of ["IMG", "svg", "VIDEO"])
+			expect(pageScripts(page([], [element(shown, {}), element("SCRIPT", {})]))).toBe("parts");
 	});
 });

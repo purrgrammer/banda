@@ -4,8 +4,13 @@
  * takes over at once (`skipWaiting`, `clients.claim`). The page asks for it whenever the daemon may have changed (it
  * came back, the page came back into view) and reloads once a new worker took over, so it never runs on a stale shell.
  * A lazy chunk of an older build that is gone (`vite:preloadError`) reloads it too, once.
+ *
+ * The worker also serves the app's pages (DESIGN.md "The app"): the app writes a page into `PAGES` before framing it,
+ * and only while a worker controls the app.
  */
 
+import { useSyncExternalStore } from "react";
+import { PAGES } from "./artifacts.ts";
 import { nativeShell } from "./transport.ts";
 
 const RELOADED = "banda.reloaded";
@@ -41,4 +46,29 @@ export function checkForUpdate(): void {
 		.getRegistration()
 		.then((registration) => registration?.update())
 		.catch(() => undefined);
+}
+
+const controlled = () => "serviceWorker" in navigator && navigator.serviceWorker.controller !== null;
+
+function onControl(changed: () => void): () => void {
+	if (!("serviceWorker" in navigator)) return () => undefined;
+	navigator.serviceWorker.addEventListener("controllerchange", changed);
+	return () => navigator.serviceWorker.removeEventListener("controllerchange", changed);
+}
+
+/**
+ * Whether a service worker controls this page right now, and so answers its frames. A hard reload, a first load before
+ * the worker took over, a browser without one and the phone's shell have none.
+ */
+export const useWorkerControl = () => useSyncExternalStore(onControl, controlled, () => false);
+
+/** How many pages the cache keeps: the ones written last, since every framing writes its page again. */
+const KEPT = 32;
+
+/** Write a page's document where the worker answers `path` from, and let go of the oldest beyond `KEPT`. */
+export async function storePage(path: string, document: string): Promise<void> {
+	const pages = await caches.open(PAGES);
+	await pages.put(path, new Response(document, { headers: { "content-type": "text/html; charset=utf-8" } }));
+	const stored = await pages.keys();
+	await Promise.all(stored.slice(0, -KEPT).map((old) => pages.delete(old)));
 }

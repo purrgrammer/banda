@@ -5,7 +5,7 @@
  * the daemon's; anything else downloads. Any older version opens read only, with Restore.
  */
 import { ChevronLeftIcon, DownloadIcon, FileTextIcon, HistoryIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WebPreview, WebPreviewBody, WebPreviewNavigation, WebPreviewUrl } from "@/components/ai-elements/web-preview";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,10 +21,11 @@ import { ChatLoading } from "../chat/Loading.tsx";
 import { FileBody } from "../chat/Viewer.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../lib/api.ts";
-import { boxNote, byWords, pageDocument, parseCsv, versionNote } from "../lib/artifacts.ts";
+import { boxNote, byWords, pageDocument, pagePath, pageScripts, parseCsv, versionNote } from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
+import { storePage, useWorkerControl } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -245,7 +246,7 @@ export function ArtifactPage({
 							{error}
 						</p>
 					)}
-					<PagePreview title={artifact.title} path={artifact.path} text={text} />
+					<PagePreview id={artifact.id} n={version.n} title={artifact.title} path={artifact.path} text={text} />
 				</>
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto">
@@ -309,7 +310,19 @@ export function ArtifactPage({
  * A page, the whole pane: ai-elements' web-preview, its bar naming the file (never a location the frame loads), and
  * full screen on request. The frame is the component's: sandboxed, its own policy first, never the daemon's origin.
  */
-function PagePreview({ title, path, text }: { title: string; path: string; text: string }) {
+function PagePreview({
+	id,
+	n,
+	title,
+	path,
+	text,
+}: {
+	id: string;
+	n: number;
+	title: string;
+	path: string;
+	text: string;
+}) {
 	const [whole, setWhole] = useState(false);
 	const shown = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -337,8 +350,70 @@ function PagePreview({ title, path, text }: { title: string; path: string; text:
 					</Button>
 				) : null}
 			</WebPreviewNavigation>
-			<WebPreviewBody title={title} document={pageDocument(text)} />
+			<PageBody key={pagePath(id, n)} page={pagePath(id, n)} title={title} text={text} />
 		</WebPreview>
+	);
+}
+
+/**
+ * A page's frame. Where a service worker controls the app, the page is written for it and framed at its path, which
+ * the worker answers as a document that sandboxes itself, so its scripts run. Where none does, or the page could not
+ * be written, or its document came back readable from here (a browser that ignored its sandbox), it is `InlinePage`.
+ */
+function PageBody({ page, title, text }: { page: string; title: string; text: string }) {
+	const served = useWorkerControl();
+	const [inline, setInline] = useState(false);
+	const [stored, setStored] = useState(false);
+	useEffect(() => {
+		if (!served) return;
+		let gone = false;
+		void storePage(page, pageDocument(text)).then(
+			() => !gone && setStored(true),
+			() => !gone && setInline(true),
+		);
+		return () => {
+			gone = true;
+		};
+	}, [served, page, text]);
+	if (!served || inline) return <InlinePage title={title} text={text} />;
+	if (!stored) return <div className="min-h-0 flex-1" />;
+	return (
+		<WebPreviewBody
+			title={title}
+			page={page}
+			onLoad={(event) => event.currentTarget.contentDocument !== null && setInline(true)}
+		/>
+	);
+}
+
+/**
+ * A page in a sandboxed `srcdoc`, where its scripts cannot run: it says so over a page that needs them (read by
+ * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them.
+ */
+export function InlinePage({ title, text }: { title: string; text: string }) {
+	// a server's render (the specimen's test) has no parser, and nothing to run a page in
+	const scripts = useMemo(
+		() =>
+			typeof DOMParser === "undefined"
+				? "none"
+				: pageScripts(new DOMParser().parseFromString(text, "text/html").documentElement),
+		[text],
+	);
+	if (scripts === "all")
+		return (
+			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">
+				This page uses scripts, which banda can't run here.
+			</p>
+		);
+	return (
+		<>
+			{scripts === "parts" ? (
+				<p className="border-b border-line-soft bg-paper-2 px-4 py-2 text-meta text-ink-2">
+					Parts of this page need scripts, which banda can't run here.
+				</p>
+			) : null}
+			<WebPreviewBody title={title} document={pageDocument(text)} />
+		</>
 	);
 }
 

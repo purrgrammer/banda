@@ -1,6 +1,7 @@
 /** Empty and loading: every place that waits on the daemon, and every place that can have nothing in it yet. */
 import { useContext } from "react";
 import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
+import { InlinePage } from "../../app/ArtifactPage.tsx";
 import { firstStarters } from "../../app/starters.ts";
 import { Band } from "../../chat/Band.tsx";
 import { Starters } from "../../chat/FirstRun.tsx";
@@ -232,6 +233,24 @@ export function States() {
 						<Computer
 							computer={{ state: "up", box: "microvm", network: "guarded", browser: { state: "ready" } }}
 							runningBrowsers={2}
+						/>
+					</div>
+				</Group>
+			</Section>
+			<Section
+				id="page-scripts"
+				note="A page whose scripts cannot run here, as it shows where no service worker controls the app (a hard reload, a browser without one, the phone): in place of a page with nothing left without them, and over one that shows something."
+			>
+				<Group label="Nothing to show without scripts" className="items-start">
+					<div className="flex h-48 w-[30rem] max-w-full flex-col rounded-tile border border-line-soft bg-paper">
+						<InlinePage title="Counter" text={`<div id="count"></div><script>count.textContent = 1</script>`} />
+					</div>
+				</Group>
+				<Group label="Some of it shows without them" className="items-start">
+					<div className="flex h-48 w-[30rem] max-w-full flex-col rounded-tile border border-line-soft bg-paper">
+						<InlinePage
+							title="Trip plan"
+							text={`<h1>Trip plan</h1><p>Three days in Porto.</p><button onclick="this.textContent = 'Saved'">Save</button>`}
 						/>
 					</div>
 				</Group>

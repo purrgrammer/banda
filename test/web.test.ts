@@ -37,7 +37,7 @@ import type {
 	Posted,
 	ShellEvent,
 } from "../src/server/api.ts";
-import { APP_POLICY, HOSTED_POLICY, HOSTED_SERVED_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, HOSTED_POLICY, HOSTED_SERVED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { plain } from "../src/server/transcript.ts";
 import { demoEffects, type Ran } from "./fixtures/effects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
@@ -1298,9 +1298,24 @@ describe("web", () => {
 			expect(worker.headers.get("content-type")).toContain("text/javascript");
 			expect(worker.headers.get("cache-control")).toBe("no-cache");
 			expect(worker.headers.get("content-security-policy")).toBe(index.headers.get("content-security-policy"));
-			expect(index.headers.get("content-security-policy")).toBe(
-				"default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'",
+			// what the policy does: the app's scripts are its own files alone, it frames its own origin alone, nothing frames it
+			const policy = new Map(
+				(index.headers.get("content-security-policy") ?? "").split("; ").map((directive) => {
+					const [name = "", ...sources] = directive.split(" ");
+					return [name, sources] as const;
+				}),
 			);
+			expect(policy.get("script-src") ?? policy.get("default-src")).toEqual(["'self'"]);
+			expect(policy.get("frame-src")).toEqual(["'self'"]);
+			expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
+			expect(policy.get("object-src")).toEqual(["'none'"]);
+			// a page is the service worker's to answer: here, whatever the path says, an inert document, never the app
+			for (const path of ["/page", "/page/a1b2/1", "/page/a1b2/1.html", "/%70age/a1b2/1"]) {
+				const inert = await fetch(`${url}${path}`);
+				expect(inert.status, path).toBe(404);
+				expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+				expect(await inert.text(), path).toBe("");
+			}
 			expect((await fetch(`${url}/api/companion`)).status).toBe(401);
 			expect((await fetch(`${url}/`, { method: "POST" })).status).toBe(405);
 			const { stdout } = await run(process.execPath, ["src/cli/index.ts", "status", "--home", home]);
@@ -1325,19 +1340,19 @@ describe("web", () => {
 					.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value] as const));
 			const guards = ["content-security-policy", "referrer-policy", "x-content-type-options"];
 			// what is not a build's own file is left to Vercel, which has a browser ask again before each use
-			for (const [path, keys] of [
-				["/", guards],
-				["/sw.js", guards],
-				["/assets/app.js", ["cache-control", ...guards]],
+			for (const [path, keys, policy] of [
+				["/", guards, HOSTED_SERVED_POLICY],
+				["/sw.js", guards, HOSTED_SERVED_POLICY],
+				["/assets/app.js", ["cache-control", ...guards], HOSTED_SERVED_POLICY],
+				// a page is the service worker's to answer: where none does, the origin answers it as the daemon does
+				["/page/a1b2/1", guards, INERT_POLICY],
 			] as const) {
 				const served = await fetch(`${url}${path}`);
 				const sent = hosted(path);
 				expect(sent.map(([key]) => key).sort(), path).toEqual(keys);
 				// its policy is the app's with what a browser's endpoint needs (src/server/policy.ts); the rest is the daemon's
 				for (const [key, value] of sent)
-					expect(value, `${key} of ${path}`).toBe(
-						key === "content-security-policy" ? HOSTED_SERVED_POLICY : served.headers.get(key),
-					);
+					expect(value, `${key} of ${path}`).toBe(key === "content-security-policy" ? policy : served.headers.get(key));
 			}
 			// the build it serves is the one made as a device: no other build is
 			expect(build).toMatch(/^BANDA_HOSTED=1 /);
