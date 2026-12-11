@@ -6,7 +6,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineExtension, type TaskId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
@@ -15,6 +15,7 @@ import {
 	answerAsk,
 	defineHarnesses,
 	HARNESS_ELSEWHERE,
+	HARNESS_IN_FORK,
 	type HarnessDefinition,
 	Harnesses,
 } from "../src/core/harness.ts";
@@ -34,6 +35,15 @@ const dir = (prefix: string) => {
 afterEach(() => {
 	for (const next of dirs.splice(0)) rmSync(next, { recursive: true, force: true });
 });
+
+const forkedFrom = async (home: string) => {
+	const harness = await openStore(home, { models: createModels(), registry: createRegistry() });
+	try {
+		return (await harness.snapshot(Harnesses, context))?.forkOf;
+	} finally {
+		await harness.close(context);
+	}
+};
 
 const control = async (home: string) => {
 	const harness = await openStore(home, { models: createModels(), registry: createRegistry() });
@@ -91,14 +101,18 @@ it("forks a home's store and setup, pauses its routines, and leaves the source a
 			"auth/egress.json",
 			"auth/providers.json (linked)",
 			"routines paused",
+			"coding agents off",
 		]);
 		expect(await control(to)).toMatchObject({ chat: 7, paused: expect.any(Number) });
 		expect(readFileSync(join(to, "blobs", "ab", "abcd"), "utf8")).toBe("bytes");
 		expect(readFileSync(join(to, "auth", "token"), "utf8")).toBe("owner-token");
 		// the proxy's key is the fork's own, made by its daemon
 		expect(() => lstatSync(join(to, "auth", "egress.key"))).toThrow();
-		// the source: still running, not paused
+		// the fork knows it is one, so no coding agent starts there; the source does not
+		expect(await forkedFrom(to)).toBe(resolve(from));
+		// the source: still running, not paused, no fork
 		expect((await harness.snapshot(Control, context))?.paused).toBeUndefined();
+		expect((await harness.snapshot(Harnesses, context))?.forkOf).toBeUndefined();
 		await expect(forkHome(from, to, { volumes: false })).rejects.toThrow("is not empty");
 		await expect(forkHome(from, from, { volumes: false })).rejects.toThrow("onto itself");
 
@@ -389,4 +403,73 @@ describe("the processes a forked store remembers", () => {
 				await source.harness.close(context);
 			}
 		});
+
+	it("goes on with sessions recorded before they named their home, in that home only: a fork of it starts none", async () => {
+		const from = dir("banda-main-");
+		const folder = dir("banda-folder-");
+		const launches = join(dir("banda-launches-"), "launches");
+		const launched = () => (existsSync(launches) ? readFileSync(launches, "utf8").split("\n").length - 1 : 0);
+		const main = await open(from, launches);
+		const { chat, waiting, sent } = await (async () => {
+			try {
+				const chat = await main.chat();
+				return await main.harness.commit(async (tx) => {
+					const waiting = await main.made.begin(tx, {
+						chat,
+						agent: "sancho",
+						harness: "fake",
+						folder,
+						ask: "ask npm test",
+					});
+					const sent = await main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "say hi" });
+					const sessions = (await tx.doc(Harnesses)).sessions;
+					Object.assign(sessions[sent] ?? {}, { prompted: true, state: "working", sessionId: "its-own" });
+					// as an earlier build stored them: no home
+					delete sessions[waiting]?.home;
+					delete sessions[sent]?.home;
+					return { chat, waiting, sent };
+				}, context);
+			} finally {
+				await main.harness.close(context);
+			}
+		})();
+
+		const fork = await open(await forkOf(from), launches);
+		try {
+			await fork.made.reconcile(fork.harness, context);
+			fork.harness.resume();
+			const ended = await until(async () => {
+				const sessions = await fork.sessions();
+				return [waiting, sent].every((task) => sessions[task]?.ended !== undefined) ? sessions : undefined;
+			});
+			expect([ended[waiting]?.outcome, ended[sent]?.outcome]).toEqual([HARNESS_IN_FORK, HARNESS_IN_FORK]);
+		} finally {
+			await fork.harness.close(context);
+		}
+		expect({ launched: launched(), woken: fork.woken }).toEqual({ launched: 0, woken: [] });
+
+		const source = await open(from, launches);
+		try {
+			await source.made.reconcile(source.harness, context);
+			source.harness.resume();
+			await until(async () => (await source.sessions())[waiting]?.asks?.[0]);
+			const interrupted = await until(async () => {
+				const one = (await source.sessions())[sent];
+				return one?.ended === undefined ? undefined : one;
+			});
+			expect({ state: interrupted.state, woken: source.woken, launched: launched() }).toEqual({
+				state: "interrupted",
+				woken: [chat],
+				launched: 1,
+			});
+			const next = await source.harness.commit(
+				(tx) =>
+					source.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder, ask: "go on", continues: sent }),
+				context,
+			);
+			expect((await source.sessions())[next]?.resume).toBe("its-own");
+		} finally {
+			await source.harness.close(context);
+		}
+	});
 });

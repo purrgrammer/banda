@@ -1,4 +1,6 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	createModels,
@@ -9,8 +11,9 @@ import {
 } from "@earendil-works/pi-ai";
 import { createRegistry, type TaskId } from "@earendil-works/pi-durable";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { forkHome } from "../scripts/fork-home.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { connectHarness, Harnesses } from "../src/core/harness.ts";
+import { connectHarness, HARNESS_IN_FORK, Harnesses } from "../src/core/harness.ts";
 import { Search } from "../src/core/search.ts";
 import { searchService } from "../src/core/search-service.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -115,3 +118,97 @@ it("refuses to resume a session outside the harness's newly connected folder", a
 		await harness.close(context);
 	}
 });
+
+for (const where of ["its home", "a fork of it"] as const)
+	it(`starts a session from the agent's tool in ${where === "its home" ? "its home" : "no fork"}, and says why not in one`, async () => {
+		const home = await tempHome();
+		const root = join(home, "code");
+		await mkdir(join(root, "app", ".git"), { recursive: true });
+		const log = join(await mkdtemp(join(tmpdir(), "banda-acp-log-")), "acp.jsonl");
+		vi.stubEnv(
+			"BANDA_HARNESSES",
+			JSON.stringify({ fake: `${process.execPath} ${join(import.meta.dirname, "fixtures/fake-acp-agent.ts")}` }),
+		);
+		vi.stubEnv("FAKE_ACP_LOG", log);
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		// the owner turned it on in the home, before it was forked
+		{
+			const harness = await openStore(home, { models: createModels(), registry: createRegistry() });
+			try {
+				await harness.commit((tx) => connectHarness(tx, "fake", root, "sancho"), context);
+			} finally {
+				await harness.close(context);
+			}
+		}
+		const served = where === "its home" ? home : join(await mkdtemp(join(tmpdir(), "banda-fork-")), "home");
+		if (served !== home) await forkHome(home, served, { volumes: false });
+
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		const replies: string[] = [];
+		faux.setResponses(
+			Array.from(
+				{ length: 10 },
+				() =>
+					((request: ModelContext) => {
+						const last = [...request.messages].reverse().find((message) => message.role !== "system");
+						if (last?.role === "toolResult" && last.toolName === "harness__fake") {
+							replies.push(JSON.stringify(last.content));
+							return fauxAssistantMessage("Told.");
+						}
+						if (last?.role === "user")
+							return fauxAssistantMessage([fauxToolCall("harness__fake", { prompt: "say done", project: "app" })], {
+								stopReason: "toolUse",
+							});
+						return fauxAssistantMessage("Done.");
+					}) as never,
+			),
+		);
+		const registry = createRegistry();
+		const blobs = blobStore();
+		const core = defineCore({ blobs, gateway: () => new FakeGateway(), model: () => FAUX_MODEL });
+		registry.install(core.extension);
+		for (const extension of harnessesArea.install!({
+			core,
+			blobs,
+			config: { model: FAUX_MODEL },
+			home: served,
+			box: "host",
+			retrieval: searchService({
+				index: new Search(join(served, "search.db")),
+				blobs,
+				groups: core.groups,
+				harness: () => harness,
+			}),
+			root: served,
+			log: () => {},
+		}))
+			registry.install(extension);
+		const harness = await openStore(served, { models, registry });
+		try {
+			harness.resume();
+			const received = await core.receive(harness, {
+				id: "start",
+				origin: { gateway: "fake", peer: OWNER, thread: "main" },
+				text: "start",
+				agent: "sancho",
+			});
+			if (!("turn" in received)) throw new Error(JSON.stringify(received));
+			await harness.waitForTask(received.turn as TaskId<TurnResult>, context);
+			const sessions = Object.values((await harness.snapshot(Harnesses, context))?.sessions ?? {});
+			if (where === "its home") {
+				expect(replies.at(-1)).toContain("Started session");
+				await until(async () => existsSync(log) && (await readFile(log, "utf8")).includes("say done"));
+				expect(sessions).toHaveLength(1);
+			} else {
+				expect(replies.at(-1)).toContain(`It did not start: ${HARNESS_IN_FORK}`);
+				expect(sessions).toEqual([]);
+				expect(existsSync(log)).toBe(false);
+			}
+		} finally {
+			await harness.close(context);
+		}
+	});
