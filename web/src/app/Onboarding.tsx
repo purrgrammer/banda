@@ -26,18 +26,43 @@ import { useAddProviderActions } from "./SettingsProviders.tsx";
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
 const FIRST = ["anthropic", "openai", "github-copilot", "google"];
 
-/**
- * What stays after a failed greeting, as the account the band thinks with says its credential came: a sign-in, the
- * environment, a server of the owner's, or a key.
- */
-export function keptWords(
-	account: { readonly signedIn?: true; readonly ambient?: boolean; readonly source?: string } | undefined,
-	provider: string | undefined,
-): string {
-	if (provider !== undefined && isCustomProvider(provider)) return "Your server is kept.";
-	if (account?.signedIn === true) return "Your sign-in is kept.";
-	if (account?.ambient === true) return `The credential from ${account.source ?? "your environment"} is kept.`;
-	return "Your key is kept.";
+/** How the band's credential came, as its account says: a sign-in, the environment, a server of the owner's, or a key. */
+type Account = { readonly signedIn?: true; readonly ambient?: boolean; readonly source?: string } | undefined;
+const credentialOf = (account: Account, provider: string | undefined) =>
+	provider !== undefined && isCustomProvider(provider)
+		? "server"
+		: account?.signedIn === true
+			? "sign-in"
+			: account?.ambient === true
+				? "environment"
+				: "key";
+
+/** What stays after a failed greeting, as the credential came. */
+export function keptWords(account: Account, provider: string | undefined): string {
+	switch (credentialOf(account, provider)) {
+		case "server":
+			return "Your server is kept.";
+		case "sign-in":
+			return "Your sign-in is kept.";
+		case "environment":
+			return `The credential from ${account?.source ?? "your environment"} is kept.`;
+		default:
+			return "Your key is kept.";
+	}
+}
+
+/** What this screen offers for a credential the provider refused, as the credential came. */
+export function remedyWords(account: Account, provider: string | undefined): string {
+	switch (credentialOf(account, provider)) {
+		case "server":
+			return "Check the server above, or pick another provider.";
+		case "sign-in":
+			return "Sign in again above, or pick another provider.";
+		case "environment":
+			return "Pick another provider above.";
+		default:
+			return "Change the key above, or pick another provider.";
+	}
 }
 
 export function Onboarding() {
@@ -128,7 +153,10 @@ export function Onboarding() {
 					: greeting?.state === "failed"
 						? {
 								state: "failed",
-								why: failureWords(greeting.why, "first-run"),
+								why: failureWords(
+									greeting.why,
+									remedyWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
+								),
 								kept: keptWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
 							}
 						: undefined

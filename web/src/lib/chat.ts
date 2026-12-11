@@ -311,18 +311,19 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 	};
 }
 
+/** What a chat offers for a credential the provider refused: Settings. First run offers its own screen (`remedy`). */
+export const SETTINGS_REMEDY = "Sign in again or change the key in Settings.";
+
 /**
  * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a limit it hit says what to do, where the screen offers it (`at`: in Settings from a chat, on the
- * screen itself at first run); any other failure is the provider's own message (a refused model), taken out of the
- * JSON a provider wraps it in, whatever names the failure before it (`model_error: 404 {…}`), and cut to a sentence
- * or two, never a raw body.
+ * provider refused or a sign-in that expired says what to do, `remedy`, as the screen that shows it offers (Settings
+ * from a chat; at first run, the way its own screen offers for the credential the band thinks with); any other failure
+ * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
+ * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
  */
-export function failureWords(error: string, at: "chat" | "first-run" = "chat"): string {
+export function failureWords(error: string, remedy: string = SETTINGS_REMEDY): string {
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return at === "chat"
-			? "the sign-in to the model provider expired. Sign in again in Settings."
-			: "the sign-in to the model provider expired. Sign in again above.";
+		return `the sign-in to the model provider expired. ${remedy}`;
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
 		return "the connection to the model dropped.";
 	if (
@@ -330,9 +331,7 @@ export function failureWords(error: string, at: "chat" | "first-run" = "chat"): 
 			error,
 		)
 	)
-		return at === "chat"
-			? "the model provider refused its key. Sign in again or change the key in Settings."
-			: "the model provider refused its key. Change the key above, or pick another provider.";
+		return `the model provider refused its key. ${remedy}`;
 	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
 		return "the model provider is busy or out of quota. Try again in a moment.";
 	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code

@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { failureWords } from "./chat.ts";
 
 describe("a failed request in the owner's words", () => {
-	it("says what to do where the screen offers it: Settings from a chat, the screen itself at first run", () => {
+	it("says what to do as the screen offers it: Settings from a chat, the screen's own way at first run", () => {
 		const refused = "model_error: 401 invalid x-api-key";
 		expect(failureWords(refused)).toBe(
 			"the model provider refused its key. Sign in again or change the key in Settings.",
 		);
-		expect(failureWords(refused, "first-run")).toBe(
+		expect(failureWords(refused, "Change the key above, or pick another provider.")).toBe(
 			"the model provider refused its key. Change the key above, or pick another provider.",
 		);
-		expect(failureWords("OAuth refresh failed", "first-run")).toBe(
-			"the sign-in to the model provider expired. Sign in again above.",
+		expect(failureWords("OAuth refresh failed", "Sign in again above, or pick another provider.")).toBe(
+			"the sign-in to the model provider expired. Sign in again above, or pick another provider.",
 		);
 	});
 

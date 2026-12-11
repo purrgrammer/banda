@@ -449,7 +449,7 @@ export function Screens() {
 			</Section>
 			<Section
 				id="first-run-greeting"
-				note="A provider picked: the lead's first message is on its way, the real check of the credential. Cancel goes in without it."
+				note="A provider picked: the greeting is on its way, the real check of the credential. Cancel goes in without it."
 				bleed
 			>
 				<div className="flex-1">
@@ -473,7 +473,7 @@ export function Screens() {
 						)}
 						greeting={{
 							state: "failed",
-							why: "the sign-in to the model provider expired. Sign in again above.",
+							why: "the sign-in to the model provider expired. Sign in again above, or pick another provider.",
 							kept: "Your sign-in is kept.",
 						}}
 					/>
@@ -502,7 +502,7 @@ export function Screens() {
 			</Section>
 			<Section
 				id="first-chat"
-				note="The first chat: the lead's greeting, its own first message, as it was answered; the starters went with it."
+				note="The first chat: the lead's greeting, as it was answered; the starters went with it."
 				bleed
 			>
 				{phone ? null : <Band rows={ROWS.filter((row) => row.id === "sancho")} selected="sancho" />}

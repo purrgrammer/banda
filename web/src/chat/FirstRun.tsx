@@ -1,8 +1,9 @@
 /**
  * First run: the first agent, one line on what agents do, and the model providers to pick from. The one picked signs
  * the owner in, or takes a key where it has no sign-in; one screen, no other step. Then the agent greets the owner,
- * its first real message, and the screen says so with Cancel; a greeting that failed says why, with Try again, the
- * providers above to pick another or change a key, and the way in without one. Answered, the chat opens on it.
+ * and the screen says so with Cancel; a greeting that failed says why, with Try again, the providers above to pick
+ * another or change a key, and the way in without one. Answered, the chat opens on the greeting. One voice: the
+ * screen speaks of the agent, as the rest of the app does, and one word for the thing: the greeting.
  */
 import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -119,10 +120,10 @@ export function FirstRun({
 				<h1 className="mt-2 text-display font-semibold text-ink">{name}</h1>
 				<p className="text-body text-ink-2">
 					{greeting === undefined
-						? "I'm the first of your band. Pick the model I think with, and we can start."
+						? `${name} is the first of your band. Pick the model it thinks with, and you can start.`
 						: greeting.state === "running"
-							? "I'm the first of your band. My first message is on its way."
-							: "I'm the first of your band. My first message didn't get through."}
+							? `${name} is the first of your band. The greeting is on its way.`
+							: `${name} is the first of your band. The greeting didn't get through.`}
 				</p>
 				<p className="text-ui text-ink-3">
 					Agents browse, write and run routines on a computer of their own. What they send through your accounts waits
@@ -218,9 +219,9 @@ export function FirstRun({
 			{greeting === undefined ? null : greeting.state === "running" ? (
 				<div className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 text-center">
 					<p role="status" aria-live="polite" className="text-body text-ink">
-						{name} is saying hello…
+						{name} is greeting you…
 					</p>
-					<p className="text-meta text-ink-2">That is how your provider is checked: by its first real message.</p>
+					<p className="text-meta text-ink-2">The greeting is how your provider is checked.</p>
 					<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
 						Cancel
 					</Button>
@@ -233,7 +234,7 @@ export function FirstRun({
 					className="mt-6 flex w-full max-w-sm flex-col items-center gap-3 rounded-tile border border-line-soft p-4 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
 				>
 					<p className="text-body text-ink">
-						{name} couldn't say hello: {greeting.why}
+						{name} couldn't greet you: {greeting.why}
 					</p>
 					<p className="text-meta text-ink-2">
 						{greeting.kept} Try again, pick another provider above, or go in without a greeting.
