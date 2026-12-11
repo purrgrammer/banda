@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { image } from "../src/box/microvm.ts";
+import { create, image } from "../src/box/microvm.ts";
 import type { MicrovmAssets } from "../src/box/microvm-assets.ts";
 
 const asset = {
@@ -53,13 +53,23 @@ async function store() {
 	await writeFile(paths().description, "{}");
 }
 
-/** A runtime holding `held` under the box's name, whose archive loads `loads` (with its files unless `stores` is false). */
-async function runtime(held: string | undefined, { loads = asset.digest, stores = true } = {}) {
+/**
+ * A runtime holding `held` under the box's name, whose archive loads `loads` (with its files unless `stores` is false),
+ * and whose `create`s fail in turn with `creates` (`undefined` makes the machine; once they run out, every one does).
+ */
+async function runtime(
+	held: string | undefined,
+	{ loads = asset.digest, stores = true, creates = [] as (string | undefined)[] } = {},
+) {
 	let present = held;
 	if (held !== undefined) await store();
 	const asked: string[] = [];
 	const run = async (args: readonly string[]) => {
 		asked.push(args.slice(0, 2).join(" "));
+		if (args[0] === "create") {
+			const failure = creates.shift();
+			if (failure !== undefined) throw new Error(`The computer could not create: ${failure}`);
+		}
 		if (args[0] === "image" && args[1] === "inspect") {
 			if (present === undefined) throw new Error(`image not found: ${asset.ref}`);
 			return JSON.stringify({
@@ -81,8 +91,17 @@ async function runtime(held: string | undefined, { loads = asset.digest, stores 
 		}
 		return "";
 	};
+	const inspect = async (name: string) => {
+		asked.push(`inspect ${name}`);
+		return undefined;
+	};
+	const remove = async (name: string) => {
+		asked.push(`remove ${name}`);
+	};
 	return {
-		computer: { run, files, assets: { target: "darwin-arm64" } } as unknown as Parameters<typeof image>[0],
+		computer: { run, files, inspect, remove, assets: { target: "darwin-arm64" } } as unknown as Parameters<
+			typeof create
+		>[0],
 		asked,
 	};
 }
@@ -142,5 +161,51 @@ describe("the computer's images", () => {
 		await expect(image(computer, asset, () => {}, signal)).rejects.toThrow(
 			"the runtime's files for it are missing after loading it",
 		);
+	});
+});
+
+describe("making a machine of an image", () => {
+	const notCached = `error: image error: image not cached: docker.io/library/${asset.ref}`;
+	const make = (computer: Parameters<typeof create>[0], building = () => {}) =>
+		create(computer, asset, manifest, "banda-microvm-0123456789-0123456789ab", ["--memory", "4G"], building, signal);
+
+	it("makes it once, asking nothing more, when the runtime has the image", async () => {
+		const { computer, asked } = await runtime(asset.digest);
+		await make(computer);
+		expect(asked).toEqual(["create --name"]);
+	});
+
+	it("loads the image again from its archive and makes it once more when the runtime says it is not cached", async () => {
+		// the files went after `image` looked: the runtime refuses, and its database still says the image is there
+		const { computer, asked } = await runtime(asset.digest, { creates: [notCached] });
+		let built = 0;
+		await make(computer, () => built++);
+		expect(asked).toEqual([
+			"create --name",
+			...reloaded,
+			"inspect banda-microvm-0123456789-0123456789ab",
+			"create --name",
+		]);
+		expect(built).toBe(1);
+	});
+
+	it("says so to the owner, trying no third time, when the image is still not cached after loading it again", async () => {
+		const { computer, asked } = await runtime(asset.digest, { creates: [notCached, notCached, undefined] });
+		await expect(make(computer)).rejects.toThrow(
+			"its image is missing from its runtime even after banda loaded it again from its own copy",
+		);
+		expect(asked.filter((command) => command === "create --name")).toHaveLength(2);
+	});
+
+	it("loads nothing again for any other refusal, which it passes on as it is", async () => {
+		const { computer, asked } = await runtime(asset.digest, { creates: ["error: not enough memory"] });
+		await expect(make(computer)).rejects.toThrow("The computer could not create: error: not enough memory");
+		expect(asked).toEqual(["create --name"]);
+	});
+
+	it("never makes a machine of an archive that loads another image than the one it was asked for", async () => {
+		const { computer, asked } = await runtime(asset.digest, { creates: [notCached], loads: "sha256:tampered" });
+		await expect(make(computer)).rejects.toThrow("differs from its verified bundle");
+		expect(asked.filter((command) => command === "create --name")).toHaveLength(1);
 	});
 });

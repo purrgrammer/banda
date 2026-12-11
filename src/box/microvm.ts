@@ -300,6 +300,7 @@ export async function image(
 	asset: MicrovmAssets["box"],
 	building: () => void,
 	signal: AbortSignal,
+	{ reload = false } = {},
 ) {
 	signal.throwIfAborted();
 	const inspect = () =>
@@ -313,7 +314,7 @@ export async function image(
 		);
 	const cache = join(computer.files, "cache");
 	let present = await inspect();
-	if (present?.config.digest !== asset.digest || !(await intact(cache, present))) {
+	if (reload || present?.config.digest !== asset.digest || !(await intact(cache, present))) {
 		building();
 		// The earlier version's sandboxes were retired before this, so nothing runs from this image. A machine running
 		// from another image that shares layers with it goes on working through its removal and load (as one from this
@@ -329,6 +330,43 @@ export async function image(
 	if (present.architecture !== (computer.assets.target === "linux-x64" ? "amd64" : "arm64"))
 		throw new Error("The computer image was built for a different CPU.");
 	return present.digest;
+}
+
+/**
+ * Make the machine `name` of `asset`, whose manifest `image` gave, with `flags`. Should the runtime still say the image
+ * is not cached (its files went after `image` looked), the image is loaded again from its verified archive and the
+ * machine made once more; a second refusal is said to the owner as it is, never tried again here.
+ */
+export async function create(
+	computer: Pick<Runtime, "run" | "assets" | "files" | "inspect" | "remove">,
+	asset: MicrovmAssets["box"],
+	manifest: string,
+	name: string,
+	flags: readonly string[],
+	building: () => void,
+	signal: AbortSignal,
+): Promise<void> {
+	const make = () =>
+		computer.run(["create", "--name", name, ...flags, "--pull", "never", asset.ref], undefined, 120_000, signal);
+	const missing = (error: unknown) => error instanceof Error && /image not cached/i.test(error.message);
+	try {
+		return void (await make());
+	} catch (error) {
+		if (!missing(error)) throw error;
+	}
+	if ((await image(computer, asset, building, signal, { reload: true })) !== manifest)
+		throw new Error("The computer image differs from its verified bundle.");
+	// a machine the refused try left half made is this home's to remove; one of another's is refused
+	if ((await computer.inspect(name, signal)) !== undefined) await computer.remove(name);
+	try {
+		await make();
+	} catch (error) {
+		if (!missing(error)) throw error;
+		throw new Error(
+			"The computer could not start: its image is missing from its runtime even after banda loaded it again from its own copy. Restart banda; if this keeps happening, reinstall banda.",
+			{ cause: error },
+		);
+	}
 }
 
 async function exportsFor(home: string): Promise<string> {
@@ -595,6 +633,7 @@ export function microvmBox(input: string): BoxSetup {
 		asset: MicrovmAssets["box"],
 		manifest: string,
 		flags: readonly string[],
+		building: () => void,
 	) => {
 		assertOpen();
 		const current = await loaded();
@@ -603,11 +642,12 @@ export function microvmBox(input: string): BoxSetup {
 		const existing = await current.inspect(vmName, startup.signal);
 		assertOpen();
 		if (existing === undefined) {
-			await current.run(
+			await create(
+				current,
+				asset,
+				manifest,
+				vmName,
 				[
-					"create",
-					"--name",
-					vmName,
 					"--label",
 					`banda.home=${current.home}`,
 					"--label",
@@ -615,12 +655,8 @@ export function microvmBox(input: string): BoxSetup {
 					"--label",
 					`banda.generation=${generation}`,
 					...flags,
-					"--pull",
-					"never",
-					asset.ref,
 				],
-				undefined,
-				120_000,
+				building,
 				startup.signal,
 			);
 		} else {
@@ -722,22 +758,28 @@ export function microvmBox(input: string): BoxSetup {
 			proxy: await image(current, current.assets.proxy, building, startup.signal),
 		};
 		await transition(async () => {
-			const found = await bringUp("proxy", current.assets.proxy, manifests.proxy, [
-				"--memory",
-				"512M",
-				"--cpus",
-				"1",
-				"--user",
-				"1000:1000",
-				"--net-rule",
-				"allow@public,allow@dns",
-				"--net-default-ingress",
-				"deny",
-				...["ca", "trust", "kept"].flatMap((directory) => [
-					"--mount-dir",
-					`${join(storage, "proxy", directory)}:/${directory}:uid=1000,gid=1000`,
-				]),
-			]);
+			const found = await bringUp(
+				"proxy",
+				current.assets.proxy,
+				manifests.proxy,
+				[
+					"--memory",
+					"512M",
+					"--cpus",
+					"1",
+					"--user",
+					"1000:1000",
+					"--net-rule",
+					"allow@public,allow@dns",
+					"--net-default-ingress",
+					"deny",
+					...["ca", "trust", "kept"].flatMap((directory) => [
+						"--mount-dir",
+						`${join(storage, "proxy", directory)}:/${directory}:uid=1000,gid=1000`,
+					]),
+				],
+				building,
+			);
 			// a guard that answers is asked once: this runs before every command
 			let answering = false;
 			try {
@@ -766,19 +808,25 @@ export function microvmBox(input: string): BoxSetup {
 			if (tied?.fallen() !== false) tied = tether(current, names.proxy);
 		});
 		const socket = await forward("box");
-		await bringUp("box", current.assets.box, manifests.box, [
-			"--memory",
-			"4G",
-			"--cpus",
-			"2",
-			...confinement(socket, 1000),
-			...["workspace", "work", "tools"].flatMap((directory) => [
+		await bringUp(
+			"box",
+			current.assets.box,
+			manifests.box,
+			[
+				"--memory",
+				"4G",
+				"--cpus",
+				"2",
+				...confinement(socket, 1000),
+				...["workspace", "work", "tools"].flatMap((directory) => [
+					"--mount-dir",
+					`${join(storage, directory)}:/${directory}:uid=1000,gid=1000`,
+				]),
 				"--mount-dir",
-				`${join(storage, directory)}:/${directory}:uid=1000,gid=1000`,
-			]),
-			"--mount-dir",
-			`${join(storage, "proxy", "trust")}:/etc/ssl/certs:ro,uid=1000,gid=1000`,
-		]);
+				`${join(storage, "proxy", "trust")}:/etc/ssl/certs:ro,uid=1000,gid=1000`,
+			],
+			building,
+		);
 		await relay("box");
 	};
 	const ensure = (building = () => {}, shutdown?: AbortSignal): Promise<void> => {
@@ -816,17 +864,23 @@ export function microvmBox(input: string): BoxSetup {
 			const storage = join(current.home, "computer");
 			await directory(join(storage, "browser"));
 			const socket = await forward("browser");
-			await bringUp("browser", asset, manifest, [
-				"--memory",
-				"2G",
-				"--cpus",
-				"2",
-				...confinement(socket, BROWSER_UID),
-				"--mount-dir",
-				`${join(storage, "browser")}:/browser:uid=${BROWSER_UID},gid=${BROWSER_UID}`,
-				"--mount-dir",
-				`${join(storage, "proxy", "trust")}:/etc/ssl/certs:ro,uid=1000,gid=1000`,
-			]);
+			await bringUp(
+				"browser",
+				asset,
+				manifest,
+				[
+					"--memory",
+					"2G",
+					"--cpus",
+					"2",
+					...confinement(socket, BROWSER_UID),
+					"--mount-dir",
+					`${join(storage, "browser")}:/browser:uid=${BROWSER_UID},gid=${BROWSER_UID}`,
+					"--mount-dir",
+					`${join(storage, "proxy", "trust")}:/etc/ssl/certs:ro,uid=1000,gid=1000`,
+				],
+				() => {},
+			);
 			await relay("browser");
 			assertOpen();
 			browserSet({ state: "ready" });
