@@ -6,7 +6,7 @@ import { COLORS, SHAPES } from "../../avatar/choices.ts";
 import { FinishChoice, PreviewControls } from "../../avatar/Preview.tsx";
 import { AvatarRenderer } from "../../avatar/Renderer.tsx";
 import { Face, FaceStack } from "../../chat/Face.tsx";
-import { drawnName, LOOKS, lookOf } from "../../chat/face-words.ts";
+import { drawnName, type Glad, LOOKS, lookOf } from "../../chat/face-words.ts";
 import type { FaceState } from "../../chat/types.ts";
 import { WorkingLine } from "../../chat/WorkingLine.tsx";
 import { ATLAS, MARA, OCTO, SANCHO, sampleFace } from "../fixtures.ts";
@@ -35,8 +35,10 @@ const STATES: readonly { readonly state: FaceState; readonly label: string }[] =
 	{ state: "idle", label: "idle" },
 	{ state: "working", label: "working" },
 	{ state: "waiting", label: "waiting on you" },
+	{ state: "question", label: "asks you" },
 	{ state: "failed", label: "failed" },
 	{ state: "said", label: "said (a routine's run)" },
+	{ state: "dozing", label: "routines paused" },
 ];
 
 export function Faces() {
@@ -73,6 +75,13 @@ export function Faces() {
 				{STATES.map(({ state, label }) => (
 					<At key={state} label={label}>
 						<Face {...MARA} state={state} glad />
+					</At>
+				))}
+			</Group>
+			<Group label="The owner said yes: one glad nod, then its look" className="gap-6">
+				{STATES.map(({ state, label }) => (
+					<At key={state} label={label}>
+						<Face {...MARA} state={state} glad="nod" />
 					</At>
 				))}
 			</Group>
@@ -196,7 +205,7 @@ type Signal = { readonly what: string; readonly source: string };
 
 type Reference = {
 	readonly look: FaceState;
-	readonly glad?: boolean;
+	readonly glad?: Glad;
 	readonly paused?: boolean;
 	/** Drawn as the working line draws it: the face beside its words. */
 	readonly line?: string;
@@ -241,10 +250,18 @@ const REFERENCE: readonly Reference[] = [
 	},
 	{
 		look: "waiting",
+		signals: [{ what: "A draft or a permission waits on the owner", source: "ChatRow.state waiting, or ChatRow.ask" }],
+		where: "Row, tile, header, panel; the row's ask chip says it too",
+	},
+	{
+		look: "question",
 		signals: [
-			{ what: "An ask, a draft or a permission waits on the owner", source: "ChatRow.state waiting, or ChatRow.ask" },
+			{
+				what: 'It asks the owner a question: the body gives way to a "?" for a beat, then rests waiting',
+				source: "the open wait's ask is a question",
+			},
 		],
-		where: "Row, tile, header, panel",
+		where: "Row, tile, header, panel; the row's ask chip says it too",
 	},
 	{
 		look: "failed",
@@ -270,19 +287,34 @@ const REFERENCE: readonly Reference[] = [
 	},
 	{
 		look: "idle",
+		glad: "nod",
+		signals: [
+			{
+				what: "The owner said yes to it: a draft, a routine, a watch, a change of its own, a proposal",
+				source: "every yes in the feed (lib/glad.ts gladOnYes)",
+			},
+		],
+		where: "Row, header: one glad nod, then the look it has",
+	},
+	{
+		look: "idle",
 		glad: true,
 		signals: [
-			{ what: "The owner approved its draft", source: "the approval's answer (lib/glad.ts gladden)" },
 			{ what: "Its face was just chosen", source: "the face picker and the candidate card" },
 			{ what: "First run: the agent meets the owner", source: "the first-run screen" },
 		],
 		where: "Row, header, face preview, first-run hero; for one beat (two hops), on any look",
 	},
 	{
-		look: "idle",
+		look: "dozing",
 		paused: true,
-		signals: [{ what: "Its routines are paused", source: "RowView.paused" }],
-		where: "Row, tile: dimmed, whatever its look",
+		signals: [
+			{
+				what: "Its routines are paused and nothing else goes on: eyes closed, breathing slowly",
+				source: "RowView.paused",
+			},
+		],
+		where: "Row, tile: dozing and dimmed; at work, its work, dimmed",
 	},
 ];
 
@@ -307,7 +339,7 @@ export function FaceStates() {
 					<tbody>
 						{REFERENCE.map((each) => {
 							const drawn = lookOf(each.look, each.glad ?? false);
-							const name = `${each.look}${each.glad ? " + glad" : ""}${each.paused ? " + dim" : ""}${each.line === undefined ? "" : " (line)"}`;
+							const name = `${each.look}${each.glad === "nod" ? " + nod" : each.glad ? " + glad" : ""}${each.paused ? " + dim" : ""}${each.line === undefined ? "" : " (line)"}`;
 							return (
 								<tr key={name} className="border-b border-line-soft align-top">
 									<td className="py-3 pr-4">
