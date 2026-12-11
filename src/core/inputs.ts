@@ -24,3 +24,9 @@ export const isInputKind = (kind: string): boolean => KINDS.has(kind);
 
 /** A message that came in through a gateway. */
 export const INBOUND = inputKind("banda.inbound");
+
+/**
+ * The lead's greeting (`greeting.ts`): nobody's input, placed once per try. Named here, beside `INBOUND`, because the
+ * Turn's end reads it (`turn.ts`), which the greeting's own module builds on.
+ */
+export const GREETING = inputKind("banda.greeting");

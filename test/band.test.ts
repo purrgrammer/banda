@@ -44,27 +44,23 @@ describe("band rows", () => {
 		);
 		expect(rows.map((row) => row.name)).toEqual(["Mara", "Sancho"]);
 		expect(rows[0]).toMatchObject({ excerpt: "Three fit.", unread: 2, ask: "Book the 9:15?", state: "waiting" });
-		expect(rows[1]).toMatchObject({
-			excerpt:
-				"Hi, I'm Sancho. Ask me anything: I can read the web, write, plan and keep track of things for you, and wake up on a schedule to check on something.",
-			time: "",
-		});
+		// nothing said yet, and no description known: never words the agent did not say
+		expect(rows[1]).toMatchObject({ excerpt: "Nothing said yet", time: "" });
 		expect(titleOf(rows)).toBe("(1 waiting, 2 unread) banda");
 		expect(attentionOf(rows)).toEqual({ asks: 1, unread: 2 });
 	});
 
-	it("greets with what an agent's tools can do: the web only when it has the web or a browser", () => {
+	it("says who an agent is, in its file's words, while it has said nothing; never a greeting it did not send", () => {
 		const made = [
-			{ id: "sancho", name: "Sancho", face: defaultAvatarFace() },
-			{ id: "otto", name: "Otto", face: defaultAvatarFace(), tools: ["bash"] },
+			{ id: "sancho", name: "Sancho", face: defaultAvatarFace(), description: "The lead." },
+			{ id: "otto", name: "Otto", face: defaultAvatarFace(), tools: ["bash"], description: "Keeps notes in order." },
 			{ id: "iris", name: "Iris", face: defaultAvatarFace(), tools: ["web_fetch"] },
 		];
 		const excerpts = Object.fromEntries(bandRows(made, [], [], false, NOW).map((row) => [row.name, row.excerpt]));
-		expect(excerpts.Sancho).toContain("I can read the web, write");
-		expect(excerpts.Iris).toContain("I can read the web, write");
-		expect(excerpts.Otto).toBe(
-			"Hi, I'm Otto. Ask me anything: I can write, plan and keep track of things for you, and wake up on a schedule to check on something.",
-		);
+		expect(excerpts.Sancho).toBe("The lead.");
+		expect(excerpts.Otto).toBe("Keeps notes in order.");
+		expect(excerpts.Iris).toBe("Nothing said yet");
+		for (const excerpt of Object.values(excerpts)) expect(excerpt).not.toMatch(/^Hi, I'm/);
 	});
 
 	it("moves a row only when something reached the owner, never on a run's own steps", () => {
@@ -85,7 +81,13 @@ describe("band rows", () => {
 	it("puts an agent the owner just made, which has said nothing yet, before older chats", () => {
 		const made = [
 			...agents,
-			{ id: "rosa", name: "Rosa", face: { ...defaultAvatarFace(), color: "#67a98c" }, since: NOW - 5_000 },
+			{
+				id: "rosa",
+				name: "Rosa",
+				face: { ...defaultAvatarFace(), color: "#67a98c" },
+				since: NOW - 5_000,
+				description: "Plans trips.",
+			},
 		];
 		const rows = bandRows(
 			made,
@@ -95,7 +97,7 @@ describe("band rows", () => {
 			NOW,
 		);
 		expect(rows.map((row) => row.name)).toEqual(["Rosa", "Mara", "Sancho"]);
-		expect(rows[0]?.excerpt).toMatch(/^Hi, I'm Rosa\./);
+		expect(rows[0]?.excerpt).toBe("Plans trips.");
 	});
 
 	it("lists a group with its members' faces, who spoke last and its unread", () => {
