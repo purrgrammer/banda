@@ -6,7 +6,8 @@
  *
  * With `continue`, the session goes on from an ended one instead: the fake reopens that one's own session, so the
  * follow-up is sent alone. With `v2`, the fake speaks ACP v2 and its turn ends while a background command it reports
- * runs on; with `v2stop`, the owner stops the session once its turn is over and that command still runs.
+ * runs on; with `v2stop`, the owner stops the session once its turn is over and that command still runs. With
+ * `copied`, the session's record says another home opened it, as in a copied store: it never reaches the harness.
  *
  * argv: home, mark, optionally `continue`, then the fault schedule JSON (Fault[])
  */
@@ -26,6 +27,7 @@ const scheduleJson = rest.at(-1) ?? "[]";
 const mode = rest.length > 1 ? rest[0] : undefined;
 const continuing = mode === "continue";
 const noting = mode === "note";
+const copied = mode === "copied";
 // v2stophang: Stop's session/close is never answered, so Stop falls back to cancelling each listed item
 const stopping = mode === "v2stop" || mode === "v2stophang";
 const v2 = mode === "v2" || stopping;
@@ -97,7 +99,7 @@ const task = await harness.commit(async (tx) => {
 			notes: [],
 			sessionId: "earlier-session",
 		};
-	return made.begin(tx, {
+	const begun = await made.begin(tx, {
 		chat,
 		call: "c1",
 		agent: "sancho",
@@ -106,6 +108,9 @@ const task = await harness.commit(async (tx) => {
 		ask: ASK,
 		...(continuing ? { continues: EARLIER } : {}),
 	});
+	// the home that opened it is another: this store is a copy of that home's
+	if (copied) Object.assign(doc.sessions[begun] ?? {}, { home: join(home, "elsewhere") });
+	return begun;
 }, context);
 
 // the owner: allows every ask it sees, until the session ends
@@ -152,6 +157,7 @@ const parked = await stuck(harness);
 console.log(
 	JSON.stringify({
 		state: session?.state,
+		outcome: session?.outcome,
 		woke,
 		// a follow-up to a reopened session is sent alone, never with a recap
 		prompts: log.filter((entry) => entry.prompt === ASK).length,
