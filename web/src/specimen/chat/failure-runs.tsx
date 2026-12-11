@@ -27,6 +27,21 @@ const said = (id: number, text: string): Item =>
 		at: AT + id * 60_000,
 		calls: [{ id: `m${id}`, name: "message_user", args: { text } }],
 	}) as Item;
+/** A routine's run that failed, `days` after the first. */
+const brief = (id: number, days: number): Item =>
+	({
+		id,
+		role: "notice",
+		text: "",
+		routine: {
+			routine: "brief",
+			description: "Morning brief",
+			at: AT + days * 86_400_000,
+			trouble: "failed",
+			why: LOST,
+		},
+		at: AT + days * 86_400_000,
+	}) as Item;
 
 const ASKED = owner(1, "Book the 9:15 to Lisbon on Saturday.");
 
@@ -56,7 +71,7 @@ export function FailureRunsSection() {
 	return (
 		<Section
 			id="failure-runs"
-			note="The same failure one after another folds into one: the newest in full, with Try again, and the ones before it behind a control that says how many. A different failure never folds under another, so each fix stays in sight; one failure alone shows as it is; the owner's words or an answer end a run."
+			note="The same failure one after another folds into one: the newest in full, with Try again, and the ones before it behind a control that says how many. A different failure never folds under another, so each fix stays in sight; one failure alone shows as it is; the owner's words, an answer or a new day end a run."
 		>
 			<div className="flex max-w-2xl flex-col gap-8">
 				<Group label="The same failure, three times">
@@ -73,6 +88,9 @@ export function FailureRunsSection() {
 						items={[ASKED, failed(2, LOST), said(3, "Booked: seat 14C."), failed(4, LOST)]}
 						label="Failure, answer, failure"
 					/>
+				</Group>
+				<Group label="The same failure, day after day">
+					<Feed items={[brief(1, -2), brief(2, -1), brief(3, 0)]} label="A failure each day" />
 				</Group>
 			</div>
 		</Section>

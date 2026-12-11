@@ -47,7 +47,7 @@ import { Markdown } from "../components/Markdown.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
 import { actOnProposal, answerAgent, answerWait, dismissQuestion } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { type Segment, THINKING, tryAgainAfter } from "../lib/chat.ts";
+import { day, type Segment, THINKING, tryAgainAfter } from "../lib/chat.ts";
 import { type Folded, failureRuns, segmentRoles } from "../lib/failure-runs.ts";
 import { gladOnYes } from "../lib/glad.ts";
 import { linkMentions } from "../lib/mentions.ts";
@@ -73,7 +73,7 @@ import { approvalState, questionState } from "./settled-states.ts";
 import { routineTitle } from "./titles.ts";
 import { watchActions } from "./watches.tsx";
 
-export const day = (at: number) => new Date(at).toDateString();
+export { day };
 export const time = (at: number | undefined) =>
 	at === undefined ? undefined : new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 export const dayLabel = (at: number) => {

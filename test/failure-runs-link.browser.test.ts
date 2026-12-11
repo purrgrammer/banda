@@ -1,7 +1,8 @@
 /**
  * A link or a search result that names a failure a run folds away reaches it: on a real daemon whose model always fails
- * (a turn records the same failure twice, as the daemon tries once more), the chat opened at the folded one opens the
- * run before it looks, and marks that failure as it marks any entry it was opened at. In an agent's chat and in a group.
+ * (one turn records the same failure four times, as the model request is tried again), the chat opened at the folded
+ * one opens the run before it looks, and marks that failure as it marks any entry it was opened at. In an agent's chat
+ * and in a group.
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";

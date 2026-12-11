@@ -3,7 +3,7 @@
  * transcript items): the newest in full with Try again, the two before it behind a button that says so. The button is
  * a real one, says whether it is open (and names what it opens only while that is there), keeps the focus whether
  * pressed or keyed, and stays where it is when another failure joins the run. A failure alone, one after an answer,
- * and two different failures show as they did.
+ * two different failures, and the same failure on three days (each under its own day's line) show as they did.
  */
 import { expect, it } from "vitest";
 import { webServer } from "./helpers.ts";
@@ -79,6 +79,17 @@ it.skipIf(!hasChrome())(
 					expect(
 						await page.run(`${lines(`document.querySelector('[aria-label="Failure, answer, failure"]')`)}.length`),
 					).toBe(2);
+					// the same failure on three days: a day's line over each, nothing folded under another day's
+					expect(
+						await page.run(
+							`[...document.querySelector('[aria-label="A failure each day"]').querySelectorAll("p")].map((p) => p.classList.contains("text-danger") ? "failure" : p.classList.contains("text-center") ? "day" : "").filter(Boolean)`,
+						),
+					).toEqual(["day", "failure", "day", "failure", "day", "failure"]);
+					expect(
+						await page.run(
+							`document.querySelector('[aria-label="A failure each day"]').querySelectorAll("[data-failure-run]").length`,
+						),
+					).toBe(0);
 
 					// pressed: open, oldest first, the focus still on the button
 					await page.run("void window.toggle.focus()");

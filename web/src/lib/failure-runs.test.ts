@@ -23,14 +23,24 @@ const answer = (id: number): Item =>
 		calls: [{ id: `m${id}`, name: "message_user", args: { text: "Here it is" } }],
 	}) as Item;
 const notice = (id: number, text = "Mara didn't answer."): Item => ({ id, role: "notice", text, at: id }) as Item;
-const trouble = (id: number, routine: string): Item =>
+const trouble = (id: number, routine: string, at = id): Item =>
 	({
 		id,
 		role: "notice",
 		text: "",
-		routine: { routine, description: "Brief", at: id, trouble: "failed", why: "fetch failed" },
+		routine: { routine, description: "Brief", at, trouble: "failed", why: "fetch failed" },
+		at,
+	}) as Item;
+const watchTrouble = (id: number, watch: string): Item =>
+	({
+		id,
+		role: "notice",
+		text: "",
+		watch: { watch, name: "Flight TP 1361", why: "fetch failed", since: id, at: id },
 		at: id,
 	}) as Item;
+/** Ten in the morning, local time, on a day of December 2026. */
+const on = (dayOfMonth: number) => new Date(2026, 11, dayOfMonth, 10).getTime();
 const undelivered = (id: number): Item[] => [
 	{
 		id,
@@ -49,10 +59,10 @@ const undelivered = (id: number): Item[] => [
 		at: id,
 	} as Item,
 ];
-const wake = (id: number): Item => ({ id, role: "wake", text: "Brief", routine: "brief", at: id }) as Item;
+const wake = (id: number, routine = "brief"): Item => ({ id, role: "wake", text: "Brief", routine, at: id }) as Item;
 
-const fold = (items: readonly Item[]) => {
-	const segments = view(items, [], IDLE);
+const fold = (items: readonly Item[], live = IDLE) => {
+	const segments = view(items, [], live);
 	const roles = segmentRoles(segments);
 	return failureRuns(segments, (i) => roles[i] ?? "other");
 };
@@ -112,6 +122,45 @@ describe("failures one after another", () => {
 		expect(shape(fold([trouble(1, "brief"), trouble(2, "digest")]))).toEqual(["1", "2"]);
 	});
 
+	it("folds a watch's trouble only with the same watch's", () => {
+		expect(shape(fold([watchTrouble(1, "flight"), watchTrouble(2, "flight")]))).toEqual(["[1]|[2](1)"]);
+		expect(shape(fold([watchTrouble(1, "flight"), watchTrouble(2, "parcel")]))).toEqual(["1", "2"]);
+	});
+
+	it("never folds across a day: each day's line stands over its own failure", () => {
+		expect(
+			shape(fold([trouble(1, "brief", on(11)), trouble(2, "brief", on(12)), trouble(3, "brief", on(13))])),
+		).toEqual(["1", "2", "3"]);
+		expect(
+			shape(fold([trouble(1, "brief", on(11)), trouble(2, "brief", on(11) + 60_000), trouble(3, "brief", on(12))])),
+		).toEqual(["[1]|[2](1)", "3"]);
+		// a failed reply carries no time of its own: it is of the day it is drawn in
+		const late = { ...owner(3), at: on(12) } as Item;
+		const reply = (id: number, at: number) => ({ ...failed(id), at }) as Item;
+		expect(
+			shape(fold([{ ...owner(1), at: on(11) } as Item, reply(2, on(11)), late, reply(4, on(12)), reply(5, on(12))])),
+		).toEqual(["1", "2:error", "3", "[4:error]|[5:error](1)"]);
+	});
+
+	it("folds a routine's line and its failure only with the same routine's", () => {
+		expect(shape(fold([wake(1, "brief"), failed(2), wake(3, "digest"), failed(4)]))).toEqual([
+			"1",
+			"2:error",
+			"3",
+			"4:error",
+		]);
+		// nor with the same failure that no routine led to
+		expect(shape(fold([owner(1), failed(2), wake(3), failed(4)]))).toEqual(["1", "2:error", "3", "4:error"]);
+	});
+
+	it("takes a routine's line along while its run still works", () => {
+		const working = { busy: true, running: [], thinking: true };
+		expect(shape(fold([wake(1), failed(2), wake(3), failed(4)], working))).toEqual([
+			"[1,2:error]|[3,4:error](1)",
+			"working",
+		]);
+	});
+
 	it("never folds the daemon's plain notices, which may be about different things in the same words", () => {
 		const change = "Couldn't show this agent change: its recorded definition is invalid.";
 		expect(shape(fold([notice(1, change), notice(2, change)]))).toEqual(["1", "2"]);
@@ -131,6 +180,8 @@ describe("failures one after another", () => {
 	it("never calls Stopped a failure", () => {
 		const stopped = { id: 3, role: "assistant", text: "", error: "interrupted", at: 3 } as Item;
 		expect(shape(fold([owner(1), failed(2), stopped, failed(4)]))).toEqual(["1", "2:error", "3:stopped", "4:error"]);
+		// nor two of them the same one: stopping is the owner's own doing, each time
+		expect(shape(fold([owner(1), stopped, { ...stopped, id: 4 } as Item]))).toEqual(["1", "3:stopped", "4:stopped"]);
 	});
 
 	it("keeps every entry once, in order, with the right count, whatever the chat", () => {
@@ -184,6 +235,21 @@ describe("a group's failures", () => {
 				n(10, { agent: "c", added: true }),
 			]),
 		).toEqual(["run:3/2", 4, 5, "run:7/1", 8, 9, 10]);
+	});
+
+	it("never folds two members who didn't answer: each is named", () => {
+		expect(folded([n(1, { agent: "a", unanswered: true }), n(2, { agent: "b", unanswered: true })])).toEqual([1, 2]);
+	});
+
+	it("never folds across a day", () => {
+		expect(
+			folded([
+				n(1, { agent: "a", failed: "fetch failed", at: on(11) }),
+				n(2, { agent: "a", failed: "fetch failed", at: on(12) }),
+				n(3, { agent: "a", unanswered: true, at: on(12) }),
+				n(4, { agent: "a", unanswered: true, at: on(13) }),
+			]),
+		).toEqual([1, 2, 3, 4]);
 	});
 });
 
