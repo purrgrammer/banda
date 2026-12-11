@@ -15,7 +15,7 @@ import { REST_APIS } from "../src/core/rest.ts";
 import { SHIPPED } from "../src/server/capabilities.ts";
 import { pbtRuns } from "./pbt.ts";
 
-const NAMES = ["calendar", "contacts", "drive", "github", "gmail", "slack"];
+const NAMES = ["brave", "calendar", "contacts", "drive", "github", "gmail", "slack"];
 const text = (name: string) => readFileSync(join(SHIPPED, `${name}.json`), "utf8");
 const definition = (name: string) => JSON.parse(text(name)) as Definition;
 const errorsOf = (name: string, value: unknown) => {
@@ -24,7 +24,7 @@ const errorsOf = (name: string, value: unknown) => {
 };
 
 describe("the definitions banda ships", () => {
-	it("are the six, each passing its schema and its checks, with the line and the access the app shows", () => {
+	it("are the seven, each passing its schema and its checks, with the line and the access the app shows", () => {
 		expect(
 			readdirSync(SHIPPED)
 				.filter((file) => file.endsWith(".json"))
@@ -36,7 +36,9 @@ describe("the definitions banda ships", () => {
 		expect([...read.keys()].sort()).toEqual(NAMES);
 		for (const [name, connection] of read) {
 			expect(connection.about, name).toMatch(/^\S/);
-			expect(connection.access?.choices.length, name).toBeGreaterThan(0);
+			// a key is all or nothing: only a sign-in has access to choose
+			if (connection.auth === "key") expect(connection.access, name).toBeUndefined();
+			else expect(connection.access?.choices.length, name).toBeGreaterThan(0);
 		}
 		expect(read.get("gmail")?.access).toMatchObject({
 			required: "Read email",
@@ -79,7 +81,8 @@ describe("the definitions banda ships", () => {
 			const read = readDefinition(name, text(name));
 			if ("errors" in read) throw new Error(read.errors.join("; "));
 			const { api, access } = read.connection;
-			expect(access?.required !== undefined, name).toBe(api !== undefined);
+			// what a sign-in always asks for: a built-in that takes a key asks for nothing
+			expect(access?.required !== undefined, name).toBe(api !== undefined && REST_APIS[api].auth === "oauth");
 		}
 	});
 
@@ -308,7 +311,13 @@ describe("a definition", () => {
 		for (const [name, api] of Object.entries(REST_APIS)) {
 			const read = readDefinition(name, text(name));
 			if ("errors" in read) throw new Error(read.errors.join("; "));
-			expect(read.connection).toMatchObject({ api: name, url: api.url, client: api.client, service: api.service });
+			expect(read.connection).toMatchObject({
+				api: name,
+				url: api.url,
+				auth: api.auth,
+				service: api.service,
+				...(api.auth === "oauth" ? { client: api.client } : {}),
+			});
 		}
 	});
 });

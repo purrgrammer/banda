@@ -1,7 +1,7 @@
 /** The connect card in every state, from the daemon's view of a connection and the card's own sign-in. */
 import { describe, expect, it } from "vitest";
 import type { AccountView, ConnectionView } from "../../../src/server/api.ts";
-import { connectState } from "./connect.ts";
+import { connectState, keyStep, keyWhy } from "./connect.ts";
 
 const account = (key: string, agents: string[] = [], stale = false): AccountView => ({
 	account: key,
@@ -109,6 +109,47 @@ describe("the connect card", () => {
 		// from Settings, for no agent: Connect another
 		expect(connectState(view({ accounts: [account("a")] }), idle, undefined, "why")).toMatchObject({
 			kind: "connect",
+		});
+	});
+});
+
+describe("a connection that takes a key", () => {
+	const why = keyWhy("Brave Search", true);
+
+	it("asks for the key in one field, saying what it is for and that no agent sees it", () => {
+		expect(why).toBe(
+			"Paste a key from your Brave Search account, to search the web with it. banda keeps the key on the computer it runs on. No agent ever sees it.",
+		);
+		expect(keyWhy("Notes", false)).toBe(
+			"Paste a key from your Notes account. banda keeps the key on the computer it runs on. No agent ever sees it.",
+		);
+		expect(keyStep({ service: "Brave Search", search: true, detail: why, taken: false, problem: undefined })).toEqual({
+			kind: "key",
+			why,
+		});
+	});
+
+	it("says why a key was not taken, on the same field", () => {
+		expect(
+			keyStep({
+				service: "Brave Search",
+				search: true,
+				detail: why,
+				taken: false,
+				problem: "Brave Search did not take it",
+			}),
+		).toEqual({ kind: "key", why, problem: "Brave Search did not take it" });
+	});
+
+	it("once taken, a search provider's says where to choose it: connecting it sends no search there", () => {
+		expect(keyStep({ service: "Brave Search", search: true, detail: why, taken: true, problem: undefined })).toEqual({
+			kind: "keyed",
+			detail:
+				"banda keeps the key on the computer it runs on. No agent ever sees it. To search with Brave Search, choose it under Web search in Settings.",
+		});
+		expect(keyStep({ service: "Notes", search: false, detail: "x", taken: true, problem: undefined })).toEqual({
+			kind: "keyed",
+			detail: "banda keeps the key on the computer it runs on. No agent ever sees it.",
 		});
 	});
 });

@@ -9,7 +9,7 @@
  * runs and its answer comes back framed as foreign data; a write is a draft the owner approves, its floor respected.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord/context";
 import { withAbortSignal } from "@earendil-works/chord/context";
@@ -59,11 +59,13 @@ import {
 	Connected,
 	type Connection,
 	type Credentials,
+	CredentialsUnreadable,
 	ceilingOf,
 	connectionOf,
 	connectionTool,
 	connectionTools,
 	credentialed,
+	credentialsKnown,
 	credentialsOf,
 	defaultAccountLabel,
 	definitionVersion,
@@ -144,8 +146,9 @@ import {
 	refKey,
 } from "../core/objects.ts";
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
-import { REST_APIS, type RestApi } from "../core/rest.ts";
+import { REST_APIS, type RestApi, searchApiNamed } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
+import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import { slackFile } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
 import {
@@ -162,6 +165,7 @@ import {
 } from "../core/tool-kinds.ts";
 import { liveWaits, TasksOf } from "../core/wait.ts";
 import { endWatches } from "../core/watches.ts";
+import { SETTINGS_UNREADABLE, type Searched, type SearchQuery } from "../core/web-search.ts";
 import { finishAgentPublication, queueAgentPublication } from "./agent-publication.ts";
 import { type AgentChanged, boxFiles, type Workspace } from "./agents.ts";
 import type {
@@ -370,6 +374,14 @@ export function openCapabilities(options: CapabilityOptions) {
 		});
 	/** Why a connection is not working, as last found: the app says it. */
 	const problems = new Map<string, string>();
+	/**
+	 * The search providers whose keys the provider rejected at a search, by connection: the fingerprint of each key it
+	 * rejected (`keyPrint`). The key held now is shown as rejected only when its own fingerprint is there, so an answer
+	 * to a search made with another key, whenever it lands, neither accuses the key held now nor hides its rejection.
+	 * Held in this process alone, never stored. A key given again, a search with a key that found results (for that key)
+	 * or a restart forgets it.
+	 */
+	const keysRefused = new Map<string, Set<string>>();
 	/** Sign-ins by code in progress, by connection: the code the owner types, until they do, it expires or is stopped. */
 	const devices = new Map<
 		string,
@@ -2116,7 +2128,16 @@ export function openCapabilities(options: CapabilityOptions) {
 		const url = connection.url as string;
 		const bearer = "key" in credentials ? credentials.key : credentials.oauth.tokens.access;
 		if (connection.api !== undefined) {
-			const builtIn = REST_APIS[connection.api];
+			const builtIn: RestApi = REST_APIS[connection.api];
+			if (builtIn.auth === "key") {
+				// a key names nobody: it is kept once the service took it, as its one account, and a key given again
+				// replaces it
+				const refused = await counted(connection, undefined, "check", "sign-in", () =>
+					builtIn.check(bearer, ctx.abortSignal, fetcher),
+				)(undefined);
+				if (refused !== undefined) throw new Error(refused);
+				return { id: builtIn.account };
+			}
 			const { tool, field } = read ?? builtIn.account;
 			const answer = await counted(connection, undefined, tool, "sign-in", () =>
 				builtIn.read(bearer, tool, {}, ctx.abortSignal, fetcher),
@@ -2184,6 +2205,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	): Promise<Finished> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
 		if (connection?.url !== credentials.url) throw new Error("that connection changed while you signed in");
+		// a search provider has no tools for an agent to use: its key is web_search's, whoever the owner gave it for
+		const searchOnly = searchApiNamed(connection.api) !== undefined;
 		const { id, account, known } = await withCredentials(home, name, async (locked) => {
 			// Allocate unidentified sign-ins under the same connection lock as publication: concurrent callbacks must not share a number.
 			const { id, numbered } = await readAccount(connection, credentials, ctx);
@@ -2241,7 +2264,7 @@ export function openCapabilities(options: CapabilityOptions) {
 					}
 				}
 				// on for the agent it was for, in this commit when its file names the connection already
-				const file = agent === undefined ? undefined : await acceptedAgent(tx, agent);
+				const file = agent === undefined || searchOnly ? undefined : await acceptedAgent(tx, agent);
 				if (agent !== undefined && file !== undefined && mayUse(file, name)) await turn(tx, agent, name, account, true);
 				return { known: was };
 			}, ctx);
@@ -2249,6 +2272,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		});
 		fault("account:added");
 		problems.delete(name);
+		if (keysRefused.delete(name)) options.changed?.();
 		const done: Finished = {
 			account,
 			id,
@@ -2266,7 +2290,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		// An agent's file may need the connection added. A refusal leaves the account signed in, but must not say the
 		// agent can use it; the connect card will offer the account switch and show why it was refused.
 		let accessProblem: string | undefined;
-		if (agent !== undefined)
+		if (searchOnly) {
+			// nothing to switch on
+		} else if (agent !== undefined)
 			await switchAccount(agent, name, account, true, ctx, connection.version).catch((error: unknown) => {
 				if (!(error instanceof BadRequest)) throw error;
 				accessProblem = error.message;
@@ -2644,7 +2670,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** `base`, or the first of `base-2`, `base-3`… not in `taken`. */
 	function freeName(base: string, taken: ReadonlySet<string>): string {
 		let name = base;
-		for (let n = 2; taken.has(name); n++) name = `${base.slice(0, 36)}-${n}`;
+		// the default search engine's name is no connection's
+		for (let n = 2; taken.has(name) || name === DEFAULT_SEARCH; n++) name = `${base.slice(0, 36)}-${n}`;
 		return name;
 	}
 
@@ -2982,6 +3009,120 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	/**
+	 * The search providers banda ships (a built-in API that takes a key and searches, docs/web.md), each with whether
+	 * the owner connected it and it holds a key that fits: only then may `web_search` use it.
+	 */
+	async function searchProviders(ctx: Context = context): Promise<SearchProviderState[]> {
+		const found: SearchProviderState[] = [];
+		for (const [name, definition] of [...definitions].sort(([a], [b]) => a.localeCompare(b))) {
+			const api = searchApiNamed(definition.api);
+			// a definition named as the default engine is never read (connectionOf refuses it), so none is here
+			if (api === undefined) continue;
+			const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
+			const held = connection === undefined ? { account: undefined } : await searchAccount(connection, ctx);
+			const account = "account" in held ? held.account : undefined;
+			const print = "account" in held ? held.print : undefined;
+			found.push({
+				name,
+				service: definition.service,
+				host: api.host,
+				gapMs: api.gapMs,
+				// a key that could not be read is not a key that is gone: it stays the provider it is
+				connected: account !== undefined || "unreadable" in held,
+				// rejected only if it is the key held now that was rejected
+				keyRefused: account !== undefined && print !== undefined && keysRefused.get(name)?.has(print) === true,
+				...("unreadable" in held ? { unreadable: held.unreadable } : {}),
+			});
+		}
+		return found;
+	}
+
+	/**
+	 * The account of search provider `connection` with a key that fits, as `listingAccount` finds it; but a key whose
+	 * file is there and could not be read is said so (`unreadable`, why), never taken for no key: a search the owner
+	 * sent to this provider must not go elsewhere for it.
+	 */
+	async function searchAccount(
+		connection: Connection,
+		ctx: Context,
+	): Promise<{ readonly account: string | undefined; readonly print?: string } | { readonly unreadable: string }> {
+		if (!signsIn(connection)) return { account: undefined };
+		const keys = await harness.commit(
+			async (tx) => Object.keys((await tx.doc(Connected)).accounts?.[connection.name] ?? {}).sort(),
+			ctx,
+		);
+		try {
+			for (const key of keys) {
+				const credentials = await credentialsKnown(home, connection.name, key);
+				if (fits(credentials, connection))
+					return { account: key, ...("key" in credentials ? { print: keyPrint(credentials.key) } : {}) };
+			}
+		} catch (error) {
+			if (error instanceof CredentialsUnreadable) return { unreadable: error.message };
+			throw error;
+		}
+		return { account: undefined };
+	}
+
+	/** A key's fingerprint, to tell one key from another in this process's memory: never stored, never said. */
+	const keyPrint = (key: string) => createHash("sha256").update(key).digest("base64url");
+
+	/** A search that cannot be made, its key's file there and unreadable: said in the log, and to the model in banda's words. */
+	function unreadableKey(why: string): Searched {
+		say(`web search: ${why}: searches with it fail until banda can read it`);
+		return { failed: `is not available: ${SETTINGS_UNREADABLE}` };
+	}
+
+	/**
+	 * Search with search provider `name`'s key, for `web_search`: counted as the chat's call of the connection. The key
+	 * goes to the provider and nowhere else: what comes back never holds it. Undefined when the provider is not one the
+	 * owner connected with a key that fits now, so the caller searches elsewhere; a failure when its key could not be
+	 * read, so nothing searches elsewhere for it.
+	 */
+	async function searchWith(name: string, asked: SearchQuery, ctx: Context = context): Promise<Searched | undefined> {
+		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
+		const api = searchApiNamed(connection?.api);
+		if (connection === undefined || api === undefined) return undefined;
+		const held = await searchAccount(connection, ctx);
+		if ("unreadable" in held) return unreadableKey(held.unreadable);
+		const { account } = held;
+		if (account === undefined) return undefined;
+		let searched: Searched;
+		// the key this search was made with, as a fingerprint: what Brave says of it is said of that key alone
+		let used: string | undefined;
+		try {
+			searched = await withServer(
+				connection,
+				account,
+				ctx,
+				counted(connection, account, "search", "chat", (_client, key) => {
+					used = key === undefined ? undefined : keyPrint(key);
+					return api.search(key ?? "", asked, ctx.abortSignal, fetcher);
+				}),
+			);
+		} catch (error) {
+			if (ctx.abortSignal?.aborted) throw error;
+			const now = await searchAccount(connection, ctx);
+			if ("unreadable" in now) return unreadableKey(now.unreadable);
+			// its key went between the look and the call: no search was made, and the caller searches elsewhere
+			if (error instanceof Unauthorized || now.account === undefined) return undefined;
+			return { failed: await problemOf(error) };
+		}
+		// the provider rejected the key: remembered, so Settings says so, until a new key or a search that worked
+		const refused = "failed" in searched && searched.keyRefused === true;
+		if (used !== undefined) {
+			const prints = keysRefused.get(name) ?? new Set<string>();
+			const was = prints.has(used);
+			if (refused) prints.add(used);
+			else if ("results" in searched) prints.delete(used);
+			if (prints.size === 0) keysRefused.delete(name);
+			else keysRefused.set(name, prints);
+			if (was !== prints.has(used)) options.changed?.();
+		}
+		return searched;
+	}
+
+	/**
 	 * Read for the owner's eyes (an object's card): `tool`, one its definition says only reads, called with `args`
 	 * as account `account`. Its answer as text, or why there is none. Nothing of it reaches a model.
 	 */
@@ -3228,6 +3369,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		signIn,
 		callback,
 		setKey,
+		searchProviders,
+		searchWith,
 		addShipped,
 		addByAddress,
 		addMcp,
@@ -3244,6 +3387,20 @@ export function openCapabilities(options: CapabilityOptions) {
 }
 
 export type Capabilities = ReturnType<typeof openCapabilities>;
+
+/** A search provider banda ships, as this home has it: its connection, and whether it holds a key that fits. */
+export type SearchProviderState = {
+	/** Its connection's name ("brave"), which the owner's setting names. */
+	readonly name: string;
+	readonly service: string;
+	readonly host: string;
+	readonly gapMs: number;
+	readonly connected: boolean;
+	/** Connected, and the provider rejected its key at a search since it was given (this process's memory alone). */
+	readonly keyRefused: boolean;
+	/** Its key's file is there and could not be read, and why: connected as far as banda knows, and no search may use it. */
+	readonly unreadable?: string;
+};
 
 type ReadFor = Capabilities["readFor"];
 

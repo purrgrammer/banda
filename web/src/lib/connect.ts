@@ -168,3 +168,38 @@ export function signInBody(
 		...(signingAgain === undefined ? {} : { account: signingAgain.account }),
 	};
 }
+
+const KEY_KEPT = "banda keeps the key on the computer it runs on. No agent ever sees it.";
+
+/** Why a connection that takes a key asks for one, before any is given: a search provider's is to search with. */
+export const keyWhy = (service: string, search: boolean) =>
+	search
+		? `Paste a key from your ${service} account, to search the web with it. ${KEY_KEPT}`
+		: `Paste a key from your ${service} account. ${KEY_KEPT}`;
+
+/**
+ * What the connect dialog shows for a connection that takes a key instead of a sign-in: the field, with why the last
+ * key was not taken; and once one was, what that changes. A search provider is not used until the owner chooses it.
+ */
+export function keyStep(input: {
+	readonly service: string;
+	/** A search provider: `web_search` uses its key, once chosen in Settings. */
+	readonly search: boolean;
+	/** What the field is for, in a line. */
+	readonly detail: string;
+	readonly taken: boolean;
+	readonly problem: string | undefined;
+}): Extract<ConnectStep, { kind: "key" | "keyed" }> {
+	if (input.taken)
+		return {
+			kind: "keyed",
+			detail: input.search
+				? `${KEY_KEPT} To search with ${input.service}, choose it under Web search in Settings.`
+				: KEY_KEPT,
+		};
+	return {
+		kind: "key",
+		why: input.detail,
+		...(input.problem === undefined ? {} : { problem: input.problem }),
+	};
+}
