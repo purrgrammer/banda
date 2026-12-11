@@ -332,7 +332,9 @@ answered by a control, never by typing its id.
   choosing its face, first run; never for its own words, which may be bad news. Paused routines dim it, and an agent
   with nothing going while its routines are paused dozes, eyes closed. Under reduced motion every
   face is a still drawing of its look. There is no disc or
-  working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. In voice mode
+  working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. A finish
+  changes the body, never the eyes' shape: fluffy and glass draw flat's eye silhouette in every look and size, which
+  the library does not offer, so the web build rewrites its socket module (web/scripts/flat-eyes.ts). In voice mode
   its states include listening, thinking and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
 - Surfaces: one hairline border, the card radius, no shadow; the composer alone casts one. One primary button per
   card; the rest are quiet. Cards from connections carry the service's logo, from shipped assets, never fetched.
