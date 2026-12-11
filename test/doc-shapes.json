@@ -1,170 +1,851 @@
 {
 	"banda.accepted": {
 		"version": 1,
-		"fields": ["files"]
+		"fields": ["files"],
+		"type": [
+			"files.[string].at: number",
+			"files.[string].sha: string",
+			"files.[string].text: string",
+			"removed?.[string]: number",
+			"seeded?: true"
+		]
 	},
 	"banda.activity": {
 		"version": 1,
-		"fields": ["events"]
+		"fields": ["events"],
+		"type": [
+			"events[].at: number",
+			"events[].chat?: number",
+			"events[].hash?: string",
+			"events[].outside?: \"read\" | \"sent\"",
+			"events[].routine?: string",
+			"events[].watch?: string",
+			"events[].what: string"
+		]
 	},
 	"banda.agent-chats": {
 		"version": 1,
-		"fields": ["chats"]
+		"fields": ["chats"],
+		"type": ["chats.[string]: string"]
 	},
 	"banda.agent-publications": {
 		"version": 1,
-		"fields": ["current", "next", "operations"]
+		"fields": ["current", "next", "operations"],
+		"type": [
+			"current.[string]: number",
+			"next: number",
+			"operations.[string].at: number",
+			"operations.[string].base: null | string",
+			"operations.[string].file: null | { at: number; sha: string; text: string }",
+			"operations.[string].id: number",
+			"operations.[string].name: string",
+			"operations.[string].state<conflict>.kind: \"conflict\"",
+			"operations.[string].state<conflict>.message: string",
+			"operations.[string].state<pending>.kind: \"pending\"",
+			"operations.[string].state<published>.kind: \"published\"",
+			"operations.[string].state<superseded>.kind: \"superseded\"",
+			"operations.[string].workingBase: null | string"
+		]
 	},
 	"banda.answer": {
 		"version": 1,
-		"fields": []
+		"fields": [],
+		"type": [
+			"answer?: Array<string> | string | { [string]: boolean | number | string }",
+			"at?: number",
+			"by?.gateway: string",
+			"by?.peer: string",
+			"delivered?[].message: string",
+			"delivered?[].origin.gateway: string",
+			"delivered?[].origin.peer: string",
+			"delivered?[].origin.thread?: string",
+			"delivered?[].route: string",
+			"dismissed?: boolean",
+			"draft?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"message?: string",
+			"permission?.id: string",
+			"permission?.scope: \"always\" | \"host\" | \"task\" | \"until\"",
+			"permission?.until?: number"
+		]
 	},
 	"banda.artifacts": {
 		"version": 1,
-		"fields": ["artifacts", "made"]
+		"fields": ["artifacts", "made"],
+		"type": [
+			"artifacts.[string].at: number",
+			"artifacts.[string].chat: number",
+			"artifacts.[string].gen: number",
+			"artifacts.[string].held: string",
+			"artifacts.[string].kind: \"file\" | \"image\" | \"markdown\" | \"page\" | \"pdf\" | \"table\" | \"text\"",
+			"artifacts.[string].mimeType: string",
+			"artifacts.[string].path: string",
+			"artifacts.[string].published.[string]: number",
+			"artifacts.[string].title: string",
+			"artifacts.[string].versions[].at: number",
+			"artifacts.[string].versions[].box?: \"failed\" | \"kept\" | \"pending\" | \"written\"",
+			"artifacts.[string].versions[].by: \"companion\" | \"owner\"",
+			"artifacts.[string].versions[].call?: string",
+			"artifacts.[string].versions[].change?: string",
+			"artifacts.[string].versions[].chat?: number",
+			"artifacts.[string].versions[].n: number",
+			"artifacts.[string].versions[].restored?: number",
+			"artifacts.[string].versions[].said?: string",
+			"artifacts.[string].versions[].sha: string",
+			"artifacts.[string].versions[].size: number",
+			"artifacts.[string].writing?: number",
+			"made: number"
+		]
 	},
 	"banda.band-calls": {
 		"version": 1,
-		"fields": ["calls"]
+		"fields": ["calls"],
+		"type": ["calls.[string].[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }"]
 	},
 	"banda.blobs": {
 		"version": 1,
-		"fields": ["blobs"]
+		"fields": ["blobs"],
+		"type": [
+			"blobs.[string].at: number",
+			"blobs.[string].holders.[string].account?: string",
+			"blobs.[string].holders.[string].at: number",
+			"blobs.[string].holders.[string].connection?: string",
+			"blobs.[string].holders.[string].from: \"agent\" | \"connection\" | \"owner\"",
+			"blobs.[string].holders.[string].name: string",
+			"blobs.[string].mimeType: string",
+			"blobs.[string].size: number"
+		]
 	},
 	"banda.browser-call": {
 		"version": 1,
-		"fields": ["pauses"]
+		"fields": ["pauses"],
+		"type": ["open?: boolean", "pauses: number"]
 	},
 	"banda.chat-agent": {
 		"version": 1,
-		"fields": []
+		"fields": [],
+		"type": [
+			"agent?.connections?: Array<string>",
+			"agent?.description: string",
+			"agent?.face.color: string",
+			"agent?.face.definition.body.path: string",
+			"agent?.face.definition.eyes.scale: number",
+			"agent?.face.definition.eyes.spacing: number",
+			"agent?.face.definition.eyes.x: number",
+			"agent?.face.definition.eyes.y: number",
+			"agent?.face.definition.id: string",
+			"agent?.face.definition.name: string",
+			"agent?.face.definition.version: 1",
+			"agent?.id: string",
+			"agent?.instructions: string",
+			"agent?.model?.modelId: string",
+			"agent?.model?.provider: string",
+			"agent?.name: string",
+			"agent?.state: \"active\" | \"archived\"",
+			"agent?.tier?: \"balanced\" | \"deep\" | \"quick\"",
+			"agent?.tools: Array<string>"
+		]
 	},
 	"banda.chat-reads": {
 		"version": 1,
-		"fields": ["chats"]
+		"fields": ["chats"],
+		"type": ["chats.[string]: number"]
 	},
 	"banda.chat-tier": {
 		"version": 1,
-		"fields": ["chats"]
+		"fields": ["chats"],
+		"type": [
+			"chats.[string].custom?: true",
+			"chats.[string].inherited?: true",
+			"chats.[string].tier: \"balanced\" | \"deep\" | \"quick\""
+		]
 	},
 	"banda.companion": {
 		"version": 1,
-		"fields": []
+		"fields": [],
+		"type": [
+			"bringChosen?: true",
+			"name?: string",
+			"overrides?.[string].balanced?: string",
+			"overrides?.[string].deep?: string",
+			"overrides?.[string].quick?: string",
+			"provider?: string",
+			"tier?: \"balanced\" | \"deep\" | \"quick\""
+		]
 	},
 	"banda.connection-calls": {
 		"version": 1,
-		"fields": ["connections"]
+		"fields": ["connections"],
+		"type": [
+			"connections.[string].[string].[string].\"sign-in\"?: number",
+			"connections.[string].[string].[string].approved?: number",
+			"connections.[string].[string].[string].card?: number",
+			"connections.[string].[string].[string].chat?: number",
+			"connections.[string].[string].[string].watch?: number"
+		]
 	},
 	"banda.connections": {
 		"version": 4,
-		"fields": ["accounts", "added", "connections", "epoch", "off", "on", "public", "reads", "servers", "versions"]
+		"fields": ["accounts", "added", "connections", "epoch", "off", "on", "public", "reads", "servers", "versions"],
+		"type": [
+			"accounts.[string].[string].at: number",
+			"accounts.[string].[string].generation?: string",
+			"accounts.[string].[string].id: string",
+			"accounts.[string].[string].label?: string",
+			"added.[string].at: number",
+			"connections.[string].at: number",
+			"connections.[string].due?: true",
+			"connections.[string].notes?: string",
+			"connections.[string].notesOn?: string",
+			"connections.[string].tools.[string].description: string",
+			"connections.[string].tools.[string].destructiveHint?: boolean",
+			"connections.[string].tools.[string].generation?: number",
+			"connections.[string].tools.[string].readOnlyHint?: boolean",
+			"connections.[string].tools.[string].schema.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"connections.[string].version: string",
+			"epoch: number",
+			"off.[string]: \"owner\" | \"waiting\"",
+			"on.[string].[string]: Array<string>",
+			"public.[string]: Array<string>",
+			"reads.[string].tools: Array<string>",
+			"reads.[string].version: number",
+			"servers.[string]: { at: number; auth: \"key\" | \"none\" | \"oauth\"; client?: string; scopes?: Array<string>; service: string; url: string; version: number } | { at: number; auth: \"none\"; local: { args: Array<string>; command: string; env: Array<string>; shown?: { [string]: string } }; service: string; version: number }",
+			"versions: number"
+		]
 	},
 	"banda.control": {
 		"version": 1,
-		"fields": []
+		"fields": [],
+		"type": ["chat?: number", "paused?: number"]
 	},
 	"banda.devices": {
 		"version": 1,
-		"fields": ["devices", "invites", "requests"]
+		"fields": ["devices", "invites", "requests"],
+		"type": [
+			"devices.[string].name: string",
+			"devices.[string].paired: number",
+			"devices.[string].revoked?: number",
+			"invites.[string].claimed?.at: number",
+			"invites.[string].claimed?.by: string",
+			"invites.[string].expires: number",
+			"invites.[string].made: number",
+			"invites.[string].spent?.approved: boolean",
+			"invites.[string].spent?.at: number",
+			"requests.[string].at: number",
+			"requests.[string].invite: string",
+			"requests.[string].name: string"
+		]
 	},
 	"banda.effect-run": {
 		"version": 1,
-		"fields": ["started"]
+		"fields": ["started"],
+		"type": [
+			"authority?.accountArg?: \"account\" | \"as_account\"",
+			"authority?.connection: string",
+			"authority?.listing: number",
+			"authority?.tool: string",
+			"authority?.version: string",
+			"draft?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"started.[string].permission?: string",
+			"started.[string].wait?: number"
+		]
 	},
 	"banda.followed": {
 		"version": 1,
-		"fields": ["objects"]
+		"fields": ["objects"],
+		"type": [
+			"objects.[string].answers.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"objects.[string].at: number",
+			"objects.[string].earlier?[].answers.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"objects.[string].earlier?[].version: number",
+			"objects.[string].heldBack?: Array<string>",
+			"objects.[string].lengths?.[string]: number",
+			"objects.[string].made?.[string].at: number",
+			"objects.[string].made?.[string].sure?: string",
+			"objects.[string].page?.[string]: number",
+			"objects.[string].source: string",
+			"objects.[string].through?: number",
+			"objects.[string].version: number"
+		]
 	},
 	"banda.greeting": {
 		"version": 1,
-		"fields": ["tries"]
+		"fields": ["tries"],
+		"type": ["provider?: string", "skipped?: true", "tries: number", "turn?: number"]
 	},
 	"banda.group-reads": {
 		"version": 1,
-		"fields": ["rooms"]
+		"fields": ["rooms"],
+		"type": ["rooms.[string]: number"]
 	},
 	"banda.groups": {
 		"version": 1,
-		"fields": ["admissions", "byExecution", "chains", "groups", "spent"]
+		"fields": ["admissions", "byExecution", "chains", "groups", "spent"],
+		"type": [
+			"admissions.[string].entry: number",
+			"admissions.[string].room: number",
+			"admissions.[string].turns.[string]: number",
+			"byExecution.[string].agent: string",
+			"byExecution.[string].room: number",
+			"chains?.[string].depth: number",
+			"chains?.[string].root: number",
+			"groups.[string].archived?: number",
+			"groups.[string].at: number",
+			"groups.[string].executions.[string].chat: number",
+			"groups.[string].executions.[string].cursor?: number",
+			"groups.[string].executions.[string].lastTurn?: number",
+			"groups.[string].members: Array<string>",
+			"groups.[string].name: string",
+			"limits?.chain?: number",
+			"limits?.depth?: number",
+			"limits?.members?: number",
+			"proposalRooms?.[string]: number",
+			"spent?.[string]: number"
+		]
 	},
 	"banda.harnesses": {
 		"version": 1,
-		"fields": ["accounts", "sessions"]
+		"fields": ["accounts", "sessions"],
+		"type": [
+			"accounts.[string].agents: Array<string>",
+			"accounts.[string].folder: string",
+			"custom?.[string].command: string",
+			"custom?.[string].service: string",
+			"sessions.[string].agent: string",
+			"sessions.[string].answers?.[string]: boolean",
+			"sessions.[string].asks?[].allow?.id: string",
+			"sessions.[string].asks?[].allow?.name: string",
+			"sessions.[string].asks?[].command: string",
+			"sessions.[string].asks?[].deny?.id: string",
+			"sessions.[string].asks?[].deny?.name: string",
+			"sessions.[string].asks?[].detail?: string",
+			"sessions.[string].asks?[].id: string",
+			"sessions.[string].asks?[].kind: string",
+			"sessions.[string].asks?[].title?: string",
+			"sessions.[string].at: number",
+			"sessions.[string].background?.ended?[].id: string",
+			"sessions.[string].background?.ended?[].session: string",
+			"sessions.[string].background?.ended?[].status?: string",
+			"sessions.[string].background?.ended?[].type: string",
+			"sessions.[string].background?.foreground: \"idle\" | \"requires_action\" | \"running\" | \"unknown\"",
+			"sessions.[string].background?.items[].id: string",
+			"sessions.[string].background?.items[].session: string",
+			"sessions.[string].background?.items[].type: string",
+			"sessions.[string].background?.reported: boolean",
+			"sessions.[string].background?.running: number",
+			"sessions.[string].call?: string",
+			"sessions.[string].chat: number",
+			"sessions.[string].continuation?: \"native\" | \"summary\"",
+			"sessions.[string].continues?: number",
+			"sessions.[string].dropped: number",
+			"sessions.[string].ended?: number",
+			"sessions.[string].folder: string",
+			"sessions.[string].followUps?: number",
+			"sessions.[string].groups?[].id: number",
+			"sessions.[string].groups?[].members[].pid: number",
+			"sessions.[string].groups?[].members[].started: number",
+			"sessions.[string].harness: string",
+			"sessions.[string].home?: string",
+			"sessions.[string].marker?: string",
+			"sessions.[string].notes[].at: number",
+			"sessions.[string].notes[].call?: string",
+			"sessions.[string].notes[].from?: \"agent\"",
+			"sessions.[string].notes[].sent?: true",
+			"sessions.[string].notes[].text: string",
+			"sessions.[string].outcome?: string",
+			"sessions.[string].prompt: string",
+			"sessions.[string].prompted?: true",
+			"sessions.[string].recap?: string",
+			"sessions.[string].resume?: string",
+			"sessions.[string].sessionId?: string",
+			"sessions.[string].state: \"closed\" | \"done\" | \"failed\" | \"interrupted\" | \"settling\" | \"starting\" | \"stopped\" | \"waiting\" | \"working\"",
+			"sessions.[string].steps[]<asked>.kind: \"asked\"",
+			"sessions.[string].steps[]<asked>.text: string",
+			"sessions.[string].steps[]<decided>.allowed: boolean",
+			"sessions.[string].steps[]<decided>.ask?: string",
+			"sessions.[string].steps[]<decided>.command: string",
+			"sessions.[string].steps[]<decided>.kind: \"decided\"",
+			"sessions.[string].steps[]<edit>.added?: number",
+			"sessions.[string].steps[]<edit>.call?: string",
+			"sessions.[string].steps[]<edit>.diff?: string",
+			"sessions.[string].steps[]<edit>.kind: \"edit\"",
+			"sessions.[string].steps[]<edit>.path: string",
+			"sessions.[string].steps[]<edit>.removed?: number",
+			"sessions.[string].steps[]<read>.call?: string",
+			"sessions.[string].steps[]<read>.kind: \"read\"",
+			"sessions.[string].steps[]<read>.path: string",
+			"sessions.[string].steps[]<run>.call?: string",
+			"sessions.[string].steps[]<run>.command: string",
+			"sessions.[string].steps[]<run>.kind: \"run\"",
+			"sessions.[string].steps[]<run>.output?: string",
+			"sessions.[string].steps[]<run>.running?: boolean",
+			"sessions.[string].steps[]<said>.kind: \"said\"",
+			"sessions.[string].steps[]<said>.message?: string",
+			"sessions.[string].steps[]<said>.text: string",
+			"sessions.[string].steps[]<steered>.from?: \"agent\"",
+			"sessions.[string].steps[]<steered>.kind: \"steered\"",
+			"sessions.[string].steps[]<steered>.taken: boolean",
+			"sessions.[string].steps[]<steered>.text: string",
+			"sessions.[string].steps[]<thought>.kind: \"thought\"",
+			"sessions.[string].steps[]<thought>.message?: string",
+			"sessions.[string].steps[]<thought>.text: string",
+			"sessions.[string].steps[]<waiting>.ask?: string",
+			"sessions.[string].steps[]<waiting>.command: string",
+			"sessions.[string].steps[]<waiting>.kind: \"waiting\"",
+			"sessions.[string].stop?: true",
+			"sessions.[string].stoppedBy?: \"agent\"",
+			"sessions.[string].updates?.commands?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"sessions.[string].updates?.info?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"sessions.[string].updates?.plan?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"sessions.[string].updates?.usage?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }"
+		]
 	},
 	"banda.message-refs": {
 		"version": 1,
-		"fields": ["messages"]
+		"fields": ["messages"],
+		"type": ["messages.[string].chat: number", "messages.[string].turn?: number", "messages.[string].wait?: number"]
 	},
 	"banda.meta-proposals": {
 		"version": 1,
-		"fields": ["proposals"]
+		"fields": ["proposals"],
+		"type": ["proposals.[string].[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }"]
 	},
 	"banda.permissions": {
 		"version": 2,
-		"fields": ["next", "permissions"]
+		"fields": ["next", "permissions"],
+		"type": [
+			"next: number",
+			"permissions.[string].agent?: string",
+			"permissions.[string].at: number",
+			"permissions.[string].authority?.accountArg?: \"account\" | \"as_account\"",
+			"permissions.[string].authority?.connection: string",
+			"permissions.[string].authority?.listing: number",
+			"permissions.[string].authority?.tool: string",
+			"permissions.[string].authority?.version: string",
+			"permissions.[string].from?.chat: number",
+			"permissions.[string].from?.input: number",
+			"permissions.[string].match.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"permissions.[string].scope: \"always\" | \"host\" | \"task\" | \"until\"",
+			"permissions.[string].task?.chat: number",
+			"permissions.[string].task?.input: number",
+			"permissions.[string].tool: string",
+			"permissions.[string].until?: number",
+			"permissions.[string].wait: number",
+			"permissions.[string].what: string"
+		]
 	},
 	"banda.readings": {
 		"version": 1,
-		"fields": ["readings"]
+		"fields": ["readings"],
+		"type": [
+			"readings.[string].account: string",
+			"readings.[string].at: number",
+			"readings.[string].card?<check-run>.card: \"check-run\"",
+			"readings.[string].card?<check-run>.name: string",
+			"readings.[string].card?<check-run>.repo: string",
+			"readings.[string].card?<check-run>.state: \"cancelled\" | \"failed\" | \"neutral\" | \"passed\" | \"queued\" | \"running\" | \"skipped\" | \"unknown\"",
+			"readings.[string].card?<check-run>.step?: string",
+			"readings.[string].card?<check-run>.took?: string",
+			"readings.[string].card?<check-run>.url?: string",
+			"readings.[string].card?<check-run>.where?: string",
+			"readings.[string].card?<contact>.card: \"contact\"",
+			"readings.[string].card?<contact>.emails: string",
+			"readings.[string].card?<contact>.handle?: string",
+			"readings.[string].card?<contact>.name: string",
+			"readings.[string].card?<contact>.organization: string",
+			"readings.[string].card?<contact>.other: boolean",
+			"readings.[string].card?<contact>.outside?: boolean",
+			"readings.[string].card?<contact>.phones: string",
+			"readings.[string].card?<contact>.photo?: string",
+			"readings.[string].card?<contact>.service?: \"slack\"",
+			"readings.[string].card?<contact>.status?: string",
+			"readings.[string].card?<contact>.timezone?: string",
+			"readings.[string].card?<contact>.title: string",
+			"readings.[string].card?<contact>.url?: string",
+			"readings.[string].card?<discussion>.card: \"discussion\"",
+			"readings.[string].card?<discussion>.category: string",
+			"readings.[string].card?<discussion>.comments: null | number",
+			"readings.[string].card?<discussion>.number: number",
+			"readings.[string].card?<discussion>.repo: string",
+			"readings.[string].card?<discussion>.state: \"answered\" | \"closed\" | \"open\" | \"unknown\"",
+			"readings.[string].card?<discussion>.title: string",
+			"readings.[string].card?<discussion>.url?: string",
+			"readings.[string].card?<email>.attachmentManifest: string",
+			"readings.[string].card?<email>.body: string",
+			"readings.[string].card?<email>.card: \"email\"",
+			"readings.[string].card?<email>.date: string",
+			"readings.[string].card?<email>.from: string",
+			"readings.[string].card?<email>.snippet: string",
+			"readings.[string].card?<email>.subject: string",
+			"readings.[string].card?<email>.to: string",
+			"readings.[string].card?<email>.unread: boolean",
+			"readings.[string].card?<email>.url?: string",
+			"readings.[string].card?<event>.allDay: boolean",
+			"readings.[string].card?<event>.attendees: null | number",
+			"readings.[string].card?<event>.card: \"event\"",
+			"readings.[string].card?<event>.description: string",
+			"readings.[string].card?<event>.end: string",
+			"readings.[string].card?<event>.location: string",
+			"readings.[string].card?<event>.meet?: string",
+			"readings.[string].card?<event>.organizer: string",
+			"readings.[string].card?<event>.response: \"accepted\" | \"declined\" | \"needs-action\" | \"none\" | \"tentative\"",
+			"readings.[string].card?<event>.start: string",
+			"readings.[string].card?<event>.status: \"cancelled\" | \"confirmed\" | \"tentative\"",
+			"readings.[string].card?<event>.timeZone: string",
+			"readings.[string].card?<event>.title: string",
+			"readings.[string].card?<event>.url?: string",
+			"readings.[string].card?<event>.who: string",
+			"readings.[string].card?<file>.card: \"file\"",
+			"readings.[string].card?<file>.description: string",
+			"readings.[string].card?<file>.kind: \"doc\" | \"file\" | \"folder\" | \"image\" | \"pdf\" | \"sheet\" | \"slides\"",
+			"readings.[string].card?<file>.mimeType: string",
+			"readings.[string].card?<file>.modified: string",
+			"readings.[string].card?<file>.name: string",
+			"readings.[string].card?<file>.owner: string",
+			"readings.[string].card?<file>.size: null | number",
+			"readings.[string].card?<file>.url?: string",
+			"readings.[string].card?<issue>.assignee?: string",
+			"readings.[string].card?<issue>.author: string",
+			"readings.[string].card?<issue>.card: \"issue\"",
+			"readings.[string].card?<issue>.comments: null | number",
+			"readings.[string].card?<issue>.labels: Array<string>",
+			"readings.[string].card?<issue>.number: number",
+			"readings.[string].card?<issue>.repo: string",
+			"readings.[string].card?<issue>.state: \"completed\" | \"not-planned\" | \"open\" | \"unknown\"",
+			"readings.[string].card?<issue>.title: string",
+			"readings.[string].card?<issue>.url?: string",
+			"readings.[string].card?<messages>.card: \"messages\"",
+			"readings.[string].card?<messages>.channel?: string",
+			"readings.[string].card?<messages>.members?: number",
+			"readings.[string].card?<messages>.messages[].avatar?: string",
+			"readings.[string].card?<messages>.messages[].date: string",
+			"readings.[string].card?<messages>.messages[].files?[].id: string",
+			"readings.[string].card?<messages>.messages[].files?[].mimetype?: string",
+			"readings.[string].card?<messages>.messages[].files?[].name: string",
+			"readings.[string].card?<messages>.messages[].files?[].size: number",
+			"readings.[string].card?<messages>.messages[].from: string",
+			"readings.[string].card?<messages>.messages[].id: string",
+			"readings.[string].card?<messages>.messages[].mentions?[].name: string",
+			"readings.[string].card?<messages>.messages[].mentions?[].url: string",
+			"readings.[string].card?<messages>.messages[].profile?: string",
+			"readings.[string].card?<messages>.messages[].subject: string",
+			"readings.[string].card?<messages>.messages[].text?: string",
+			"readings.[string].card?<messages>.place?: \"channel\" | \"thread\"",
+			"readings.[string].card?<messages>.search: boolean",
+			"readings.[string].card?<messages>.service?: \"slack\"",
+			"readings.[string].card?<messages>.title: string",
+			"readings.[string].card?<messages>.topic?: string",
+			"readings.[string].card?<messages>.total: null | number",
+			"readings.[string].card?<messages>.url?: string",
+			"readings.[string].card?<notification>.at?: number",
+			"readings.[string].card?<notification>.card: \"notification\"",
+			"readings.[string].card?<notification>.reason: \"activity\" | \"assigned\" | \"ci\" | \"comment\" | \"mention\" | \"review-requested\"",
+			"readings.[string].card?<notification>.subject?: string",
+			"readings.[string].card?<notification>.title: string",
+			"readings.[string].card?<notification>.unread: boolean",
+			"readings.[string].card?<pull-request>.added: null | number",
+			"readings.[string].card?<pull-request>.author: string",
+			"readings.[string].card?<pull-request>.branch: string",
+			"readings.[string].card?<pull-request>.card: \"pull-request\"",
+			"readings.[string].card?<pull-request>.checks: null | { failed: number; passed: number; running: number }",
+			"readings.[string].card?<pull-request>.number: number",
+			"readings.[string].card?<pull-request>.removed: null | number",
+			"readings.[string].card?<pull-request>.repo: string",
+			"readings.[string].card?<pull-request>.reviews: string",
+			"readings.[string].card?<pull-request>.state: \"closed\" | \"draft\" | \"merged\" | \"open\" | \"unknown\"",
+			"readings.[string].card?<pull-request>.title: string",
+			"readings.[string].card?<pull-request>.url?: string",
+			"readings.[string].card?<repository>.card: \"repository\"",
+			"readings.[string].card?<repository>.commit?: string",
+			"readings.[string].card?<repository>.committed?: number",
+			"readings.[string].card?<repository>.issue?.author: string",
+			"readings.[string].card?<repository>.issue?.number: number",
+			"readings.[string].card?<repository>.issue?.state: \"closed\" | \"draft\" | \"merged\" | \"open\"",
+			"readings.[string].card?<repository>.issue?.title: string",
+			"readings.[string].card?<repository>.pull?.author: string",
+			"readings.[string].card?<repository>.pull?.number: number",
+			"readings.[string].card?<repository>.pull?.state: \"closed\" | \"draft\" | \"merged\" | \"open\"",
+			"readings.[string].card?<repository>.pull?.title: string",
+			"readings.[string].card?<repository>.release?: string",
+			"readings.[string].card?<repository>.released?: number",
+			"readings.[string].card?<repository>.repo: string",
+			"readings.[string].card?<repository>.sha?: string",
+			"readings.[string].card?<repository>.url?: string",
+			"readings.[string].connection: string",
+			"readings.[string].failed?: string",
+			"readings.[string].kind: string",
+			"readings.[string].source: string"
+		]
 	},
 	"banda.release-asked": {
 		"version": 1,
-		"fields": ["chats"]
+		"fields": ["chats"],
+		"type": ["chats.[string]: number"]
 	},
 	"banda.routes": {
 		"version": 1,
-		"fields": ["chats", "routes", "sends"]
+		"fields": ["chats", "routes", "sends"],
+		"type": [
+			"chats.[string].agent: string",
+			"chats.[string].checked?: number",
+			"chats.[string].lastAdmit?: number",
+			"chats.[string].origin.gateway: string",
+			"chats.[string].origin.peer: string",
+			"chats.[string].origin.thread?: string",
+			"routes.[string].chat: number",
+			"sends.[string].input?: string",
+			"sends.[string].message: number"
+		]
 	},
 	"banda.routine-runs": {
 		"version": 1,
-		"fields": ["runs"]
+		"fields": ["runs"],
+		"type": [
+			"runs.[string].agent: string",
+			"runs.[string].chat: number",
+			"runs.[string].line?: number",
+			"runs.[string].routine: string",
+			"runs.[string].wake.description: string",
+			"runs.[string].wake.due: number",
+			"runs.[string].wake.owner?: true",
+			"runs.[string].wake.routine: string"
+		]
 	},
 	"banda.routines": {
 		"version": 1,
-		"fields": ["routines"]
+		"fields": ["routines"],
+		"type": [
+			"routines.[string].agent?: string",
+			"routines.[string].allowed?: Array<string>",
+			"routines.[string].done?: number",
+			"routines.[string].edit?.base: null | string",
+			"routines.[string].edit?.sha: string",
+			"routines.[string].edited?: Array<string>",
+			"routines.[string].ended?.at: number",
+			"routines.[string].ended?.run: number",
+			"routines.[string].ended?.why: string",
+			"routines.[string].failed?: number",
+			"routines.[string].failing?: string",
+			"routines.[string].fired?: number",
+			"routines.[string].gone?: number",
+			"routines.[string].last?: number",
+			"routines.[string].path: string",
+			"routines.[string].paused?: \"ended\" | \"limit\" | \"owner\"",
+			"routines.[string].ranNow?: Array<string>",
+			"routines.[string].runs?[].answer?: number",
+			"routines.[string].runs?[].at: number",
+			"routines.[string].runs?[].chat?: number",
+			"routines.[string].runs?[].due?: number",
+			"routines.[string].runs?[].ended?: number",
+			"routines.[string].runs?[].entry?: number",
+			"routines.[string].runs?[].line?: number",
+			"routines.[string].runs?[].owner?: true",
+			"routines.[string].runs?[].result?: \"answered\" | \"failed\" | \"stopped\"",
+			"routines.[string].runs?[].run?: number",
+			"routines.[string].runs?[].skipped?: \"inactive\" | \"limit\" | \"running\"",
+			"routines.[string].runs?[].turn?: number",
+			"routines.[string].runs?[].why?: string",
+			"routines.[string].sha?: string",
+			"routines.[string].since?: number",
+			"routines.[string].stalled?: number",
+			"routines.[string].task?: number",
+			"routines.[string].turn?: number",
+			"routines.[string].wakes?: Array<number>"
+		]
 	},
 	"banda.run-stats": {
 		"version": 1,
-		"fields": ["runs"]
+		"fields": ["runs"],
+		"type": [
+			"runs.[string].agent: string",
+			"runs.[string].chat: number",
+			"runs.[string].coldStart?: boolean",
+			"runs.[string].durationMs: number",
+			"runs.[string].endedAt: number",
+			"runs.[string].group?: number",
+			"runs.[string].model: string",
+			"runs.[string].outcome: \"asked\" | \"failed\" | \"said\" | \"silent\"",
+			"runs.[string].promptFirst: number",
+			"runs.[string].promptLast: number",
+			"runs.[string].requestMs?: number",
+			"runs.[string].requests: number",
+			"runs.[string].routine?: string",
+			"runs.[string].startedAt: number",
+			"runs.[string].toolCalls: number",
+			"runs.[string].toolResultBytes: number",
+			"runs.[string].usage.cacheRead: number",
+			"runs.[string].usage.cacheWrite: number",
+			"runs.[string].usage.estimatedUsd: number",
+			"runs.[string].usage.input: number",
+			"runs.[string].usage.output: number"
+		]
 	},
 	"banda.send-outcome": {
 		"version": 1,
-		"fields": []
+		"fields": [],
+		"type": ["said?: string"]
 	},
 	"banda.sent": {
 		"version": 1,
-		"fields": ["sent"]
+		"fields": ["sent"],
+		"type": [
+			"sent.[string].at: number",
+			"sent.[string].bytes: number",
+			"sent.[string].chat: number",
+			"sent.[string].failed?: string",
+			"sent.[string].hash: string",
+			"sent.[string].host: string",
+			"sent.[string].id: string",
+			"sent.[string].kept: number",
+			"sent.[string].method: string",
+			"sent.[string].path: string",
+			"sent.[string].port: number",
+			"sent.[string].reached?: boolean",
+			"sent.[string].scheme: \"http\" | \"https\"",
+			"sent.[string].status?: number"
+		]
 	},
 	"banda.sign-in-trouble": {
 		"version": 1,
-		"fields": ["providers"]
+		"fields": ["providers"],
+		"type": [
+			"chat?: number",
+			"providers.[string].check: number",
+			"providers.[string].expires: number",
+			"providers.[string].last: number",
+			"providers.[string].since: number"
+		]
 	},
 	"banda.signed-in": {
 		"version": 1,
-		"fields": ["agents"]
+		"fields": ["agents"],
+		"type": ["agents.[string].[string].at: number", "agents.[string].[string].chat: number"]
 	},
 	"banda.system-usage": {
 		"version": 1,
-		"fields": ["systems"]
+		"fields": ["systems"],
+		"type": [
+			"systems.\"check.provider\"?.[string].requests: number",
+			"systems.\"check.provider\"?.[string].unreported: number",
+			"systems.\"check.provider\"?.[string].usage.cacheRead: number",
+			"systems.\"check.provider\"?.[string].usage.cacheWrite: number",
+			"systems.\"check.provider\"?.[string].usage.cacheWrite1h?: number",
+			"systems.\"check.provider\"?.[string].usage.cost.cacheRead: number",
+			"systems.\"check.provider\"?.[string].usage.cost.cacheWrite: number",
+			"systems.\"check.provider\"?.[string].usage.cost.input: number",
+			"systems.\"check.provider\"?.[string].usage.cost.output: number",
+			"systems.\"check.provider\"?.[string].usage.cost.total: number",
+			"systems.\"check.provider\"?.[string].usage.cost.totalFromProvider?: boolean",
+			"systems.\"check.provider\"?.[string].usage.imageOutput?: number",
+			"systems.\"check.provider\"?.[string].usage.input: number",
+			"systems.\"check.provider\"?.[string].usage.output: number",
+			"systems.\"check.provider\"?.[string].usage.reasoning?: number",
+			"systems.\"check.provider\"?.[string].usage.totalTokens: number",
+			"systems.\"inference.face\"?.[string].requests: number",
+			"systems.\"inference.face\"?.[string].unreported: number",
+			"systems.\"inference.face\"?.[string].usage.cacheRead: number",
+			"systems.\"inference.face\"?.[string].usage.cacheWrite: number",
+			"systems.\"inference.face\"?.[string].usage.cacheWrite1h?: number",
+			"systems.\"inference.face\"?.[string].usage.cost.cacheRead: number",
+			"systems.\"inference.face\"?.[string].usage.cost.cacheWrite: number",
+			"systems.\"inference.face\"?.[string].usage.cost.input: number",
+			"systems.\"inference.face\"?.[string].usage.cost.output: number",
+			"systems.\"inference.face\"?.[string].usage.cost.total: number",
+			"systems.\"inference.face\"?.[string].usage.cost.totalFromProvider?: boolean",
+			"systems.\"inference.face\"?.[string].usage.imageOutput?: number",
+			"systems.\"inference.face\"?.[string].usage.input: number",
+			"systems.\"inference.face\"?.[string].usage.output: number",
+			"systems.\"inference.face\"?.[string].usage.reasoning?: number",
+			"systems.\"inference.face\"?.[string].usage.totalTokens: number"
+		]
 	},
 	"banda.tasks-of": {
 		"version": 1,
-		"fields": ["tasks"]
+		"fields": ["tasks"],
+		"type": ["tasks.[string]: number"]
 	},
 	"banda.tickets": {
 		"version": 2,
-		"fields": ["tickets"]
+		"fields": ["tickets"],
+		"type": [
+			"tickets.[string].at: number",
+			"tickets.[string].body: string",
+			"tickets.[string].chat: number",
+			"tickets.[string].headers: Array<[string, string]>",
+			"tickets.[string].host: string",
+			"tickets.[string].kept: number",
+			"tickets.[string].method: string",
+			"tickets.[string].notSent?: \"inactive\" | \"limit\" | \"missing\" | \"repeat\" | \"websocket\"",
+			"tickets.[string].path: string",
+			"tickets.[string].port: number",
+			"tickets.[string].scheme: \"http\" | \"https\"",
+			"tickets.[string].ticket: string"
+		]
 	},
 	"banda.tool-settings": {
 		"version": 1,
-		"fields": ["set"]
+		"fields": ["set"],
+		"type": ["set.[string]: \"always\" | \"ask\""]
 	},
 	"banda.untold": {
 		"version": 1,
-		"fields": ["chats"]
+		"fields": ["chats"],
+		"type": ["chats.[string][].label: string", "chats.[string][].said: string", "chats.[string][].ticket: string"]
 	},
 	"banda.watches": {
 		"version": 1,
-		"fields": ["watches"]
+		"fields": ["watches"],
+		"type": [
+			"watches.[string].account?: string",
+			"watches.[string].agent?: string",
+			"watches.[string].allowed?: Array<string>",
+			"watches.[string].asked?: Array<string>",
+			"watches.[string].back?: true",
+			"watches.[string].behind?: number",
+			"watches.[string].burst?: number",
+			"watches.[string].checked?: Array<string>",
+			"watches.[string].connection?: string",
+			"watches.[string].done?.at: number",
+			"watches.[string].done?.authority?: true",
+			"watches.[string].done?.why: string",
+			"watches.[string].edit?.base: null | string",
+			"watches.[string].edit?.sha: string",
+			"watches.[string].failed?.at: number",
+			"watches.[string].failed?.off?: true",
+			"watches.[string].failed?.run?: true",
+			"watches.[string].failed?.since: number",
+			"watches.[string].failed?.told?: number",
+			"watches.[string].failed?.why: string",
+			"watches.[string].gone?: number",
+			"watches.[string].held?.ids: Array<string>",
+			"watches.[string].held?.tell: Array<string>",
+			"watches.[string].held?.wake: Array<string>",
+			"watches.[string].key?: string",
+			"watches.[string].last?: number",
+			"watches.[string].looked?: number",
+			"watches.[string].name?: string",
+			"watches.[string].next?: number",
+			"watches.[string].pages?.[string].cursor?: string",
+			"watches.[string].pages?.[string].descending?: boolean",
+			"watches.[string].pages?.[string].high?: Array<<^2> | boolean | null | number | string | { [string]: <^2> }> | boolean | number | string | { [string]: <^2> | Array<<^2>> | boolean | null | number | string }",
+			"watches.[string].pages?.[string].items[].[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }",
+			"watches.[string].pages?.[string].low?: Array<<^2> | boolean | null | number | string | { [string]: <^2> }> | boolean | number | string | { [string]: <^2> | Array<<^2>> | boolean | null | number | string }",
+			"watches.[string].pages?.[string].oldest?: string",
+			"watches.[string].pages?.[string].since: number",
+			"watches.[string].path: string",
+			"watches.[string].paused?: \"limit\" | \"owner\"",
+			"watches.[string].ref?: string",
+			"watches.[string].resumed?: number",
+			"watches.[string].saw?: Array<string>",
+			"watches.[string].sawAt?: number",
+			"watches.[string].seen?: number",
+			"watches.[string].service?: string",
+			"watches.[string].sha?: string",
+			"watches.[string].since?: number",
+			"watches.[string].skipped?: Array<string>",
+			"watches.[string].task?: number",
+			"watches.[string].turn?: number",
+			"watches.[string].until?: string",
+			"watches.[string].wakes?: Array<number>"
+		]
 	}
 }
