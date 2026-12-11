@@ -116,10 +116,10 @@ export type Box = {
 	/** Bring it up now rather than at the first tool call; its failure is logged, and the next use tries again. */
 	warm(): void;
 	/**
-	 * Bring it up now, as the owner asked, when it is offline: `starting` until it is up or offline again. Nothing when
-	 * it is up or already on its way.
+	 * Bring it up now, as the owner asked, when it is offline: `starting` until it is up or offline again. Nothing new
+	 * when it is up or already on its way. Settles, never rejecting, once that attempt (or the one under way) is over.
 	 */
-	start(): void;
+	start(): Promise<void>;
 	/** How its last bring-up went. */
 	state(): BoxState;
 	/** Told whenever its state changes. */
@@ -171,12 +171,11 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 			.finally(() => (running = undefined));
 		return running;
 	};
-	const warm = () => {
+	const attempt = () =>
 		ensure().then(
 			() => log("box: up"),
 			(error: unknown) => log(`box: ${error instanceof Error ? error.message : String(error)}`),
 		);
-	};
 	const connection = new BoxConnection({
 		command: async () => {
 			await ensure();
@@ -247,11 +246,12 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 				cwd: cwd ?? setup.workspace,
 				...(env === undefined || Object.keys(env).length === 0 ? {} : { shellEnv: env }),
 			}),
-		warm,
+		warm: () => void attempt(),
 		start: () => {
-			if (closed || state.state !== "offline") return;
+			if (closed || state.state === "up") return Promise.resolve();
+			if (state.state !== "offline") return running?.then(nothing, nothing) ?? Promise.resolve();
 			set({ state: "starting" });
-			warm();
+			return attempt();
 		},
 		state: () => state,
 		watch: (listener) => {
@@ -303,6 +303,8 @@ function recoveringEgress(egress: BoxEgress, ensure: () => Promise<void>): BoxEg
 		},
 	};
 }
+
+const nothing = () => {};
 
 /** How long an offline box waits before trying to come up again. */
 const RETRY_OFFLINE_MS = 15_000;

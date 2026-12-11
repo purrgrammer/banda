@@ -1,7 +1,7 @@
 /**
  * The band's computer, off and started again by the owner: the app is told why it is off by a code (the failure's own
- * words kept for a developer), and `POST /api/computer/start` brings it up when it is off and does nothing when it is
- * up or on its way, answering with its state.
+ * words kept for a developer), and `POST /api/computer/start` brings it up when it is off and does nothing new when
+ * it is up or on its way, answering with its state once that attempt is over.
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { ComputerView } from "../src/server/api.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { echoModels, tempHome, until } from "./helpers.ts";
+import { echoModels, tempHome } from "./helpers.ts";
 
 it("is off with its code, and started only when off", async () => {
 	const home = await tempHome();
@@ -73,24 +73,20 @@ it("is off with its code, and started only when off", async () => {
 		expect((await start({}, "?now=1")).status).toBe(400);
 		expect(tries).toBe(seen);
 
-		// still off: it tries, says it is starting, and is off again with its code
+		// still off: it tries, and answers once that try is over, off again with its code
 		const again = await start();
-		expect(again.status).toBe(202);
-		expect(await again.json()).toMatchObject({ state: "starting" });
-		await until(() => tries === seen + 1);
-		expect(await computer((view) => view.state === "offline")).toMatchObject({ problem: "docker-stopped" });
+		expect(again.status).toBe(200);
+		expect(await again.json()).toMatchObject({ state: "offline", problem: "docker-stopped" });
+		expect(tries).toBe(seen + 1);
 
-		// fixed: it comes up
+		// fixed: it answers once it is up
 		fixed = true;
-		expect(await (await start()).json()).toMatchObject({ state: "starting" });
-		await computer((view) => view.state === "up");
-		const up = tries;
+		expect(await (await start()).json()).toMatchObject({ state: "up" });
 
-		// up: nothing to do
+		// up: nothing to do (box-state.test.ts counts that it starts nothing; here pi-env's own start brings it up again)
 		const nothing = await start();
-		expect(nothing.status).toBe(202);
+		expect(nothing.status).toBe(200);
 		expect(await nothing.json()).toMatchObject({ state: "up" });
-		expect(tries).toBe(up);
 	} finally {
 		await daemon.close();
 	}

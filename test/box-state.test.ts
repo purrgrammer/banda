@@ -3,41 +3,15 @@
  * with its code, set where docker failed; and that it is being built, the first run.
  */
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BoxState, openBox } from "../src/box/box.ts";
-import { DOCKER_MIN, dockerReady, dockerTrouble, engineTooOld } from "../src/box/container.ts";
+import { DOCKER_MIN, dockerReady, engineTooOld } from "../src/box/container.ts";
 import { ComputerError } from "../src/box/problem.ts";
-import { until } from "./helpers.ts";
 
-describe("Docker's trouble, in plain words", () => {
-	it("names a missing Docker, a stopped one and one out of this user's reach", () => {
-		expect(dockerTrouble({ code: "ENOENT" }, "")).toMatchObject({
-			problem: "docker-missing",
-			message: expect.stringMatching(/^Docker isn't installed/),
-		});
-		expect(
-			dockerTrouble(
-				{ code: 1 },
-				"Cannot connect to the Docker daemon at unix:///Users/x/.docker/run/docker.sock. Is the docker daemon running?",
-			),
-		).toMatchObject({ problem: "docker-stopped", message: expect.stringMatching(/^Docker isn't running/) });
-		expect(
-			dockerTrouble(
-				{ code: 1 },
-				'error during connect: Get "http://%2F%2F.%2Fpipe%2Fdocker_engine/v1.45/version": open //./pipe/docker_engine: The system cannot find the file specified.',
-			),
-		).toMatchObject({ problem: "docker-stopped" });
-		expect(
-			dockerTrouble(
-				{ code: 1 },
-				"permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock",
-			),
-		).toMatchObject({ problem: "docker-denied", message: expect.stringMatching(/^banda can't use Docker/) });
-		expect(dockerTrouble({ code: 1 }, "Error response from daemon: No such container: x")).toBeUndefined();
-	});
-
+describe("Docker's trouble, by its engine's socket", () => {
 	it("says the oldest engine the box runs on", () => {
 		expect(engineTooOld(`${DOCKER_MIN}.0.0`)).toBeUndefined();
 		expect(engineTooOld("27.3.1")).toBeUndefined();
@@ -50,41 +24,76 @@ describe("Docker's trouble, in plain words", () => {
 
 describe("dockerReady, against a docker that answers so", () => {
 	const path = process.env.PATH;
-	afterEach(() => {
+	const servers: Server[] = [];
+	afterEach(async () => {
 		process.env.PATH = path;
+		for (const server of servers.splice(0)) await new Promise((done) => server.close(done));
 	});
-	/** A `docker` on the path that prints `stdout` and `stderr` and exits with `code`. */
-	async function fakeDocker(stdout: string, stderr: string, code: number) {
+	/**
+	 * A `docker` on the path whose `version` prints `version` (failing, with words that say nothing, when it is empty)
+	 * and whose current context names `host`.
+	 */
+	async function fakeDocker(version: string, host: string) {
 		const bin = await mkdtemp(join(tmpdir(), "banda-fake-docker-"));
 		const script = join(bin, "docker");
-		await writeFile(script, `#!/bin/sh\nprintf '%s' '${stdout}'\nprintf '%s' '${stderr}' >&2\nexit ${code}\n`);
+		await writeFile(
+			script,
+			`#!/bin/sh\nif [ "$1" = context ]; then printf '%s' '${host}'; exit 0; fi\n${
+				version === "" ? "echo 'something went wrong' >&2; exit 1" : `printf '%s' '${version}'`
+			}\n`,
+		);
 		await chmod(script, 0o755);
 		process.env.PATH = `${bin}:${path}`;
 	}
+	/** A socket that listens, at a short path; `mode` its file's permissions. */
+	async function listening(mode = 0o600) {
+		const socket = join(await mkdtemp("/tmp/banda-sock-"), "docker.sock");
+		const server = createServer((connection) => connection.destroy());
+		servers.push(server);
+		await new Promise<void>((done) => server.listen(socket, done));
+		await chmod(socket, mode);
+		return socket;
+	}
 
-	it("is stopped", async () => {
-		await fakeDocker(
-			"",
-			"Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
-			1,
-		);
-		await expect(dockerReady()).rejects.toThrow(/^Docker isn't running/);
-		await expect(dockerReady()).rejects.toMatchObject({ problem: "docker-stopped" });
+	it("is missing", async () => {
+		process.env.PATH = await mkdtemp(join(tmpdir(), "banda-no-docker-"));
+		await expect(dockerReady()).rejects.toMatchObject({
+			problem: "docker-missing",
+			message: expect.stringMatching(/^Docker isn't installed/),
+		});
+	});
+
+	it("is stopped: its socket is not there", async () => {
+		await fakeDocker("", `unix://${join(tmpdir(), "banda-no-such-docker.sock")}`);
+		await expect(dockerReady()).rejects.toMatchObject({
+			problem: "docker-stopped",
+			message: expect.stringMatching(/^Docker isn't running/),
+		});
+	});
+
+	it("is out of this user's reach: its socket refuses them", async () => {
+		await fakeDocker("", `unix://${await listening(0o000)}`);
+		await expect(dockerReady()).rejects.toMatchObject({
+			problem: "docker-denied",
+			message: expect.stringMatching(/^banda can't use Docker/),
+		});
+	});
+
+	it("fails otherwise, with no code of its own: its socket answers, or is no socket", async () => {
+		await fakeDocker("", `unix://${await listening()}`);
+		await expect(dockerReady()).rejects.toMatchObject({ problem: "failed" });
+		await fakeDocker("", "tcp://127.0.0.1:2375");
+		await expect(dockerReady()).rejects.toMatchObject({ problem: "failed" });
 	});
 
 	it("is too old", async () => {
-		await fakeDocker("24.0.7", "", 0);
+		await fakeDocker("24.0.7", "");
 		await expect(dockerReady()).rejects.toThrow(/needs Docker Engine 25 or later, and this one is 24\.0\.7/);
 		await expect(dockerReady()).rejects.toMatchObject({ problem: "docker-old" });
 	});
 
-	it("fails otherwise, with no code of its own", async () => {
-		await fakeDocker("", "Error response from daemon: something else", 1);
-		await expect(dockerReady()).rejects.toMatchObject({ problem: "failed" });
-	});
-
 	it("is new enough", async () => {
-		await fakeDocker("27.3.1", "", 0);
+		await fakeDocker("27.3.1", "");
 		await expect(dockerReady()).resolves.toBeUndefined();
 	});
 });
@@ -149,27 +158,39 @@ describe("starting the box, as the owner asks", () => {
 		await box.close();
 	});
 
-	it("says it is starting until it is up or off again, and does nothing while it is up or on its way", async () => {
+	it("says it is starting until it is up or off again, and does nothing new while it is up or on its way", async () => {
 		const { box, tries } = controlled();
 		const seen: string[] = [];
 		box.watch(() => seen.push(box.state().state));
-		box.start();
-		expect(tries).toHaveLength(0);
 		const first = box.ensure().catch(() => undefined);
+		// on its way: it joins that bring-up, and settles with it
+		let joined = false;
+		const joining = box.start().then(() => (joined = true));
+		expect(tries).toHaveLength(1);
+		await Promise.resolve();
+		expect(joined).toBe(false);
 		tries[0]?.reject(new ComputerError("bundle-missing", "The bundled computer is missing."));
 		await first;
+		await joining;
+		expect(joined).toBe(true);
 		expect(box.state()).toMatchObject({ state: "offline", problem: "bundle-missing" });
-		box.start();
+		// off: it starts, and settles (never rejecting) once that attempt is over
+		let settled = false;
+		const started = box.start().then(() => (settled = true));
 		expect(box.state()).toEqual({ state: "starting" });
 		expect(tries).toHaveLength(2);
-		box.start();
+		void box.start();
 		expect(tries).toHaveLength(2);
+		await Promise.resolve();
+		expect(settled).toBe(false);
 		tries[1]?.reject(new ComputerError("bundle-missing", "The bundled computer is missing."));
-		await until(() => box.state().state === "offline");
-		box.start();
+		await started;
+		expect(box.state()).toMatchObject({ state: "offline", problem: "bundle-missing" });
+		const up = box.start();
 		tries[2]?.resolve();
-		await until(() => box.state().state === "up");
-		box.start();
+		await up;
+		expect(box.state().state).toBe("up");
+		await box.start();
 		expect(tries).toHaveLength(3);
 		expect(seen).toEqual(["offline", "starting", "offline", "starting", "up"]);
 		await box.close();

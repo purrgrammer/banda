@@ -11,7 +11,6 @@ export const COMPUTER_PROBLEMS = [
 	"no-kvm",
 	"bundle-missing",
 	"bundle-corrupt",
-	"taken",
 	"failed",
 ] as const;
 export type ComputerProblem = (typeof COMPUTER_PROBLEMS)[number];

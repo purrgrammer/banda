@@ -149,7 +149,7 @@ function owned(vm: Inspection, home: string, generation?: string): void {
 		vm.config.labels["banda.runtime"] !== "microvm" ||
 		(generation !== undefined && vm.config.labels["banda.generation"] !== generation)
 	)
-		throw new ComputerError("taken", "Refusing a computer that belongs to another home or daemon.");
+		throw new Error("Refusing a computer that belongs to another home or daemon.");
 }
 
 type LifecycleCommand = readonly [

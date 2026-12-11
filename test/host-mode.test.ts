@@ -3,6 +3,7 @@
  * with an allow-listed environment, and the app is told; not asked for, no Docker means an offline box, never host mode.
  * The computer banda ships is never installed here, whatever this checkout prepared: its runtime is never started.
  */
+import { accessSync, constants } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,16 @@ vi.mock("../src/box/microvm-assets.ts", async (original) => ({
 		);
 	},
 }));
+
+/** Whether this account may use KVM, as the computer asks before anything else on Linux. */
+function kvm(): boolean {
+	try {
+		accessSync("/dev/kvm", constants.R_OK | constants.W_OK);
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 const daemons: Daemon[] = [];
 afterEach(async () => {
@@ -141,7 +152,12 @@ describe("host mode", () => {
 			try {
 				const { computer } = await start({ models: echoModels().models }, logged);
 				const view = await computer((v) => v.state === "offline");
-				expect(view).toMatchObject({ box: "microvm", state: "offline", problem: "bundle-missing" });
+				// on Linux without KVM for this account (a CI runner), it is off for that before it looks for a bundle
+				expect(view).toMatchObject({
+					box: "microvm",
+					state: "offline",
+					problem: process.platform === "linux" && !kvm() ? "no-kvm" : "bundle-missing",
+				});
 				expect(view.why).not.toMatch(/Docker/);
 				expect(logged.some((line) => /Docker/.test(line))).toBe(false);
 				expect(logged.some((line) => line.includes("no box"))).toBe(false);

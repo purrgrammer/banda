@@ -49,7 +49,8 @@ code holds the details. If a sentence here only restates code, delete it.
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
 account, object, harness, session, artifact, work, memory, box, workspace, gateway, inference, device. One word per thing, in code, docs and
-the UI; a harness alone has two, "harness" in code and docs and "coding agent" in what the owner reads.
+the UI; a harness and the box alone have two, "harness" in code and docs and "coding agent" in what the owner reads,
+"box" in code and docs and "the band's computer" in what the owner reads.
 The words the rules lean on:
 - **band**: the owner's agents, as the sidebar lists them.
 - **origin**: where a message came from (gateway, peer, thread); **replyTo**: the origin a Turn's messages and asks go
@@ -70,6 +71,8 @@ The words the rules lean on:
   connection whose account is the owner's code folder. A **session** is one piece of work a harness does, from the
   agent's ask to its end. The owner never reads "harness": the app says the harness's own name (Claude Code), and
   "coding agent" for the kind ("Add a coding agent").
+- **box**: the one computer the agents work in (The box). The owner never reads "box": the app says "the band's
+  computer", and under a heading that already names it, its state alone ("Off", "Starting…").
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
 - **artifact**: a work product the agent made (a document, a table, a page), shown beside the chat and versioned in
   the store.
@@ -1080,12 +1083,13 @@ in Docker brings those three folders out of Docker the first time it opens, once
 
 **When it does not start.** The app calls the box the band's computer. Off, it is off for one of a closed list of
 reasons, each set by the code where the failure is born and never read back out of the failure's words:
-`docker-missing`, `docker-stopped`, `docker-denied` and `docker-old` (the container's Docker: not installed, not
-running, out of this account's reach, too old), `no-kvm` (Linux without KVM for this account), `bundle-missing` and
-`bundle-corrupt` (the runtime the app ships is not there, or does not verify), `taken` (a machine that says it is
-another banda's), and `failed` for anything else. The app says each in its own words with the owner's fix, and offers
-Start it wherever starting again can help: never for the bundle, which only reinstalling mends. The failure's own
-message is for the log and a developer, never the owner's words.
+`docker-missing`, `docker-stopped`, `docker-denied` and `docker-old` (the container's Docker: not installed, its
+engine's socket not there or refusing, out of this account's reach, too old), `no-kvm` (Linux without KVM for this account), `bundle-missing` and
+`bundle-corrupt` (the runtime the app ships is not there, or does not verify), and `failed` for anything else. The app
+says each in its own words with the owner's fix, and offers Start it wherever starting again can help: never for the
+bundle, which only reinstalling mends. Start it answers once the attempt it asked for is over (or after a while, still
+starting), and an attempt that left it off is said as one ("Still off"), never as if nothing happened. The failure's
+own message is for the log and a developer, never the owner's words.
 
 **Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
 disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
