@@ -658,7 +658,7 @@ describe("Brave Search as a connection", () => {
 		// a key Brave does not take is not kept, and the refusal does not repeat it
 		const wrong = "BSA-wrong-key-0123456789";
 		const refused = await s.capabilities.setKey("brave", wrong).catch((error: Error) => error.message);
-		expect(refused).toBe("Brave Search did not take it: it does not know that key (HTTP 422)");
+		expect(refused).toBe("Brave Search did not take the key: it does not know that key (HTTP 422)");
 		expect((await shown())?.state).toBe("key");
 		expect((await s.settings.view()).connect).toEqual([{ id: "brave", name: "Brave Search" }]);
 		// the right one is kept, as its one account, after one search for one result proved it

@@ -1103,6 +1103,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				options.web,
 				areas,
 				devices.gate,
+				log,
 			),
 		);
 		await listen(server, options.port ?? 7787);

@@ -7,7 +7,7 @@
  */
 
 import { Loader2Icon } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { failureWords } from "../lib/attempt.ts";
 
 /** What an answer that did not happen says: what did not happen, and the daemon's words for why. */
@@ -38,23 +38,27 @@ export type Act = Acted & {
 	readonly run: (what: string, run: (() => unknown) | undefined) => void;
 };
 
+/**
+ * Answers given one at a time, saying how each goes to `set`: a press while one is under way (a second press before
+ * the first renders as busy) is the same press, and gives nothing.
+ */
+export function oneAtATime(set: (acted: Acted) => void): Act["run"] {
+	let going = false;
+	return (what, run) => {
+		if (going || run === undefined) return;
+		answer(what, run, (next) => {
+			going = next.busy !== undefined;
+			set(next);
+		});
+	};
+}
+
 /** An answer's state on one card or row: one at a time, its problem kept until the next. */
 export function useAct(): Act {
 	const [acted, setActed] = useState<Acted>({});
-	// a second press before the first renders as busy is the same press
-	const going = useRef(false);
+	const [run] = useState(() => oneAtATime(setActed));
 	const id = useId();
-	return {
-		...acted,
-		id,
-		run: (what, run) => {
-			if (going.current || run === undefined) return;
-			answer(what, run, (next) => {
-				going.current = next.busy !== undefined;
-				setActed(next);
-			});
-		},
-	};
+	return { ...acted, id, run };
 }
 
 /**

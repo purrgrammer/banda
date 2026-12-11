@@ -321,7 +321,7 @@ answered by a control, never by typing its id.
 - Copy is short, plain, second person; no exclamation marks; nothing counts, streaks or nags. An error names who,
   what and the fix ("Mara's computer is off · Start it"), never the daemon's insides. A tap always says in words what
   it will do, and an answer the daemon refuses says so where it was given, in the words the daemon wrote for the
-  owner, its buttons ready again. The agent says when it is unsure, in words.
+  owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's. The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says
   whether it is in the app, a proposal or an exploration, and which component it shows; it never shows a copy of one.

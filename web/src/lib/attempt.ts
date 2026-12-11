@@ -11,9 +11,9 @@ import { Refused, Unauthorized } from "./refusals.ts";
 export function failureWords(error: unknown): string {
 	if (error instanceof Unauthorized) return "This page lost its sign-in to banda: open the link banda printed again.";
 	if (error instanceof Refused) {
-		// a 500 is a fault of the daemon's own, whose words are its insides (it answers every error it did not mean as a
-		// 500); any other refusal with words is one it wrote for the owner, a 502 from a service it asked included
-		if (error.status === 500 || !error.said) return "banda on this computer hit a problem. Try again in a moment.";
+		// words are the daemon's to the owner: it sends none with an error it did not mean, and something between
+		// the page and the daemon (a relay) has none to send
+		if (!error.said) return "banda on this computer hit a problem. Try again in a moment.";
 		return error.message.replace(/^./, (c) => c.toUpperCase());
 	}
 	return "banda on this computer didn't answer. Check it's still running.";

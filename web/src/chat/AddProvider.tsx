@@ -552,7 +552,6 @@ function Connect({
 										/>
 									</>
 								) : (
-									// biome-ignore lint/plugin/answers: the card's own signIn, which says its failures; not the daemon's write of that name
 									<Button variant="outline" className="self-start" disabled={busy} onClick={() => void signIn()}>
 										Sign in with {provider.name}
 									</Button>

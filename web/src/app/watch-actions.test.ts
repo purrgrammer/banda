@@ -21,10 +21,9 @@ vi.mock("../lib/transport.ts", () => ({
 		request: async (path: string) => {
 			const json = (status: number, body: unknown) =>
 				new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-			// the daemon: a first look that failed refuses in its words; one fault of its own is a 500
+			// the daemon: a first look that failed refuses in its words; a fault of its own is a 500 without words
 			if (path === "/api/watches/mara%2Frun/accept") return json(502, { error: UNREADABLE });
-			if (path === "/api/watches/mara%2Ffault/accept")
-				return json(500, { error: "Cannot read properties of undefined" });
+			if (path === "/api/watches/mara%2Ffault/accept") return json(500, {});
 			// something between the page and the daemon (a relay) that answered without the daemon's words
 			if (path === "/api/watches/mara%2Frelay/accept") return new Response("Bad Gateway", { status: 502 });
 			return json(200, { control: {}, watches: [] });

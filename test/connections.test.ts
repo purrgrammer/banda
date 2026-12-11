@@ -262,7 +262,7 @@ describe("a remote connection", () => {
 			ok: true,
 			words: "Signed in to Calendar as 127.0.0.1.",
 		});
-		await expect(s.capabilities.setKey("notes", "wrong-key-0123456789")).rejects.toThrow(/did not take it/);
+		await expect(s.capabilities.setKey("notes", "wrong-key-0123456789")).rejects.toThrow(/did not take the key\./);
 		await s.capabilities.setKey("notes", "sk-SEEDED-0123456789abcdef", context, "sancho");
 		expect(await states()).toEqual({ cal: "connected", notes: "connected" });
 		// a server that echoes the credential: the model sees it hidden
