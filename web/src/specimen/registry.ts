@@ -188,6 +188,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/ReadMore.tsx", OBJECT, HARNESS],
 	},
+	{
+		id: "composer-edge",
+		title: "The composer's edge: replies and jumps",
+		group: "chat",
+		status: "proposal",
+		sources: ["web/src/chat/Composer.tsx", "web/src/chat/Feed.tsx"],
+	},
 	// Screens
 	{ id: "app", title: "The app", group: "screens", status: "app", sources: [BAND, HEADER, FEED, COMPOSER] },
 	{ id: "pinned", title: "Pinned", group: "screens", status: "app", sources: [BAND, ROW] },
