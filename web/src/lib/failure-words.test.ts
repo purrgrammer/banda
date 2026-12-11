@@ -13,6 +13,9 @@ describe("a failed request in the owner's words", () => {
 		expect(failureWords("OAuth refresh failed", "Sign in again above, or pick another provider.")).toBe(
 			"the sign-in to the model provider expired. Sign in again above, or pick another provider.",
 		);
+		expect(failureWords("OAuth refresh failed")).toBe(
+			"the sign-in to the model provider expired. Sign in again in Settings.",
+		);
 	});
 
 	it("takes the provider's message out of its JSON, whatever names the failure before it", () => {

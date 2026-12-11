@@ -311,19 +311,16 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 	};
 }
 
-/** What a chat offers for a credential the provider refused: Settings. First run offers its own screen (`remedy`). */
-export const SETTINGS_REMEDY = "Sign in again or change the key in Settings.";
-
 /**
  * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a sign-in that expired says what to do, `remedy`, as the screen that shows it offers (Settings
- * from a chat; at first run, the way its own screen offers for the credential the band thinks with); any other failure
+ * provider refused or a sign-in that expired says what to do, as the screen that shows it offers: a chat's own words
+ * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with); any other failure
  * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
  * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
  */
-export function failureWords(error: string, remedy: string = SETTINGS_REMEDY): string {
+export function failureWords(error: string, remedy?: string): string {
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return `the sign-in to the model provider expired. ${remedy}`;
+		return `the sign-in to the model provider expired. ${remedy ?? "Sign in again in Settings."}`;
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
 		return "the connection to the model dropped.";
 	if (
@@ -331,7 +328,7 @@ export function failureWords(error: string, remedy: string = SETTINGS_REMEDY): s
 			error,
 		)
 	)
-		return `the model provider refused its key. ${remedy}`;
+		return `the model provider refused its key. ${remedy ?? "Sign in again or change the key in Settings."}`;
 	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
 		return "the model provider is busy or out of quota. Try again in a moment.";
 	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
