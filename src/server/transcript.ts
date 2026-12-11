@@ -538,7 +538,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 				...(last === undefined
 					? {}
 					: { excerpt: last.text, by: last.by, ...(last.at === undefined ? {} : { said: last.at }) }),
-				...(wait === undefined ? {} : { ask: askWords(wait.ask) }),
+				...(wait === undefined ? {} : askOf(wait.ask)),
 				...(face === undefined ? {} : { look: face }),
 				...(tier === undefined ? {} : { tier: tier.tier, ...(tier.custom === true ? { custom: true as const } : {}) }),
 				title: await title(harness, row.chat, ctx),
@@ -669,6 +669,11 @@ function lastWords(
 }
 
 /** An open ask in a few words, for the row: the question, or what the approval would do. */
+/** What a row says of the ask open in it: its few words, and whether it is a question for the owner. */
+export function askOf(ask: Ask): { readonly ask: string; readonly question?: true } {
+	return ask.type === "question" ? { ask: askWords(ask), question: true } : { ask: askWords(ask) };
+}
+
 export function askWords(ask: Ask): string {
 	const words = ask.type === "question" ? ask.question : (ask.label ?? ask.tool);
 	return plain(words).slice(0, 120);

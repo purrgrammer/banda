@@ -7,7 +7,7 @@ import { RoutineRuns } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { WAIT } from "../src/core/wait.ts";
-import { askWords, chats } from "../src/server/transcript.ts";
+import { askOf, askWords, chats } from "../src/server/transcript.ts";
 import { echoModels } from "./fixtures/models.ts";
 import { tempHome, until } from "./helpers.ts";
 
@@ -165,7 +165,11 @@ describe("chat rows", () => {
 		}
 	});
 
-	it("say an open ask in a few words", () => {
+	it("say an open ask in a few words, and whether it is a question rather than a permission", () => {
+		expect(askOf({ type: "question", question: "Book the 9:15?" })).toEqual({ ask: "Book the 9:15?", question: true });
+		expect(askOf({ type: "approval", tool: "github_comment", args: {}, label: "Comment on #34" })).toEqual({
+			ask: "Comment on #34",
+		});
 		expect(askWords({ type: "question", question: "Book the **9:15**?" })).toBe("Book the 9:15?");
 		expect(askWords({ type: "approval", tool: "github_comment", args: {}, label: "Comment on #34" })).toBe(
 			"Comment on #34",
