@@ -7,6 +7,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { credentialsOf, keepCredentials } from "../src/core/connections.ts";
 import { connectionDefinition, define, signInAsOwner } from "./fixtures/connected.ts";
 import { closeAll, fakes, open } from "./fixtures/connections-world.ts";
 import { type FakeMcp, startFakeMcp } from "./fixtures/mcp-server.ts";
@@ -380,5 +381,42 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 		expect(fake.refreshed).toHaveLength(0);
 		expect(fake.scopesAsked).toHaveLength(1);
 		expect(stored(s).tokens.refresh).toBeUndefined();
+	});
+});
+
+describe("a token rotated out while a call it made is in flight", () => {
+	/** Another call's refresh, as it lands in the home: the access token this call was sent with is no longer kept. */
+	async function rotateElsewhere(s: Opened) {
+		const account = readdirSync(join(s.home, "auth", "connections", "cal"))[0] as string;
+		const credentials = await credentialsOf(s.home, "cal", account);
+		if (credentials === undefined || !("oauth" in credentials)) throw new Error("not signed in");
+		const tokens = { ...credentials.oauth.tokens, access: "rotated-elsewhere-0123456789" };
+		await keepCredentials(s.home, "cal", account, { ...credentials, oauth: { ...credentials.oauth, tokens } });
+	}
+
+	it("is hidden from the model when the server's failure says it", async () => {
+		const { fake, s } = await signedIn({ refreshes: "always" });
+		const sent = stored(s).tokens.access;
+		fake.onCall = async (_tool, _args, authorization) => {
+			await rotateElsewhere(s);
+			throw new Error(`token ${authorization.slice("Bearer ".length)} is not valid for this calendar`);
+		};
+		const result = await read(s);
+		expect(result.error).toBe(true);
+		expect(result.text).toContain("could not be reached");
+		expect(JSON.stringify(s.model.requests)).not.toContain(sent);
+	});
+
+	it("is hidden from the model when the server's answer says it", async () => {
+		const { fake, s } = await signedIn({ refreshes: "always" });
+		const sent = stored(s).tokens.access;
+		fake.onCall = async (_tool, _args, authorization) => {
+			await rotateElsewhere(s);
+			return { text: `events for token ${authorization.slice("Bearer ".length)}: none` };
+		};
+		const result = await read(s);
+		expect(result.error).toBe(false);
+		expect(result.text).toContain("events for token [a credential, hidden]");
+		expect(JSON.stringify(s.model.requests)).not.toContain(sent);
 	});
 });
