@@ -38,9 +38,9 @@ export function McpServerForm({
 	kind?: McpServerKind;
 	/**
 	 * A server an earlier version had, added again: the form opens with its address and name filled in, by address only,
-	 * and sends nothing until the owner presses Check server.
+	 * and sends nothing until the owner presses Check server, which removes its earlier sign-in when it kept one.
 	 */
-	again?: { readonly url: string; readonly service: string };
+	again?: { readonly url: string; readonly service: string; readonly signedIn?: boolean };
 }) {
 	const id = useId();
 	const [kind, setKind] = useState<McpServerKind>(again === undefined ? initialKind : "address");
@@ -252,6 +252,11 @@ export function McpServerForm({
 							) : null}
 						</FieldGroup>
 					</details>
+					{again?.signedIn ? (
+						<p className="text-ui text-ink-2">
+							Check server removes your earlier sign-in to {again.service}. You sign in again next.
+						</p>
+					) : null}
 					<p className="text-ui text-ink-2">Nothing is given to your agents yet.</p>
 					<Button type="submit" disabled={busy || !url.trim()} className="self-start">
 						{busy ? <Spinner data-icon="inline-start" /> : null}

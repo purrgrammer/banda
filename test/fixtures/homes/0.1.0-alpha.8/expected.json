@@ -99,8 +99,11 @@
 		},
 		{
 			"name": "charts",
+			"where": "charts.example",
 			"url": "https://charts.example/mcp",
-			"service": "Charts"
+			"service": "Charts",
+			"signedIn": true,
+			"agents": ["sancho"]
 		}
 	]
 }

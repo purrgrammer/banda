@@ -24,6 +24,7 @@ import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src
 import { problemWords } from "../chat/Act.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
+import { chosenAtFirst } from "../chat/EarlierServers.tsx";
 import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
@@ -128,6 +129,8 @@ export function McpSetup({
 	onClose: () => void;
 }) {
 	const shell = useShell();
+	// what was added again, as the form opened: its row goes once it is added, and the review still starts from it
+	const [earlier] = useState(again);
 	const [name, setName] = useState(connection);
 	const [phase, setPhase] = useState<McpPhase>(connection ? "review" : "setup");
 	// the phases this visit went through, so Back goes to the one before when it still applies
@@ -198,10 +201,10 @@ export function McpSetup({
 		const key = `${name}/${account}/${view?.accepted?.version}`;
 		if (initialized.current === key) return;
 		initialized.current = key;
-		setSelected([...new Set([...active, ...(agent === undefined ? [] : [agent.id])])]);
+		setSelected(chosenAtFirst(active, agent?.id, earlier));
 		setChosen({});
 		setLabel("");
-	}, [name, account, view, active, agent]);
+	}, [name, account, view, active, agent, earlier]);
 	const update = (next: CapabilitiesView) => {
 		showCapabilities(next);
 		return next.connections.find((each) => each.name === name);
@@ -282,11 +285,11 @@ export function McpSetup({
 			void run(async () => {
 				// added again under the name it had, by the address the owner confirmed
 				const result =
-					again === undefined
+					earlier === undefined
 						? await addMcp(config)
 						: "url" in config
-							? await addAgain(again.name, config).catch((failed: unknown) => {
-									throw new Error(problemWords(`add ${again.service ?? again.name} again`, failed));
+							? await addAgain(earlier.name, config).catch((failed: unknown) => {
+									throw new Error(problemWords(`add ${earlier.service ?? earlier.name} again`, failed));
 								})
 							: undefined;
 				if (result === undefined) return;
@@ -378,7 +381,21 @@ export function McpSetup({
 	};
 	return (
 		<McpSetupView
-			state={{ phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, again }}
+			state={{
+				phase,
+				view,
+				agents,
+				busy,
+				error,
+				credential,
+				account,
+				label,
+				selected,
+				chosen,
+				link,
+				back,
+				again: earlier,
+			}}
 			actions={actions}
 		/>
 	);
@@ -448,7 +465,9 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 					busy={busy}
 					onSubmit={actions.addServer}
 					{...(kind === undefined ? {} : { kind })}
-					{...(again?.url === undefined ? {} : { again: { url: again.url, service: again.service ?? again.name } })}
+					{...(again?.url === undefined
+						? {}
+						: { again: { url: again.url, service: again.service ?? again.name, signedIn: again.signedIn === true } })}
 				/>
 			) : !view ? (
 				<p role="status" className="text-ui text-ink-2">

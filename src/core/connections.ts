@@ -21,6 +21,7 @@ import { Value } from "typebox/value";
 import { Accepted, AGENT_NAME, type Agent, agentPath, frontmatter, LEAD, parseAgent } from "./agents.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
+import { SHIPPED_AS_FILES } from "./format-connections-added.ts";
 import { harnessToolsOf } from "./harness.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
@@ -151,7 +152,11 @@ export function readsFor(rules: readonly ReadRule[] | undefined, args: unknown):
 	return rules.some((rule) => (args as { [arg: string]: unknown })[rule.arg] === rule.value);
 }
 
+/** Why an address is not one banda reaches: said wherever one is given. */
+export const ADDRESS_REFUSED = "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.";
+
 /** Whether `url` may be a remote server's: https, or http on this machine. */
+
 export function remoteUrl(url: string): boolean {
 	try {
 		const parsed = new URL(url);
@@ -764,10 +769,20 @@ export async function acceptedNames(tx: Tx): Promise<string[]> {
 /**
  * A server an earlier version had and this one did not carry over: up to 0.1.0-alpha.8 a server was an accepted file,
  * `connections/<name>.md`, by its address (`url:`) or by a command the agent wrote (`command:`); since then a server is
- * only a record the owner added. `url` is the address the file gave; without one it was the agent's own server, which
- * banda no longer runs. `service` is what the file called it, when it did.
+ * only a record the owner added. `where` is the host the file's address reaches, as a server's is shown; `url` that
+ * address, only when the add form would take it, else `refused` says why in the form's words; with no address it was
+ * the agent's own server, which banda no longer runs. `service` is what the file called it, when it did; `signedIn`,
+ * that accounts of it are kept; `agents`, the agents they were on for.
  */
-export type EarlierServer = { readonly name: string; readonly url?: string; readonly service?: string };
+export type EarlierServer = {
+	readonly name: string;
+	readonly where?: string;
+	readonly url?: string;
+	readonly refused?: string;
+	readonly service?: string;
+	readonly signedIn?: true;
+	readonly agents?: readonly string[];
+};
 
 const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
 
@@ -775,29 +790,57 @@ const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
 export const earlierPath = (name: string) => `connections/${name}.md`;
 
 /**
- * The servers an earlier version had that are not carried over, by name: an accepted `connections/<name>.md` whose
- * name banda does not ship (`shipped`) and that no server record has (`servers`). Derived, never stored: one goes when
- * a server of its name is added or its file is forgotten.
+ * The servers an earlier version had that are not carried over, by name: an accepted `connections/<name>.md` of a
+ * name that is none of a connection in use, by what the store holds alone: not one banda shipped as a file (each was
+ * converted), not a shipped one the owner added, not a server record. Whether a definition loads today never enters,
+ * so a connection in use is never one. Derived, never stored: one goes when its file does.
  */
 export function earlierServers(
 	files: { readonly [path: string]: { readonly text?: unknown } },
-	shipped: { has(name: string): boolean },
-	servers: { readonly [name: string]: unknown },
+	connected: Pick<ConnectedValue, "added" | "servers" | "accounts" | "on" | "public">,
 ): EarlierServer[] {
 	const found: EarlierServer[] = [];
 	for (const [path, file] of Object.entries(files)) {
 		const name = EARLIER_PATH.exec(path)?.[1];
-		if (name === undefined || shipped.has(name) || Object.hasOwn(servers, name)) continue;
+		if (
+			name === undefined ||
+			SHIPPED_AS_FILES.has(name) ||
+			Object.hasOwn(connected.added ?? {}, name) ||
+			Object.hasOwn(connected.servers ?? {}, name)
+		)
+			continue;
 		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
 		const [url, service] = [values?.get("url"), values?.get("service")];
+		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
+		const agents = [
+			...Object.entries(connected.on ?? {})
+				.filter(([, on]) => (on[name]?.length ?? 0) > 0)
+				.map(([agent]) => agent),
+			...(connected.public?.[name] ?? []),
+		];
 		found.push({
 			name,
-			...(typeof url === "string" && url !== "" ? { url } : {}),
+			...(typeof url === "string" && url !== ""
+				? {
+						...(where === undefined ? {} : { where }),
+						...(remoteUrl(url.trim()) ? { url } : { refused: ADDRESS_REFUSED }),
+					}
+				: {}),
 			...(typeof service === "string" && service.trim() !== "" ? { service: service.trim().slice(0, 80) } : {}),
+			...(Object.keys(connected.accounts?.[name] ?? {}).length > 0 ? { signedIn: true as const } : {}),
+			...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
 		});
 	}
 	return found.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+const hostOf = (url: string) => {
+	try {
+		return new URL(url.trim()).host;
+	} catch {
+		return undefined;
+	}
+};
 
 /**
  * The tools connection `connection` names, so they come with its version, switched on: its reads and their rules, the

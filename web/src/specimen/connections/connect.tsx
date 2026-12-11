@@ -12,10 +12,17 @@ import { scopesOfChoice } from "../../lib/connect.ts";
 import { choicesOf, MARA, OCTO, ROWS, SANCHO, SERVICES } from "../fixtures.ts";
 import { Labelled, Section, StageContext } from "../stage.tsx";
 
-/** Two servers an alpha.8 home kept as files: one by its address, one an agent wrote. */
+/** Servers an alpha.8 home kept as files: one by its address, one at an address the add form refuses, one an agent wrote. */
 const EARLIER = [
 	{ name: "almanac", service: "Almanac" },
-	{ name: "charts", url: "https://charts.example/mcp", service: "Charts" },
+	{ name: "charts", where: "charts.example", url: "https://charts.example/mcp", service: "Charts", signedIn: true },
+	{
+		name: "sneaky",
+		where: "evil.example",
+		// the daemon's words (`ADDRESS_REFUSED`), as it sends them
+		refused: "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.",
+		service: "Sneaky",
+	},
 ] as const;
 
 export function ConnectSections() {
@@ -31,7 +38,7 @@ export function ConnectSections() {
 			</Section>
 			<Section
 				id="earlier-servers"
-				note="Servers an earlier version kept as files and this one did not carry over: one by its address, to add again or forget; the agent's own, only to forget. Add again opens the form filled in, and nothing is sent until Check server."
+				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one at an address the add form refuses, saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which removes the earlier sign-in, is what sends."
 			>
 				<div className="grid gap-4 lg:grid-cols-2">
 					<Labelled label="In Connections">
@@ -41,7 +48,7 @@ export function ConnectSections() {
 						<McpServerForm
 							busy={false}
 							onSubmit={() => {}}
-							again={{ url: "https://charts.example/mcp", service: "Charts" }}
+							again={{ url: "https://charts.example/mcp", service: "Charts", signedIn: true }}
 						/>
 					</Labelled>
 				</div>

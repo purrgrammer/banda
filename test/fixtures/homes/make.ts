@@ -15,7 +15,7 @@ import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { Accepted, LEAD, shaOf, unaccept } from "../../../src/core/agents.ts";
-import { Connected } from "../../../src/core/connections.ts";
+import { Connected, type EarlierServer } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
 import { identify, Routines, routinePath } from "../../../src/core/routines.ts";
@@ -50,7 +50,7 @@ export type Expected = {
 	 * The servers the home kept as accepted files that no later build carries over, as Connections shows them: kept by
 	 * the 0.1.0-alpha.8 fixture, which alpha.8's own make grew with one by its address and one by its command.
 	 */
-	readonly earlier?: readonly { readonly name: string; readonly url?: string; readonly service?: string }[];
+	readonly earlier?: readonly EarlierServer[];
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */

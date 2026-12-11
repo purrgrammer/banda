@@ -7,13 +7,22 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { EarlierServer } from "../../../src/core/connections.ts";
+import { ADDRESS_REFUSED, type EarlierServer } from "../../../src/core/connections.ts";
 import { hrefOf, parse } from "../app/where.ts";
-import { EarlierServers } from "./EarlierServers.tsx";
+import { chosenAtFirst, EarlierServers } from "./EarlierServers.tsx";
 import { McpServerForm } from "./McpConnection.tsx";
 
-const CHARTS: EarlierServer = { name: "charts", url: "https://charts.example/mcp", service: "Charts" };
+const CHARTS: EarlierServer = {
+	name: "charts",
+	where: "charts.example",
+	url: "https://charts.example/mcp",
+	service: "Charts",
+	signedIn: true,
+	agents: ["sancho"],
+};
 const ALMANAC: EarlierServer = { name: "almanac", service: "Almanac" };
+// an address the add form refuses: what it reaches is evil.example, whatever it starts with
+const SNEAKY: EarlierServer = { name: "sneaky", service: "Sneaky", where: "evil.example", refused: ADDRESS_REFUSED };
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "’");
 
@@ -33,8 +42,9 @@ describe("servers not carried over", () => {
 		const charts = text(/data-earlier="charts"[\s\S]*$/.exec(html)?.[0] ?? "");
 		const almanac = text(/data-earlier="almanac"[\s\S]*?(?=data-earlier="charts")/.exec(html)?.[0] ?? "");
 		expect(charts).toContain(
-			"Not carried over. An earlier version had this server at https://charts.example/mcp. It is off now: add it again to use it, or forget it.",
+			"Not carried over. An earlier version had this server at charts.example. It is off now: add it again to use it, or forget it.",
 		);
+		expect(charts).not.toContain("https://");
 		expect(charts).toContain("Add again");
 		expect(charts).toContain("Forget");
 		expect(almanac).toContain(
@@ -44,6 +54,18 @@ describe("servers not carried over", () => {
 		expect(almanac).toContain("Forget");
 		// drawing them sends nothing
 		expect(sent).toEqual([]);
+	});
+
+	it("name the host an address reaches, and refuse one the add form refuses in its words", () => {
+		const html = text(
+			renderToStaticMarkup(
+				createElement(EarlierServers, { servers: [SNEAKY], onAgain: () => {}, onForget: () => Promise.resolve() }),
+			),
+		);
+		expect(html).toContain(`Not carried over. An earlier version had this server at evil.example. ${ADDRESS_REFUSED}`);
+		expect(html).not.toContain("charts.example");
+		expect(html).not.toContain("Add again");
+		expect(html).toContain("Forget");
 	});
 
 	it("are nothing when there are none", () => {
@@ -60,9 +82,11 @@ describe("servers not carried over", () => {
 			createElement(McpServerForm, {
 				busy: false,
 				onSubmit: (config) => sent.push(config),
-				again: { url: CHARTS.url as string, service: "Charts" },
+				again: { url: CHARTS.url as string, service: "Charts", signedIn: true },
 			}),
 		);
+		// what Check server does, in the owner's words
+		expect(text(html)).toContain("Check server removes your earlier sign-in to Charts. You sign in again next.");
 		expect(html).toMatch(/<input[^>]*type="url"[^>]*value="https:\/\/charts\.example\/mcp"/);
 		expect(html).toMatch(/<input[^>]*value="Charts"/);
 		expect(html).toContain('data-mcp-kind="address"');
@@ -70,6 +94,12 @@ describe("servers not carried over", () => {
 		expect(text(html)).not.toContain("Command");
 		expect(html).toMatch(/<button[^>]*type="submit"[^>]*>Check server<\/button>/);
 		expect(sent).toEqual([]);
+	});
+
+	it("start the review of the new sign-in with the agents the earlier one was on for", () => {
+		expect(chosenAtFirst([], undefined, CHARTS)).toEqual(["sancho"]);
+		expect(chosenAtFirst(["marea"], "marea", CHARTS)).toEqual(["marea", "sancho"]);
+		expect(chosenAtFirst([], undefined, undefined)).toEqual([]);
 	});
 
 	it("are added again from a place of their own, which keeps its name", () => {

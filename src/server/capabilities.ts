@@ -1694,7 +1694,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		} = await harness.commit(
 			async (tx) => ({
 				names: await acceptedNames(tx),
-				earlier: earlierServers((await tx.doc(Accepted)).files, definitions, (await tx.doc(Connected)).servers),
+				earlier: earlierServers((await tx.doc(Accepted)).files, await tx.doc(Connected)),
 				connected: JSON.parse(JSON.stringify(await tx.doc(Connected))) as {
 					connections: {
 						[name: string]: { version: string; tools: { [tool: string]: Listed }; notes?: string; notesOn?: string };
@@ -1949,8 +1949,30 @@ export function openCapabilities(options: CapabilityOptions) {
 	/** Server `name` from an earlier version, not carried over (`earlierServers`), in `tx`; reads only. */
 	async function earlierIn(tx: Tx, name: string): Promise<EarlierServer | undefined> {
 		const { files } = await tx.doc(Accepted);
-		return earlierServers(files, definitions, (await tx.doc(Connected)).servers).find((each) => each.name === name);
+		return earlierServers(files, await tx.doc(Connected)).find((each) => each.name === name);
 	}
+
+	/**
+	 * In `tx`, under `withCredentials(name)`: server `name` from an earlier version goes, its file and its accounts with
+	 * all they hold (`why` said where one is taken back); false when it is not one. Its credentials are the caller's to
+	 * delete after the commit; a kill between leaves credentials no account names, which the next start forgets.
+	 */
+	async function endEarlier(tx: Tx, name: string, why: string): Promise<boolean> {
+		if ((await earlierIn(tx, name)) === undefined) return false;
+		await unaccept(tx, earlierPath(name), now());
+		const doc = await tx.doc(Connected);
+		delete doc.connections[name];
+		delete doc.public[name];
+		delete doc.reads[name];
+		for (const tool of Object.keys(doc.off)) if (tool.startsWith(`${name}__`)) delete doc.off[tool];
+		const settings = await tx.doc(ToolSettings);
+		for (const tool of Object.keys(settings.set)) if (tool.startsWith(`${name}__`)) delete settings.set[tool];
+		await endAccounts(tx, name, Object.keys(doc.accounts?.[name] ?? {}), why);
+		await retireInvalidPermissions(tx, now());
+		return true;
+	}
+
+	const noEarlier = (name: string) => new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
 
 	/**
 	 * The owner forgets server `name` from an earlier version: its accepted file, its accounts with all they hold, and
@@ -1960,22 +1982,11 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function forgetEarlier(name: string, ctx: Context = context): Promise<void> {
 		await withCredentials(home, name, async (locked) => {
 			const forgotten = await harness.commit(async (tx) => {
-				if ((await earlierIn(tx, name)) === undefined) return false;
-				await unaccept(tx, earlierPath(name), now());
-				const doc = await tx.doc(Connected);
-				delete doc.connections[name];
-				delete doc.public[name];
-				delete doc.reads[name];
-				for (const tool of Object.keys(doc.off)) if (tool.startsWith(`${name}__`)) delete doc.off[tool];
-				const settings = await tx.doc(ToolSettings);
-				for (const tool of Object.keys(settings.set)) if (tool.startsWith(`${name}__`)) delete settings.set[tool];
-				const why = `you forgot ${name}, a server from an earlier version`;
-				await endAccounts(tx, name, Object.keys(doc.accounts?.[name] ?? {}), why);
-				await retireInvalidPermissions(tx, now());
+				if (!(await endEarlier(tx, name, `you forgot ${name}, a server from an earlier version`))) return false;
 				await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
 				return true;
 			}, ctx);
-			if (!forgotten) throw new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
+			if (!forgotten) throw noEarlier(name);
 			fault("earlier:forgotten");
 			await locked.forget();
 		});
@@ -1987,15 +1998,19 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	/**
 	 * The owner adds server `name` from an earlier version again, from the form it opened filled in: by its address alone
-	 * (an agent's own server is never added again), under the same name, so its row goes and the accounts it kept stay
-	 * its own. Only when the owner confirmed the form: nothing calls this on its own.
+	 * (an agent's own server is never added again), under the same name. It replaces what the earlier version kept: in
+	 * the commit that adds it, its file and its accounts go, and their credentials after, so the owner signs in again.
+	 * Only when the owner confirmed the form: nothing calls this on its own.
 	 */
 	async function addAgain(name: string, input: unknown, ctx: Context = context): Promise<string> {
 		return serialized(async () => {
 			const earlier = await harness.commit((tx) => earlierIn(tx, name), ctx);
-			if (earlier === undefined) throw new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
+			if (earlier === undefined) throw noEarlier(name);
 			if (earlier.url === undefined)
-				throw new BadRequest("banda no longer runs a server an agent wrote: forget it instead.", 409);
+				throw new BadRequest(
+					earlier.refused ?? "banda no longer runs a server an agent wrote: forget it instead.",
+					409,
+				);
 			let config: McpConfig;
 			try {
 				config = mcpConfig(input);
@@ -2003,7 +2018,7 @@ export function openCapabilities(options: CapabilityOptions) {
 				throw new BadRequest((error as Error).message);
 			}
 			if ("command" in config) throw new BadRequest("Add it again by its address.", 400);
-			return addServer(config, ctx, name);
+			return addServer(config, ctx, name, true);
 		});
 	}
 
@@ -2803,7 +2818,12 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function connectionNames(ctx: Context): Promise<Set<string>> {
 		return new Set([
 			...definitions.keys(),
-			...(await harness.commit(async (tx) => Object.keys((await tx.doc(Connected)).servers), ctx)),
+			// a server from an earlier version keeps its name until it is added again or forgotten
+			...(await harness.commit(async (tx) => {
+				const connected = await tx.doc(Connected);
+				const earlier = earlierServers((await tx.doc(Accepted)).files, connected);
+				return [...Object.keys(connected.servers), ...earlier.map((each) => each.name)];
+			}, ctx)),
 		]);
 	}
 
@@ -2875,10 +2895,10 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * came back, and stores it as a record in one commit; nothing goes to the workspace. Every tool asks first, and it is
 	 * on for no agent until the owner says. A retry, or the same address again, finds the connection that has it.
 	 */
-	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string): Promise<string> {
+	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string, again = false): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
-		if (named !== undefined && (!AGENT_NAME.test(named) || taken.has(named)))
+		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !again)))
 			throw new BadRequest(`"${named}" is not a free connection name`);
 		const existing = await harness.commit(async (tx) => {
 			for (const each of await acceptedNames(tx)) {
@@ -2951,14 +2971,21 @@ export function openCapabilities(options: CapabilityOptions) {
 		const checked = connectionOf(name, { ...fields, ask: "always", reads: [], floors: {} });
 		if ("errors" in checked) throw new BadRequest(checked.errors.join("\n"));
 		fault("server:before");
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Connected);
-			doc.versions++;
-			doc.servers[name] = { ...fields, version: doc.versions, at: now() };
-			doc.public[name] = [];
-			await log(tx, { at: now(), what: `You added ${config.service}` });
-		}, ctx);
-		fault("server:added");
+		await withCredentials(home, name, async (locked) => {
+			const added = await harness.commit(async (tx) => {
+				// added again, it replaces the earlier version's server: its file and accounts go in this commit
+				if (again && !(await endEarlier(tx, name, `you added ${config.service} again`))) return false;
+				const doc = await tx.doc(Connected);
+				doc.versions++;
+				doc.servers[name] = { ...fields, version: doc.versions, at: now() };
+				doc.public[name] = [];
+				await log(tx, { at: now(), what: `You added ${config.service}` });
+				return true;
+			}, ctx);
+			if (!added) throw noEarlier(name);
+			fault("server:added");
+			if (again) await locked.forget();
+		});
 		problems.delete(name);
 		await install(ctx);
 		await connect(name, ctx);

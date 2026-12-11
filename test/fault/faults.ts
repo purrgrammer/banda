@@ -103,6 +103,8 @@ export type FaultPoint =
 	| "server:added"
 	| "server:remove"
 	| "server:removed"
+	/** A server from an earlier version forgotten: its commit made, its credentials not yet deleted. */
+	| "earlier:forgotten"
 	/** A connection's tools listed, before the store holds them. */
 	| "connect:listed"
 	/** An account: whom a sign-in is for read; added to the store; its agent's file rewritten; switched; signed out. */

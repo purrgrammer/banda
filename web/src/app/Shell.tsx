@@ -932,12 +932,19 @@ function Main() {
 						phone={phone}
 						onBack={() => go({ name: "connections" })}
 					>
-						<McpSetup
-							{...(where.connection === undefined ? {} : { connection: where.connection })}
-							{...(again === undefined ? {} : { again })}
-							onCreated={(connection) => go({ name: "connections", connection, add: true })}
-							onClose={() => go({ name: "connections" })}
-						/>
+						{/* adding one again opens its form filled in: drawn once what fills it is loaded */}
+						{where.again !== undefined && capabilities === undefined ? (
+							<p role="status" className="text-ui text-ink-2">
+								Loading…
+							</p>
+						) : (
+							<McpSetup
+								{...(where.connection === undefined ? {} : { connection: where.connection })}
+								{...(again === undefined ? {} : { again })}
+								onCreated={(connection) => go({ name: "connections", connection, add: true })}
+								onClose={() => go({ name: "connections" })}
+							/>
+						)}
 					</SettingsPage>
 				);
 			if (where.connection)

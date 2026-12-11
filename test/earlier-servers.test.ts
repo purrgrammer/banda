@@ -1,12 +1,13 @@
 /**
  * Servers not carried over: a home 0.1.0-alpha.8 made holds two servers as that build kept them, accepted files under
- * `connections/` (Charts by its address, with an account and its credentials; Almanac, a command the agent wrote).
- * This build shows each as a row of its own, derived from what is stored; Forget takes the file, its accounts and their
- * credentials in one commit; Add again adds it by the address the owner confirms, under its name, and the row goes; a
- * command is never added again. Against a daemon on a copy of the fixture, with a fake MCP server on loopback.
+ * `connections/` (Charts by its address, with an account on for Sancho and its credentials; Almanac, a command the agent
+ * wrote). This build shows each as a row of its own, derived from what is stored; Forget takes the file, its accounts
+ * and their credentials in one commit; Add again adds it by the address the owner confirms, under its name, and
+ * replaces what the earlier version kept, so the owner signs in again; a command is never added again. Against a
+ * daemon on a copy of the fixture as alpha.8 wrote it, with a fake MCP server standing in for Charts' address.
  */
 import { existsSync } from "node:fs";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, createSession, defineDoc, type JsonObject } from "@earendil-works/pi-durable";
@@ -14,7 +15,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { afterEach, describe, expect, it } from "vitest";
 import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted } from "../src/core/agents.ts";
-import { Connected } from "../src/core/connections.ts";
+import { ADDRESS_REFUSED, Connected } from "../src/core/connections.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { type Daemon, startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
@@ -25,6 +26,8 @@ import { echoModels } from "./fixtures/models.ts";
 import { tempHome } from "./helpers.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/homes/0.1.0-alpha.8");
+const SHIPPED = join(import.meta.dirname, "../shipped/connections");
+const CHARTS = "https://charts.example";
 const OLD_KEY = "charts-key-from-alpha-8";
 
 const open: { daemon?: Daemon; fake?: FakeMcp }[] = [];
@@ -35,55 +38,64 @@ afterEach(async () => {
 	}
 });
 
-/**
- * A copy of the alpha.8 home, Charts' credentials kept as that build kept them (`{url, key, revision}`, no generation);
- * `url` moves Charts' address, and gives its account the generation an alpha.8 sign-in stored, both edited as stored.
- */
-async function oldHome(url?: string): Promise<string> {
+/** A copy of the alpha.8 home, Charts' credentials kept as that build kept them (`{url, key, revision}`). */
+async function oldHome(): Promise<string> {
 	const home = await tempHome();
 	await cp(FIXTURE, home, { recursive: true });
-	if (url !== undefined) {
-		// the same home with Charts at the fake's address: its accepted file edited as stored, as alpha.8 kept it
-		const AsStored = defineDoc<{ files: { [path: string]: JsonObject } }>({
-			kind: "banda.accepted",
-			version: 1,
-			scope: "session",
-			initial: () => ({ files: {} }),
-			checkpointWhen: () => true,
-		});
-		// Connected as alpha.8 stored it: version 2, an account's generation given by its sign-in
-		const ConnectedAsStored = defineDoc<{ accounts: { [name: string]: { [account: string]: JsonObject } } }>({
-			kind: "banda.connections",
-			version: 2,
-			scope: "session",
-			initial: () => ({ accounts: {} }),
-			checkpointWhen: () => true,
-		});
-		const raw = createSession(await openNodeSqliteStorage(join(home, "durable.db")));
-		try {
-			await raw.commit(async (tx) => {
-				const file = (await tx.doc(AsStored)).files["connections/charts.md"] as { text: string };
-				file.text = file.text.replace("https://charts.example/mcp", url);
-				const account = (await tx.doc(ConnectedAsStored)).accounts.charts?.ana;
-				if (account === undefined) throw new Error("the fixture has no Charts account");
-				account.generation = "generation-from-alpha-8";
-			}, context);
-		} finally {
-			await raw.close(context);
-		}
-	}
 	const dir = join(home, "auth", "connections", "charts", "ana");
 	await mkdir(dir, { recursive: true, mode: 0o700 });
 	await writeFile(
 		join(dir, "credentials.json"),
-		JSON.stringify({ url: url ?? "https://charts.example/mcp", key: OLD_KEY, revision: "alpha8" }),
+		JSON.stringify({ url: `${CHARTS}/mcp`, key: OLD_KEY, revision: "alpha8" }),
 		{ mode: 0o600 },
 	);
 	return home;
 }
 
-async function serve(home: string) {
-	const daemon = await startDaemon({ home, port: 0, models: echoModels().models, box: hostBox(home), log: () => {} });
+/** An accepted file added to `home`'s store as alpha.8 kept one, beside Charts'. */
+async function withFile(home: string, path: string, text: string): Promise<void> {
+	const AsStored = defineDoc<{ files: { [path: string]: JsonObject } }>({
+		kind: "banda.accepted",
+		version: 1,
+		scope: "session",
+		initial: () => ({ files: {} }),
+		checkpointWhen: () => true,
+	});
+	const raw = createSession(await openNodeSqliteStorage(join(home, "durable.db")));
+	try {
+		await raw.commit(async (tx) => {
+			const files = (await tx.doc(AsStored)).files;
+			files[path] = { ...(files["connections/charts.md"] as JsonObject), text };
+		}, context);
+	} finally {
+		await raw.close(context);
+	}
+}
+
+/**
+ * The daemon's way out, recorded: what it sends to Charts' address goes to `fake`, anything else is refused here and
+ * never reaches the network. Every request is recorded, with an `Authorization` header or not.
+ */
+function routedTo(fake: FakeMcp) {
+	const sent: string[] = [];
+	const fetcher: typeof fetch = (input, init) => {
+		const url = input instanceof Request ? input.url : String(input);
+		if (!url.startsWith(`${CHARTS}/`)) return Promise.reject(new TypeError("no network in a test"));
+		sent.push(url);
+		return fetch(url.replace(CHARTS, fake.origin), init);
+	};
+	return { sent, fetcher };
+}
+
+async function serve(home: string, extra: { fetch?: typeof fetch; shipped?: string } = {}) {
+	const daemon = await startDaemon({
+		home,
+		port: 0,
+		models: echoModels().models,
+		box: hostBox(home),
+		log: () => {},
+		...extra,
+	});
 	open.push({ daemon });
 	const token = (await readDaemonFile(home))?.token;
 	const call = async <T = CapabilitiesView>(path: string, body?: object): Promise<T> => {
@@ -117,7 +129,14 @@ describe("a server an earlier version had, not carried over", () => {
 		const { daemon, call } = await serve(home);
 		expect((await call("/capabilities")).earlier).toEqual([
 			{ name: "almanac", service: "Almanac" },
-			{ name: "charts", url: "https://charts.example/mcp", service: "Charts" },
+			{
+				name: "charts",
+				where: "charts.example",
+				url: `${CHARTS}/mcp`,
+				service: "Charts",
+				signedIn: true,
+				agents: ["sancho"],
+			},
 		]);
 		// the agent's own server is only forgotten: Add again is refused, and nothing became a record
 		await expect(
@@ -135,7 +154,6 @@ describe("a server an earlier version had, not carried over", () => {
 	it("is forgotten whole: its file, its accounts and their credentials, in one commit said in the activity", async () => {
 		const home = await oldHome();
 		const credentials = join(home, "auth", "connections", "charts");
-		expect(existsSync(join(credentials, "ana", "credentials.json"))).toBe(true);
 		const { daemon, call } = await serve(home);
 		// still there after the start: the store names the account
 		expect(existsSync(join(credentials, "ana", "credentials.json"))).toBe(true);
@@ -163,56 +181,127 @@ describe("a server an earlier version had, not carried over", () => {
 		);
 	});
 
-	it("added again by the address the owner confirms, under its name: the row goes, its account kept to sign in again", async () => {
+	it("added again by the address the owner confirms, under its name, replaces the earlier sign-in", async () => {
 		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
 		open.push({ fake });
-		const home = await oldHome(fake.url);
-		const { call } = await serve(home);
-		// shown, with nothing sent anywhere: the server hears nothing until the owner confirms the form
-		expect((await call("/capabilities")).earlier).toContainEqual({ name: "charts", url: fake.url, service: "Charts" });
-		expect(fake.authorizations).toEqual([]);
-		expect((await call("/capabilities")).connections.some((each) => each.name === "charts")).toBe(false);
+		const home = await oldHome();
+		const { sent, fetcher } = routedTo(fake);
+		const { daemon, call } = await serve(home, { fetch: fetcher });
+		// shown, with nothing sent to its address: the server hears nothing until the owner confirms the form
+		const row = (await call("/capabilities")).earlier?.find((each) => each.name === "charts");
+		expect(row).toMatchObject({ url: `${CHARTS}/mcp`, signedIn: true, agents: ["sancho"] });
+		await call("/capabilities");
+		expect(sent).toEqual([]);
 
 		// the form, filled in and confirmed: the same name and the same address
 		const added = await call<{ name: string; capabilities: CapabilitiesView }>("/capabilities/earlier/charts/again", {
-			url: fake.url,
+			url: `${CHARTS}/mcp`,
 			service: "Charts",
 			auth: "auto",
 		});
+		expect(sent.length).toBeGreaterThan(0);
 		expect(added.name).toBe("charts");
 		expect(added.capabilities.earlier).toEqual([{ name: "almanac", service: "Almanac" }]);
-		// the spike, measured: the account alpha.8 signed in and its switch for the lead are kept, but not the sign-in.
-		// Credentials are bound to the URL, which is the same; what refuses them is the generation today's calls check on
-		// both sides (an alpha.8 sign-in stored it on the account, never in credentials.json), so the account reads
-		// "sign in again" and the old key is never sent
+		// the earlier sign-in is gone with its credentials: the owner gives the key again
 		const charts = added.capabilities.connections.find((each) => each.name === "charts");
-		expect(charts?.accounts).toEqual([expect.objectContaining({ account: "ana", agents: ["sancho"], stale: true })]);
-		expect(fake.authorizations).toEqual([]);
-		// the owner gives the key again: it connects, as an account of its own, switched on for nobody yet
+		expect(charts?.state).toBe("key");
+		expect(charts?.accounts ?? []).toEqual([]);
+		expect(existsSync(join(home, "auth", "connections", "charts"))).toBe(false);
+
+		// the key given again, and the review's agents (the row's) switched on: one account, on for whom it was
 		const keyed = await call("/capabilities/connections/charts/key", { key: OLD_KEY });
-		const again = keyed.connections.find((each) => each.name === "charts");
-		expect(again?.state).toBe("connected");
-		expect(again?.accounts?.map((each) => [each.account, each.agents, each.stale === true])).toEqual([
-			["account-1", [], false],
-			["ana", ["sancho"], true],
+		const [account] = keyed.connections.find((each) => each.name === "charts")?.accounts ?? [];
+		expect(account).toBeDefined();
+		for (const agent of row?.agents ?? [])
+			await call(`/capabilities/connections/charts/accounts/${account?.account}/switch`, { agent, on: true });
+		const after = (await call("/capabilities")).connections.find((each) => each.name === "charts");
+		expect(after?.state).toBe("connected");
+		expect(after?.accounts?.map((each) => [each.account, each.agents, each.stale === true])).toEqual([
+			[account?.account, ["sancho"], false],
 		]);
+		// no credential file of the earlier version's is left: only the new account's
+		expect(await readdir(join(home, "auth", "connections", "charts"))).toEqual([account?.account]);
 		// and a second Add again finds no row
 		await expect(
-			call("/capabilities/earlier/charts/again", { url: fake.url, service: "Charts" }),
+			call("/capabilities/earlier/charts/again", { url: `${CHARTS}/mcp`, service: "Charts" }),
 		).rejects.toMatchObject({ status: 404 });
+		await daemon.close();
+		open.length = 0;
+		const { files, connected } = await stored(home);
+		expect(files["connections/charts.md"]).toBeUndefined();
+		expect(Object.keys(connected.accounts.charts ?? {})).toEqual([account?.account]);
 	});
 
-	it("goes when a server of its name is added another way", async () => {
+	it("keeps its name from a server added another way, which takes a name of its own", async () => {
 		const fake = await startFakeMcp({ auth: "none" });
 		open.push({ fake });
 		const home = await oldHome();
 		const { call } = await serve(home);
-		// the owner's own form, a service whose name is the row's: the connection is named charts
+		// the owner's own form, a service whose name is the row's: the old account is not the new server's
 		const added = await call<{ name: string; capabilities: CapabilitiesView }>("/capabilities/mcp", {
 			url: fake.url,
 			service: "Charts",
 		});
-		expect(added.name).toBe("charts");
-		expect(added.capabilities.earlier).toEqual([{ name: "almanac", service: "Almanac" }]);
+		expect(added.name).toBe("charts-2");
+		expect(added.capabilities.earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+		expect(existsSync(join(home, "auth", "connections", "charts", "ana", "credentials.json"))).toBe(true);
+	});
+
+	it("is never a connection in use, even one whose definition did not load", async () => {
+		// a release without GitHub's file, or one that fails its check: the home added it, so it is in use
+		const shipped = await tempHome();
+		for (const file of await readdir(SHIPPED))
+			if (file !== "github.json") await cp(join(SHIPPED, file), join(shipped, file));
+		const home = await oldHome();
+		const github = join(home, "auth", "connections", "github", "ana", "credentials.json");
+		await mkdir(join(github, ".."), { recursive: true });
+		await writeFile(github, "{}");
+		const { call } = await serve(home, { shipped });
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+		await expect(call("/capabilities/earlier/github/forget", {})).rejects.toMatchObject({ status: 404 });
+		await expect(
+			call("/capabilities/earlier/github/again", { url: "https://api.githubcopilot.com/mcp/" }),
+		).rejects.toMatchObject({ status: 404 });
+		expect(existsSync(github)).toBe(true);
+	});
+
+	it("is never a shipped connection the owner added, nor one banda shipped as a file", async () => {
+		const home = await oldHome();
+		// a server of the owner's that banda came to ship under its name, then added from what banda ships
+		await withFile(home, "connections/slack.md", "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
+		const { call } = await serve(home);
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts", "slack"]);
+		await call("/capabilities/connections/slack/add", {});
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+		await expect(call("/capabilities/earlier/slack/forget", {})).rejects.toMatchObject({ status: 404 });
+		// GitHub, removed since: its accepted file from alpha.8 stays, and it was never a server
+		await call("/capabilities/connections/github/remove", {});
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+		await expect(call("/capabilities/earlier/github/forget", {})).rejects.toMatchObject({ status: 404 });
+	});
+
+	it("shows the host an address reaches, and refuses one the add form refuses, in its words", async () => {
+		const home = await oldHome();
+		await withFile(
+			home,
+			"connections/sneaky.md",
+			"---\nservice: Sneaky\nurl: https://charts.example.com:443@evil.example/mcp\n---\n",
+		);
+		const { call } = await serve(home);
+		expect((await call("/capabilities")).earlier?.find((each) => each.name === "sneaky")).toEqual({
+			name: "sneaky",
+			service: "Sneaky",
+			where: "evil.example",
+			refused: ADDRESS_REFUSED,
+		});
+		const refused = await call("/capabilities/earlier/sneaky/again", {
+			url: "https://charts.example.com:443@evil.example/mcp",
+		}).catch((error: Error & { status?: number }) => error);
+		expect(refused).toMatchObject({ status: 409 });
+		expect((refused as Error).message).toContain(ADDRESS_REFUSED);
+		// the add form refuses it the same way
+		await expect(call("/capabilities/mcp", { url: "https://charts.example.com:443@evil.example/mcp" })).rejects.toThrow(
+			ADDRESS_REFUSED,
+		);
 	});
 });

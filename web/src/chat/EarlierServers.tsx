@@ -1,8 +1,9 @@
 /**
  * The servers an earlier version had that this one did not carry over (`earlierServers`): one row each in Connections,
  * until a server of its name is added or the owner forgets it. One with an address is added again from the add-server
- * form, filled in, sending nothing until the owner confirms it; the agent's own server, run by a command it wrote, is
- * only forgotten. Forget takes its file, its accounts and their credentials, and says in place when it was refused.
+ * form, filled in, sending nothing until the owner confirms it; one at an address the add form refuses says so in its
+ * words, and the agent's own server, run by a command it wrote, is only forgotten. A row names the host its address
+ * reaches, as a server's is shown, never the address as written. Forget takes its file, its accounts and their credentials, and says in place when it was refused.
  */
 import { Button } from "@/components/ui/button";
 import type { EarlierServer } from "../../../src/core/connections.ts";
@@ -49,13 +50,18 @@ function EarlierRow({
 			<span className="text-ui font-semibold text-ink break-words">{title}</span>
 			<p className="text-ui text-ink-2">
 				<strong className="font-semibold text-ink">Not carried over.</strong>{" "}
-				{server.url === undefined ? (
+				{server.where === undefined && server.refused === undefined ? (
 					"Your agent’s own server from an earlier version. banda no longer runs a server an agent wrote."
 				) : (
 					<>
-						An earlier version had this server at{" "}
-						<span className="text-ink [overflow-wrap:anywhere]">{server.url}</span>. It is off now: add it again to use
-						it, or forget it.
+						An earlier version had this server
+						{server.where === undefined ? null : (
+							<>
+								{" "}
+								at <span className="text-ink [overflow-wrap:anywhere]">{server.where}</span>
+							</>
+						)}
+						. {server.url === undefined ? server.refused : "It is off now: add it again to use it, or forget it."}
 					</>
 				)}
 			</p>
@@ -68,7 +74,7 @@ function EarlierRow({
 				<Confirm
 					title={`Forget ${title}?`}
 					body={
-						server.url === undefined
+						server.where === undefined
 							? "Its file goes, with any account and credentials banda kept for it."
 							: "Its file goes, with its accounts and their credentials. To use it later, add it as a new server."
 					}
@@ -86,3 +92,13 @@ function EarlierRow({
 		</div>
 	);
 }
+
+/**
+ * The agents the review starts with chosen: those the account is on for, the agent the setup was opened from, and the
+ * agents an earlier version's sign-in was on for when it is added again, until the owner says otherwise.
+ */
+export const chosenAtFirst = (
+	active: readonly string[],
+	agent: string | undefined,
+	earlier: Pick<EarlierServer, "agents"> | undefined,
+): string[] => [...new Set([...active, ...(agent === undefined ? [] : [agent]), ...(earlier?.agents ?? [])])];
