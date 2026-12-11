@@ -138,10 +138,9 @@ describe("making a machine of an image", () => {
 });
 
 describe("files an earlier version kept", () => {
-	it("are mended by opening the computer again, which a start does: no restart asked for", () => {
+	it("found while banda runs, ask for a restart, and are never taken for a runtime a start may reopen", () => {
 		const earlier = new EarlierRuntimeFiles("/tmp/banda-msb-1-0");
-		expect(earlier).toBeInstanceOf(StaleRuntime);
-		expect(earlier.problem).toBe("failed");
-		expect(earlier.message).not.toMatch(/restart/i);
+		expect(earlier).not.toBeInstanceOf(StaleRuntime);
+		expect(earlier).toMatchObject({ problem: "restart", message: expect.stringContaining("Restart banda") });
 	});
 });

@@ -96,9 +96,9 @@ const absent = (error: unknown) => {
 };
 
 /**
- * The runtime as the daemon opened it is not there to use any more: its files gone from under it, or an earlier
- * version's folder where its link belongs. Opening it again mends it (openRuntime makes the files' folder, or retires
- * that folder), so the computer forgets the runtime it opened and a start opens it again.
+ * The runtime's files gone from under the runtime the daemon opened (a cleaner, a hand). Opening it again mends it:
+ * openRuntime makes the files' folder and claims it, retiring nothing, since the link is still this home's. So the
+ * computer forgets the runtime it opened, and a start opens it again.
  */
 export class StaleRuntime extends ComputerError {
 	constructor(message: string) {
@@ -106,11 +106,19 @@ export class StaleRuntime extends ComputerError {
 	}
 }
 
-/** A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. */
-export class EarlierRuntimeFiles extends StaleRuntime {
+/**
+ * A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. Found
+ * when the computer is opened, it is retired then (openRuntime). Found while this daemon runs, it is another build of
+ * banda that took the link over this home: retiring it would stop every machine started under the link, this
+ * generation's too, so it is left to a restart of banda, which retires it before any machine of its own runs.
+ */
+export class EarlierRuntimeFiles extends ComputerError {
 	readonly path: string;
 	constructor(path: string) {
-		super(`An earlier version of banda kept the computer's files in ${path}; opening the computer again moves them.`);
+		super(
+			"restart",
+			`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`,
+		);
 		this.path = path;
 	}
 }
@@ -915,7 +923,7 @@ export function microvmBox(input: string): BoxSetup {
 		if (shutdown?.aborted) abort();
 		else shutdown?.addEventListener("abort", abort, { once: true });
 		const work = prepare(building).catch((error: unknown) => {
-			// the runtime opened is not there any more: the next start opens it again, as a restart would
+			// the runtime's files went from under it: the next start opens it again, as a restart would
 			if (error instanceof StaleRuntime) loading = undefined;
 			throw error;
 		});

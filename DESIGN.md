@@ -1155,7 +1155,8 @@ reasons, each set by the code where the failure is born and never read back out 
 `docker-missing`, `docker-stopped`, `docker-denied` and `docker-old` (the container's Docker: not installed, its
 engine's socket not there or refusing, out of this account's reach, too old), `no-kvm` (Linux without KVM for this account), `bundle-missing` and
 `bundle-corrupt` (the runtime the app ships is not there, or does not verify), `restart` (what only a restart of banda
-mends: an image the runtime lost again after banda loaded it), `no-space` (a write the disk had
+mends: an image the runtime lost again after banda loaded it, or an earlier version's folder put where the runtime's
+link belongs while banda runs, which a restart retires before any machine of its own runs), `no-space` (a write the disk had
 no room for, as the system said it), and `failed` for anything else. The app says each in its own words with the
 owner's fix, and offers Start it wherever starting again can help: never for the bundle or a restart, which only the
 owner mends. Start it answers once the attempt it asked for is over (or after a while, still

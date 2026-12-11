@@ -1,11 +1,11 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createConnection, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { openBox } from "../src/box/box.ts";
 import type { BrowserPreparation } from "../src/box/browser-preparation.ts";
 import { EarlierRuntimeFiles, microvmBox } from "../src/box/microvm.ts";
@@ -337,8 +337,8 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				await barrier.close();
 			}
 		});
-		it("a start mends a runtime whose files went, or whose link an earlier version's folder took: no restart", async () => {
-			const { home, cache, ensure, close } = await fixture(true);
+		it("a start mends a runtime whose files went, as a restart would", async () => {
+			const { home, ensure, close } = await fixture(true);
 			const files = join(home, "cache", "computer", "msb");
 			try {
 				await ensure();
@@ -350,12 +350,65 @@ describe.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
 				});
 				await ensure();
 				expect(JSON.parse(await readFile(join(files, "home.json"), "utf8"))).toEqual({ home });
-				// an earlier version's real folder where the link belongs: retired as opening the computer retires it
+			} finally {
+				await close();
+			}
+		});
+
+		it("an earlier version's folder taking the link while banda runs asks for a restart, and kills no machine of this generation", async () => {
+			const { cache, ensure, vmNames, close } = await fixture(true);
+			try {
+				await ensure();
+				const box = (await vmNames())
+					.map((file) => file.slice(0, -".json".length))
+					.find((name) => !name.endsWith("-proxy") && !name.endsWith("-browser"));
+				if (box === undefined) throw new Error("Missing fixture box");
+				// this generation's box, running as the runtime runs a machine: `msb machine --name`, under the link
+				const bin = await mkdtemp(join(tmpdir(), "banda-machine-"));
+				roots.push(bin);
+				// node, as the runtime's own fake is: a system shell's environment is not readable on a Mac
+				await writeFile(join(bin, "msb"), `#!${process.execPath}\nsetTimeout(() => {}, 60_000);\n`, { mode: 0o755 });
+				const machine = spawn(join(bin, "msb"), ["machine", "--name", box], {
+					stdio: "ignore",
+					env: { ...process.env, MSB_HOME: cache },
+				});
+				onTestFinished(() => void machine.kill("SIGKILL"));
+				let ended: NodeJS.Signals | null | undefined;
+				machine.once("exit", (_, signal) => {
+					ended = signal;
+				});
+				await new Promise((done) => setTimeout(done, 300));
+				// another build of banda put a real folder where this home's link belongs
 				await rm(cache);
 				await mkdir(cache);
-				await expect(ensure()).rejects.toBeInstanceOf(EarlierRuntimeFiles);
+				const tries = [
+					await ensure().catch((error: unknown) => error),
+					await ensure().catch((error: unknown) => error),
+				];
+				await new Promise((done) => setTimeout(done, 300));
+				// still running: nothing stopped this generation's machine
+				expect(ended).toBeUndefined();
+				for (const tried of tries) expect(tried).toMatchObject({ problem: "restart" });
+				expect((await lstat(cache)).isDirectory()).toBe(true);
+			} finally {
+				await close();
+			}
+		});
+
+		it("a failure that is not the runtime's files going keeps the runtime it opened", async () => {
+			const { ensure, vmNames, refuseCreate, cache, close } = await fixture(true);
+			const opened = vi.mocked(assets.installedMicrovmAssets);
+			try {
 				await ensure();
-				expect((await lstat(cache)).isSymbolicLink()).toBe(true);
+				const box = (await vmNames()).find((file) => !/-(proxy|browser)\.json$/.test(file));
+				if (box === undefined) throw new Error("Missing fixture box");
+				expect(opened).toHaveBeenCalledTimes(1);
+				// the box made again, and the runtime refusing it twice: a failure of its own, not of its files
+				await rm(join(cache, box));
+				await refuseCreate("box", 2);
+				await expect(ensure()).rejects.toMatchObject({ problem: "restart" });
+				await ensure();
+				expect(opened).toHaveBeenCalledTimes(1);
 			} finally {
 				await close();
 			}
