@@ -2,7 +2,7 @@
 
 import { AssistantEntry, type JsonObject, type ToolTaskInput } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
-import { validateAvatarCandidate } from "../../server/avatar-validation.ts";
+import { avatarCandidate } from "../avatar-candidate.ts";
 import { PROPOSE_AVATAR } from "../toolsets.ts";
 import type { MessagePart } from "./part.ts";
 
@@ -29,7 +29,7 @@ export const avatar: MessagePart = {
 			: "A face candidate is ready to preview in our direct chat in the app. Nothing has changed yet.",
 	prepare: async (args, api, ctx) => {
 		if (args.avatar === undefined) return undefined;
-		const result = await validateAvatarCandidate(JSON.stringify(args.avatar));
+		const result = avatarCandidate(JSON.stringify(args.avatar));
 		if (!result.ok) return `the face could not be previewed: ${result.errors.join("; ")}`;
 		// Provider call IDs are not unique. Bind to the immutable assistant entry and call position instead.
 		// The substrate resolves duplicate IDs within one entry by ID, so refuse that ambiguous case entirely.

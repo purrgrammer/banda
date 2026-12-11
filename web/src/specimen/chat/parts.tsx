@@ -657,7 +657,7 @@ export function Parts() {
 					<div className="flex max-w-xl flex-col gap-3">
 						<WorkingLine who={[OCTO]} text="Reading timetable.md…" onOpen={() => {}} />
 						<WorkingLine who={[OCTO]} text="Running a command…" onOpen={() => {}} />
-						<WorkingLine who={[OCTO]} text="Thinking…" onOpen={() => {}} />
+						<WorkingLine who={[OCTO]} text="Thinking…" thinking onOpen={() => {}} />
 					</div>
 				</Group>
 				<Group label="It said something and works on: the words stay">

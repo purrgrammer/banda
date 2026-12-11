@@ -38,6 +38,7 @@ import { EFFECT, type EffectRan } from "../core/ask.ts";
 import { readBandReceipt } from "../core/band-tools.ts";
 import type { Attachment } from "../core/blobs.ts";
 import { ChatReads } from "../core/chat-reads.ts";
+import { readCitations } from "../core/citations.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
@@ -121,6 +122,7 @@ import { companion } from "./companion.ts";
 import { approvalLabel, doing } from "./doing.ts";
 import { proposalView } from "./proposals.ts";
 import type { Area } from "./routes/area.ts";
+import { markOf, rowState } from "./row-state.ts";
 
 /** Entries scanned per step of a page; bookkeeping entries show nothing. */
 export const PAGE = 50;
@@ -479,6 +481,9 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const patch = (message.details as { patch?: unknown } | undefined)?.patch;
 		const images = message.content.filter((p) => p.type === "image").length;
 		const receipt = receiptOf(message.toolName, message.isError, message.details);
+		// only a message tool's result carries citations, and only once its message was sent (a question that then
+		// expired or was cancelled is an error of the call, not of the message): no other tool's result can pose as one
+		const citations = isMessageTool(message.toolName) ? readCitations(message.details) : undefined;
 		return {
 			id,
 			role: "tool",
@@ -492,6 +497,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(typeof patch === "string" ? { patch } : {}),
 			...(images === 0 ? {} : { images }),
 			...(receipt === undefined ? {} : { receipt }),
+			...(citations === undefined ? {} : { citations }),
 		};
 	}
 	return undefined;
@@ -505,17 +511,40 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 	const now = await status(harness, ctx);
 	const tiers = (await harness.snapshot(ChatTier, ctx))?.chats ?? {};
 	const reads = (await harness.snapshot(ChatReads, ctx))?.chats ?? {};
+	// a routine fails while its runs keep failing: one that answered since says nothing of a failure it told before
+	const failing = new Set(
+		Object.entries((await harness.snapshot(Routines, ctx))?.routines ?? {}).flatMap(([id, record]) =>
+			record.failing !== undefined && record.gone === undefined ? [id] : [],
+		),
+	);
+	// a routine's run's task shows in the chat the run speaks in, as its approvals do
+	const parked = new Set(now.parked.map((task) => task.displayChat ?? task.chat));
 	const rows = await Promise.all(
 		now.chats.map(async (row) => {
 			const at = await lastSaid(harness, row.chat, ctx);
 			const tier = tiers[row.chat];
 			const wait = now.waits.find((open) => (open.displayChat ?? open.chat) === row.chat);
-			const last = await lastWords(
-				harness,
-				row.chat,
-				ctx,
-				wait === undefined ? undefined : { call: wait.call, words: askWords(wait.ask) },
-			);
+			const conversation = await harness.conversation(row.chat as ConversationId, ctx);
+			const newest = (await conversation?.entries({ order: "descending" }, 200, undefined, ctx))?.items ?? [];
+			// each reader stops at what answers it, most often among the newest few: an entry is read once, when first asked
+			const read = new Map<number, Item | undefined>();
+			const itemAt = (index: number) => {
+				if (!read.has(index)) read.set(index, itemOf(newest[index] as EntryRecord));
+				return read.get(index);
+			};
+			const items = function* () {
+				for (let index = 0; index < newest.length; index++) yield itemAt(index);
+			};
+			const marks = function* () {
+				for (let index = 0; index < newest.length; index++) {
+					const mark = markOf(newest[index] as EntryRecord, itemAt(index));
+					if (mark !== undefined) yield mark;
+				}
+			};
+			const last = lastWords(items(), wait === undefined ? undefined : { call: wait.call, words: askWords(wait.ask) });
+			const face = parked.has(row.chat)
+				? ("failed" as const)
+				: rowState(marks(), reads[row.chat] ?? 0, (routine) => failing.has(routine));
 			return {
 				...row,
 				...(isAgentMain(row.origin) ? { main: true as const } : {}),
@@ -525,6 +554,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 					? {}
 					: { excerpt: last.text, by: last.by, ...(last.at === undefined ? {} : { said: last.at }) }),
 				...(wait === undefined ? {} : { ask: askWords(wait.ask) }),
+				...(face === undefined ? {} : { look: face }),
 				...(tier === undefined ? {} : { tier: tier.tier, ...(tier.custom === true ? { custom: true as const } : {}) }),
 				title: await title(harness, row.chat, ctx),
 				...(at === undefined ? {} : { at }),
@@ -608,18 +638,13 @@ async function unread(harness: Harness, id: number, after: number, ctx: Context)
  * `ask` names by its call; one plain line, who it came from and when. A run's own steps never count: a row moves only
  * when something reaches the owner. Undefined before anything did.
  */
-async function lastWords(
-	harness: Harness,
-	id: number,
-	ctx: Context,
+function lastWords(
+	newest: Iterable<Item | undefined>,
 	ask?: { readonly call?: string | undefined; readonly words: string },
-): Promise<{ text: string; by: "owner" | "agent"; at?: number } | undefined> {
-	const chat = await harness.conversation(id as ConversationId, ctx);
-	const page = await chat?.entries({ order: "descending" }, 200, undefined, ctx);
+): { text: string; by: "owner" | "agent"; at?: number } | undefined {
 	const line = (text: string) => plain(text).slice(0, 160);
 	const name = (path: unknown) => (typeof path === "string" ? (path.split("/").at(-1) ?? path) : "");
-	for (const entry of page?.items ?? []) {
-		const item = itemOf(entry);
+	for (const item of newest) {
 		// a routine in trouble reached the owner: its line is news, as a reply is
 		if (item?.role === "notice" && item.routine !== undefined)
 			return { text: line(item.text), by: "agent", ...(item.at === undefined ? {} : { at: item.at }) };

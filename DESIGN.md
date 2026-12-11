@@ -71,6 +71,8 @@ The words the rules lean on:
   agent's ask to its end. The owner never reads "harness": the app says the harness's own name (Claude Code), and
   "coding agent" for the kind ("Add a coding agent").
 - **object**: a thing in a connection the owner recognises (a pull request, an issue, a check run), drawn as a card.
+- **citation**: a numbered note in a message whose address the chat read; what it shows (its title, address and
+  description) is the read's, never the message's ("Messages").
 - **artifact**: a work product the agent made (a document, a table, a page), shown beside the chat and versioned in
   the store.
 - **work**: an agent's panel's first tab, what it made and what it does on its own: its **Library** (the artifacts its
@@ -134,8 +136,9 @@ one that gives them one more thing to manage stays out.
   its excerpt reads the ask in ink ("Waiting: send the email to Ana?"), a dot marks its face, and
   the tab's title counts asks before unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
   no vendor, while a routine's message only badges. A harness's ask notifies with the harness and the kind of thing asked, never the
-  command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face moves while it works, a dot marks it while it waits
-  on the owner, and it dims while its routines are paused. The header
+  command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face says what it does: it works, looks up at the owner while something waits
+  on the owner, stops on a failure the owner must act on, celebrates a routine's word until it is read, and dims while
+  its routines are paused. The header
   holds the app's name, search (Cmd/Ctrl+K: with nothing typed, the band's rows, a switcher; typed, agents, skills and
   pages found in the app, then the chats' messages, each opening its chat scrolled to it) and a quiet
   "+" for a new agent or group, and one menu: Skills, Connections, Settings. A dot on the menu, and on its item, says
@@ -167,9 +170,11 @@ one that gives them one more thing to manage stays out.
   showed and after the owner answered an ask, and change as the work does; they never say a tool that ended or a
   step that did not happen. An agent that waits on the owner is off the line, as its ask says so; one at work beside
   an open ask it does not wait on stays. The line goes once no one is left on it. A tap opens their activity. The feed has no other
-  working sign, never a tool row, never typing dots, and a reply carries
+  working sign, never a tool row, never a typing indicator of its own (the faces on the line think, beside "Thinking…"), and a reply carries
   no face it did not have before. A page an agent read (`web_fetch`) or a search it made (`web_search`) is no row
-  either, however many: the sources an answer rests on are in its words, as links, and every read and search, failed
+  either, however many: the sources an answer rests on are in its words, as links and as the notes that cite them
+  ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
+  model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
   that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
@@ -295,11 +300,17 @@ answered by a control, never by typing its id.
   faces carry the other colour on screen. Light and dark are designed, not inverted; every token passes the contrast audit.
 - Each agent has an open-bot-avatar face, never an emoji identity: 40px in rows, 28px beside a message group's name in a group
   (a 1:1 chat names no one above its messages: the header says who),
-  64px in the panel, 96px on the first-run screen. The face itself moves while its agent works, in the band's rows and
-  the working line: in a turn of its chat or in a routine's run apart from it, never for a coding session's work,
-  which is not the agent thinking. A subtle dot marks what waits on the owner, on a face at work too,
-  and paused routines dim it. There is no disc or working icon. In voice mode its states include listening, thinking
-  and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
+  64px in the panel, 96px on the first-run screen. The face itself says what its agent does, as open-bot-avatar's states:
+  working in a turn of its chat or in a routine's run apart from it, never for a coding session's work, which is not
+  the agent thinking; thinking on the working line alone, beside its words, where its body gives way to three dots in
+  its own colour; waiting, its head tilted and its eyes open on the owner, perking up now and then, while something waits on the owner
+  (an agent at work beside an ask keeps working, and its row's words say the ask); failed, a "!" for a moment and then
+  its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a routine's run spoke: it celebrates once and rests until the owner reads it. Glad is a mood on
+  any look, for one beat, after what the owner did that the agent would be glad of: approving its draft, choosing its
+  face, first run; never for its own words, which may be bad news. Paused routines dim it. Under reduced motion every
+  face is a still drawing of its look. There is no disc or
+  working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. In voice mode
+  its states include listening, thinking and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
 - Surfaces: one hairline border, the card radius, no shadow; the composer alone casts one. One primary button per
   card; the rest are quiet. Cards from connections carry the service's logo, from shipped assets, never fetched.
 - Geist for people, Geist Mono for machines; the scale as it stands; prose at the measure; numbers tabular.
@@ -698,7 +709,30 @@ carries:
   so what it checks is what is drawn: a reference, an entity or an escape counts, code does not; an artifact in an
   image or in raw HTML is refused. A file's name or path in the words shows the owner nothing: what they see of an
   artifact is its card or this link. The call's result says which they see, a card left out as already drawn in the
-  run included, naming by title only this chat's artifacts (another's by its id, as the refusal lists them);
+  run included, naming by title only this chat's artifacts (another's by its id, as the refusal lists them).
+  A source is cited by a numbered note, written as a footnote: `[^1]` after the claim, `[^1]: <address>` as the
+  note. The model only points. Before the message is sent the daemon checks each note's address, read with that
+  same parser, against what the chat read: the results a `web_search` of it returned and the pages a `web_fetch` of
+  it read, a bounded stretch of its newest entries back, so an answer cites what an earlier run read without
+  reading it again and never what another chat read. A note that passes is a **citation**, in the shape the app's
+  inline citation takes, and everything it holds is the read's: its number as written, a title (the engine's or the
+  page's, else the address's host), the address as the read gave it (where a fetch ended), a description (the
+  engine's snippet, or what the page's head says of it), its host, and whether a search or a fetch brought it; the
+  words as one line of text, never markup. None of it is the model's words: only the model wrote them, and they
+  could name one page and describe another. A search's results are read back from its stored result, which the
+  daemon wrote; a fetch says in its result's details what it read, apart from its text, which is the page's and
+  could claim a read of its own. A fetch is the box's curl, so it is as true as the box: the request runs the
+  system's programs by path, never one the agent installed, but an agent with code in its box still controls what
+  its box sees, and only a record of the egress proxy, outside the box, would prove the read. Any other note stays
+  the footnote it is, its link an ordinary one: an address the chat did not read, a note that is not a plain small
+  number, a definition that links no address or more than one, a note or a definition in code or in raw HTML; a
+  message carries a bounded number of citations, the first its words use. Two addresses are one page without
+  their tracking parameters and their fragment, unless the fragment is a route (`#/…`, `#!…`), which names another
+  view of a page that routes by it; the scheme, the host and the port as a URL parser reads them, and nothing else
+  folded; a fetch answers to the address it was asked as and to the one a redirect ended at. A citation says the
+  chat read the page, not that the page says what the claim does. The citations are kept in the result of the
+  message's call, whatever becomes of a question it asked, so an old message shows what it was sent with, and the
+  words go out as written: a shell that knows no citation shows footnotes;
 - **file**: a path in the box, sent as an attachment and shown inline where it can be;
 - **artifacts**: ids of artifacts in the Library (`publish` returns its id), each drawn as its card at the version
   current when it was sent; an id the Library does not hold is refused before anything is sent. An artifact is shown
@@ -1089,6 +1123,19 @@ and images ship in the app: the owner installs nothing, and Docker is never need
 in Docker brings those three folders out of Docker the first time it opens, once. Where banda ships no computer
 (Windows), the box is a container in Docker, as it is anywhere the owner asks for one by name (`serve --box container`).
 
+**Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
+disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
+backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
+untouched for a few days. The runtime binds its sockets below the folder it is given, and a socket's path is short on
+a Mac, so it is given a short name in the temporary folder that is only a link to those files; the link is checked
+before every command and made again when a restart took it, never to a home that is gone. Whether an image's files are
+all there is the runtime's to say, not its database's nor banda's guess at its layout: an image whose config is the
+app's is used as it is, and when the runtime refuses to make a machine of it as not cached it is loaded again from the
+app's verified copy and the machine made, once; a second refusal is the owner's to read. A home that is gone takes its runtime files with it, and its machines are stopped by the link they were
+started with. The files say which home they were made for: those that came with a copied or moved home are another
+home's, removed as they are without touching what runs from them, and this home makes its own. On a Mac the home's
+`cache/` is left out of Time Machine too.
+
 **Network.** The box has no network of its own: its one way out is a socket to the egress proxy, a machine of its
 own. It resolves no outside names and has no route out; only the proxy reaches the internet. The proxy terminates TLS with the app's own
 certificate authority, the only one the box trusts, and pins the address it resolves; a request whose Host or TLS name
@@ -1102,7 +1149,13 @@ long as it runs.
   port, however the address is spelled. What came back is foreign content: framed as data in the chat that read it.
   `web_fetch` is such a read, made for an agent: a GET from the box through the proxy as its chat, acting as nobody,
   each redirect checked before it is asked; it asks no one, and gives back the page as text, bounded. A page that
-  needs scripts, a click or the owner's session is the browser's.
+  needs scripts, a click or the owner's session is the browser's. A PDF comes back as the text its pages draw, page
+  by page, read by the daemon's own reader, which runs nothing of the file: on a thread of its own, stopped at a
+  deadline and a ceiling on its heap, its work paid from a budget for every character it reads and every character
+  it makes, what its maps keep held to a bound, and what it hands back held to its bound before it crosses. The budget's worth is measured against
+  files built to defeat it, not proven for every file. It does no OCR and decrypts nothing, and reads no font
+  that carries no way to Unicode: a scan, an encrypted file or such a font is said for what it is, never given as
+  noise.
 - **A read that is more than a GET runs in the daemon.** A search engine's form, a reader that needs a POST or a key:
   the proxy holds every write the box sends, and a key lives in `auth/`, which only the daemon reads. So these run
   in the daemon, as a connection's reads do, under the same rules as the box's: to a public address, checked on the
@@ -1112,7 +1165,10 @@ long as it runs.
   tool, whatever engine answers it, with a query, how many results and how recent. Which engine is the owner's
   choice in Settings, never the model's: DuckDuckGo by default, which needs no key and no sign-up, or a search
   provider the owner connected with a key. The owner's queries leave to the engine chosen, and Settings says so
-  beside the choice. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
+  beside the choice; banda never sends them to another engine unasked, so a provider that rejects its key stays the
+  engine, and Settings says it rejected the key until the owner gives a new one or chooses another; a setting or
+  key banda cannot read fails the search rather than choosing for the owner. Only the owner's choice in Settings
+  writes the setting, keeping the rest of `config.json`, and a `config.json` that is not JSON is never written over. What comes back (title, address, snippet) is foreign content, framed as data. An engine that
   answers with a challenge instead of results is said for what it is: the tool says the engine challenged it and
   when it will ask again, and leaves the engine alone until then, one request at a time with a pause between before
   that; it never passes for a person to get past one. Once a provider with a key can be connected, that word names

@@ -431,8 +431,11 @@ export function workingLine(
 	if (asking.length > 0 && atWork.length === 0) return undefined;
 	const doing = [...atWork].reverse().find((tool) => tool.doing !== undefined)?.doing;
 	if (doing !== undefined) return `${doing.replace(/^\p{Ll}/u, (first) => first.toUpperCase())}…`;
-	return live.thinking ? "Thinking…" : "Working…";
+	return live.thinking ? THINKING : "Working…";
 }
+
+/** The working line's words while the model thinks and no tool runs: its faces think too. */
+export const THINKING = "Thinking…";
 
 export function view(
 	items: readonly Item[],

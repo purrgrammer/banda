@@ -1,39 +1,74 @@
 /**
- * One face in the page: a still drawing, or a live scene while it moves. A change of mood goes to the scene already
- * on screen, so the library eases from the pose it holds; the scene is only replaced when it leaves the screen.
+ * One face in the page: a still drawing, or a live scene while it moves. A change of state or mood goes to the scene
+ * already on screen, so the library eases from the pose it holds; the scene is only replaced when it leaves the screen.
+ * A flat face at rest is an SVG; a face with a material at rest is the library's still canvas, since an SVG is flat.
  */
-import { type AvatarDefinition, type AvatarMotion, getExample, MOOD_MS, renderAvatarSvg } from "open-bot-avatar";
-import { mountAvatar } from "open-bot-avatar/dom";
+import {
+	type AvatarDefinition,
+	type AvatarMood,
+	type AvatarState,
+	DONE_CYCLE_S,
+	getExample,
+	MOOD_MS,
+	renderAvatarSvg,
+} from "open-bot-avatar";
+import { type AvatarMaterial, mountAvatar } from "open-bot-avatar/dom";
+import type { Drawn } from "./states.ts";
 
 export type FaceView = {
 	readonly definition: AvatarDefinition;
 	readonly color: string;
 	readonly size: number;
 	readonly animated: boolean;
-	readonly mood: AvatarMotion;
+	readonly state: Drawn;
+	readonly mood: AvatarMood;
+	/** Once its beat has played, the state it holds instead: a look that plays once. */
+	readonly rest?: Drawn | undefined;
+	readonly material: AvatarMaterial;
 };
 
 export type FaceScene = { show(view: FaceView): void; destroy(): void };
 
-/** One hop of the library's happy motion. */
+/** One hop of the library's happy idle. */
 const HOP_MS = 920;
 
 /**
- * How long a mood holds the face before another may replace it, counted from when it starts to ease in. The library's
- * moods loop with no end of their own, so this is their end: two whole hops for happy, a readable moment for thinking.
- * Thinking is the shorter, so the happy that follows a very short run is still asked for when thinking lets go.
+ * How long a state holds the face before another may replace it, counted from when it starts to ease in. The library's
+ * states loop with no end of their own, so this is their end: a readable moment for thinking, working and blocked, one
+ * whole celebration for done; idle and waiting give way at once. A short run's look is still seen.
  */
-export const MOOD_BEAT_MS: Readonly<Record<AvatarMotion, number>> = {
+export const STATE_BEAT_MS: Readonly<Record<AvatarState, number>> = {
 	idle: 0,
+	waiting: 0,
 	thinking: MOOD_MS + 1080,
-	happy: MOOD_MS + 2 * HOP_MS,
+	working: MOOD_MS + 1080,
+	blocked: MOOD_MS + 1500,
+	done: DONE_CYCLE_S * 1000,
 };
 
-/** Stills do not subscribe to the shared clock. A scene exists only while its face is visible. */
+/** Happy holds two hops, whatever the face does meanwhile. */
+export const HAPPY_BEAT_MS = MOOD_MS + 2 * HOP_MS;
+
+type Look = { readonly state: Drawn; readonly mood: AvatarMood };
+
+/** How long a look holds before another may replace it: its state's beat (none for banda's own), or happy's when longer. */
+export const beatOf = (look: Look): number =>
+	Math.max(typeof look.state === "string" ? STATE_BEAT_MS[look.state] : 0, look.mood === "happy" ? HAPPY_BEAT_MS : 0);
+
+const same = (a: Look, b: Look) => a.state === b.state && a.mood === b.mood;
+
+/** The owner asked for less motion: every face is a still drawing of its look, never a live scene. */
+const lessMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Stills do not subscribe to the shared clock. A scene moves only while its face is visible, and motion is welcome. */
 export function createFaceScene(element: HTMLElement): FaceScene {
 	let view: FaceView | undefined;
 	let mounted: ReturnType<typeof mountAvatar> | undefined;
-	let shown: AvatarMotion = "idle";
+	/** The mount moves (it is not a material's still). */
+	let live = false;
+	let shown: Look = { state: "idle", mood: "neutral" };
+	/** The look last asked for and started: `shown` is it, or its rest once it played. */
+	let asked: Look = shown;
 	let beat: ReturnType<typeof setTimeout> | undefined;
 	let failed = false;
 	let visible = false;
@@ -45,7 +80,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 		beat = undefined;
 	};
 	const startBeat = () => {
-		const length = MOOD_BEAT_MS[shown];
+		const length = beatOf(shown);
 		if (length > 0)
 			beat = setTimeout(() => {
 				beat = undefined;
@@ -56,6 +91,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 		endBeat();
 		mounted?.destroy();
 		mounted = undefined;
+		live = false;
 	};
 	const fallback = () => {
 		failed = true;
@@ -70,25 +106,60 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 			// Even a renderer failure leaves an inert, empty face rather than an uncaught effect.
 		}
 	};
+	const options = (v: FaceView, still: boolean) => ({
+		definition: v.definition,
+		color: v.color,
+		state: v.state,
+		mood: v.mood,
+		material: v.material,
+		still,
+		reducedMotion: "system" as const,
+		label: "",
+	});
+	/** At rest: an SVG when flat, the library's painted still when a material needs a canvas. */
 	const still = () => {
 		if (!view) return;
 		try {
-			element.innerHTML = renderAvatarSvg(view.definition, {
-				color: view.color,
-				size: view.size,
-				motion: view.mood,
-				reducedMotion: true,
-			});
+			if (view.material === "flat") {
+				release();
+				element.innerHTML = renderAvatarSvg(view.definition, {
+					color: view.color,
+					size: view.size,
+					state: view.rest ?? view.state,
+					mood: view.mood,
+					reducedMotion: true,
+				});
+			} else if (mounted) {
+				endBeat();
+				mounted.update(options(view, true));
+				live = false;
+			} else {
+				element.textContent = "";
+				mounted = mountAvatar(element, options(view, true));
+			}
+			shown = { state: view.state, mood: view.mood };
+			asked = shown;
 		} catch {
 			fallback();
 		}
 	};
-	/** The asked-for mood replaces the one on screen, once that one's beat is over. */
+	/**
+	 * Once the beat on screen is over: the newly asked-for look replaces it, or, when the same look is still asked for
+	 * and plays once, it settles into its rest.
+	 */
 	const advance = () => {
-		if (!mounted || !view || beat !== undefined || view.mood === shown) return;
-		shown = view.mood;
+		if (!mounted || !live || !view || beat !== undefined) return;
+		const next: Look = { state: view.state, mood: view.mood };
 		try {
-			mounted.update({ mood: shown });
+			if (same(next, asked)) {
+				if (view.rest === undefined || shown.state === view.rest) return;
+				shown = { state: view.rest, mood: view.mood };
+				mounted.update(shown);
+				return;
+			}
+			asked = next;
+			shown = next;
+			mounted.update(next);
 			startBeat();
 		} catch {
 			fallback();
@@ -104,20 +175,20 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 	};
 	const sync = () => {
 		if (failed || !view) return;
-		const onScreen = visible && !document.hidden;
+		const onScreen = visible && !document.hidden && !lessMotion();
 		try {
-			if (mounted && !onScreen) {
+			if (live && !onScreen) {
 				release();
 				still();
-			} else if (!mounted && onScreen && view.animated) {
-				mounted = mountAvatar(element, {
-					definition: view.definition,
-					color: view.color,
-					mood: view.mood,
-					reducedMotion: "system",
-					label: "",
-				});
-				shown = view.mood;
+			} else if (!live && onScreen && view.animated) {
+				if (mounted) mounted.update(options(view, false));
+				else {
+					element.textContent = "";
+					mounted = mountAvatar(element, options(view, false));
+				}
+				live = true;
+				shown = { state: view.state, mood: view.mood };
+				asked = shown;
 				startBeat();
 			}
 		} catch {
@@ -125,7 +196,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 			return;
 		}
 		// A scene that came to rest stays live while on screen: going still would swap the drawing and jump the pose.
-		if (!mounted && !view.animated) unwatch();
+		if (!live && !view.animated) unwatch();
 	};
 	const watch = () => {
 		if (watching) return;
@@ -145,15 +216,22 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 
 	return {
 		show(next) {
-			if (view && (view.definition !== next.definition || view.color !== next.color || view.size !== next.size))
-				failed = false;
+			const identity =
+				view !== undefined &&
+				(view.definition !== next.definition ||
+					view.color !== next.color ||
+					view.size !== next.size ||
+					view.material !== next.material);
+			if (identity) failed = false;
+			const flatChanged = view !== undefined && (view.material === "flat") !== (next.material === "flat");
 			view = next;
 			if (next.animated) watch();
 			if (failed) return;
-			if (mounted) {
+			if (flatChanged && !live) release();
+			if (live && mounted) {
 				try {
 					// The library rebuilds its scene only if the geometry itself differs.
-					mounted.update({ definition: next.definition, color: next.color });
+					if (identity) mounted.update({ definition: next.definition, color: next.color, material: next.material });
 				} catch {
 					fallback();
 					return;

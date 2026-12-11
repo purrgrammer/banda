@@ -1,9 +1,12 @@
 /** The home (DESIGN.md "Home"): `~/.banda`, `--home <dir>` or `BANDA_HOME`. */
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelRef } from "@earendil-works/pi-durable";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import { DEFAULT_SEARCH, SEARCH_NAME } from "./core/search-names.ts";
 
 export function resolveHome(flag?: string): string {
 	return flag ?? process.env.BANDA_HOME ?? join(homedir(), ".banda");
@@ -22,6 +25,11 @@ export type Config = {
 	 * overrides `reach`.
 	 */
 	readonly remote?: { readonly reach?: "n0" | "loopback" | "off"; readonly relay?: string };
+	/**
+	 * Where `web_search` searches (`searchSetting`): the owner's choice in Settings, which the app writes here. Read
+	 * from the file at every search, never from a `Config` read at start, so a change is in effect at once.
+	 */
+	readonly web?: { readonly search?: { readonly provider?: string } };
 };
 
 /**
@@ -107,6 +115,158 @@ export async function readConfig(home: string): Promise<Config> {
 		throw error;
 	}
 	return { ...DEFAULT_CONFIG, ...(JSON.parse(text) as Partial<Config>) };
+}
+
+/**
+ * `web` in config.json, as far as banda reads it: `{ "search": { "provider": "duckduckgo" | "<a search connection's
+ * name>" } }`. Checked on every read; what does not fit says nothing.
+ */
+export const WebSettings = Type.Object({
+	search: Type.Optional(Type.Object({ provider: Type.Optional(Type.String({ pattern: SEARCH_NAME })) })),
+});
+
+/**
+ * config.json is there but the owner's search setting could not be read from it (a permission, too many open files,
+ * not JSON, a `web` that does not fit): what they chose is not known, so no search may go anywhere for it. The message
+ * says why, in banda's words: never the file's text.
+ */
+export class SettingUnreadable extends Error {}
+
+/**
+ * Where the owner chose to search (`web.search.provider` in config.json): `duckduckgo`, or the name of a search
+ * provider's connection. Read from the file each time, so a change is in effect at the next search. Only a file that
+ * is not there, or says nothing of `web`, chooses nothing (DuckDuckGo); one that cannot be read throws
+ * `SettingUnreadable`, and is never written over for it.
+ */
+export async function searchSetting(home: string): Promise<string> {
+	let text: string;
+	try {
+		text = await readFile(join(home, "config.json"), "utf8");
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return DEFAULT_SEARCH;
+		throw new SettingUnreadable(`config.json could not be read (${code ?? "unknown error"})`);
+	}
+	let config: unknown;
+	try {
+		config = JSON.parse(text);
+	} catch {
+		throw new SettingUnreadable("config.json is not JSON");
+	}
+	if (typeof config !== "object" || config === null || Array.isArray(config))
+		throw new SettingUnreadable("config.json is not a JSON object");
+	const web = (config as { web?: unknown }).web;
+	if (web === undefined) return DEFAULT_SEARCH;
+	if (!Value.Check(WebSettings, web))
+		throw new SettingUnreadable(`config.json: "web" does not say a search provider banda reads`);
+	return web.search?.provider ?? DEFAULT_SEARCH;
+}
+
+let settingWrites: Promise<unknown> = Promise.resolve();
+
+/** Whether process `pid` is running (one this user may not signal is running too). */
+function alive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/** The leftover temporaries a sweep could not remove, by name and why: each said once. */
+const unswept = new Set<string>();
+
+/**
+ * Remove the `config.json.<pid>.tmp` a process killed between writing and renaming left: only those of a process that
+ * is gone, never one a running process may still rename into place. Best effort: what cannot be removed (a directory,
+ * a file it may not touch) is left, said once to `log`, and never stops the write.
+ */
+async function sweepTemporaries(home: string, log: (line: string) => void): Promise<void> {
+	let names: string[];
+	try {
+		names = await readdir(home);
+	} catch {
+		return;
+	}
+	for (const name of names) {
+		const pid = /^config\.json\.([1-9][0-9]{0,9})\.tmp$/.exec(name)?.[1];
+		if (pid === undefined || Number(pid) === process.pid || alive(Number(pid))) continue;
+		try {
+			await unlink(join(home, name));
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+			if (code === "ENOENT" || unswept.has(`${name} ${code}`)) continue;
+			unswept.add(`${name} ${code}`);
+			log(`${name} is left from a write that was stopped, and could not be removed (${code}): remove it by hand`);
+		}
+	}
+}
+
+/**
+ * Keep the owner's choice of search provider in config.json, the rest of the file as it was: written whole, on disk,
+ * and renamed into place (what a killed write left behind swept first), one write at a time, and only a name `searchSetting` reads back. The default is kept by saying nothing. A file that is not a JSON object is left as
+ * it is, and the error says so: it is the owner's to mend.
+ */
+export function keepSearchSetting(
+	home: string,
+	provider: string,
+	fault: (point: string) => void = () => {},
+	log: (line: string) => void = () => {},
+): Promise<void> {
+	// what is written is what is read: a name the setting does not take would be kept and then never be in effect
+	if (!Value.Check(WebSettings, { search: { provider } }))
+		return Promise.reject(new Error(`web search cannot be set to "${provider}": it is no search provider's name`));
+	const write = settingWrites.then(async () => {
+		const path = join(home, "config.json");
+		let config: Record<string, unknown> = {};
+		let text: string | undefined;
+		try {
+			text = await readFile(path, "utf8");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		}
+		if (text !== undefined) {
+			let parsed: unknown;
+			try {
+				parsed = JSON.parse(text);
+			} catch {
+				parsed = undefined;
+			}
+			if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+				throw new Error("config.json is not a JSON object: mend it, then choose again");
+			config = parsed as Record<string, unknown>;
+		}
+		const was = config.web;
+		const web: Record<string, unknown> =
+			typeof was === "object" && was !== null && !Array.isArray(was) ? { ...(was as Record<string, unknown>) } : {};
+		if (provider === DEFAULT_SEARCH) delete web.search;
+		else web.search = { provider };
+		if (Object.keys(web).length === 0) delete config.web;
+		else config.web = web;
+		await mkdir(home, { recursive: true });
+		await sweepTemporaries(home, log);
+		const temporary = `${path}.${process.pid}.tmp`;
+		const file = await open(temporary, "w", 0o600);
+		try {
+			await file.writeFile(`${JSON.stringify(config, null, "\t")}\n`);
+			await file.sync();
+		} finally {
+			await file.close();
+		}
+		fault("search-setting:written");
+		await rename(temporary, path);
+		// Windows does not expose directory fsync through Node; the file itself is flushed before the rename.
+		if (process.platform === "win32") return;
+		const directory = await open(home, "r");
+		try {
+			await directory.sync();
+		} finally {
+			await directory.close();
+		}
+	});
+	settingWrites = write.catch(() => undefined);
+	return write;
 }
 
 /** `<home>/daemon.json`: the running daemon's pid, and once it listens, its port and token. Owner-only. */

@@ -2,10 +2,12 @@
  * A row of the band: an agent or a group, its last message, when, and what it wants of the owner. Unread rows are
  * ink; an open ask reads as the ask itself; the face says whether the agent works, waits or rests.
  */
+
 import { PinIcon, PinOffIcon } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { useGlad } from "../lib/glad.ts";
 import { Face, FaceStack } from "./Face.tsx";
 import { faceOf, rowLabel, tileMark } from "./face-words.ts";
 import { Inline } from "./inline.tsx";
@@ -42,12 +44,20 @@ export function Row({
 	const unread = (row.unread ?? 0) > 0;
 	const loud = unread || row.ask !== undefined;
 	const { state, waiting } = faceOf(row);
+	const glad = useGlad(first?.id);
 	const face = (
 		<Flies id={row.id}>
 			{group || first === undefined ? (
 				<FaceStack faces={row.faces} name={row.name} waiting={waiting} />
 			) : (
-				<Face face={first.face} name={row.name} state={state} waiting={waiting} paused={row.paused ?? false} />
+				<Face
+					face={first.face}
+					name={row.name}
+					state={state}
+					glad={glad}
+					waiting={waiting}
+					paused={row.paused ?? false}
+				/>
 			)}
 		</Flies>
 	);
@@ -227,13 +237,7 @@ export function PinnedTile({
 						{row.faces.length > 1 || first === undefined ? (
 							<FaceStack faces={row.faces} name={row.name} size="panel" />
 						) : (
-							<Face
-								face={first.face}
-								name={row.name}
-								size="panel"
-								state={state === "working" ? "working" : "idle"}
-								paused={row.paused ?? false}
-							/>
+							<Face face={first.face} name={row.name} size="panel" state={state} paused={row.paused ?? false} />
 						)}
 					</Flies>
 					{mark === "unread" ? (
@@ -243,11 +247,6 @@ export function PinnedTile({
 						>
 							{row.unread}
 						</span>
-					) : mark === "dot" ? (
-						<span
-							aria-hidden="true"
-							className="absolute right-0.5 bottom-0.5 z-20 size-3 rounded-full bg-ink ring-2 ring-paper-2"
-						/>
 					) : null}
 				</span>
 				<Arrives

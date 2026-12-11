@@ -5,6 +5,7 @@
 import { writeFileSync } from "node:fs";
 import { getExample, renderAvatarSvg } from "open-bot-avatar";
 import { BAND, GAP, HEIGHT } from "../site/band-layout.ts";
+import { lookOf, stillOf } from "../web/src/chat/face-words.ts";
 
 const PAD = 12;
 const width = BAND.reduce((sum, member) => sum + member.size, 0) + GAP * (BAND.length - 1) + PAD * 2;
@@ -18,7 +19,7 @@ const faces = BAND.map((member) => {
 	const face = renderAvatarSvg(definition, {
 		color: member.color,
 		size: member.size,
-		motion: member.still,
+		...stillOf(lookOf(member.still.look, member.still.glad)),
 		time: 0.8,
 	}).replace("<svg ", `<svg x="${x}" y="${y}" `);
 	x += member.size + GAP;
