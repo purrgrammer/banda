@@ -407,7 +407,7 @@ function GroupFoot(
 	const { computer } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
-			<ComputerNotice computer={computer} whose="the band's" onRetry={prepareBrowser} />
+			<ComputerNotice computer={computer} who="the band" onRetry={prepareBrowser} />
 			<Composer
 				{...props}
 				skills={list.flatMap(({ accepted }) =>

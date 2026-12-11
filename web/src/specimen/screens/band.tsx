@@ -92,7 +92,7 @@ export function BandSection() {
 						selected="octo"
 						className="rounded-tile"
 						waiting={{ skills: true }}
-						notice={<ComputerNotice computer={COMPUTERS[0]?.[1]} whose="the band's" />}
+						notice={<ComputerNotice computer={COMPUTERS[0]?.[1]} who="the band" />}
 					/>
 					<Band rows={ROWS} selected="octo" collapsed className="rounded-tile" />
 					<Band rows={[]} className="rounded-tile" />
@@ -118,7 +118,7 @@ export function BandSection() {
 				{COMPUTERS.map(([label, computer]) => (
 					<Group key={label} label={label}>
 						<div className="flex w-full max-w-[44rem] flex-col">
-							<ComputerNotice computer={computer} whose="Sancho's" onRetry={async () => undefined} />
+							<ComputerNotice computer={computer} who="Sancho" onRetry={async () => undefined} />
 						</div>
 					</Group>
 				))}

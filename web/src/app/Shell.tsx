@@ -390,9 +390,9 @@ function Main() {
 				: shell.older
 					? { notice: <OlderBanda /> }
 					: // on the phone the band shows alone, so it says what each chat's foot says beside the computer
-						phone && computerNotice(shell.computer, "the band's") !== undefined
+						phone && computerNotice(shell.computer, "the band") !== undefined
 						? {
-								notice: <ComputerNotice computer={shell.computer} whose="the band's" onRetry={prepareBrowser} />,
+								notice: <ComputerNotice computer={shell.computer} who="the band" onRetry={prepareBrowser} />,
 							}
 						: {})}
 			onSelect={(id) => {

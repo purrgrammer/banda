@@ -6,9 +6,9 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { BrowserPreparation } from "../../../src/box/browser-preparation.ts";
+import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { bandRows } from "../app/band.ts";
 import { firstStarters, firstWords } from "../app/first-words.ts";
 import { computerNotice, computerReady } from "./computer-notice.ts";
@@ -45,15 +45,15 @@ const at = (state: ComputerView["state"], extra: Partial<ComputerView> = {}) => 
 
 describe("the computer's notice in the chat", () => {
 	it("says nothing while the computer is up and its browser idle, ready or not there, or before it is known", () => {
-		expect(computerNotice(undefined, "Sancho's")).toBeUndefined();
+		expect(computerNotice(undefined, "Sancho")).toBeUndefined();
 		for (const state of ["idle", "ready", "unavailable"] as const)
-			expect(computerNotice(at("up", { browser: { state } }), "Sancho's")).toBeUndefined();
+			expect(computerNotice(at("up", { browser: { state } }), "Sancho")).toBeUndefined();
 	});
 
 	it("says something whenever the computer is not up, or its browser is preparing or failed", () => {
 		fc.assert(
 			fc.property(computer, (each) => {
-				const notice = computerNotice(each, "Sancho's");
+				const notice = computerNotice(each, "Sancho");
 				const busy = each.browser.state === "preparing" || each.browser.state === "failed";
 				expect(notice !== undefined).toBe(each.state !== "up" || busy);
 			}),
@@ -62,43 +62,45 @@ describe("the computer's notice in the chat", () => {
 	});
 
 	it("says whose computer is starting or being prepared, as a wait with nothing to press", () => {
-		expect(computerNotice(at("starting"), "Sancho's")).toEqual({
+		expect(computerNotice(at("starting"), "Sancho")).toEqual({
 			title: "Sancho's computer is starting…",
 			fault: false,
 		});
-		const building = computerNotice(at("building"), "the band's");
+		const building = computerNotice(at("building"), "the band");
 		expect(building?.title).toBe("The band's computer is being prepared…");
 		expect(building?.detail).toContain("several minutes");
 		expect(building?.action).toBeUndefined();
 	});
 
 	it("says the computer is off with banda's why, what that costs the chat, and Settings to act", () => {
-		const off = computerNotice(at("offline", { why: "The bundled computer is missing. Reinstall banda." }), "Sancho's");
+		const off = computerNotice(at("offline", { why: "The bundled computer is missing. Reinstall banda." }), "Sancho");
 		expect(off?.title).toBe("Sancho's computer is off");
 		expect(off?.fault).toBe(true);
 		expect(off?.action).toBe("settings");
 		expect(off?.detail?.split("\n")[0]).toBe("The bundled computer is missing. Reinstall banda.");
 		expect(off?.detail).toContain("can't open pages, run commands or keep files");
 		// no why: the cost alone, never an empty line
-		expect(computerNotice(at("offline", { why: " " }), "Sancho's")?.detail?.startsWith("Until then")).toBe(true);
+		expect(
+			computerNotice(at("offline", { why: " " }), "Sancho")?.detail?.startsWith("Until it starts, Sancho can talk"),
+		).toBe(true);
 	});
 
 	it("shows a browser download's progress in MB, and offers Retry only when the browser failed", () => {
 		const downloading = computerNotice(
 			at("up", { browser: { state: "preparing", phase: "downloading", received: 12_300_000, total: 389_000_000 } }),
-			"Sancho's",
+			"Sancho",
 		);
 		expect(downloading?.title).toBe("Downloading Sancho's browser…");
 		expect(downloading?.download).toEqual({ received: 12_300_000, total: 389_000_000, words: "12.3 of 389.0 MB" });
 		expect(downloading?.action).toBeUndefined();
-		const failed = computerNotice(at("up", { browser: { state: "failed", problem: "download-failed" } }), "Sancho's");
+		const failed = computerNotice(at("up", { browser: { state: "failed", problem: "download-failed" } }), "Sancho");
 		expect(failed).toMatchObject({ action: "retry", fault: true, detail: expect.stringContaining("could not finish") });
 	});
 
 	it("puts the browser aside while the computer is not up: the computer comes first", () => {
 		fc.assert(
 			fc.property(computer, (each) => {
-				const notice = computerNotice(each, "Sancho's");
+				const notice = computerNotice(each, "Sancho");
 				if (each.state !== "up") expect(notice?.title).toContain("computer");
 				if (each.state !== "up") expect(notice?.action).not.toBe("retry");
 			}),

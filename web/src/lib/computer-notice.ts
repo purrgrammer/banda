@@ -28,29 +28,31 @@ export const computerReady = (computer: Pick<ComputerView, "state"> | undefined)
 	computer === undefined || computer.state === "up";
 
 /**
- * The notice for `computer`, whose it is said as `whose` ("Sancho's"; the band's in a group or the band's list), or
- * undefined when there is nothing to say.
+ * The notice for `computer`, said of `who` ("Sancho"; "the band" in a group or the band's list), or undefined when
+ * there is nothing to say.
  */
 export function computerNotice(
 	computer: Pick<ComputerView, "state" | "why" | "browser"> | undefined,
-	whose: string,
+	who: string,
 ): ComputerNotice | undefined {
 	if (computer === undefined) return undefined;
+	const whose = `${who}'s`;
 	const Whose = whose.charAt(0).toUpperCase() + whose.slice(1);
-	const meanwhile = "Until then it can talk, but can't open pages, run commands or keep files.";
+	const meanwhile = (until: string) =>
+		`Until it ${until}, ${who} can talk, but can't open pages, run commands or keep files.`;
 	switch (computer.state) {
 		case "starting":
 			return { title: `${Whose} computer is starting…`, fault: false };
 		case "building":
 			return {
 				title: `${Whose} computer is being prepared…`,
-				detail: `The first run takes several minutes. ${meanwhile}`,
+				detail: `The first run takes several minutes. ${meanwhile("is ready")}`,
 				fault: false,
 			};
 		case "offline":
 			return {
 				title: `${Whose} computer is off`,
-				detail: [computer.why?.trim(), `${meanwhile} banda keeps trying to start it.`]
+				detail: [computer.why?.trim(), `${meanwhile("starts")} banda keeps trying.`]
 					.filter((each) => each !== undefined && each !== "")
 					.join("\n"),
 				action: "settings",

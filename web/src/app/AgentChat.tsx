@@ -512,7 +512,7 @@ function Foot({
 	const { computer } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
-			<ComputerNotice computer={computer} whose={`${who.name}'s`} onRetry={prepareBrowser} />
+			<ComputerNotice computer={computer} who={who.name} onRetry={prepareBrowser} />
 			{ask === undefined ? null : <AskPill ask={ask} />}
 			<Composer
 				skills={list.flatMap(({ accepted }) =>

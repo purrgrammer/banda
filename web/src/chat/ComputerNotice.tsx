@@ -12,18 +12,18 @@ import { BandNotice } from "./Band.tsx";
 
 export function ComputerNotice({
 	computer,
-	whose,
+	who,
 	onRetry,
 	className,
 }: {
 	computer: ComputerView | undefined;
-	/** Whose computer the notice says it is: "Sancho's", or "the band's". */
-	whose: string;
+	/** Whose computer the notice says it is: "Sancho", or "the band". */
+	who: string;
 	/** Prepare the browser again, after it failed; absent where the app cannot ask (a paired device's older banda). */
 	onRetry?: (() => Promise<unknown>) | undefined;
 	className?: string;
 }) {
-	const notice = computerNotice(computer, whose);
+	const notice = computerNotice(computer, who);
 	const [pending, setPending] = useState(false);
 	const [refused, setRefused] = useState(false);
 	return (
@@ -41,45 +41,48 @@ export function ComputerNotice({
 							notice.fault ? "bg-ink-2/50" : "animate-pulse bg-alive motion-reduce:animate-none",
 						)}
 					/>
-					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
-						<span className="text-ink">{notice.title}</span>
-						{notice.detail === undefined ? null : (
-							<span className="whitespace-pre-line break-words">{notice.detail}</span>
-						)}
-						{notice.download === undefined ? null : (
-							<>
-								<progress
-									aria-label="Browser download"
-									className="mt-1 block h-1.5 w-full accent-alive"
-									value={notice.download.received}
-									max={notice.download.total}
-								/>
-								<span className="tabular-nums">{notice.download.words}</span>
-							</>
-						)}
-						{refused ? <span className="text-ink">Could not ask for the browser again. Try again.</span> : null}
+					{/* the action beside the words where there is room, beneath them on a phone */}
+					<span className="flex min-w-0 flex-1 flex-wrap items-start gap-x-3 gap-y-2">
+						<span className="flex min-w-0 grow basis-64 flex-col gap-0.5">
+							<span className="text-ink">{notice.title}</span>
+							{notice.detail === undefined ? null : (
+								<span className="whitespace-pre-line break-words">{notice.detail}</span>
+							)}
+							{notice.download === undefined ? null : (
+								<>
+									<progress
+										aria-label="Browser download"
+										className="mt-1 block h-1.5 w-full accent-alive"
+										value={notice.download.received}
+										max={notice.download.total}
+									/>
+									<span className="tabular-nums">{notice.download.words}</span>
+								</>
+							)}
+							{refused ? <span className="text-ink">Could not ask for the browser again. Try again.</span> : null}
+						</span>
+						{notice.action === "settings" ? (
+							<Button asChild variant="outline" size="xs" className="shrink-0">
+								<a href="#/settings">Open Settings</a>
+							</Button>
+						) : notice.action === "retry" && onRetry !== undefined ? (
+							<Button
+								variant="outline"
+								size="xs"
+								className="shrink-0"
+								disabled={pending}
+								onClick={() => {
+									setRefused(false);
+									setPending(true);
+									void onRetry()
+										.catch(() => setRefused(true))
+										.finally(() => setPending(false));
+								}}
+							>
+								Retry
+							</Button>
+						) : null}
 					</span>
-					{notice.action === "settings" ? (
-						<Button asChild variant="outline" size="xs" className="shrink-0">
-							<a href="#/settings">Open Settings</a>
-						</Button>
-					) : notice.action === "retry" && onRetry !== undefined ? (
-						<Button
-							variant="outline"
-							size="xs"
-							className="shrink-0"
-							disabled={pending}
-							onClick={() => {
-								setRefused(false);
-								setPending(true);
-								void onRetry()
-									.catch(() => setRefused(true))
-									.finally(() => setPending(false));
-							}}
-						>
-							Retry
-						</Button>
-					) : null}
 				</BandNotice>
 			)}
 		</>
