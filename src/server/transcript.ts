@@ -54,6 +54,7 @@ import {
 	type ProposalEdits,
 } from "../core/proposals.ts";
 import { RELEASED } from "../core/release.ts";
+import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
 	Control,
 	type EndedData,
@@ -389,7 +390,15 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	}
 	if (entry.kind === ROUTINE_ENDED) {
 		const data = entry.data as unknown as EndedData;
-		return { id, role: "ended", routine: data.routine, text: data.description, why: data.why, at: data.at };
+		return {
+			id,
+			role: "ended",
+			routine: data.routine,
+			name: data.name,
+			text: data.description,
+			why: data.why,
+			at: data.at,
+		};
 	}
 	if (entry.kind === WATCH_TROUBLE) {
 		const data = entry.data as unknown as WatchTroubleData;
@@ -533,9 +542,9 @@ export function troubleText(data: TroubleData): string {
 	return `${what} paused: it ran ${data.runsADay} times today, the most it may`;
 }
 
-/** A routine a run ended, in the daemon's words: which, and why. */
-export function endedText(item: { readonly text: string; readonly why: string }): string {
-	return `Routine "${item.text}" ended: ${item.why}`;
+/** A routine a run ended, as its line says it: its title, as its row says it, and why. */
+export function endedText(item: { readonly name: string; readonly text: string; readonly why: string }): string {
+	return endedWords(routineTitle(item.name, item.text), item.why);
 }
 
 /** A watch unable to look for an hour, or paused alone at its wakes a day, in the daemon's words. */

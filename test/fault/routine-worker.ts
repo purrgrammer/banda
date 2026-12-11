@@ -6,13 +6,15 @@
  * short as the daemon does on start. The clock never moves, so nothing is due: every run is the owner's. The echo
  * model's requests pass `model`; the eager routine's message, `send:before` and `send:after`. Then the owner makes a
  * routine of their own from the panel (`brief`, in the lead's folder, written into the box through the same points).
- * Last, the owner runs another routine now (`pr`, key `k2`) whose run finds what it follows over and ends it with
- * `end_routine`, whose call passes `end:before` and `end:after`. Prints what happened.
+ * Last, the owner runs another routine now (`pr`, key `k2`) whose run finds what it follows has ended and ends it with
+ * `end_routine`, saying nothing else (this worker's own model answers its wake), whose call passes `end:before` and
+ * `end:after`. Prints what happened.
  *
  * argv: home, fault schedule JSON (Fault[])
  */
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type SetTimer, type TaskId } from "@earendil-works/pi-durable";
 import { openBox } from "../../src/box/box.ts";
 import { boxEnv, boxTools } from "../../src/box/tools.ts";
@@ -37,7 +39,7 @@ import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
 import type { Workspace } from "../../src/server/agents.ts";
 import { changeWhen, createRoutine, finishEdits } from "../../src/server/routines.ts";
 import { hostBox } from "../fixtures/host-box.ts";
-import { echoModels, FAUX_MODEL } from "../fixtures/models.ts";
+import { echoReply, FAUX_MODEL } from "../fixtures/models.ts";
 import { diagnoseOnTimeout } from "./diagnose.ts";
 import { type Fault, Faults } from "./faults.ts";
 
@@ -55,8 +57,8 @@ diagnoseOnTimeout(
 const NOW = new Date(2026, 10, 2, 9, 0).getTime();
 const OLD = "---\ndescription: Tea time\ncron: 0 16 * * *\nruns_a_day: 5\n---\nRemind the owner to drink tea.\n";
 const EDIT = "cron 0 8 * * 1-5";
-/** A routine whose run finds what it follows over: the echo model ends it, saying why (`END` in the fixture). */
-const PR = "---\ndescription: PR 142 check\ncron: 0 17 * * *\n---\nLook at PR 142. END: PR 142 merged.\n";
+/** A routine whose run finds what it follows has ended: the model ends it, saying why, and says nothing else. */
+const PR = "---\ndescription: PR 142 check\ncron: 0 17 * * *\n---\nLook at PR 142 until it merges.\n";
 
 const setTimer: SetTimer = (callback, delay, { background }) => {
 	const timer = setTimeout(callback, Math.max(0, Math.min(delay, 5)));
@@ -113,7 +115,19 @@ const core = defineCore({
 	now: () => NOW,
 	agentOrigin: (agent) => ({ gateway: "fake", peer: OWNER, thread: `agent:${agent}` }),
 });
-const { models } = echoModels(faults);
+// the echo model, but a run of pr's ends it: its line is all the owner reads
+const echo = echoReply(faults);
+const faux = fauxProvider();
+const models = createModels();
+models.setProvider(faux.provider);
+faux.setResponses(
+	Array.from({ length: 10_000 }, () => (request: Parameters<typeof echo>[0]) => {
+		const last = request.messages.at(-1);
+		if (last?.role !== "user" || !JSON.stringify(last.content).includes("Look at PR 142")) return echo(request);
+		faults.hit("model");
+		return fauxAssistantMessage([fauxToolCall("end_routine", { why: "PR 142 merged." })], { stopReason: "toolUse" });
+	}),
+);
 const registry = createRegistry();
 // a run ending its routine passes `end:before` and `end:after`, around the call and its commit
 registry.install({
@@ -252,10 +266,10 @@ console.log(
 			record: records.pr,
 			accepted: (await harness.snapshot(Accepted, context))?.files[routinePath({ name: "pr" })]?.text,
 			ended,
-			// its runs, and when each ended it
-			runs: Object.values((await harness.snapshot(RoutineRuns, context))?.runs ?? {})
-				.filter((each) => each.routine === "pr")
-				.map((each) => ({ ended: each.ended })),
+			// its runs' conversations: the one its record says ended it is among them
+			runs: Object.entries((await harness.snapshot(RoutineRuns, context))?.runs ?? {})
+				.filter(([, each]) => each.routine === "pr")
+				.map(([run]) => Number(run)),
 			ends: faults.hits("end:after"),
 		},
 		task: task?.state,

@@ -19,7 +19,7 @@ type Summary = {
 		record?: RoutineRecord;
 		accepted?: string;
 		ended: EndedData[];
-		runs: { ended?: number }[];
+		runs: number[];
 		ends: number;
 	};
 	task?: { status: string; until?: number; checkpoint?: { phase: string; due?: number } };
@@ -44,8 +44,8 @@ const run = async (schedules: readonly (readonly Fault[])[]) => {
  * whatever was killed and however often it was sent; its run ended and what it said reached the owner; its stats count
  * each of its requests once (the chat it speaks in has no run at work here: a run at work when a routine's line lands in
  * its chat is test/run-stats.test.ts's case); nothing is parked. The routine a run ended is ended once, whatever was
- * killed and replayed: held with the run's why, its file as accepted, one line in its chat, and the one run that ended
- * it marked.
+ * killed and replayed: held with the run's why, its file as accepted, one line in its chat, and its record naming the
+ * one run that ended it.
  */
 function check(summary: Summary) {
 	expect(summary.accepted, "the accepted file").toBe(NEW);
@@ -66,16 +66,17 @@ function check(summary: Summary) {
 	expect(summary.pr.record?.paused, "the ended routine").toBe("ended");
 	expect(summary.pr.record?.ended?.why).toBe("PR 142 merged.");
 	expect(summary.pr.record?.ranNow).toEqual(["k2"]);
-	expect(summary.pr.accepted, "its file").toMatch(/END: PR 142 merged\./);
+	expect(summary.pr.accepted, "its file").toMatch(/Look at PR 142 until it merges\./);
 	expect(
 		summary.pr.ended.map((line) => [line.routine, line.why]),
 		"its chat's lines",
 	).toEqual([["pr", "PR 142 merged."]]);
-	expect(summary.pr.runs, "its runs").toEqual([{ ended: summary.pr.record?.ended?.at }]);
+	// one run, the one its record names: it said nothing else, so it drew no wake line
+	expect(summary.pr.runs, "its runs").toEqual([summary.pr.record?.ended?.run]);
 	expect(
 		summary.wakes.filter((wake) => wake.routine === "pr"),
 		"its runs' lines",
-	).toHaveLength(1);
+	).toEqual([]);
 	for (const [conversation, { entries, stats }] of Object.entries(summary.requests))
 		expect(stats, `the requests conversation ${conversation}'s runs' stats count`).toBe(entries);
 	expect(Object.values(summary.requests).reduce((sum, { stats }) => sum + stats, 0)).toBeGreaterThan(0);

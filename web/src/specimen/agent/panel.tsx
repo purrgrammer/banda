@@ -183,7 +183,7 @@ function AgentPanelOf({
 						library={<Library rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
 						activity={
 							<>
-								<Routines agent={who.name} routines={routines} allPaused={paused} onPause={() => {}} />
+								<Routines agent={who.name} routines={routines} allPaused={paused} />
 								<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
 							</>
 						}
@@ -503,7 +503,7 @@ export function PanelSections() {
 									title: "PR 142 check",
 									when: "Every 10 minutes",
 									paused: true,
-									ended: "Ended by Mara: PR #142 merged this morning: there is nothing left to check.",
+									ended: "PR #142 merged this morning.",
 									runs: rows([
 										{
 											at: at(0),

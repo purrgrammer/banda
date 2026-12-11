@@ -802,23 +802,22 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
 		// one only a box file made
 		rxyz2345678: { path: "routines/standup.md" },
-		// ended by a run of it: held, with when and why, until the owner resumes it
+		// ended by a run of it: held, with when, why and which run, until the owner resumes it
 		rqrstuvwxyz: {
 			path: "agents/mara/routines/pr.md",
 			agent: "mara",
 			since: 5,
 			paused: "ended",
-			ended: { at: 9, why: "PR 142 merged." },
+			ended: { at: 9, why: "PR 142 merged.", run: 31 },
 		},
 	};
-	// the run that ended it says so, so a call replayed ends nothing twice
+	// the run its record names
 	const runs = {
 		31: {
 			agent: "mara",
 			routine: "rqrstuvwxyz",
 			chat: 3,
 			wake: { routine: "rqrstuvwxyz", due: 8, description: "PR 142 check" },
-			ended: 9,
 		},
 	};
 	const watches = {

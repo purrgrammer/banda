@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
 	createModels,
 	fauxAssistantMessage,
@@ -7,6 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { AgentDoc, createRegistry, type Harness, type SetTimer, type TaskId } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { openBox } from "../src/box/box.ts";
 import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted, chatTools, shaOf } from "../src/core/agents.ts";
 import { pauseRoutine } from "../src/core/control.ts";
@@ -24,9 +27,12 @@ import {
 } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, Routes } from "../src/core/turn.ts";
+import type { Workspace } from "../src/server/agents.ts";
 import type { Item } from "../src/server/api.ts";
+import { accept as acceptRoutine, changeWhen, routines as routineViews } from "../src/server/routines.ts";
 import { chats } from "../src/server/transcript.ts";
 import { view } from "../web/src/lib/chat.ts";
+import { hostBox } from "./fixtures/host-box.ts";
 import { blobStore, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
 
 const MINUTE = 60_000;
@@ -164,19 +170,20 @@ describe("a routine's run ends its routine", () => {
 			s.clock.now += 10 * MINUTE;
 			await until(async () => (await record(harness, "pr"))?.paused === "ended");
 			await idle(harness);
-			expect((await record(harness, "pr"))?.ended).toEqual({ at: expect.any(Number), why: "PR 142 merged." });
+			const run = Number(Object.keys((await harness.snapshot(RoutineRuns, context))?.runs ?? {})[0]);
+			expect((await record(harness, "pr"))?.ended).toEqual({ at: expect.any(Number), why: "PR 142 merged.", run });
 			const lines = await endedLines(harness);
 			expect(lines).toEqual([
-				expect.objectContaining({ routine: "pr", description: "PR 142 check", why: "PR 142 merged." }),
+				expect.objectContaining({ routine: "pr", name: "pr", description: "PR 142 check", why: "PR 142 merged." }),
 			]);
 			const events = ((await harness.snapshot(ActivityLog, context))?.events ?? []).filter((e) => e.routine === "pr");
 			expect(events.map((e) => e.what)).toContain("ended by its run: PR 142 merged.");
 			// its file is the owner's still: nothing removed it
 			expect((await harness.snapshot(Accepted, context))?.files[routinePath({ name: "pr" })]?.text).toBe(file);
-			// it reaches the owner: the row is unread and says it, though no trouble
+			// its line is what tells the owner: one unread, the excerpt in its words, its title as its row's
 			const [row] = await chats(harness, context);
 			expect(row?.unread).toBe(1);
-			expect(row?.excerpt).toBe('Routine "PR 142 check" ended: PR 142 merged.');
+			expect(row?.excerpt).toBe("Pr · done: PR 142 merged.");
 			// it wakes no more; the other routine goes on
 			s.clock.now += 30 * MINUTE;
 			await until(async () => (await wakes(harness, "tea")) >= 2);
@@ -271,12 +278,20 @@ describe("which chats are offered end_routine", () => {
 
 describe("a routine's end in the feed", () => {
 	const live = { busy: false, running: [], thinking: false };
-	const ended: Item = { id: 9, role: "ended", routine: "pr", text: "PR 142 check", why: "PR 142 merged.", at: 1 };
+	const ended: Item = {
+		id: 9,
+		role: "ended",
+		routine: "pr",
+		name: "pr-142-check",
+		text: "Check PR 142",
+		why: "PR 142 merged.",
+		at: 1,
+	};
 
-	it("is one plain line with why, not a notice, and opens its routine", () => {
+	it("is one plain line, as a watch that ends says it, under its row's title, and opens its routine", () => {
 		const segments = view([ended], [], live, {});
 		expect(segments).toEqual([
-			{ kind: "ended", key: "9", text: "PR 142 check ended: PR 142 merged.", routine: "pr", at: 1 },
+			{ kind: "ended", key: "9", text: "PR 142 check · done: PR 142 merged.", routine: "pr", at: 1 },
 		]);
 	});
 
@@ -288,13 +303,16 @@ describe("a routine's end in the feed", () => {
 });
 
 describe("what tells the agent a routine can end", () => {
-	it("every wake says, once, to tell the owner and end it when what it follows is over", () => {
+	it("every wake says, once, to end it when what it follows has ended, and not for a quiet run", () => {
 		const parsed = parseRoutine("pr", "---\ndescription: PR 142 check\nevery: 10m\n---\nLook at PR 142.");
 		if ("errors" in parsed) throw new Error(parsed.errors.join("; "));
 		for (const owner of [false, true]) {
 			const words = wakeText(parsed.routine, START, owner);
 			expect(words.match(/end_routine/g)).toHaveLength(1);
-			expect(words).toMatch(/over or no longer needed, tell the owner and end it with end_routine\.$/);
+			expect(words).toMatch(
+				/Once what it follows has ended \(merged, closed, shipped, the date passed\), end it with end_routine; a run with nothing to say ends nothing\.$/,
+			);
+			expect(words).not.toMatch(/no longer needed|tell the owner and/);
 			expect(wakeAsk(words)).toBe("Look at PR 142.");
 		}
 	});
@@ -303,33 +321,70 @@ describe("what tells the agent a routine can end", () => {
 		const s = setup("unused");
 		const schedule = s.core.extension.tools?.find((tool) => tool.name === "schedule");
 		expect(schedule?.description).toMatch(/a pull request, an issue, a CI run, a thread, a file\), use `watch`/);
-		expect(schedule?.description).toMatch(/ended with end_routine from its run/);
+		expect(schedule?.description).toMatch(/is ended from its run with end_routine\.$/);
+		const end = s.core.extension.tools?.find((tool) => tool.name === "end_routine");
+		expect(end?.description).toMatch(/has ended \(merged, closed, shipped, the date passed\); never because/);
+		expect(end?.description).not.toMatch(/no longer needed/);
 	});
 });
 
 describe("a routine a run ended", () => {
-	it("runs again once the owner allows a new version of it", async () => {
-		const s = setup(await tempHome());
-		const harness = await s.open();
+	const TEA = "---\ndescription: Tea time\nevery: 1d\n---\nTea.\n";
+	const PATH = "agents/curro/routines/tea.md";
+	const CURRO = "---\nname: Curro\ndescription: Drafts summaries\n---\nCurro.\n";
+
+	/** Curro's routine tea, allowed, and then ended by a run of it, as end_routine leaves it. */
+	async function ended() {
+		const home = await tempHome();
+		const box = openBox(hostBox(home), () => {});
+		// the core's own reconcile, as the daemon's: a changed file goes through it
+		const core = setup(home);
+		const store = await core.open();
+		const reconcile = (harness: Harness) => core.core.reconcile(harness);
+		const workspace: Workspace = { env: () => box.env(), root: box.workspace, tools: () => [], known: () => true };
+		await store.commit(async (tx) => {
+			(await tx.doc(Accepted)).files["agents/curro.md"] = { sha: shaOf(CURRO), text: CURRO, at: 0 };
+		}, context);
+		await mkdir(join(box.workspace, "agents/curro/routines"), { recursive: true });
+		await writeFile(join(box.workspace, PATH), TEA);
+		const id = (await routineViews(store, workspace, 0))[0]?.id ?? "";
+		await acceptRoutine(store, workspace, reconcile, id, shaOf(TEA), 1);
+		await store.commit(async (tx) => {
+			const it = (await tx.doc(Routines)).routines[id];
+			if (it === undefined) throw new Error("no record");
+			it.paused = "ended";
+			it.ended = { at: 2, why: "it is over", run: 7 };
+		}, context);
+		const held = async () => (await store.snapshot(Routines, context))?.routines[id];
+		return { box, store, workspace, id, held, reconcile };
+	}
+
+	it("stays ended when the owner edits it in the panel, as a paused one stays paused, until Resume", async () => {
+		const s = await ended();
 		try {
-			await s.allow(harness, "pr", "---\ndescription: PR check\nevery: 10m\n---\nEND: merged.");
-			s.clock.now += 10 * MINUTE;
-			await until(async () => (await record(harness, "pr"))?.paused === "ended");
-			await idle(harness);
-			await harness.commit(async (tx) => {
-				(await tx.doc(Accepted)).files[routinePath({ name: "pr" })] = {
-					sha: shaOf("v2"),
-					text: "---\ndescription: PR 150 check\nevery: 10m\n---\nSay nothing.",
-					at: s.clock.now,
-				};
-			}, context);
-			await s.core.reconcile(harness);
-			expect((await record(harness, "pr"))?.paused).toBeUndefined();
-			expect((await record(harness, "pr"))?.ended).toBeUndefined();
-			s.clock.now += 10 * MINUTE;
-			await until(async () => (await wakes(harness, "pr")) === 2);
+			await changeWhen(s.store, s.workspace, s.reconcile, s.id, "every 2h", shaOf(TEA), 3);
+			// its file changed: what runs is the owner's version, and it is still held
+			expect((await s.held())?.sha).not.toBe(shaOf(TEA));
+			expect((await s.held())?.paused).toBe("ended");
+			expect((await s.held())?.ended?.why).toBe("it is over");
+			const view = (await routineViews(s.store, s.workspace, 4)).find((each) => each.id === s.id);
+			expect(view).toMatchObject({ state: "ended", ended: "it is over" });
+			expect(view?.next).toBeUndefined();
 		} finally {
-			await harness.close(context);
+			await s.store.close(context);
+		}
+	});
+
+	it("runs again once the owner allows a new version the agent wrote: a new ask", async () => {
+		const s = await ended();
+		try {
+			const next = "---\ndescription: Tea time\nevery: 2d\n---\nTea, every other day.\n";
+			await writeFile(join(s.box.workspace, PATH), next);
+			await acceptRoutine(s.store, s.workspace, s.reconcile, s.id, shaOf(next), 3);
+			expect((await s.held())?.paused).toBeUndefined();
+			expect((await s.held())?.ended).toBeUndefined();
+		} finally {
+			await s.store.close(context);
 		}
 	});
 });

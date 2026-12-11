@@ -112,7 +112,7 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 				...(routine.next === undefined ? {} : { next: near(routine.next, now) }),
 				...(last === undefined ? {} : { last }),
 				paused: routine.paused !== undefined,
-				...(routine.paused === "ended" ? { ended: routine.ended?.why ?? "" } : {}),
+				...(routine.ended === undefined ? {} : { ended: routine.ended }),
 			},
 		];
 	});
@@ -198,10 +198,7 @@ export function RoutineHistory({
 				when: paused || routine.next === undefined ? when : `${when} · next ${near(routine.next, now)}`,
 				paused,
 				pausedWhy: routine.paused === "limit" ? "it ran the most times a day it may" : undefined,
-				ended:
-					routine.paused === "ended"
-						? `Ended by ${agent}${routine.ended === undefined ? "" : `: ${routine.ended.why}`}`
-						: undefined,
+				ended: routine.ended,
 				allPaused,
 				waiting:
 					routine.change === undefined

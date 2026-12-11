@@ -17,8 +17,6 @@ export type RoutineRun = {
 	readonly wake: WakeData;
 	/** Its line's entry in the chat, once it sent something. */
 	line?: number;
-	/** When this run ended its routine (`end_routine`): a call replayed finds it and ends nothing twice. */
-	ended?: number;
 };
 export const RoutineRuns = defineDoc<{ runs: { [run: string]: RoutineRun } }>({
 	kind: "banda.routine-runs",

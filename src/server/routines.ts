@@ -257,7 +257,7 @@ export async function routines(
 				...(week.length === 0 ? {} : { week }),
 				...(last === undefined ? {} : { last }),
 				...(record.paused === undefined ? {} : { paused: record.paused }),
-				...(record.paused === "ended" && record.ended !== undefined ? { ended: { ...record.ended } } : {}),
+				...(record.paused === "ended" && record.ended !== undefined ? { ended: record.ended.why } : {}),
 				...(record.done === undefined ? {} : { done: record.done }),
 				...(record.wakes?.length ? { lastRun: record.wakes.at(-1) } : {}),
 				...(turn !== undefined && turn.state.status !== "terminal" ? { running: true } : {}),
@@ -396,6 +396,12 @@ export async function accept(
 			const record = (await tx.doc(Routines)).routines[id];
 			if (record === undefined) throw none(id);
 			record.allowed = [...(record.allowed ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
+			// a run ended it; a version the agent wrote and the owner allows is a new ask, which runs (their own edit
+			// of it from the panel is not: it stays held, as a paused one does, until Resume)
+			if (record.paused === "ended") {
+				delete record.paused;
+				delete record.ended;
+			}
 			if (runs !== sha) {
 				record.edited = [...(record.edited ?? []).filter((each) => each !== sha), sha].slice(-ALLOWED_KEPT);
 				// the box holds the agent's version: it gets the owner's, as after any edit of theirs

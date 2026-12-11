@@ -534,17 +534,12 @@ function RoutineRow({
 								? null
 								: ` · Next ${routine.next}`}
 				</span>
-				{routine.ended !== undefined && routine.ended !== "" ? (
+				{routine.ended !== undefined ? (
 					<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
 				) : routine.last === undefined ? null : (
 					<span className="truncate text-meta text-ink-2">{routine.last}</span>
 				)}
 			</button>
-			{routine.ended === undefined ? null : (
-				<Button variant="outline" size="xs" disabled={onPause === undefined} onClick={onPause}>
-					Resume
-				</Button>
-			)}
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${routine.name}: more`}>

@@ -159,7 +159,7 @@ export const ROUTINES: readonly RoutineRowView[] = [
 		name: "PR 142 check",
 		when: "Every 10 minutes",
 		paused: true,
-		ended: "PR #142 merged this morning: there is nothing left to check.",
+		ended: "PR #142 merged this morning.",
 	},
 ];
 

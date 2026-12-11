@@ -6,6 +6,8 @@
  *
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
+
+import { endedWords } from "../../../src/core/routine-title.ts";
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
 import type { WatchTroubleData } from "../../../src/core/watches.ts";
@@ -662,7 +664,7 @@ export function view(
 			segments.push({
 				kind: "ended",
 				key: `${item.id}`,
-				text: endedWords(item, context.routines),
+				text: endedLine(item, context.routines),
 				routine: item.routine,
 				at: item.at,
 			});
@@ -812,12 +814,13 @@ export function troubleWords(data: TroubleData, routines?: readonly RoutineView[
 	return `${title} paused: it ran ${data.runsADay} times today, the most it may. Resume it in the panel`;
 }
 
-/** A routine a run ended, in the owner's words: which, and why. */
-export function endedWords(
-	item: { readonly routine: string; readonly text: string; readonly why: string },
+/** A routine a run ended, as its line says it: its title, as its row says it now, and why. */
+function endedLine(
+	item: { readonly routine: string; readonly name: string; readonly text: string; readonly why: string },
 	routines?: readonly RoutineView[],
 ): string {
-	return `${titleOf(routines, item.routine, item.text)} ended: ${item.why}`;
+	const name = routines?.find((each) => each.id === item.routine)?.name ?? item.name;
+	return endedWords(routineTitle(name, item.text), item.why);
 }
 
 /**

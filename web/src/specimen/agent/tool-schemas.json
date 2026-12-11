@@ -570,7 +570,7 @@
 		}
 	},
 	"schedule": {
-		"description": "Keep a promise in time: when you tell the owner you will do something later (\"I'll check tomorrow\", \"every Monday\"), make it a routine, or it will not happen: you remember nothing between runs. Give exactly one of `every` (30m, 2h, 1d, 1w), `at` (2026-11-02 09:00, once) or `cron` (minute hour day month weekday). `at` and `cron` are times on a wall clock: give `zone`, the IANA time zone of the place the owner means (Europe/Lisbon), whenever you know it; without it they are in the zone your status line names, which is the computer you run on, not where the owner is. Say the time back in the place's zone. It writes your own agents/<your id>/routines/<name>.md, which runs once the owner allows it; writing the same name again changes that routine of yours. Another agent's routine, or a shared one in routines/, of the same name is a different routine: it never changes them. To follow something of a connection until it changes (a pull request, an issue, a CI run, a thread, a file), use `watch`, which ends on its own; a routine that follows something with an end is ended with end_routine from its run once that end comes.",
+		"description": "Keep a promise in time: when you tell the owner you will do something later (\"I'll check tomorrow\", \"every Monday\"), make it a routine, or it will not happen: you remember nothing between runs. Give exactly one of `every` (30m, 2h, 1d, 1w), `at` (2026-11-02 09:00, once) or `cron` (minute hour day month weekday). `at` and `cron` are times on a wall clock: give `zone`, the IANA time zone of the place the owner means (Europe/Lisbon), whenever you know it; without it they are in the zone your status line names, which is the computer you run on, not where the owner is. Say the time back in the place's zone. It writes your own agents/<your id>/routines/<name>.md, which runs once the owner allows it; writing the same name again changes that routine of yours. Another agent's routine, or a shared one in routines/, of the same name is a different routine: it never changes them. To follow a connection's object until it changes (a pull request, an issue, a CI run, a thread, a file), use `watch`: it ends on its own. A routine following something with an end is ended from its run with end_routine.",
 		"parameters": {
 			"type": "object",
 			"required": ["name", "description", "ask"],
@@ -617,7 +617,7 @@
 		}
 	},
 	"end_routine": {
-		"description": "End the routine this run is for, so it never runs again: when what it follows is over (the pull request merged, the launch happened) or no longer needed. It ends only this routine and leaves its file; the owner sees why and can resume it.",
+		"description": "End this run's routine once what it follows has ended (merged, closed, shipped, the date passed); never because a run has nothing to say. The owner reads your why; Resume brings it back.",
 		"parameters": {
 			"type": "object",
 			"required": ["why"],
@@ -626,7 +626,7 @@
 					"type": "string",
 					"minLength": 1,
 					"maxLength": 200,
-					"description": "Why it is over, in one sentence the owner reads."
+					"description": "What ended, in one sentence: all the owner reads."
 				}
 			}
 		}

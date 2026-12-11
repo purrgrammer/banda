@@ -98,13 +98,9 @@ function scripted() {
 			if (/\bfail\b/i.test(text))
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "the model is down" });
 			if (/\bmerged\b/i.test(text))
-				return fauxAssistantMessage(
-					[
-						fauxToolCall("message_user", { text: "PR #142 merged, so I ended this check." }),
-						fauxToolCall("end_routine", { why: "PR #142 merged: there is nothing left to check." }),
-					],
-					{ stopReason: "toolUse" },
-				);
+				return fauxAssistantMessage([fauxToolCall("end_routine", { why: "PR #142 merged." })], {
+					stopReason: "toolUse",
+				});
 			return call({ text: `Routine ${/routine \\?"([^"\\]+)/.exec(text)?.[1] ?? ""}: here is what I found.` });
 		}
 		if (/\bremind\b/i.test(text))

@@ -252,11 +252,15 @@ export type Item =
 			readonly watch?: import("../core/watches.ts").WatchTroubleData;
 			readonly at?: number;
 	  }
-	/** A run ended its routine: which, what it was for (`text`), and why, in the run's words. Not an error. */
+	/**
+	 * A run ended its routine: which, its name and what it was for (`text`), and why, in the run's words. Not an
+	 * error: it is what tells the owner.
+	 */
 	| {
 			readonly id: number;
 			readonly role: "ended";
 			readonly routine: string;
+			readonly name: string;
 			readonly text: string;
 			readonly why: string;
 			readonly at: number;
@@ -687,8 +691,8 @@ export type RoutineView = {
 	/** Its newest run, and what came of it. */
 	readonly last?: RoutineRun;
 	readonly paused?: "owner" | "limit" | "ended";
-	/** A run of it ended it (`paused` is `ended`): when, and why in the run's words. */
-	readonly ended?: { readonly at: number; readonly why: string };
+	/** A run of it ended it (`paused` is `ended`): why, in the run's words. */
+	readonly ended?: string;
 	/** A one-time routine that ran, when. */
 	readonly done?: number;
 	/** When it last woke the companion. */

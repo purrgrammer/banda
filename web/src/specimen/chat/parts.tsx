@@ -827,7 +827,7 @@ export function Parts() {
 					<Line icon={CalendarXIcon}>Lisbon weekday weather not set up</Line>
 					<Line icon={CalendarXIcon}>Portugal fun fact stopped</Line>
 					<Line icon={CalendarCheckIcon} time="19:50">
-						PR 142 check ended: PR #142 merged this morning: there is nothing left to check.
+						PR 142 check · done: PR #142 merged this morning.
 					</Line>
 					<Line icon={CalendarClockIcon} time="08:00">
 						Morning brief ran
