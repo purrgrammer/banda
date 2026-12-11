@@ -35,7 +35,7 @@ describe("chat rows", () => {
 			[row] = await chats(harness);
 			expect(row).toMatchObject({ excerpt: "Three fit. The 9:15 is best.", by: "agent", unread: 1 });
 
-			// a file alone, a reaction alone: the row still says what reached the owner
+			// a file alone: the row still says what reached the owner
 			await harness.commit(async (tx) => {
 				await tx.appendEntry(chat as never, {
 					kind: "test.file",
@@ -43,7 +43,31 @@ describe("chat rows", () => {
 				});
 			}, context);
 			[row] = await chats(harness);
-			expect(row?.excerpt).toBe("Sent report.pdf");
+			expect(row).toMatchObject({ excerpt: "Sent report.pdf", unread: 2, reactions: 0 });
+			const said = row?.said;
+
+			// a reaction is never news: not unread, not the excerpt, not what orders the row, but a reaction of its own
+			await harness.commit(async (tx) => {
+				await tx.appendEntry(chat as never, {
+					kind: "test.react",
+					model: [fauxAssistantMessage([fauxToolCall("react", { reaction: "👍" })], { timestamp: 5_000 })],
+				});
+			}, context);
+			[row] = await chats(harness);
+			expect(row).toMatchObject({ excerpt: "Sent report.pdf", by: "agent", unread: 2, reactions: 1 });
+			expect(row?.said).toBe(said);
+
+			// a message that asks is never unread, even with words of its own: its ask says it
+			await harness.commit(async (tx) => {
+				await tx.appendEntry(chat as never, {
+					kind: "test.asks",
+					model: [
+						fauxAssistantMessage([fauxToolCall("message_user", { text: "Found three.", question: "Book the 9:15?" })]),
+					],
+				});
+			}, context);
+			[row] = await chats(harness);
+			expect(row).toMatchObject({ unread: 2, reactions: 1 });
 
 			// the owner approving a draft is their newest act: it dates and words the row
 			await harness.commit(async (tx) => {

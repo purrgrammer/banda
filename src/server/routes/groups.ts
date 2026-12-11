@@ -38,6 +38,30 @@ async function asksOf(
 	});
 }
 
+/** A message that is a member's reaction and nothing more: never unread, never the row's excerpt. */
+const reactionOnly = (message: {
+	readonly text: string;
+	readonly reaction?: unknown;
+	readonly files?: readonly unknown[];
+	readonly objects?: readonly unknown[];
+}) =>
+	message.reaction !== undefined &&
+	message.text.trim() === "" &&
+	(message.files ?? []).length === 0 &&
+	(message.objects ?? []).length === 0;
+
+/** What a room holds for the owner after entry `read`: its members' messages, and their reactions apart. */
+function unreadOf(
+	messages: readonly { readonly entry: number; readonly message: GroupMessage }[],
+	read: number,
+): { unread: number; reactions: number } {
+	const after = messages.filter(({ entry, message }) => entry > read && "agent" in message.author);
+	return {
+		unread: after.filter(({ message }) => !reactionOnly(message)).length,
+		reactions: after.filter(({ message }) => message.reaction !== undefined).length,
+	};
+}
+
 /** Every open ask, as the app shows one. */
 const openAsks = async (harness: Harness) => (await status(harness)).waits.map(shownWait);
 
@@ -48,16 +72,17 @@ export async function groupRows(groups: GroupsApi, harness: Harness): Promise<Gr
 	const reads = (await harness.snapshot(GroupReads, context))?.rooms ?? {};
 	for (const room of await groups.rooms(harness)) {
 		const log = await groups.log(harness, room.room);
-		const last = log.filter((line) => "message" in line).at(-1);
+		const messages = log.flatMap((line) => ("message" in line ? [line] : []));
+		const last = messages.filter(({ message }) => !reactionOnly(message)).at(-1);
 		const asks = await asksOf(room.executions, waits);
 		const read = reads[room.room] ?? 0;
 		rows.push({
 			...room,
 			read,
-			unread: log.filter((line) => "message" in line && line.entry > read && "agent" in line.message.author).length,
+			...unreadOf(messages, read),
 			latest: log.at(-1)?.entry ?? 0,
 			asking: asks.map(({ wait }) => wait.key),
-			...(last === undefined || !("message" in last) ? {} : { last: messageView(last) }),
+			...(last === undefined ? {} : { last: messageView(last) }),
 		});
 	}
 	return rows.sort((a, b) => (b.last?.at ?? b.at) - (a.last?.at ?? a.at));
@@ -188,13 +213,16 @@ export async function groupView(groups: GroupsApi, harness: Harness, room: numbe
 	const notices: GroupNoticeView[] = log.flatMap((line) =>
 		"notice" in line ? [{ entry: line.entry, ...line.notice }] : [],
 	);
-	const last = messages.at(-1);
+	const last = messages.filter((message) => !reactionOnly(message)).at(-1);
 	const asks = await asksOf(row.executions, await openAsks(harness));
 	const read = (await harness.snapshot(GroupReads, context))?.rooms[room] ?? 0;
 	return {
 		...row,
 		read,
-		unread: messages.filter((message) => message.entry > read && "agent" in message.author).length,
+		...unreadOf(
+			log.flatMap((line) => ("message" in line ? [line] : [])),
+			read,
+		),
 		latest: log.at(-1)?.entry ?? 0,
 		asking: asks.map(({ wait }) => wait.key),
 		...(last === undefined ? {} : { last }),

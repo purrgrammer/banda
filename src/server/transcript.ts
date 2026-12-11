@@ -504,7 +504,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			return {
 				...row,
 				...(isAgentMain(row.origin) ? { main: true as const } : {}),
-				unread: await unread(harness, row.chat, reads[row.chat] ?? 0, ctx),
+				...(await unread(harness, row.chat, reads[row.chat] ?? 0, ctx)),
 				read: reads[row.chat] ?? 0,
 				...(last === undefined
 					? {}
@@ -535,12 +535,18 @@ export function watchTroubleText(data: WatchTroubleData): string {
 }
 
 /**
- * Count what reached the owner: speaking calls that show a reply, a routine's trouble and a watch's, never the
- * model's notes or tool results.
+ * Count what reached the owner after entry `after`: as `unread`, speaking calls that show words, files or a browser, a
+ * routine's trouble and a watch's, never a question (its ask says it), the model's notes or tool results; as
+ * `reactions`, emoji on the owner's messages, which are never unread.
  */
-async function unread(harness: Harness, id: number, after: number, ctx: Context): Promise<number> {
+async function unread(
+	harness: Harness,
+	id: number,
+	after: number,
+	ctx: Context,
+): Promise<{ unread: number; reactions: number }> {
 	const chat = await harness.conversation(id as ConversationId, ctx);
-	if (chat === undefined) return 0;
+	if (chat === undefined) return { unread: 0, reactions: 0 };
 	const calls: ToolCall[] = [];
 	const results = new Map<string, Extract<Item, { role: "tool" }>>();
 	let troubles = 0;
@@ -560,26 +566,25 @@ async function unread(harness: Harness, id: number, after: number, ctx: Context)
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
+	const words = (part: unknown) => typeof part === "string" && part.trim() !== "";
 	const replies = calls.filter((call) => {
 		const args = call.args;
-		const result = results.get(call.id);
-		const words = (part: unknown) => typeof part === "string" && part.trim() !== "";
-		const undelivered =
-			result?.error === true && /^(Not sent|Not delivered|The message was cancelled)/.test(result.text);
+		// a message that asks is never unread, open or answered, its words with it: its ask says it while open, and
+		// answered (a notification will do) the owner has acted on it
+		if (words(args.question)) return false;
 		return (
 			words(args.text) ||
 			(Array.isArray(args.files) && args.files.some((path) => typeof path === "string")) ||
-			args.view === "browser" ||
-			(words(args.question) && !undelivered) ||
-			(words(args.reaction) && result?.error !== true)
+			args.view === "browser"
 		);
 	}).length;
-	return replies + troubles;
+	const reactions = calls.filter((call) => words(call.args.reaction) && results.get(call.id)?.error !== true).length;
+	return { unread: replies + troubles, reactions };
 }
 
 /**
  * The newest thing that reached the owner in chat `id`, as the band's row shows it and orders by: the owner's own
- * message, an agent's message (its words, else its question, its files, its reaction, its browser), or the open ask
+ * message, an agent's message (its words, else its question, its files, its browser), or the open ask
  * `ask` names by its call; one plain line, who it came from and when. A run's own steps never count: a row moves only
  * when something reaches the owner. Undefined before anything did.
  */
@@ -621,13 +626,12 @@ async function lastWords(
 		for (const call of [...(item.calls ?? [])].reverse()) {
 			if (ask?.call !== undefined && call.id === ask.call) return { text: line(ask.words), by: "agent", ...at };
 			if (call.name === MESSAGE_GROUP || !isMessageTool(call.name)) continue;
-			const { text, question, files, reaction, view } = messageArgs(call.name, call.args);
+			// a reaction is never news: the row keeps the words before it, and its place
+			const { text, question, files, view } = messageArgs(call.name, call.args);
 			const words = [text, question].find((part) => typeof part === "string" && part.trim() !== "");
 			if (typeof words === "string") return { text: line(words), by: "agent", ...at };
 			if (Array.isArray(files) && files.length > 0)
 				return { text: `Sent ${files.map(name).filter(Boolean).join(", ")}`, by: "agent", ...at };
-			if (typeof reaction === "string" && reaction.trim() !== "")
-				return { text: `Reacted ${reaction.trim()}`, by: "agent", ...at };
 			if (view === "browser") return { text: "Shared what it sees in its browser", by: "agent", ...at };
 		}
 	}

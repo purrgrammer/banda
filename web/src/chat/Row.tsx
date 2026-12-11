@@ -1,13 +1,14 @@
 /**
  * A row of the band: an agent or a group, its last message, when, and what it wants of the owner. Unread rows are
- * ink; an open ask reads as the ask itself; the face says whether the agent works, waits or rests.
+ * ink; an open ask reads as the ask itself; chips at the excerpt's end say what waits, what reacted and what is unread;
+ * the face says whether the agent works or rests.
  */
-import { PinIcon, PinOffIcon } from "lucide-react";
+import { HandIcon, HeartIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Face, FaceStack } from "./Face.tsx";
-import { faceOf, rowLabel, tileMark } from "./face-words.ts";
+import { chipsOf, faceOf, type RowChip, rowLabel, tileMark } from "./face-words.ts";
 import { Inline } from "./inline.tsx";
 import type { RowView } from "./types.ts";
 
@@ -40,14 +41,21 @@ export function Row({
 	const [first] = row.faces;
 	const group = row.faces.length > 1;
 	const unread = (row.unread ?? 0) > 0;
+	// a reaction alone never makes the row loud
 	const loud = unread || row.ask !== undefined;
-	const { state, waiting } = faceOf(row);
+	// the face moves or rests; what waits on the owner is the ask's chip, never a dot on the face
+	const { state } = faceOf(row);
 	const face = (
 		<Flies id={row.id}>
 			{group || first === undefined ? (
-				<FaceStack faces={row.faces} name={row.name} waiting={waiting} />
+				<FaceStack faces={row.faces} name={row.name} />
 			) : (
-				<Face face={first.face} name={row.name} state={state} waiting={waiting} paused={row.paused ?? false} />
+				<Face
+					face={first.face}
+					name={row.name}
+					state={state === "waiting" ? "idle" : state}
+					paused={row.paused ?? false}
+				/>
 			)}
 		</Flies>
 	);
@@ -65,7 +73,8 @@ export function Row({
 				)}
 			>
 				{face}
-				{unread ? (
+				{/* the rail has room for a dot alone: what waits on the owner or is unread, never a reaction */}
+				{unread || chipsOf(row).some((chip) => chip.kind === "ask") ? (
 					<span
 						aria-hidden="true"
 						className="absolute top-1.5 right-1.5 size-2.5 rounded-full bg-ink ring-2 ring-paper-2"
@@ -103,10 +112,11 @@ export function Row({
 							{row.time}
 						</span>
 					</span>
-					<span className="flex items-center gap-2">
-						<span className={cn("truncate text-ui", loud ? "text-ink" : "text-ink-2")}>
-							{row.ask !== undefined ? (
-								<span className="font-medium">Waiting: {row.ask}</span>
+					<span className="flex items-center gap-1.5">
+						<span className={cn("min-w-0 flex-1 truncate text-ui", loud ? "text-ink" : "text-ink-2")}>
+							{/* a group's ask has no words of its own ("2 asks"): its chip says it, and its last message stays */}
+							{row.ask !== undefined && !group ? (
+								<span className="font-medium text-ink">{row.ask}</span>
 							) : (
 								<>
 									{row.by === undefined ? null : <span className={unread ? "text-ink-2" : undefined}>{row.by}: </span>}
@@ -114,11 +124,9 @@ export function Row({
 								</>
 							)}
 						</span>
-						{unread ? (
-							<span className="ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-ink px-1.5 text-meta font-semibold text-paper">
-								{row.unread}
-							</span>
-						) : null}
+						{chipsOf(row).map((chip) => (
+							<Chip key={chip.kind} chip={chip} />
+						))}
 					</span>
 				</Arrives>
 			</button>
@@ -139,6 +147,41 @@ export function Row({
 			)}
 		</div>
 	);
+}
+
+const CHIP = "inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-0.5 rounded-full px-1.5 text-meta";
+
+/**
+ * What waits on the owner, drawn small: an ask and the unread count filled in ink, a reaction quiet (never read as a
+ * message).
+ */
+function Chip({ chip }: { chip: RowChip }) {
+	switch (chip.kind) {
+		case "ask":
+			return (
+				<span aria-hidden="true" className={cn(CHIP, "bg-ink font-semibold text-paper")} title="Waiting on you">
+					<HandIcon className="size-3.5" />
+					{chip.count}
+				</span>
+			);
+		case "reaction":
+			return (
+				<span
+					aria-hidden="true"
+					className={cn(CHIP, "font-medium text-ink-2 ring-1 ring-line ring-inset")}
+					title="Reacted to you"
+				>
+					<HeartIcon className="size-3.5" />
+					{chip.count}
+				</span>
+			);
+		case "unread":
+			return (
+				<span aria-hidden="true" className={cn(CHIP, "bg-ink font-semibold text-paper")}>
+					{chip.count}
+				</span>
+			);
+	}
 }
 
 /** A face that flies between the row and the tile of the same agent or group, growing or shrinking on the way. */
@@ -180,8 +223,8 @@ function held(on: (() => void) | undefined) {
 
 /**
  * A pinned agent or group at the top of the band: its face large over its name, every tile the same size. It has no
- * row in the list below. What it wants of the owner shows in one place, at the face's foot: the unread count, or a dot
- * while it waits on the owner with nothing unread; the name goes ink for either. A group's face keeps its member count.
+ * row in the list below. What it wants of the owner shows in one place, at the face's foot: an ask, else the unread
+ * count, else a reaction; the name goes ink for an ask or unread, never a reaction. A group's face keeps its member count.
  */
 export function PinnedTile({
 	row,
@@ -236,25 +279,18 @@ export function PinnedTile({
 							/>
 						)}
 					</Flies>
-					{mark === "unread" ? (
-						<span
-							aria-hidden="true"
-							className="absolute -right-1 -bottom-0.5 z-20 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-ink px-1.5 text-meta font-semibold text-paper ring-2 ring-paper-2"
-						>
-							{row.unread}
+					{mark === undefined ? null : (
+						// the paper's ring sets the mark off the face, under the chip's own outline
+						<span className="absolute -right-1 -bottom-0.5 z-20 inline-flex rounded-full bg-paper-2 ring-2 ring-paper-2">
+							<Chip chip={mark} />
 						</span>
-					) : mark === "dot" ? (
-						<span
-							aria-hidden="true"
-							className="absolute right-0.5 bottom-0.5 z-20 size-3 rounded-full bg-ink ring-2 ring-paper-2"
-						/>
-					) : null}
+					)}
 				</span>
 				<Arrives
 					arriving={arriving}
 					className={cn(
 						"max-w-full truncate text-meta",
-						mark === "unread" || row.ask !== undefined ? "font-semibold text-ink" : "font-medium text-ink-2",
+						mark !== undefined && mark.kind !== "reaction" ? "font-semibold text-ink" : "font-medium text-ink-2",
 					)}
 				>
 					{row.name}
