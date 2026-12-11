@@ -6,11 +6,15 @@ import { existsSync } from "node:fs";
 import { open, readFile, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backupHome, MANIFEST } from "./backup.ts";
+import { connectionsAdded } from "./format-connections-added.ts";
 import { markGone } from "./format-gone.ts";
 import { routinePaths } from "./format-routine-paths.ts";
 import { watchPaths } from "./format-watch-paths.ts";
 
-/** The earliest format a build still migrates from: 0.1.0-alpha.14's. A home below it is refused. */
+/**
+ * The earliest format a build still migrates from: the one every release from 0.1.0-alpha.1 to 0.1.0-alpha.14 wrote, so a
+ * home in it may hold any of their shapes. A home below it is refused.
+ */
 export const FORMAT_FLOOR = 3;
 
 /**
@@ -22,7 +26,8 @@ export const FORMAT_FLOOR = 3;
 export type Migration = {
 	/** What it changes, in a few words, for the error when it fails. */
 	readonly what: string;
-	readonly run: (home: string) => Promise<void>;
+	/** `log` says what the step left out, for the owner to see. */
+	readonly run: (home: string, log?: (line: string) => void) => Promise<void>;
 };
 
 /** Every step since the floor: the one at index `i` takes format `FORMAT_FLOOR + i` to the next. */
@@ -53,6 +58,10 @@ export const MIGRATIONS: readonly Migration[] = [
 		// the store's schema, and so the home is backed up before the store is rewritten.
 		what: "the store is pi-durable 1.8.0's",
 		run: async () => {},
+	},
+	{
+		what: "the connections a home made by 0.1.0-alpha.8 or earlier had in effect are added",
+		run: (home, log) => connectionsAdded(home, log),
 	},
 ];
 
@@ -86,6 +95,8 @@ export type MigrateOptions = {
 	 */
 	readonly before?: (from: number, to: number) => Promise<void>;
 	readonly hit?: (point: FormatPoint) => void;
+	/** Where a step says what it left out. */
+	readonly log?: (line: string) => void;
 };
 
 /**
@@ -95,13 +106,13 @@ export type MigrateOptions = {
  * step returned, each time written whole and renamed into place, so a kill leaves the mark before or the one after.
  */
 export async function migrateHome(home: string, options: MigrateOptions = {}): Promise<void> {
-	const { migrations = MIGRATIONS, before, hit = () => {} } = options;
+	const { migrations = MIGRATIONS, before, hit = () => {}, log = () => {} } = options;
 	const build = FORMAT_FLOOR + migrations.length;
 	const stored = await readFile(join(home, "format"), "utf8").catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return undefined;
 		throw error;
 	});
-	const old = `${home} was made by a build of banda from before 0.1.0-alpha.14, which this one cannot read. Start a fresh home (BANDA_HOME=<a new folder>), or use the build that made it.`;
+	const old = `${home} was made by a build of banda from before its first release, which this one cannot read. Start a fresh home (BANDA_HOME=<a new folder>), or use the build that made it.`;
 	if (stored === undefined) {
 		if (existsSync(join(home, "durable.db"))) throw new OldHome(old);
 		await mark(home, `${build}`);
@@ -126,7 +137,7 @@ export async function migrateHome(home: string, options: MigrateOptions = {}): P
 		hit("format:marked");
 		const step = migrations[at - FORMAT_FLOOR] as Migration;
 		try {
-			await step.run(home);
+			await step.run(home, log);
 		} catch (error) {
 			throw new Error(
 				`${home} could not be brought from format ${at} to ${at + 1} (${step.what}): ${error instanceof Error ? error.message : String(error)}`,

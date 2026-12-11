@@ -42,6 +42,10 @@ export type Expected = {
 		readonly routines: { readonly [id: string]: number };
 		readonly watches: { readonly [id: string]: number };
 	};
+	/** The agents accepted, by id, sorted: kept by the 0.1.0-alpha.8 fixtures, made by that release's own make. */
+	readonly agents?: readonly string[];
+	/** Each group's name and members: kept by the 0.1.0-alpha.8 fixtures. */
+	readonly groups?: readonly { readonly name: string; readonly members: readonly string[] }[];
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
