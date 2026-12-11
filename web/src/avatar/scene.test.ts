@@ -4,13 +4,14 @@ import { type AvatarMaterial, mountAvatar } from "open-bot-avatar/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
+import { GLASS_FILTER, glassColor } from "./glass.ts";
 import { beatOf, createFaceScene, type FaceScene, HAPPY_BEAT_MS, STATE_BEAT_MS } from "./scene.ts";
 
 vi.mock("open-bot-avatar/dom", () => ({ mountAvatar: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) }));
 
 const face = defaultAvatarFace();
 let element: HTMLElement;
-const host = () => ({ innerHTML: "", textContent: "" }) as unknown as HTMLElement;
+const host = () => ({ innerHTML: "", textContent: "", style: {} }) as unknown as HTMLElement;
 let page: EventTarget & { hidden: boolean };
 let visibility: (entries: { isIntersecting: boolean }[]) => void;
 const disconnect = vi.fn();
@@ -220,5 +221,31 @@ describe("less motion", () => {
 		expect(mountAvatar).not.toHaveBeenCalled();
 		expect(element.innerHTML).toContain("<svg");
 		expect(vi.getTimerCount()).toBe(0);
+	});
+});
+
+describe("a face on glass", () => {
+	const glass = { id: "glass" } as unknown as AvatarMaterial;
+
+	it("gives glass the face's colour deepened and draws its layer through the filter; flat again clears it", () => {
+		show("working", "neutral", true, face.definition, glass);
+		visibility([{ isIntersecting: true }]);
+		expect(vi.mocked(mountAvatar).mock.calls.at(-1)?.[1]).toMatchObject({
+			material: glass,
+			color: glassColor(face.color),
+		});
+		expect((element as unknown as { style: { filter: string } }).style.filter).toBe(GLASS_FILTER);
+		show("working", "neutral", true, face.definition, "flat");
+		expect((element as unknown as { style: { filter: string } }).style.filter).toBe("");
+	});
+
+	// a finish loads after the face is drawn: the face it changes on screen takes glass's colour too
+	it("deepens the colour when a live face turns to glass", () => {
+		show("working", "neutral", true, face.definition, "flat");
+		visibility([{ isIntersecting: true }]);
+		show("working", "neutral", true, face.definition, glass);
+		expect(live().update).toHaveBeenCalledWith(
+			expect.objectContaining({ material: glass, color: glassColor(face.color) }),
+		);
 	});
 });
