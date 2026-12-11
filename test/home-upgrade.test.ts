@@ -24,10 +24,12 @@ import { promisify } from "node:util";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
+import { Accepted } from "../src/core/agents.ts";
 import { Connected } from "../src/core/connections.ts";
 import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
 import { routeKey } from "../src/core/gateway.ts";
+import { Groups } from "../src/core/groups.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -119,6 +121,17 @@ describe("a home an earlier build left", () => {
 					public: kept.public,
 					versions: kept.versions,
 				});
+			}
+			if (expected.agents !== undefined) {
+				// every agent the owner had is still accepted, its file read as before
+				const { files } = (await store.snapshot(Accepted, context))!;
+				const agents = Object.keys(files).flatMap((path) => /^agents\/([^/]+)\.md$/.exec(path)?.[1] ?? []);
+				expect(agents.sort()).toEqual(expected.agents);
+			}
+			if (expected.groups !== undefined) {
+				// and every group, with its members
+				const { groups } = (await store.snapshot(Groups, context))!;
+				expect(Object.values(groups).map(({ name, members }) => ({ name, members }))).toEqual(expected.groups);
 			}
 			const { routes } = (await store.snapshot(Routes, context))!;
 			for (const thread of threads) {

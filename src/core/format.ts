@@ -10,7 +10,10 @@ import { markGone } from "./format-gone.ts";
 import { routinePaths } from "./format-routine-paths.ts";
 import { watchPaths } from "./format-watch-paths.ts";
 
-/** The earliest format a build still migrates from: 0.1.0-alpha.14's. A home below it is refused. */
+/**
+ * The earliest format a build still migrates from: the one every release from 0.1.0-alpha.1 to 0.1.0-alpha.14 wrote, so a
+ * home in it may hold any of their shapes. A home below it is refused.
+ */
 export const FORMAT_FLOOR = 3;
 
 /**
