@@ -54,9 +54,10 @@ export const pagePath = (artifact: string, n: number) => `/page/${encodeURICompo
 
 /**
  * First in every page, before anything of the page's is parsed: a document that is not sandboxed after all (a browser
- * that ignored its policy) shows nothing of the page and runs none of it.
+ * that ignored its policy) reads the rest of itself as hidden text, so it shows nothing of the page and runs none of
+ * it, and still loads, for the app to see that it can read it (`PageBody`).
  */
-const OPAQUE_ONLY = `<script>if (self.origin !== "null") { document.write("<plaintext hidden>"); stop(); }</script>`;
+const OPAQUE_ONLY = `<script>if (self.origin !== "null") document.write("<plaintext hidden>");</script>`;
 
 /**
  * The document a page's frame shows: its policy first, so it holds before anything of the page's is read, then the
