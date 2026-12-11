@@ -286,8 +286,11 @@ describe("the lead's greeting", () => {
 	});
 });
 
-/** A daemon on a faux model and the host box; `gate` holds the box's bring-up until released. */
-async function daemon(gate?: Promise<void>) {
+/**
+ * A daemon on a faux model and the host box; `gate` holds the box's bring-up until released; with `failFirst`, the
+ * first input is answered with a refused key, the rest with a message.
+ */
+async function daemon(gate?: Promise<void>, failFirst = false) {
 	const home = await tempHome();
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
 	const web = join(home, "web");
@@ -303,6 +306,8 @@ async function daemon(gate?: Promise<void>) {
 			const last = [...request.messages].reverse().find((message) => message.role !== "system");
 			if (last?.role !== "user") return fauxAssistantMessage("done");
 			inputs.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
+			if (failFirst && inputs.length === 1)
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: `re: ${last.content}` })], {
 				stopReason: "toolUse",
 			});
@@ -367,6 +372,35 @@ describe("the greeting through the daemon", () => {
 			expect(page.items.some((item) => item.role === "user")).toBe(false);
 		} finally {
 			await d.close();
+		}
+	});
+
+	it("a greeting's failure is the first-run screen's: the chat draws nothing of it, after a retry or a skip", async () => {
+		type Items = { items: { role: string; error?: string }[] };
+		const retried = await daemon(undefined, true);
+		try {
+			await retried.api<GreetingView>("/greeting", { method: "POST" });
+			await until(async () => (await retried.api<GreetingView>("/greeting")).state === "failed");
+			await retried.api<GreetingView>("/greeting", { method: "POST" });
+			await until(async () => (await retried.api<GreetingView>("/greeting")).state === "answered");
+			const chat = (await retried.api<{ chat: number; main?: true }[]>("/chats")).find((row) => row.main)!.chat;
+			const page = await retried.api<Items>(`/chats/${chat}/items`);
+			// the failed try's errored answer draws nothing: the chat opens on the lead's message, and its run after it
+			expect(page.items[0]?.role).toBe("assistant");
+			// (a tool item's `error` is a boolean of its own; an answer's is the words it failed with)
+			expect(page.items.filter((item) => item.role === "assistant" && item.error !== undefined)).toEqual([]);
+		} finally {
+			await retried.close();
+		}
+		const skipped = await daemon(undefined, true);
+		try {
+			await skipped.api<GreetingView>("/greeting", { method: "POST" });
+			await until(async () => (await skipped.api<GreetingView>("/greeting")).state === "failed");
+			expect(await skipped.api<GreetingView>("/greeting/skip", { method: "POST" })).toEqual({ state: "skipped" });
+			const chat = (await skipped.api<{ chat: number; main?: true }[]>("/chats")).find((row) => row.main)!.chat;
+			expect((await skipped.api<Items>(`/chats/${chat}/items`)).items).toEqual([]);
+		} finally {
+			await skipped.close();
 		}
 	});
 

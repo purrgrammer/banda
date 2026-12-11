@@ -1018,24 +1018,64 @@ export async function items(
 	let scanned = 0;
 	let last: number | undefined;
 	let cursor: Parameters<typeof chat.entries>[2];
+	/** The entries read, oldest first once the scan is over: an entry's run is known from the input before it. */
+	const read: EntryRecord[] = [];
 	// forward (`after`, the live tail) one step; back in time, steps until the page holds enough to read
 	do {
 		const page = await chat.entries(range, PAGE, cursor, ctx);
 		for (const entry of page.items) {
 			last = Number(entry.id);
+			read.push(entry);
 			const item = itemOf(entry);
 			if (item === undefined) continue;
-			found.push(item);
 			if (item.role === "user" || (item.role === "assistant" && item.text.trim() !== "")) messages++;
 		}
 		scanned += page.items.length;
 		cursor = page.next;
 	} while (order === "descending" && cursor !== undefined && messages < PAGE_MESSAGES && scanned < PAGE_SCAN);
+	if (order === "descending") read.reverse();
+	// the lead's greeting is nobody's input, and its run's failure is the first-run screen's to say: an answer that
+	// errored in that run draws nothing, as its input does. The run an entry is in is the newest input before it; for
+	// the oldest entry of a page cut inside a run, the entry before the page says
+	const first = read[0];
+	const firstItem = first === undefined ? undefined : itemOf(first);
+	let greeting =
+		first === undefined || first.kind === GREETING || (firstItem !== undefined && startsRun(firstItem))
+			? false
+			: await greetingBefore(chat, first, ctx);
+	for (const entry of read) {
+		if (entry.kind === GREETING) greeting = true;
+		const item = itemOf(entry);
+		if (item === undefined) continue;
+		if (startsRun(item)) greeting = false;
+		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
+		found.push(item);
+	}
 	return {
-		items: order === "descending" ? found.reverse() : found,
+		items: found,
 		// the cursor would only continue this scan; the last id scanned bounds the next one just as well
 		...(cursor === undefined || last === undefined ? {} : { next: last }),
 	};
+}
+
+/** Whether `entry` is in a greeting's run: the newest input before it is the greeting's, with no other input between. */
+async function greetingBefore(
+	chat: NonNullable<Awaited<ReturnType<Harness["conversation"]>>>,
+	entry: EntryRecord,
+	ctx: Context,
+): Promise<boolean> {
+	let cursor: Parameters<typeof chat.entries>[2];
+	const range = { order: "descending", maxEntryId: (Number(entry.id) - 1) as EntryId } as const;
+	do {
+		const page = await chat.entries(range, PAGE, cursor, ctx);
+		for (const before of page.items) {
+			if (before.kind === GREETING) return true;
+			const item = itemOf(before);
+			if (item !== undefined && startsRun(item)) return false;
+		}
+		cursor = page.next;
+	} while (cursor !== undefined);
+	return false;
 }
 
 /**
