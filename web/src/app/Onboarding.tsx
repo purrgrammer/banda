@@ -1,18 +1,24 @@
 /**
- * First run (DESIGN.md "The app"): while no provider the band thinks with is connected, the first agent's screen with
- * the providers to pick from. A provider with a sign-in opens it in a tab of its own (opened from the tap, so it is
- * not blocked) and this screen waits for it, takes the code its page shows when the page never comes back, or cancels
- * it; picked again, it starts over. One without a sign-in takes a key. A provider set from outside banda (an
- * ANTHROPIC_API_KEY around the daemon) is named by its source, and a tap uses it as the owner's pick; it never counts
- * as picked before. Then the band opens.
+ * First run (DESIGN.md "The app"): until the band thinks with a provider and the lead has answered the owner once, the
+ * first agent's screen with the providers to pick from. A provider with a sign-in opens it in a tab of its own (opened
+ * from the tap, so it is not blocked) and this screen waits for it, takes the code its page shows when the page never
+ * comes back, or cancels it; picked again, it starts over. One without a sign-in takes a key. A provider set from
+ * outside banda (an ANTHROPIC_API_KEY around the daemon) is named by its source, and a tap uses it as the owner's pick;
+ * it never counts as picked before. A provider picked, the screen asks the daemon for the lead's greeting
+ * (`first-run.ts` says when) and shows it on its way, with Cancel; failed, its words, with Try again, the providers
+ * above to pick another or change a key, and the way in without one. Answered, the band opens on the chat.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
-import { useProviderConnect, wayLabel } from "../areas/tiers.ts";
+import { requestGreeting, skipGreeting, useGreeting } from "../areas/greeting.ts";
+import { useProviderConnect, useTiers, wayLabel } from "../areas/tiers.ts";
 import { AddProvider, type Step, setupWords } from "../chat/AddProvider.tsx";
 import { FirstRun } from "../chat/FirstRun.tsx";
 import { ProviderMark, ServerMark } from "../chat/ProviderMark.tsx";
 import { runsOnDevice } from "../lib/api.ts";
+import { attempt } from "../lib/attempt.ts";
+import { failureWords } from "../lib/chat.ts";
+import { greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
 
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
@@ -21,6 +27,13 @@ const FIRST = ["anthropic", "openai", "github-copilot", "google"];
 export function Onboarding() {
 	const { providers, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
 	const actions = useAddProviderActions();
+	const tiers = useTiers();
+	const greeting = useGreeting();
+	// a provider picked and no greeting yet, by whichever way it was connected: the daemon is asked, once per state
+	const due = greetingDue(tiers, greeting);
+	useEffect(() => {
+		if (due) void attempt("ask for the greeting", requestGreeting);
+	}, [due]);
 	/** Add a provider, open at a step: all of them, one provider, or a kind of server. */
 	const [more, setMore] = useState<Step | undefined>(undefined);
 	// the providers banda has tiers picked for, and any already connected, one tap each; every other one, and a server
@@ -91,6 +104,15 @@ export function Onboarding() {
 			onAnswer={(id, value) => void answer(id, value)}
 			onWay={(id, way) => void pick(id, way)}
 			onCancel={(id) => void cancel(id)}
+			greeting={
+				greeting?.state === "running"
+					? greeting
+					: greeting?.state === "failed"
+						? { state: "failed", why: failureWords(greeting.why) }
+						: undefined
+			}
+			onRetryGreeting={() => void attempt("try the greeting again", requestGreeting)}
+			onSkipGreeting={() => void attempt("go in without a greeting", skipGreeting)}
 			more={
 				<>
 					<button

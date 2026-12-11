@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { FactView } from "../../../src/server/api.ts";
 import { centreBand, pinChat, useBand } from "../areas/band.ts";
+import { useGreeting } from "../areas/greeting.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
 import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
@@ -43,6 +44,7 @@ import { ConnectFlow, freshAccounts } from "./ConnectFlow.tsx";
 import { ConnectionPage } from "./ConnectionPage.tsx";
 import { ExchangePage } from "./Exchange.tsx";
 import { saveEdit, setAgentState } from "./edits.ts";
+import { firstRunStep } from "./first-run.ts";
 import { GroupChat } from "./GroupChat.tsx";
 import { AddHarnessButton, HarnessConnectionTile } from "./HarnessConnections.tsx";
 import { BrowserDialog } from "./LiveBrowser.tsx";
@@ -122,11 +124,13 @@ const usePanelBeside = () => useMedia("(min-width: 62rem)");
 
 export function Shell() {
 	const tiers = useTiers();
+	const greeting = useGreeting();
 	const [brought, setBrought] = useBring();
-	// first run until the band can think: a provider with a credential, and not one from outside banda that the owner
-	// never picked (a stale ANTHROPIC_API_KEY would otherwise skip this screen and fail every answer)
-	const current = tiers?.providers.find((provider) => provider.id === tiers.provider.id);
-	if (tiers !== undefined && (current === undefined || (current.ambient === true && !tiers.chosen)))
+	// first run until the band can think and the lead has answered the owner once (`first-run.ts`): a provider the
+	// owner picked, never a stale ANTHROPIC_API_KEY they never saw, and the greeting answered or gone in without
+	const step = firstRunStep(tiers, greeting);
+	if (step === "unknown") return <div className="h-svh bg-paper" />;
+	if (step === "providers")
 		return (
 			<div className="h-svh bg-paper">
 				<Onboarding />
