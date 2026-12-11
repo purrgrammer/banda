@@ -16,6 +16,7 @@ export function FailureRun({
 	count,
 	earlier,
 	children,
+	reach = false,
 }: {
 	/** How many failures wait behind the control. */
 	count: number;
@@ -23,15 +24,24 @@ export function FailureRun({
 	earlier: ReactNode;
 	/** The newest failure's line. */
 	children: ReactNode;
+	/** The chat was opened at one of the earlier failures (a search result, a link): it opens, there and then. */
+	reach?: boolean;
 }) {
-	const [open, setOpen] = useState(false);
+	const [open, setOpen] = useState(reach);
+	// opened in the same render the link arrives in, so its failures are there before the chat looks for one
+	const [reached, setReached] = useState(reach);
+	if (reach !== reached) {
+		setReached(reach);
+		if (reach) setOpen(true);
+	}
 	const panel = useId();
 	return (
 		<div data-failure-run="" className="flex flex-col gap-2">
 			<button
 				type="button"
 				aria-expanded={open}
-				aria-controls={panel}
+				// what it controls is there only while open (Reveal draws nothing closed): named only then
+				aria-controls={open ? panel : undefined}
 				onClick={() => setOpen(!open)}
 				className="relative mx-auto flex min-h-7 items-center gap-1 rounded-field px-2 text-meta text-ink-2 hover:bg-paper-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring pointer-coarse:min-h-11"
 			>

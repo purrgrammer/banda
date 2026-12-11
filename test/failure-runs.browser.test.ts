@@ -1,8 +1,9 @@
 /**
- * Failures one after another, as the feed draws them (the specimen's "Failures in a row", the real FeedView over
+ * The same failure one after another, as the feed draws it (the specimen's "Failures in a row", the real FeedView over
  * transcript items): the newest in full with Try again, the two before it behind a button that says so. The button is
- * a real one, says whether it is open, keeps the focus whether pressed or keyed, and stays where it is when another
- * failure joins the run. A failure alone, or one after an answer, shows as it did.
+ * a real one, says whether it is open (and names what it opens only while that is there), keeps the focus whether
+ * pressed or keyed, and stays where it is when another failure joins the run. A failure alone, one after an answer,
+ * and two different failures show as they did.
  */
 import { expect, it } from "vitest";
 import { webServer } from "./helpers.ts";
@@ -15,9 +16,11 @@ const lines = (feed: string) =>
 	`[...(${feed})?.querySelectorAll("p.text-danger") ?? []].filter((p) => p.getClientRects().length > 0 && p.closest('[aria-hidden="true"]') === null).map((p) => p.textContent)`;
 
 const state = (page: Page) =>
-	page.run<{ says: string; expanded: string; focus: boolean; same: boolean; lines: string[] }>(`({
+	page.run<{ says: string; expanded: string; controls: string; focus: boolean; same: boolean; lines: string[] }>(`({
 		says: (${TOGGLE}).textContent,
 		expanded: (${TOGGLE}).getAttribute("aria-expanded"),
+		// what it names is there: no name at all while closed, an element of the page while open
+		controls: !(${TOGGLE}).hasAttribute("aria-controls") ? "none" : document.getElementById((${TOGGLE}).getAttribute("aria-controls")) === null ? "missing" : "there",
 		focus: document.activeElement === window.toggle,
 		same: (${TOGGLE}) === window.toggle,
 		lines: ${lines(RUN)},
@@ -51,15 +54,25 @@ it.skipIf(!hasChrome())(
 					expect(await state(page)).toEqual({
 						says: "2 earlier failures",
 						expanded: "false",
+						controls: "none",
 						focus: false,
 						same: true,
-						lines: [
-							"Couldn't get a reply: the model provider is busy or out of quota. Try again in a moment.·Try again",
-						],
+						lines: ["Couldn't get a reply: the model provider is busy.·Try again"],
 					});
 					expect(await page.run(`(${TOGGLE}).tagName`)).toBe("BUTTON");
+					// the one shown is the newest: the run's last entry
+					expect(
+						await page.run(
+							`[...(${RUN}).querySelectorAll("[data-entry]")].filter((e) => e.getClientRects().length > 0).map((e) => e.dataset.entry)`,
+						),
+					).toEqual(["1", "4"]);
+					// two different failures stand apart, each with its own words
+					expect(await page.run(lines(`document.querySelector('[aria-label="Two different failures"]')`))).toEqual([
+						"Couldn't get a reply: the model provider is busy.",
+						"Couldn't get a reply: the model provider refused its key.·Try again",
+					]);
 					// a failure alone, and failures with an answer between, fold nothing
-					for (const label of ["One failure", "Failure, answer, failure"]) {
+					for (const label of ["One failure", "Failure, answer, failure", "Two different failures"]) {
 						const feed = `document.querySelector('[aria-label="${label}"]')`;
 						expect(await page.run(`(${feed}).querySelectorAll("[data-failure-run]").length`)).toBe(0);
 					}
@@ -75,12 +88,13 @@ it.skipIf(!hasChrome())(
 					expect(await state(page)).toEqual({
 						says: "2 earlier failures",
 						expanded: "true",
+						controls: "there",
 						focus: true,
 						same: true,
 						lines: [
-							"Couldn't get a reply: the connection to the model dropped.",
-							"Couldn't get a reply: the model provider refused its key. Sign in again or change the key in Settings.",
-							"Couldn't get a reply: the model provider is busy or out of quota. Try again in a moment.·Try again",
+							"Couldn't get a reply: the model provider is busy.",
+							"Couldn't get a reply: the model provider is busy.",
+							"Couldn't get a reply: the model provider is busy.·Try again",
 						],
 					});
 					// keyed: closed again, the focus still there
@@ -108,7 +122,7 @@ it.skipIf(!hasChrome())(
 						same: true,
 						expanded: "true",
 						top,
-						newest: "Couldn't get a reply: the connection to the model dropped.·Try again",
+						newest: "Couldn't get a reply: the model provider is busy.·Try again",
 					});
 					expect(page.errors()).toEqual([]);
 				},

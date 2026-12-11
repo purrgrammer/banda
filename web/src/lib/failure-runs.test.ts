@@ -1,6 +1,6 @@
 /**
- * Failures one after another fold into one: the newest in full, the count of the ones before it behind a control. A
- * single failure stands as it did, and the owner's words, an answer or a card end a run.
+ * The same failure, one after another, folds into one: the newest in full, the count of the ones before it behind a
+ * control. A single failure stands as it did; a different failure, the owner's words, an answer or a card end a run.
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -8,11 +8,12 @@ import type { Item } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
 import type { GroupNoticeView } from "./api.ts";
 import { type Segment, view } from "./chat.ts";
-import { earlierWords, type Folded, failureRuns, isGroupFailure, segmentRoles } from "./failure-runs.ts";
+import { earlierWords, type Folded, failureRuns, sameGroupFailure, segmentRoles } from "./failure-runs.ts";
 
 const IDLE = { busy: false, running: [], thinking: false };
 const owner = (id: number, text = "hi"): Item => ({ id, role: "user", text, at: id }) as Item;
-const failed = (id: number): Item => ({ id, role: "assistant", text: "", error: "fetch failed", at: id }) as Item;
+const failed = (id: number, error = "fetch failed"): Item =>
+	({ id, role: "assistant", text: "", error, at: id }) as Item;
 const answer = (id: number): Item =>
 	({
 		id,
@@ -21,7 +22,33 @@ const answer = (id: number): Item =>
 		at: id,
 		calls: [{ id: `m${id}`, name: "message_user", args: { text: "Here it is" } }],
 	}) as Item;
-const notice = (id: number): Item => ({ id, role: "notice", text: "Mara didn't answer.", at: id }) as Item;
+const notice = (id: number, text = "Mara didn't answer."): Item => ({ id, role: "notice", text, at: id }) as Item;
+const trouble = (id: number, routine: string): Item =>
+	({
+		id,
+		role: "notice",
+		text: "",
+		routine: { routine, description: "Brief", at: id, trouble: "failed", why: "fetch failed" },
+		at: id,
+	}) as Item;
+const undelivered = (id: number): Item[] => [
+	{
+		id,
+		role: "assistant",
+		text: "",
+		at: id,
+		calls: [{ id: `u${id}`, name: "message_user", args: { text: "Booked" } }],
+	} as Item,
+	{
+		id: id + 1,
+		role: "tool",
+		call: `u${id}`,
+		name: "message_user",
+		text: "Not delivered: gone",
+		error: true,
+		at: id,
+	} as Item,
+];
 const wake = (id: number): Item => ({ id, role: "wake", text: "Brief", routine: "brief", at: id }) as Item;
 
 const fold = (items: readonly Item[]) => {
@@ -43,8 +70,8 @@ describe("failures one after another", () => {
 	});
 
 	it("folds three in a row into one run: the newest shown, two before it", () => {
-		const folded = fold([owner(1), failed(2), failed(3), notice(4)]);
-		expect(shape(folded)).toEqual(["1", "[2:error,3:error]|[4](2)"]);
+		const folded = fold([owner(1), failed(2), failed(3), failed(4)]);
+		expect(shape(folded)).toEqual(["1", "[2:error,3:error]|[4:error](2)"]);
 		const run = folded[1] as Extract<Folded<Segment>, { kind: "run" }>;
 		expect(run.first.key).toBe("2:error");
 		expect(earlierWords(run.count)).toBe("2 earlier failures");
@@ -70,6 +97,37 @@ describe("failures one after another", () => {
 		expect(shape(fold([wake(1), answer(2), wake(3), failed(4)]))).toEqual(["1", "2:m2", "3", "4:error"]);
 	});
 
+	it("never folds a different failure under another: each fix stays in sight", () => {
+		// the connection dropped twice, then the key was refused, then the connection again
+		expect(shape(fold([owner(1), failed(2), failed(3), failed(4, "401 unauthorized"), failed(5)]))).toEqual([
+			"1",
+			"[2:error]|[3:error](1)",
+			"4:error",
+			"5:error",
+		]);
+	});
+
+	it("folds a routine's trouble only with the same routine's", () => {
+		expect(shape(fold([trouble(1, "brief"), trouble(2, "brief")]))).toEqual(["[1]|[2](1)"]);
+		expect(shape(fold([trouble(1, "brief"), trouble(2, "digest")]))).toEqual(["1", "2"]);
+	});
+
+	it("never folds the daemon's plain notices, which may be about different things in the same words", () => {
+		const change = "Couldn't show this agent change: its recorded definition is invalid.";
+		expect(shape(fold([notice(1, change), notice(2, change)]))).toEqual(["1", "2"]);
+		expect(shape(fold([failed(1), notice(2, change), failed(3)]))).toEqual(["1:error", "2", "3:error"]);
+		expect(shape(fold([notice(1), notice(2)]))).toEqual(["1", "2"]);
+	});
+
+	it("never folds a message that was not delivered, which has its own Try again", () => {
+		expect(shape(fold([failed(1), ...undelivered(2), failed(4)]))).toEqual(["1:error", "2:u2", "4:error"]);
+		expect(shape(fold([...undelivered(1), ...undelivered(3)]))).toEqual(["1:u1", "3:u3"]);
+	});
+
+	it("leaves a routine's line out of a run once its run said anything, even after its failure", () => {
+		expect(shape(fold([failed(1), wake(2), failed(3), answer(4)]))).toEqual(["1:error", "2", "3:error", "4:m4"]);
+	});
+
 	it("never calls Stopped a failure", () => {
 		const stopped = { id: 3, role: "assistant", text: "", error: "interrupted", at: 3 } as Item;
 		expect(shape(fold([owner(1), failed(2), stopped, failed(4)]))).toEqual(["1", "2:error", "3:stopped", "4:error"]);
@@ -79,7 +137,8 @@ describe("failures one after another", () => {
 		const item = fc.constantFrom("owner", "failed", "answer", "notice", "wake");
 		fc.assert(
 			fc.property(fc.array(item, { maxLength: 30 }), (kinds) => {
-				const make = { owner, failed, answer, notice, wake } as const;
+				const refused = (id: number) => failed(id, "401 unauthorized");
+				const make = { owner, failed, refused, answer, notice, wake } as const;
 				const items = kinds.map((kind, i) => make[kind](i + 1));
 				const segments = view(items, [], IDLE);
 				const roles = segmentRoles(segments);
@@ -89,10 +148,12 @@ describe("failures one after another", () => {
 				for (const one of folded) {
 					if (one.kind !== "run") continue;
 					const all = [...one.earlier, ...one.latest];
-					// nothing but failures and the lines that led to them, the newest failure last
+					const failures = all.filter((each) => each.kind === "notice");
+					// nothing but failures and the lines that led to them, the newest failure last, all saying the same
 					expect(all.every((each) => each.kind === "notice" || each.kind === "wake")).toBe(true);
 					expect(one.latest.at(-1)?.kind).toBe("notice");
-					expect(one.count).toBe(all.filter((each) => each.kind === "notice").length - 1);
+					expect(new Set(failures.map((each) => (each.kind === "notice" ? each.text : ""))).size).toBe(1);
+					expect(one.count).toBe(failures.length - 1);
 					expect(one.count).toBeGreaterThanOrEqual(1);
 				}
 			}),
@@ -103,19 +164,26 @@ describe("failures one after another", () => {
 
 describe("a group's failures", () => {
 	const n = (entry: number, rest: Partial<GroupNoticeView>): GroupNoticeView => ({ entry, at: entry, ...rest });
-	it("folds members failing one after another; stopped and joins are not failures", () => {
-		const log = [
-			n(1, { agent: "a", failed: "fetch failed" }),
-			n(2, { agent: "b", unanswered: true }),
-			n(3, { agent: "c", failed: "429" }),
-			n(4, { agent: "a", stopped: true }),
-			n(5, { agent: "b", failed: "429" }),
-			n(6, { agent: "c", added: true }),
-		];
-		const folded = failureRuns(log, (i) => (isGroupFailure(log[i] as GroupNoticeView) ? "failure" : "other"));
+	const folded = (log: readonly GroupNoticeView[]) =>
+		failureRuns(log, (i) => {
+			const same = sameGroupFailure(log[i] as GroupNoticeView);
+			return same === undefined ? "other" : { same };
+		}).map((one) => (one.kind === "one" ? one.item.entry : `run:${one.latest[0]?.entry}/${one.count}`));
+	it("folds a member failing the same way again; another member, another failure, stopped and joins end it", () => {
 		expect(
-			folded.map((one) => (one.kind === "one" ? one.item.entry : `run:${one.latest[0]?.entry}/${one.count}`)),
-		).toEqual(["run:3/2", 4, 5, 6]);
+			folded([
+				n(1, { agent: "a", failed: "fetch failed" }),
+				n(2, { agent: "a", failed: "fetch failed" }),
+				n(3, { agent: "a", failed: "fetch failed" }),
+				n(4, { agent: "b", failed: "fetch failed" }),
+				n(5, { agent: "b", failed: "429" }),
+				n(6, { agent: "b", unanswered: true }),
+				n(7, { agent: "b", unanswered: true }),
+				n(8, { agent: "b", stopped: true }),
+				n(9, { agent: "b", unanswered: true }),
+				n(10, { agent: "c", added: true }),
+			]),
+		).toEqual(["run:3/2", 4, 5, "run:7/1", 8, 9, 10]);
 	});
 });
 

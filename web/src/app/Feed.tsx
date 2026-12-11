@@ -476,6 +476,18 @@ const entryOf = (key: string): number | undefined => {
 	return found === undefined ? undefined : Number(found);
 };
 
+/** How an entry looks while it is the one the chat was opened at (`OpenAt` marks it `data-found`). */
+const FOUND = "scroll-my-24 rounded-tile transition-[background-color] duration-700 data-[found]:bg-paper-3";
+
+/**
+ * Whether the chat opened at an entry a run folds away: one of its earlier failures, or an entry that draws nothing
+ * between what comes before the run and the last of them, whose nearest drawn entry is folded.
+ */
+export function reaches(at: number | undefined, before: number | undefined, earlier: readonly (number | undefined)[]) {
+	const last = Math.max(...earlier.filter((entry): entry is number => entry !== undefined));
+	return at !== undefined && at <= last && at > (before ?? Number.NEGATIVE_INFINITY);
+}
+
 const atOf = (segment: Segment): number | undefined => ("at" in segment ? segment.at : undefined);
 
 export function FeedView({
@@ -493,6 +505,7 @@ export function FeedView({
 	runLines = false,
 	outgoing = [],
 	onRetry,
+	at: openedAt,
 }: {
 	chat: number;
 	/** The agent whose chat it is. */
@@ -516,6 +529,8 @@ export function FeedView({
 	runLines?: boolean;
 	outgoing?: readonly { id: string; text: string; files: readonly File[]; state: "sending" | "failed" }[];
 	onRetry?: (pending: { id: string; text: string; files: readonly File[]; state: "sending" | "failed" }) => void;
+	/** The entry the chat was opened at (a search result, a link): a run that folds it away opens. */
+	at?: number | undefined;
 }) {
 	const nodes: ReactNode[] = [];
 	const shell = useShell();
@@ -604,12 +619,21 @@ export function FeedView({
 		if (fold !== undefined) {
 			flush();
 			const member = (each: Segment) => (
-				<div key={each.key} data-entry={entryOf(each.key)}>
+				<div key={each.key} data-entry={entryOf(each.key)} className={FOUND}>
 					{lineOf(each)}
 				</div>
 			);
 			nodes.push(
-				<FailureRun key={`failures:${segment.key}`} count={fold.count} earlier={fold.earlier.map(member)}>
+				<FailureRun
+					key={`failures:${segment.key}`}
+					count={fold.count}
+					earlier={fold.earlier.map(member)}
+					reach={reaches(
+						openedAt,
+						entryOf(segments[index - 1]?.key ?? ""),
+						fold.earlier.map((each) => entryOf(each.key)),
+					)}
+				>
 					{fold.latest.map(member)}
 				</FailureRun>,
 			);

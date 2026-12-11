@@ -31,7 +31,7 @@ import { MENTION_LINK, Mentionable } from "../components/MentionChip.tsx";
 import { answerWait, api, dismissQuestion, type GroupNoticeView, type GroupView, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
-import { failureRuns, isGroupFailure } from "../lib/failure-runs.ts";
+import { failureRuns, sameGroupFailure } from "../lib/failure-runs.ts";
 import { mentionParts, mentionsIn } from "../lib/mentions.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { speakerOf } from "../lib/object-reading.ts";
@@ -177,7 +177,11 @@ export function GroupChat({
 		const { notice } = line;
 		const who = notice.agent === undefined ? undefined : whoOf(known, notice.agent).name;
 		return (
-			<div key={`n${notice.entry}`} data-entry={notice.entry}>
+			<div
+				key={`n${notice.entry}`}
+				data-entry={notice.entry}
+				className="scroll-my-24 rounded-tile transition-[background-color] duration-700 data-[found]:bg-paper-3"
+			>
 				{noticeLine(notice, who)}
 			</div>
 		);
@@ -219,6 +223,7 @@ export function GroupChat({
 										key={`failures:${entryOfLine(folded.first)}`}
 										count={folded.count}
 										earlier={folded.earlier.map(noticeRow)}
+										reach={folded.earlier.some((line) => entryOfLine(line) === at)}
 									>
 										{folded.latest.map(noticeRow)}
 									</FailureRun>
@@ -451,14 +456,16 @@ type LogLine = { readonly message: GroupView["messages"][number] } | { readonly 
 const entryOfLine = (line: LogLine) => ("notice" in line ? line.notice.entry : line.message.entry);
 
 /**
- * The log as it is drawn: members failing one after another as one run, the newest shown (lib/failure-runs.ts). A
+ * The log as it is drawn: a member failing the same way again and again as one run, the newest shown
+ * (lib/failure-runs.ts). A
  * member's reaction shows on the owner's message it went on; alone, it is no line of its own, and ends no run.
  */
 const foldFailures = (log: readonly LogLine[]) => {
 	const drawn = log.filter((line) => !("message" in line && reactionOnly(line.message)));
 	return failureRuns(drawn, (i) => {
 		const line = drawn[i];
-		return line !== undefined && "notice" in line && isGroupFailure(line.notice) ? "failure" : "other";
+		const same = line !== undefined && "notice" in line ? sameGroupFailure(line.notice) : undefined;
+		return same === undefined ? "other" : { same };
 	});
 };
 

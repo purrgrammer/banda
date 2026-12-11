@@ -344,6 +344,7 @@ function Timeline({
 						who={who}
 						agent={agent}
 						segments={segments}
+						at={at}
 						unreadAfter={unreadAfter}
 						compact
 						{...(transcript.busy
