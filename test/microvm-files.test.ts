@@ -78,7 +78,9 @@ else {
   if (args[0] === "list") process.stdout.write(JSON.stringify(machines.map((name) => ({ name, status: "Running" }))));
   if (args[0] === "inspect") {
     if (!machines.includes(args[1])) { process.stderr.write("sandbox not found: " + args[1]); process.exit(1); }
-    process.stdout.write(JSON.stringify({ name: args[1], status: "Running", config: { labels: { "banda.home": ${JSON.stringify(home)}, "banda.runtime": "microvm" }, manifest_digest: "x", network: { ports: [] } } }));
+    // a runtime marked foreign says its machines are another home's
+    const owner = existsSync(home + "/foreign") ? "/elsewhere" : ${JSON.stringify(home)};
+    process.stdout.write(JSON.stringify({ name: args[1], status: "Running", config: { labels: { "banda.home": owner, "banda.runtime": "microvm" }, manifest_digest: "x", network: { ports: [] } } }));
   }
   // the link went just after this answer (a cleaner, a restart): the next command finds none
   if (args[0] === "inspect" && existsSync(${JSON.stringify(join(bundle, "drop-link"))})) require("node:fs").unlinkSync(home);
@@ -150,6 +152,16 @@ describe("the computer runtime's files", () => {
 		expect(await readFile(join(files, "asked"), "utf8")).toBe(
 			`inspect ${streamed} --format json\nexec --require-running --stream --user 1000:1000 ${streamed} -- /bin/true\n`,
 		);
+	});
+
+	it("refuse a machine that says it is another home's, as taken", async () => {
+		const computers = await homeComputers(home);
+		await writeFile(join(files, "machines.json"), JSON.stringify([streamed]));
+		await writeFile(join(files, "foreign"), "");
+		await expect(computers.status(streamed)).rejects.toMatchObject({
+			problem: "taken",
+			message: "Refusing a computer that belongs to another home or daemon.",
+		});
 	});
 
 	it("are kept from one opening to the next while they say they are this home's", async () => {

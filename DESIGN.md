@@ -121,7 +121,7 @@ one that gives them one more thing to manage stays out.
   Then the chat opens with the agent's first words (who it is and what to try) and
   complete, broadly useful requests a tap sends as written, none needing a connection; every new agent's chat starts
   so, and the first words stay at the chat's beginning (the starters go once the owner has written).
-  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
+  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("The band's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again").
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
@@ -308,8 +308,8 @@ answered by a control, never by typing its id.
 - A messaging app's density, not a dashboard's: 56px rows, bubbles, grouped messages, day separators, times on
   demand. Bubbles, never a flat transcript, because messages arrive out of turn.
 - Copy is short, plain, second person; no exclamation marks; nothing counts, streaks or nags. An error names who,
-  what and the fix ("Mara's computer is off · Start it"), never the daemon's words. A tap always says in words what
-  it will do. The agent says when it is unsure, in words.
+  what and the fix ("The band's computer is off · Start Docker Desktop · Start it"), never the daemon's words. A tap
+  always says in words what it will do. The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says
   whether it is in the app, a proposal or an exploration, and which component it shows; it never shows a copy of one.
@@ -1078,6 +1078,15 @@ and images ship in the app: the owner installs nothing, and Docker is never need
 in Docker brings those three folders out of Docker the first time it opens, once. Where banda ships no computer
 (Windows), the box is a container in Docker, as it is anywhere the owner asks for one by name (`serve --box container`).
 
+**When it does not start.** The app calls the box the band's computer. Off, it is off for one of a closed list of
+reasons, each set by the code where the failure is born and never read back out of the failure's words:
+`docker-missing`, `docker-stopped`, `docker-denied` and `docker-old` (the container's Docker: not installed, not
+running, out of this account's reach, too old), `no-kvm` (Linux without KVM for this account), `bundle-missing` and
+`bundle-corrupt` (the runtime the app ships is not there, or does not verify), `taken` (a machine that says it is
+another banda's), and `failed` for anything else. The app says each in its own words with the owner's fix, and offers
+Start it wherever starting again can help: never for the bundle, which only reinstalling mends. The failure's own
+message is for the log and a developer, never the owner's words.
+
 **Where the runtime keeps its files.** What the runtime makes from the app's images (their layers, the machines' own
 disks, its database) lives in the home's `cache/computer/msb`, beside the browser's download: rebuildable, so no
 backup holds it, and out of reach of the system's cleaners, which empty the temporary folder of whatever was left
@@ -1096,7 +1105,7 @@ own. It resolves no outside names and has no route out; only the proxy reaches t
 certificate authority, the only one the box trusts, and pins the address it resolves; a request whose Host or TLS name
 names another server than its tunnel's is refused. A command reaches the proxy as its chat, by a login only the daemon
 can mark, so what the box sends is always someone's. The daemon talks to the proxy over the runtime's exec channel alone. With no
-proxy the box does not run: the app says its computer is offline, never that its network is open. Host mode
+proxy the box does not run: the app says the band's computer is off, never that its network is open. Host mode
 (`serve --box host`) is the one exception, opt-in by name and never a fallback: there is no box, commands run on the
 daemon's own machine in the home's workspace and drop every guarantee here, and the CLI and the app say so for as
 long as it runs.

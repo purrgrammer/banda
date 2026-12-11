@@ -738,7 +738,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			const now = agentBox.state();
 			return {
 				state: now.state,
-				...(now.state === "offline" ? { why: now.why } : {}),
+				...(now.state === "offline" ? { problem: now.problem, why: now.why } : {}),
 				box: agentBox.kind,
 				network: agentBox.egress === undefined ? "none" : "guarded",
 				browser: agentBox.browser?.state() ?? { state: "unavailable" },
@@ -897,6 +897,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 					file: async (chat, call, n) => {
 						const attachment = await messageFile(open, chat, call, n);
 						return attachment === undefined ? undefined : { attachment, bytes: await blobs.read(attachment.sha) };
+					},
+					startComputer: () => {
+						agentBox.start();
+						return computer();
 					},
 					prepareBrowser: () => {
 						if (agentBox.browser === undefined) return false;

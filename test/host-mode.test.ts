@@ -17,7 +17,11 @@ import { echoModels, tempHome, whenAsked } from "./helpers.ts";
 vi.mock("../src/box/microvm-assets.ts", async (original) => ({
 	...(await original<typeof import("../src/box/microvm-assets.ts")>()),
 	installedMicrovmAssets: async () => {
-		throw new Error("The bundled computer is missing. Reinstall banda, or prepare its development bundle.");
+		const { ComputerError } = await import("../src/box/problem.ts");
+		throw new ComputerError(
+			"bundle-missing",
+			"The bundled computer is missing. Reinstall banda, or prepare its development bundle.",
+		);
 	},
 }));
 
@@ -137,7 +141,7 @@ describe("host mode", () => {
 			try {
 				const { computer } = await start({ models: echoModels().models }, logged);
 				const view = await computer((v) => v.state === "offline");
-				expect(view).toMatchObject({ box: "microvm", state: "offline" });
+				expect(view).toMatchObject({ box: "microvm", state: "offline", problem: "bundle-missing" });
 				expect(view.why).not.toMatch(/Docker/);
 				expect(logged.some((line) => /Docker/.test(line))).toBe(false);
 				expect(logged.some((line) => line.includes("no box"))).toBe(false);
@@ -156,8 +160,8 @@ describe("host mode", () => {
 			const { computer } = await start({ models: echoModels().models, boxKind: "container" }, logged);
 			const view = await computer((v) => v.state === "offline");
 			expect(view).toMatchObject({ box: "container", network: "guarded", state: "offline" });
-			// the app says why, in plain words
-			expect(view.why).toMatch(/^Docker isn't installed/);
+			// the app is told why by its code, the failure's own words kept for a developer
+			expect(view).toMatchObject({ problem: "docker-missing", why: expect.stringMatching(/^Docker isn't installed/) });
 			expect(logged.some((line) => line.startsWith("box: banda needs Docker: Docker isn't installed"))).toBe(true);
 			expect(logged.some((line) => line.includes("no box"))).toBe(false);
 		} finally {

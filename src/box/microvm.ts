@@ -28,6 +28,7 @@ import { importDockerComputer } from "./docker-import.ts";
 import { guardedProxy, type ProxyTransport, proxyReady, TRUST, TRUST_ENV } from "./guarded-proxy.ts";
 import { installedMicrovmAssets, type MicrovmAssets, microvmTarget } from "./microvm-assets.ts";
 import { BrowserDownloadError, downloadMicrovmBrowser } from "./microvm-download.ts";
+import { ComputerError } from "./problem.ts";
 import { within } from "./within.ts";
 
 const CacheHome = Type.Object({ home: Type.String() }, { additionalProperties: false });
@@ -94,10 +95,13 @@ const absent = (error: unknown) => {
 };
 
 /** A real folder where the runtime's link belongs: the runtime's files as an earlier version kept them, in /tmp. */
-export class EarlierRuntimeFiles extends Error {
+export class EarlierRuntimeFiles extends ComputerError {
 	readonly path: string;
 	constructor(path: string) {
-		super(`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`);
+		super(
+			"failed",
+			`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`,
+		);
 		this.path = path;
 	}
 }
@@ -145,7 +149,7 @@ function owned(vm: Inspection, home: string, generation?: string): void {
 		vm.config.labels["banda.runtime"] !== "microvm" ||
 		(generation !== undefined && vm.config.labels["banda.generation"] !== generation)
 	)
-		throw new Error("Refusing a computer that belongs to another home or daemon.");
+		throw new ComputerError("taken", "Refusing a computer that belongs to another home or daemon.");
 }
 
 type LifecycleCommand = readonly [
@@ -238,7 +242,8 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	// would hash the whole bundle to say the same thing
 	if (process.platform === "linux") {
 		await access("/dev/kvm", constants.R_OK | constants.W_OK).catch(() => {
-			throw new Error(
+			throw new ComputerError(
+				"no-kvm",
 				"The computer needs access to /dev/kvm. Enable hardware virtualization and give your account access to KVM, then reopen banda.",
 			);
 		});
@@ -362,9 +367,9 @@ export async function image(
 		present = await inspect();
 	}
 	if (present === undefined || present.config.digest !== asset.digest)
-		throw new Error("The computer image differs from its verified bundle.");
+		throw new ComputerError("bundle-corrupt", "The computer image differs from its verified bundle.");
 	if (present.architecture !== (computer.assets.target === "linux-x64" ? "amd64" : "arm64"))
-		throw new Error("The computer image was built for a different CPU.");
+		throw new ComputerError("bundle-corrupt", "The computer image was built for a different CPU.");
 	return present.digest;
 }
 
@@ -395,14 +400,15 @@ export async function create(
 		if (!missing(error)) throw error;
 	}
 	if ((await image(computer, asset, building, signal, { reload: true })) !== manifest)
-		throw new Error("The computer image differs from its verified bundle.");
+		throw new ComputerError("bundle-corrupt", "The computer image differs from its verified bundle.");
 	// a machine the refused try left half made is this home's to remove; one of another's is refused
 	if ((await computer.inspect(name, signal)) !== undefined) await computer.remove(name);
 	try {
 		await make();
 	} catch (error) {
 		if (!missing(error)) throw error;
-		throw new Error(
+		throw new ComputerError(
+			"failed",
 			"The computer could not start: its image is missing from its runtime even after banda loaded it again from its own copy. Restart banda; if this keeps happening, reinstall banda.",
 			{ cause: error },
 		);

@@ -20,12 +20,14 @@ import type { BoxSetup } from "./box.ts";
 import type { BrowserPreparation } from "./browser-preparation.ts";
 import { BROWSER_UID, browserStart } from "./browser-start.ts";
 import { guardedProxy, type ProxyTransport, proxyReady, TRUST_ENV } from "./guarded-proxy.ts";
+import { ComputerError } from "./problem.ts";
 import { within } from "./within.ts";
 
 const DOCKERFILE = fileURLToPath(new URL("../../box/Dockerfile", import.meta.url));
 const PROXY = fileURLToPath(new URL("../../proxy/", import.meta.url));
 
-export class DockerError extends Error {}
+/** What Docker failed at, with its code: the owner's to fix (missing, stopped, out of reach, too old) or `failed`. */
+export class DockerError extends ComputerError {}
 
 /** The oldest Docker Engine the box runs on: it joins the proxy to two networks at once, one with an alias. */
 export const DOCKER_MIN = 25;
@@ -33,18 +35,28 @@ export const DOCKER_MIN = 25;
 export const BOX_MEMORY = "4g";
 
 /**
- * What a failed docker command means, in plain words, when it is a trouble the owner fixes: Docker missing, not
- * running, or out of this user's reach. Undefined otherwise: then the command's own words say it.
+ * What a failed docker command means, when it is a trouble the owner fixes: Docker missing, not running, or out of this
+ * user's reach. Docker says which only in its words, so they are read here, where the failure is born. Undefined
+ * otherwise: then the command's own words say it.
  */
-export function dockerTrouble(error: { readonly code?: unknown }, stderr: string): string | undefined {
+export function dockerTrouble(error: { readonly code?: unknown }, stderr: string): DockerError | undefined {
 	if (error.code === "ENOENT")
-		return "Docker isn't installed: install Docker Desktop (or Docker Engine), and the computer starts by itself.";
+		return new DockerError(
+			"docker-missing",
+			"Docker isn't installed: install Docker Desktop (or Docker Engine), and the computer starts by itself.",
+		);
 	if (/permission denied.*docker/i.test(stderr))
-		return "banda can't use Docker: this user may not reach it. On Linux, add yourself to the docker group, then sign in again.";
+		return new DockerError(
+			"docker-denied",
+			"banda can't use Docker: this user may not reach it. On Linux, add yourself to the docker group, then sign in again.",
+		);
 	if (
 		/Cannot connect to the Docker daemon|Is the docker daemon running|error during connect|docker_engine/i.test(stderr)
 	)
-		return "Docker isn't running: start Docker Desktop (or the Docker service), and the computer starts by itself.";
+		return new DockerError(
+			"docker-stopped",
+			"Docker isn't running: start Docker Desktop (or the Docker service), and the computer starts by itself.",
+		);
 	return undefined;
 }
 
@@ -72,15 +84,16 @@ function docker(args: readonly string[], timeoutMs = 60_000, input?: string, tai
 	return new Promise((resolve, reject) => {
 		const child = execFile("docker", args, { timeout: timeoutMs, maxBuffer: 64 << 20 }, (error, stdout, stderr) => {
 			if (error === null) return resolve(stdout.trim());
-			const plain = dockerTrouble(error, stderr);
-			if (plain !== undefined) return reject(new DockerError(plain));
-			if (error.killed === true) return reject(new DockerError(`docker ${args[0]}: it did not answer in time`));
+			const trouble = dockerTrouble(error, stderr);
+			if (trouble !== undefined) return reject(trouble);
+			if (error.killed === true)
+				return reject(new DockerError("failed", `docker ${args[0]}: it did not answer in time`));
 			const said = (stderr.trim() || error.message)
 				.split("\n")
 				.filter((line) => line.trim() !== "")
 				.slice(-tail)
 				.join("\n");
-			reject(new DockerError(`docker ${args[0]}: ${said || "it did not answer in time"}`));
+			reject(new DockerError("failed", `docker ${args[0]}: ${said || "it did not answer in time"}`));
 		});
 		if (input !== undefined) child.stdin?.end(input);
 	});
@@ -90,7 +103,7 @@ function docker(args: readonly string[], timeoutMs = 60_000, input?: string, tai
 export async function dockerReady(): Promise<void> {
 	const version = await docker(["version", "--format", "{{.Server.Version}}"], 5_000);
 	const old = engineTooOld(version);
-	if (old !== undefined) throw new DockerError(old);
+	if (old !== undefined) throw new DockerError("docker-old", old);
 }
 
 /** Whether a Docker Engine the box runs on answers. */
@@ -378,12 +391,12 @@ export function containerBox(home: string): BoxSetup {
 				for (;;) {
 					const ping = await proxyReady(transport).catch(() => false);
 					if (ping) break;
-					if (Date.now() > deadline) throw new DockerError("the egress proxy did not come up");
+					if (Date.now() > deadline) throw new DockerError("failed", "the egress proxy did not come up");
 					await new Promise((r) => setTimeout(r, 200));
 				}
 				// in line with every other push, read from the store at its turn: a revoke made while it came up is in it
 				if ((await guarded.egress.configure()) !== "told")
-					throw new DockerError("the egress proxy could not be told its config");
+					throw new DockerError("failed", "the egress proxy could not be told its config");
 				// how the box runs, which decides its confinement: a box made otherwise is made again, never reused
 				const run = [
 					"--hostname",

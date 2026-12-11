@@ -81,6 +81,7 @@ describe("the computer's images", () => {
 	it("refuses an archive that does not load the bundle's image", async () => {
 		const { computer } = await runtime("sha256:old", { loads: "sha256:tampered" });
 		await expect(image(computer, asset, () => {}, signal)).rejects.toThrow("differs from its verified bundle");
+		await expect(image(computer, asset, () => {}, signal)).rejects.toMatchObject({ problem: "bundle-corrupt" });
 	});
 });
 
@@ -116,6 +117,8 @@ describe("making a machine of an image", () => {
 			"its image is missing from its runtime even after banda loaded it again from its own copy",
 		);
 		expect(asked.filter((command) => command === "create --name")).toHaveLength(2);
+		const again = await runtime(asset.digest, { creates: [notCached, notCached] });
+		await expect(make(again.computer)).rejects.toMatchObject({ problem: "failed" });
 	});
 
 	it("loads nothing again for any other refusal, which it passes on as it is", async () => {
@@ -126,7 +129,10 @@ describe("making a machine of an image", () => {
 
 	it("never makes a machine of an archive that loads another image than the one it was asked for", async () => {
 		const { computer, asked } = await runtime(asset.digest, { creates: [notCached], loads: "sha256:tampered" });
-		await expect(make(computer)).rejects.toThrow("differs from its verified bundle");
+		await expect(make(computer)).rejects.toMatchObject({
+			problem: "bundle-corrupt",
+			message: expect.stringContaining("differs from its verified bundle"),
+		});
 		expect(asked.filter((command) => command === "create --name")).toHaveLength(1);
 	});
 });
