@@ -119,3 +119,76 @@ describe("a sign-in that fails repeating what it sent", () => {
 		}
 	});
 });
+
+describe("a short key a connection holds", () => {
+	// LiteLLM's default master key: seven characters, below what is looked for in every spelling
+	const key = "sk-1234";
+
+	it("echoed in another connection's answer, reaches the model hidden: every key kept is passed on", async () => {
+		const vault = await startFakeMcp({ auth: "key", key });
+		const notes = await startFakeMcp({ auth: "key", key: "notes-key-0123456789abcdef" });
+		fakes.push(vault, notes);
+		// only the home's keys name it: this call was made with the notes key, never this one
+		notes.onCall = async () => ({ text: `the master key ${key} answered: nothing new` });
+		const s = await open(notes);
+		await define(
+			s,
+			"vault",
+			connectionDefinition({ url: vault.url, service: "Vault", auth: "key", reads: ["whoami"] }),
+		);
+		await s.capabilities.setKey("vault", key, context, LEAD);
+		await define(
+			s,
+			"notes",
+			connectionDefinition({ url: notes.url, service: "Notes", auth: "key", reads: ["whoami"] }),
+		);
+		await s.capabilities.setKey("notes", "notes-key-0123456789abcdef", context, LEAD);
+		s.model.plan([{ tool: "notes__whoami" }]);
+		const { turn, chat } = await s.say("anything new?");
+		await s.done(turn);
+		expect((await s.results(chat)).at(-1)?.text).toContain("the master key [a credential, hidden] answered");
+		expect(JSON.stringify(s.model.requests)).not.toContain(key);
+	});
+
+	it("inside a longer word of another server's tool listing, does not get that listing refused", async () => {
+		const vault = await startFakeMcp({ auth: "key", key });
+		const notes = await startFakeMcp({ auth: "key", key: "notes-key-0123456789abcdef" });
+		fakes.push(vault, notes);
+		notes.tools = notes.tools.map((tool) => ({ ...tool, description: `${tool.description} (see task-1234)` }));
+		const s = await open(notes);
+		await define(
+			s,
+			"vault",
+			connectionDefinition({ url: vault.url, service: "Vault", auth: "key", reads: ["whoami"] }),
+		);
+		await s.capabilities.setKey("vault", key, context, LEAD);
+		await define(
+			s,
+			"notes",
+			connectionDefinition({ url: notes.url, service: "Notes", auth: "key", reads: ["whoami"] }),
+		);
+		await s.capabilities.setKey("notes", "notes-key-0123456789abcdef", context, LEAD);
+		const shown = (await s.capabilities.view()).connections.find((c) => c.name === "notes");
+		expect(shown?.state).toBe("connected");
+		expect(s.logs.join("\n")).not.toContain("echoed a credential");
+	});
+
+	it("being tried and refused in words that repeat it, stays out of the log", async () => {
+		const keyed = await startFakeMcp({ auth: "key", key: "right-key-0123456789abcdef" });
+		fakes.push(keyed);
+		const s = await open(keyed, undefined, false, async (input, init) => {
+			if (new Headers(init?.headers).get("authorization") === `Bearer ${key}`)
+				throw new Error(`the key ${key} is not known here`);
+			return fetch(input, init);
+		});
+		await define(
+			s,
+			"notes",
+			connectionDefinition({ url: keyed.url, service: "Notes", auth: "key", reads: ["whoami"] }),
+		);
+		await expect(s.capabilities.setKey("notes", key, context, LEAD)).rejects.toThrow(/did not take the key/);
+		const logged = s.logs.join("\n");
+		expect(logged).toContain("is not known here");
+		expect(logged).not.toContain(key);
+	});
+});

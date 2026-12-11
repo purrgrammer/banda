@@ -127,6 +127,12 @@ describe("scrub, after the review of #240", () => {
 		// as it is alone: no encoded spelling of so short a secret is looked for
 		expect(scrub(`key ${encodeURIComponent("p@s/1")}`, ["p@s/1"])).toBe(`key ${encodeURIComponent("p@s/1")}`);
 		expect(scrub("a banana", ["a"])).toBe("a banana");
+		// a dash joins a token as a letter does: "sk-1234-x" and "x-sk-1234" are other tokens
+		expect(scrub("sk-1234-x and x-sk-1234", ["sk-1234"])).toBe("sk-1234-x and x-sk-1234");
+		// the secret is matched as written, its "." no wildcard
+		expect(scrub("aXbc, a.bc", ["a.bc"])).toBe(`aXbc, ${HIDDEN}`);
+		// three characters are no key: nothing is hidden
+		expect(scrub("key abc here", ["abc"])).toBe("key abc here");
 		expect(scrub("key abcdefgh", ["abcdefg", "abcdefgh"])).toBe(`key ${HIDDEN}`);
 	});
 });

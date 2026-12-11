@@ -106,7 +106,7 @@ import { readDefinitions, setDefinitions } from "../core/definitions.ts";
 import { followWords, kindLabel } from "../core/follow.ts";
 import { gmailAttachment, MAX_GMAIL_ATTACHMENT_BYTES, MAX_GMAIL_SEND_ATTACHMENT_BYTES } from "../core/gmail-rest.ts";
 import { InsufficientScope, type McpResult, type McpTool, notesOf, Unauthorized } from "../core/mcp.ts";
-import { commandLineOf, SECRET_MIN } from "../core/mcp-command.ts";
+import { commandLineOf } from "../core/mcp-command.ts";
 import {
 	connectionWord,
 	type LocalMcpConfig,
@@ -148,7 +148,7 @@ import {
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
 import { REST_APIS, type RestApi, searchApiNamed } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
-import { scrub } from "../core/scrub.ts";
+import { mentions, scrub } from "../core/scrub.ts";
 import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import { slackFile } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
@@ -741,7 +741,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			return await call();
 		} catch (error) {
 			const thrown = typeof error === "object" && error !== null ? error : new Error(String(error));
-			const secrets = inPlay.filter((each): each is string => each !== undefined && each.length >= SECRET_MIN);
+			// every one, however short: `scrub` decides how each is looked for
+			const secrets = inPlay.filter((each): each is string => each !== undefined);
 			tried.set(thrown, [...(tried.get(thrown) ?? []), ...secrets]);
 			throw thrown;
 		}
@@ -1376,13 +1377,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		// what a server echoes of a credential never reaches the model, its notes included: scrubbed, then bounded
 		const known = [...used, ...(await secrets(home))];
 		const serialized = JSON.stringify({ listed, given });
-		if (
-			known.some(
-				(secret) =>
-					secret.length > 0 &&
-					(serialized.includes(secret) || serialized.includes(JSON.stringify(secret).slice(1, -1))),
-			)
-		)
+		if (mentions(serialized, known))
 			throw new Error("The server echoed a credential in its tool listing. The listing was not accepted.");
 		const notes = notesOf(given);
 		const stored = await harness.commit(async (tx) => {

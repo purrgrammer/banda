@@ -57,11 +57,11 @@ const NAMED_FIELD =
 const SHORT_MIN = 4;
 
 /**
- * `text` with every secret in it hidden, in any of its spellings, and whatever follows `Bearer` or `Basic`, so what a
- * server echoes of a credential reaches nobody; with `namedFields`, the values of fields a credential is named by too.
- * Every character any occurrence covers is hidden, overlapping or nested, so no secret's rest shows past another's.
+ * Where in `text` each of `secrets` is, by the one rule of what is looked for: a secret of `SECRET_MIN` or more in any
+ * of its spellings, a shorter one of `SHORT_MIN` or more as it is and alone, a shorter one nowhere. Callers pass every
+ * secret they hold, whatever its length: this alone decides.
  */
-export function scrub(text: string, secrets: readonly string[], { namedFields = false } = {}): string {
+function secretsIn(text: string, secrets: readonly string[]): [number, number][] {
 	const covered: [number, number][] = [];
 	// each place it starts, overlapping ones too: "aa" in "aaa" covers all three
 	for (const form of new Set(secrets.filter((secret) => secret.length >= SECRET_MIN).flatMap(spellings)))
@@ -72,6 +72,19 @@ export function scrub(text: string, secrets: readonly string[], { namedFields = 
 			new RegExp(`(?<![\\w-])${secret.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}(?![\\w-])`, "g"),
 		))
 			covered.push([match.index, match.index + secret.length]);
+	return covered;
+}
+
+/** Whether `text` holds any of `secrets`, as `scrub` would find it. */
+export const mentions = (text: string, secrets: readonly string[]): boolean => secretsIn(text, secrets).length > 0;
+
+/**
+ * `text` with every secret in it hidden, in any of its spellings, and whatever follows `Bearer` or `Basic`, so what a
+ * server echoes of a credential reaches nobody; with `namedFields`, the values of fields a credential is named by too.
+ * Every character any occurrence covers is hidden, overlapping or nested, so no secret's rest shows past another's.
+ */
+export function scrub(text: string, secrets: readonly string[], { namedFields = false } = {}): string {
+	const covered = secretsIn(text, secrets);
 	for (const match of text.matchAll(SCHEME_TOKEN))
 		covered.push([match.index + match[0].length - (match[1] as string).length, match.index + match[0].length]);
 	for (const match of namedFields ? text.matchAll(NAMED_FIELD) : []) {

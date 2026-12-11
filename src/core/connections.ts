@@ -22,7 +22,6 @@ import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from ".
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
 import { harnessToolsOf } from "./harness.ts";
-import { SECRET_MIN } from "./mcp-command.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
 import { REST_APIS, type RestApi, type RestApiName, restApiNamed } from "./rest.ts";
@@ -1126,7 +1125,8 @@ export async function secrets(home: string): Promise<string[]> {
 			}
 		}
 	for (const name of await serversWithEnv(home)) found.push(...Object.values((await serverEnvOf(home, name)) ?? {}));
-	return found.filter((secret) => secret.length >= SECRET_MIN);
+	// every one, however short: `scrub` decides how each is looked for
+	return found;
 }
 
 // A local server's environment, in `auth/servers/<connection>/env.json`: the values the owner gave its variables, kept
