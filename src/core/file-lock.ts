@@ -1,12 +1,19 @@
 /**
- * A lock one file shares across the processes on this computer: an SQLite database beside it, the same mechanism the
- * daemon holds its home with (`daemon.lock`). A write transaction on it is the kernel's own file lock (fcntl on macOS
- * and Linux, LockFileEx on Windows): held by one process at a time, and let go the instant that process ends, however
- * it ends. Nothing to detect, touch or take over, so no clock, pid or heartbeat decides who holds it. Windows holds it
- * the same way (SQLite locks with LockFileEx there). A home on a network share whose locks lie would fool SQLite as it
- * fools everything else; a home is local.
+ * A lock one file shares across the processes on this computer: an SQLite database, the same mechanism the daemon
+ * holds its home with (`daemon.lock`). A write transaction on it is the kernel's own file lock (fcntl on macOS and
+ * Linux, LockFileEx on Windows): held by one process at a time, and let go the instant that process ends, however it
+ * ends. Nothing to detect, touch or take over, so no clock, pid or heartbeat decides who holds it. A home on a network
+ * share whose locks lie would fool SQLite as it fools everything else; a home is local.
+ *
+ * The rule for a lock file: the process that holds it never opens it any other way (a copy, a read, a hash) while it
+ * holds it. POSIX fcntl locks belong to the process, not to the descriptor: closing any descriptor of the file lets
+ * every lock the process has on it go, and SQLite can only defer the close of descriptors it opened itself. So a lock
+ * file lives where nothing in the daemon walks: at the home's root, which backup, restore and a fork copy by name
+ * (`daemon.lock` is kept the same way), never in a folder that is copied whole.
  */
 
+import { constants } from "node:fs";
+import { access } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 
 export type FileLockOptions = {
@@ -49,14 +56,24 @@ async function acquire(lockPath: string, waitMs: number, signal?: AbortSignal): 
 	const deadline = Date.now() + waitMs;
 	for (;;) {
 		signal?.throwIfAborted();
-		const db = new DatabaseSync(lockPath, { timeout: 0 });
+		// a file SQLite cannot write it opens read-only, and a read-only transaction excludes nobody
+		await access(lockPath, constants.W_OK).catch((error: NodeJS.ErrnoException) => {
+			if (error.code !== "ENOENT") throw new Error(`${lockPath} cannot be used as a lock: ${error.message}`);
+		});
+		let db: DatabaseSync;
+		try {
+			db = new DatabaseSync(lockPath, { timeout: 0 });
+		} catch (error) {
+			throw new Error(`${lockPath} cannot be used as a lock: ${(error as Error).message}`);
+		}
 		try {
 			// nothing is ever committed, so the file stays empty, and no journal file is left by a process killed inside
 			db.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE;");
 			return db;
 		} catch (error) {
 			db.close();
-			if ((error as { errcode?: number }).errcode !== SQLITE_BUSY) throw error;
+			if ((error as { errcode?: number }).errcode !== SQLITE_BUSY)
+				throw new Error(`${lockPath} cannot be used as a lock: ${(error as Error).message}`);
 		}
 		if (Date.now() >= deadline)
 			throw new FileLockTimeout(`${lockPath} is held by another process; waited ${Math.round(waitMs / 1000)}s`);

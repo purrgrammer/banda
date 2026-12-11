@@ -71,10 +71,11 @@ export type RefreshRecord = Static<typeof RefreshRecord>;
 const RECORD_BYTES = 256 * 1024;
 
 /**
- * Writes to one file, in turn: in this process by a chain per home, in call order, and across processes (and homes) by
- * a lock beside the file's real path, so a forked home whose file is a link to another home's waits for that home's
- * daemon too. A change reads the file again once both are held, so an OAuth refresh another process made is seen, not
- * repeated.
+ * Writes to one file, in turn: across processes (and homes) by `providers.lock` at the root of the home the file's real
+ * path is in (beside `daemon.lock`, where nothing copies it: src/core/file-lock.ts), so a forked home whose file is a
+ * link to another home's waits for that home's daemon too; and in this process by a chain per home, which SQLite would
+ * serialize as well, but in call order and without polling. A change reads the file again once both are held, so an
+ * OAuth refresh another process made is seen, not repeated.
  */
 const chains = new Map<string, Promise<void>>();
 
@@ -192,7 +193,7 @@ export class FileCredentialStore implements CredentialStore {
 		try {
 			const path = await realPath(key);
 			return await withFileLock(
-				`${path}.lock`,
+				lockOf(path),
 				async () => {
 					this.#options.hit?.("credentials:locked");
 					await sweepDrafts(path);
@@ -275,6 +276,9 @@ async function realPath(path: string): Promise<string> {
 		);
 	}
 }
+
+/** The lock of the home whose `auth/providers.json` is at `path` (the real path): at its root, copied by nothing. */
+export const lockOf = (path: string) => join(dirname(dirname(path)), "providers.lock");
 
 /** Remove what a killed write left beside `path`: a draft whose process is gone. */
 async function sweepDrafts(path: string): Promise<void> {

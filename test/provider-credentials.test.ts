@@ -1,5 +1,6 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import {
+	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdtempSync,
@@ -11,12 +12,13 @@ import {
 } from "node:fs";
 import { mkdir, open, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { Credential } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { backupHome } from "../src/core/backup.ts";
 import { FileLockTimeout } from "../src/core/file-lock.ts";
-import { FileCredentialStore, failureOf, RefreshRecord } from "../src/core/provider-credentials.ts";
+import { FileCredentialStore, failureOf, lockOf, RefreshRecord } from "../src/core/provider-credentials.ts";
 
 const homes: string[] = [];
 const home = () => {
@@ -122,7 +124,9 @@ describe("across processes", () => {
 		expect(Date.now() - started).toBeGreaterThanOrEqual(200);
 		expect(holder.signalCode).toBe("SIGKILL");
 		expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "second" });
-		expect(readdirSync(join(root, "auth")).sort()).toEqual(["providers.json", "providers.json.lock"]);
+		expect(readdirSync(join(root, "auth")).sort()).toEqual(["providers.json"]);
+		// the lock is at the home's root, beside daemon.lock, where nothing copies it
+		expect(readdirSync(root).sort()).toEqual(["auth", "providers.lock"]);
 	});
 
 	it("waits a bounded time for a holder that lives, then fails without writing", async () => {
@@ -285,29 +289,75 @@ it("rolls the record over past its cap, keeping the older half once", async () =
 	).toHaveLength(2);
 });
 
-it("flushes the file before the rename and the folder after it", async () => {
+// This pins the calls and their order against the real file: fsync of the draft while providers.json still holds the
+// old credential, then of the folder once it holds the new. Durability itself (what survives a power loss) is not
+// something a test on a running kernel can see.
+it("calls fsync on the draft before the rename and on the folder after it", async () => {
 	const root = home();
-	const hits: string[] = [];
-	const credentials = new FileCredentialStore(root, { hit: (point) => hits.push(point) });
+	const file = join(root, "auth", "providers.json");
+	const credentials = new FileCredentialStore(root);
+	await credentials.modify("openai", async () => ({ type: "api_key", key: "old" }));
+	const synced: string[] = [];
 	const probe = await open(join(root, "probe"), "w");
 	const sync = vi.spyOn(Object.getPrototypeOf(probe) as { sync: () => Promise<void> }, "sync");
 	await probe.close();
 	sync.mockImplementation(async function (this: unknown) {
-		hits.push("sync");
+		synced.push(readFileSync(file, "utf8").includes('"new"') ? "after rename" : "before rename");
 	});
 	try {
-		await credentials.modify("openai", async () => ({ type: "api_key", key: "k" }));
+		await credentials.modify("openai", async () => ({ type: "api_key", key: "new" }));
 	} finally {
 		sync.mockRestore();
 	}
-	expect(hits).toEqual([
-		"credentials:locked",
-		"credentials:changed",
-		"sync",
-		"credentials:synced",
-		"credentials:renamed",
-		"sync",
-	]);
+	expect(synced).toEqual(["before rename", "after rename"]);
+});
+
+it("keeps the lock while the daemon backs its home up in the same process", async () => {
+	// POSIX lets every lock a process holds on a file go when the process closes any descriptor of it: a backup that
+	// copied the lock file would let a second process in. The lock lives where a backup copies by name, not by tree.
+	const root = home();
+	const credentials = new FileCredentialStore(root);
+	await credentials.modify("openai", async () => ({ type: "api_key", key: "k" }));
+	writeFileSync(join(root, "format"), "1\n");
+	writeFileSync(join(root, "durable.db"), "");
+	const other = () =>
+		run([
+			"--input-type=module",
+			"-e",
+			`import { FileCredentialStore } from ${JSON.stringify(resolve("src/core/provider-credentials.ts"))};
+try {
+	await new FileCredentialStore(${JSON.stringify(root)}, { waitMs: 800 }).modify("google", async () => ({ type: "api_key", key: "g" }));
+	console.log("entered");
+} catch (error) {
+	console.log(error.name);
+}`,
+		]);
+	await credentials.modify("openai", async (current) => {
+		await backupHome(root, join(root, "..", `${basename(root)}-backup`));
+		expect((await other()).stdout.trim()).toBe("FileLockTimeout");
+		return current;
+	});
+	expect(await credentials.read("google")).toBeUndefined();
+	rmSync(join(root, "..", `${basename(root)}-backup`), { recursive: true, force: true });
+});
+
+it("refuses a lock file it cannot lock with, naming it", async () => {
+	const root = home();
+	const credentials = new FileCredentialStore(root, { waitMs: 300 });
+	await credentials.modify("openai", async () => ({ type: "api_key", key: "k" }));
+	const lock = lockOf(join(root, "auth", "providers.json"));
+	// a lock file an earlier build wrote as text
+	writeFileSync(lock, "{}");
+	await expect(credentials.modify("openai", async () => ({ type: "api_key", key: "x" }))).rejects.toThrow(
+		/providers\.lock cannot be used as a lock: .*not a database/,
+	);
+	// one nobody can write: SQLite would open it read-only, and a read-only transaction excludes nobody
+	writeFileSync(lock, "");
+	chmodSync(lock, 0o400);
+	await expect(credentials.modify("openai", async () => ({ type: "api_key", key: "x" }))).rejects.toThrow(
+		/providers\.lock cannot be used as a lock: .*EACCES/,
+	);
+	expect(await credentials.read("openai")).toEqual({ type: "api_key", key: "k" });
 });
 
 it("keeps a re-login the owner made over a token that would outlive it", async () => {
