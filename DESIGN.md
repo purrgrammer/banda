@@ -120,9 +120,24 @@ one that gives them one more thing to manage stays out.
   sign-in. One screen, no other step. A credential found outside banda (an ANTHROPIC_API_KEY around the daemon) is
   named by where it came from wherever providers show, never passes for one connected here, and can be connected
   over; first run stays until the owner picks it, so a key they never saw is never what the band silently thinks with.
-  Then the chat opens with the agent's first words (who it is and what to try) and
-  complete, broadly useful requests a tap sends as written, none needing a connection; every new agent's chat starts
-  so, and the first words stay at the chat's beginning (the starters go once the owner has written).
+  **First run ends when the lead has answered the owner once, not when a credential is saved.** A provider picked,
+  by any way in (a key, a sign-in, a credential from the environment taken as the pick, a server of the owner's), the
+  app asks the daemon for the greeting: one turn into the lead's chat with the daemon's words, queued as a routine's
+  wake is, nobody's input, drawn as nothing; the lead's reply is the chat's first message, and the real greeting is the
+  check of the credential. The greeting's turn is the chat's first as any other: the same tools and the same prompt
+  as the turns after it, so what the lead says it does is what it has, and the prefix the provider caches is shared.
+  The screen says the lead is greeting the owner, with Cancel from the first moment, and that its computer is
+  getting ready while it is, since a tool that runs there waits for it; the prompt itself never waits for the
+  computer: a workspace that was never made holds no memory, and nothing waits for it. If the
+  turn fails for any reason (a refused key, no network, a quota, a model that is not there), the same screen says so
+  in the words the chat uses for that failure and the way on that screen offers, with three ways on: try again, pick
+  another provider or change its key, and go in without a greeting, so no one is locked out by a provider's outage;
+  the credential stays, and the chat never draws the failure: it is the screen's. A lead that cannot greet lets the
+  owner in. Asked twice, by two tabs, after a reload or a crash, it is one greeting. A home that already has any
+  chat, with any agent by any way, never greets, and no agent made later does: a greeting is a paid turn. A chat
+  that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
+  description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
+  app draws passes for a message the agent did not send.
   Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("Mara's
   computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again").
@@ -304,10 +319,12 @@ answered by a control, never by typing its id.
   working in a turn of its chat or in a routine's run apart from it, never for a coding session's work, which is not
   the agent thinking; thinking on the working line alone, beside its words, where its body gives way to three dots in
   its own colour; waiting, its head tilted and its eyes open on the owner, perking up now and then, while something waits on the owner
-  (an agent at work beside an ask keeps working, and its row's words say the ask); failed, a "!" for a moment and then
+  (an agent at work beside an ask keeps working, and its row's words say the ask); a question for the owner, apart
+  from a permission, gives way to a "?" for a moment and then waits so; failed, a "!" for a moment and then
   its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a routine's run spoke: it celebrates once and rests until the owner reads it. Glad is a mood on
-  any look, for one beat, after what the owner did that the agent would be glad of: approving its draft, choosing its
-  face, first run; never for its own words, which may be bad news. Paused routines dim it. Under reduced motion every
+  any look, for one beat, after what the owner did that the agent would be glad of: a yes of the owner's, with one nod,
+  choosing its face, first run; never for its own words, which may be bad news. Paused routines dim it, and an agent
+  with nothing going while its routines are paused dozes, eyes closed. Under reduced motion every
   face is a still drawing of its look. There is no disc or
   working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. In voice mode
   its states include listening, thinking and speaking. The owner's face choice also supplies the first agent's favicon and installed app icons.
@@ -831,7 +848,8 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
   message, read only when the owner opens it and as it is then. A wake draws its line only when the run
   sent something or failed, so a quiet run leaves no trace in the chat. A run that failed, stalled or ran the most it
-  may today draws an error line and marks the chat unread. The panel's row says the rest ("last ran 8:00, nothing to
+  may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
+  marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").
 - **The owner's own edits take effect at once**: when a routine runs (picked from presets, or a cron line), pausing and
   deleting. A change rewrites only that line of the file, bound to the version the owner saw; the store accepts it
@@ -847,6 +865,16 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   computer's. Its words always say whose wall ("Weekdays at 08:00, Lisbon time").
 - **Runs a day** are per routine (`runs_a_day` in its file); one that runs that many times in a day pauses alone and
   says so.
+- **A routine that follows something with an end is ended by its run.** Following an object of a connection until it
+  changes (a pull request, an issue, a CI run, a thread, a file) is a watch, which ends on its own, and `schedule`
+  says so. A routine that follows something else with an end is ended by its run once that end has come (merged,
+  closed, shipped, the date passed), with `end_routine` and why in one sentence; a run that only has nothing to say
+  ends nothing. Every wake says so. Only a routine's run is offered the tool, and it ends only the routine that run is
+  for: no chat ends one, and no run ends another. It takes effect at once, unasked, since it only stops spending and
+  Resume undoes it. Its line in the chat, with why, is what tells the owner: the run says nothing else. The file stays
+  as it is: the routine is held, marked as ended by its run, distinct from a pause by the owner or by its runs a day,
+  and its row says so. Two things bring it back: Resume, or a new version the agent wrote that the owner allows (a new
+  ask); the owner's own edit of it in the panel leaves it ended, as it leaves a paused one paused.
 
 ## Watches
 A watch follows one object outside, through a connection, and wakes its agent when it changes: a pull request until
@@ -1077,7 +1105,8 @@ checkpoint with its reason, tokens before and after, cost and summary.
 ## State
 All truth is in `durable.db`. A bookkeeping doc exists only for a fact that cannot be derived from entries or tasks,
 and is written in the commit of the thing it records: message refs, routes, drafts, permissions, blobs, artifacts,
-readings, read cursors, group membership, accounts' switches, each chat's tier, and the accepted versions of the
+readings, read cursors, group membership, accounts' switches, each chat's tier, the lead's greeting (its turn, its
+tries, and the owner's word to go in without one), and the accepted versions of the
 workspace's "before" files. Agent identity lives in its accepted file, not a second document. Indexes are pruned with
 what they index.
 

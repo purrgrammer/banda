@@ -86,7 +86,7 @@ import {
 	routeKey,
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
-import { INBOUND, type InputKind, inputKind } from "./inputs.ts";
+import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -1287,6 +1287,8 @@ export function defineCore(options: CoreOptions) {
 						});
 					}
 					if (answer !== undefined) await check(tx, task.input, answer);
+					// how the lead's greeting ended is the first-run screen's to say, never a notice in the chat
+					const greeted = internal?.kind === GREETING;
 					// its run is over: it is no longer one of the agent's chats, which a definition's change reaches
 					if (ran !== undefined && !(await turnsLeft(tx, task.input.chat, Number(task.id))))
 						delete agents[task.input.chat];
@@ -1314,7 +1316,7 @@ export function defineCore(options: CoreOptions) {
 							routine.failed = runtime.now();
 							routine.failing = why;
 						}
-						if (!told)
+						if (!told && !greeted)
 							await enqueueMessage(tx, {
 								chat,
 								origin: task.input.replyTo ?? task.input.origin,
@@ -1587,6 +1589,9 @@ export function defineCore(options: CoreOptions) {
 		const agent = name === undefined ? undefined : await acceptedAgent(tx, name);
 		if (agent === undefined) throw new Error(`chat ${chat} runs no active agent`);
 		const created = await tx.createConversation({ ownership: { kind: "ownerless" } });
+		const run = Number(created.id);
+		// recorded first: its tools are a run's, `end_routine` among them
+		(await tx.doc(RoutineRuns)).runs[run] = { agent: agent.id, routine: wake.routine, chat, wake };
 		const named = await nameOf(tx);
 		await startAs(tx, created.id, agent, {
 			model: options.model(),
@@ -1594,8 +1599,6 @@ export function defineCore(options: CoreOptions) {
 			...(named === undefined ? {} : { name: named }),
 			connected: await connectionToolsOf(tx, agent),
 		});
-		const run = Number(created.id);
-		(await tx.doc(RoutineRuns)).runs[run] = { agent: agent.id, routine: wake.routine, chat, wake };
 		const entry = { kind: WAKE, data: wake as unknown as JsonObject };
 		const input: Input = { chat: run, origin: home.origin, message: { id: key, text }, internal: entry };
 		const placement = { ownership: { kind: "conversation" }, background: true, conversationId: created.id } as const;
@@ -2000,6 +2003,8 @@ export function defineCore(options: CoreOptions) {
 		followUp,
 		/** An agent's one chat as routed now, read only; undefined before its first message. */
 		directChat,
+		/** An agent's one chat, made, routed and started as that agent if it is not; undefined when it is archived or gone. */
+		agentChat,
 		/** `followUp` for a chat that may be gone: nothing is queued when nobody is there to wake. */
 		wake,
 		/** Tell the agent the owner decided its proposal, in the caller's commit with the decision; it starts no turn. */

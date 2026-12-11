@@ -162,6 +162,13 @@ export const ROUTINES: readonly RoutineRowView[] = [
 		last: "Last ran Fri 09:00",
 	},
 	{ id: "deps", name: "Stale dependencies", when: "On the 1st of each month", next: "1 Dec", paused: true },
+	{
+		id: "pr-142",
+		name: "PR 142 check",
+		when: "Every 10 minutes",
+		paused: true,
+		ended: "PR #142 merged this morning.",
+	},
 ];
 
 /**

@@ -6,6 +6,8 @@
  *
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
+
+import { endedWords } from "../../../src/core/routine-title.ts";
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
 import type { WatchTroubleData } from "../../../src/core/watches.ts";
@@ -171,6 +173,17 @@ type CoreSegment =
 			readonly at?: number;
 	  }
 	/**
+	 * A run ended its routine (`end_routine`): one plain line with why, not an error; a tap opens the routine, whose
+	 * Resume brings it back.
+	 */
+	| {
+			readonly kind: "ended";
+			readonly key: string;
+			readonly text: string;
+			readonly routine: string;
+			readonly at: number;
+	  }
+	/**
 	 * A followed object changed (DESIGN.md "Watches"): the line's words, the watch, the object (its key draws its card
 	 * beneath), the changes; `tell` when the chat was only told and no run followed; `ended` on the watch's last wake.
 	 */
@@ -313,12 +326,14 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 
 /**
  * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a limit it hit says what to do; any other failure is the provider's own message (a refused
- * model), taken out of the JSON a provider wraps it in, and cut to a sentence or two, never a raw body.
+ * provider refused or a sign-in that expired says what to do, as the screen that shows it offers: a chat's own words
+ * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with); any other failure
+ * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
+ * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
  */
-export function failureWords(error: string): string {
+export function failureWords(error: string, remedy?: string): string {
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return "the sign-in to the model provider expired. Sign in again in Settings.";
+		return `the sign-in to the model provider expired. ${remedy ?? "Sign in again in Settings."}`;
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
 		return "the connection to the model dropped.";
 	if (
@@ -326,11 +341,15 @@ export function failureWords(error: string): string {
 			error,
 		)
 	)
-		return "the model provider refused its key. Sign in again or change the key in Settings.";
+		return `the model provider refused its key. ${remedy ?? "Sign in again or change the key in Settings."}`;
 	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
 		return "the model provider is busy or out of quota. Try again in a moment.";
-	if (!/^\s*[{[]/.test(error)) return error;
-	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(error)?.[1];
+	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
+	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
+	// a bare code, as the daemon names a failure to itself (`no_model`, `model_error`): its words, never the code
+	if (/^[a-z][a-z0-9_]*$/i.test(error.trim())) return `the request failed: ${error.trim().replace(/_/g, " ")}.`;
+	if (!/^\s*[{[]/.test(body)) return error;
+	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
 	const words =
 		said === undefined ? "the model provider sent an error it did not explain." : said.replace(/\\(.)/g, "$1");
 	return words.length > 200 ? `${words.slice(0, 199)}…` : words;
@@ -650,6 +669,14 @@ export function view(
 				...(item.watch === undefined ? {} : { watch: item.watch.watch }),
 				...(item.at === undefined ? {} : { at: item.at }),
 			});
+		else if (item.role === "ended")
+			segments.push({
+				kind: "ended",
+				key: `${item.id}`,
+				text: endedLine(item, context.routines),
+				routine: item.routine,
+				at: item.at,
+			});
 		else if (item.role === "effect")
 			segments.push({ kind: "effect", key: `${item.id}`, label: item.label, permission: item.permission });
 		else if (item.role === "wake" && item.ask !== undefined && context.run === true)
@@ -710,9 +737,9 @@ export function view(
 const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 
 /**
- * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words or the
- * next wake, shows nothing but its browsing draws neither its line nor that. A run that said something,
- * asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
+ * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words, a
+ * routine's end or the next wake, shows nothing but its browsing draws neither its line nor that. A run that said
+ * something, asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
  * line goes. The working line stays wherever it is.
  */
 export function quietRuns(segments: readonly Segment[]): Segment[] {
@@ -728,7 +755,7 @@ export function quietRuns(segments: readonly Segment[]): Segment[] {
 		let end = i + 1;
 		while (
 			end < segments.length &&
-			!["owner", "owner-message", "wake", "watch"].includes((segments[end] as Segment).kind)
+			!["owner", "owner-message", "wake", "watch", "ended"].includes((segments[end] as Segment).kind)
 		)
 			end++;
 		const run = segments.slice(i + 1, end);
@@ -794,6 +821,15 @@ export function troubleWords(data: TroubleData, routines?: readonly RoutineView[
 		return `${title} skipped its ${time} run: the last one is still going`;
 	}
 	return `${title} paused: it ran ${data.runsADay} times today, the most it may. Resume it in the panel`;
+}
+
+/** A routine a run ended, as its line says it: its title, as its row says it now, and why. */
+function endedLine(
+	item: { readonly routine: string; readonly name: string; readonly text: string; readonly why: string },
+	routines?: readonly RoutineView[],
+): string {
+	const name = routines?.find((each) => each.id === item.routine)?.name ?? item.name;
+	return endedWords(routineTitle(name, item.text), item.why);
 }
 
 /**
@@ -883,6 +919,7 @@ export function shown(segment: Segment): string[] {
 			return [segment.to, segment.text];
 		case "notice":
 		case "wake":
+		case "ended":
 		case "working":
 			return [segment.text];
 		case "watch":
@@ -902,6 +939,7 @@ const CORE_KINDS: ReadonlySet<string> = new Set<CoreSegment["kind"]>([
 	"agentMessage",
 	"messaged",
 	"wake",
+	"ended",
 	"watch",
 	"working",
 ]);

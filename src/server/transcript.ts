@@ -45,6 +45,7 @@ import { Connected } from "../core/connections.ts";
 import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
+import { GREETING, isInputKind } from "../core/inputs.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -55,8 +56,11 @@ import {
 	type ProposalEdits,
 } from "../core/proposals.ts";
 import { RELEASED } from "../core/release.ts";
+import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
 	Control,
+	type EndedData,
+	ROUTINE_ENDED,
 	ROUTINE_SAID,
 	ROUTINE_TASK,
 	RoutineRuns,
@@ -317,6 +321,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	}
 	// a harness's end wakes its agent; the session's card already says how it ended
 	if (entry.kind === HARNESS_ENDED) return undefined;
+	// the greeting's input is nobody's words: what the lead sent is the chat's first message
+	if (entry.kind === GREETING) return undefined;
 	// a held request's end wakes its agent; its approval's card and the activity already say how it ended
 	if (entry.kind === RELEASED) return undefined;
 	if (entry.kind === AGENT_MESSAGE) {
@@ -386,6 +392,18 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	if (entry.kind === TROUBLE) {
 		const data = entry.data as unknown as TroubleData;
 		return { id, role: "notice", text: troubleText(data), routine: data, at: data.at };
+	}
+	if (entry.kind === ROUTINE_ENDED) {
+		const data = entry.data as unknown as EndedData;
+		return {
+			id,
+			role: "ended",
+			routine: data.routine,
+			name: data.name,
+			text: data.description,
+			why: data.why,
+			at: data.at,
+		};
 	}
 	if (entry.kind === WATCH_TROUBLE) {
 		const data = entry.data as unknown as WatchTroubleData;
@@ -538,7 +556,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 				...(last === undefined
 					? {}
 					: { excerpt: last.text, by: last.by, ...(last.at === undefined ? {} : { said: last.at }) }),
-				...(wait === undefined ? {} : { ask: askWords(wait.ask) }),
+				...(wait === undefined ? {} : askOf(wait.ask)),
 				...(face === undefined ? {} : { look: face }),
 				...(tier === undefined ? {} : { tier: tier.tier, ...(tier.custom === true ? { custom: true as const } : {}) }),
 				title: await title(harness, row.chat, ctx),
@@ -557,6 +575,11 @@ export function troubleText(data: TroubleData): string {
 	return `${what} paused: it ran ${data.runsADay} times today, the most it may`;
 }
 
+/** A routine a run ended, as its line says it: its title, as its row says it, and why. */
+export function endedText(item: { readonly name: string; readonly text: string; readonly why: string }): string {
+	return endedWords(routineTitle(item.name, item.text), item.why);
+}
+
 /** A watch unable to look for an hour, or paused alone at its wakes a day, in the daemon's words. */
 export function watchTroubleText(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
@@ -566,8 +589,8 @@ export function watchTroubleText(data: WatchTroubleData): string {
 
 /**
  * Count what reached the owner after entry `after`: as `unread`, speaking calls that show words, files or a browser, a
- * routine's trouble and a watch's, never a question (its ask says it), the model's notes or tool results; as
- * `reactions`, emoji on the owner's messages, which are never unread.
+ * routine's trouble and a watch's, a routine a run ended, never a question (its ask says it), the model's notes or tool
+ * results; as `reactions`, emoji on the owner's messages, which are never unread.
  */
 async function unread(
 	harness: Harness,
@@ -585,7 +608,12 @@ async function unread(
 		const page = await chat.entries({ minEntryId: (after + 1) as EntryId, order: "ascending" }, PAGE, cursor, ctx);
 		for (const entry of page.items) {
 			const item = itemOf(entry);
-			if (item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) troubles++;
+			// a routine a run ended is news too, though no trouble: something the owner allowed stopped
+			if (
+				(item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) ||
+				item?.role === "ended"
+			)
+				troubles++;
 			if (item?.role === "tool") results.set(item.call, item);
 			if (item?.role === "assistant")
 				calls.push(
@@ -628,6 +656,7 @@ function lastWords(
 		// a routine in trouble reached the owner: its line is news, as a reply is
 		if (item?.role === "notice" && item.routine !== undefined)
 			return { text: line(item.text), by: "agent", ...(item.at === undefined ? {} : { at: item.at }) };
+		if (item?.role === "ended") return { text: line(endedText(item)), by: "agent", at: item.at };
 		// an ask the owner answered is the owner's newest act in the chat: it orders the row as a message does, and its
 		// words say it is done, so an answered question never reads as the open one it was
 		if (item?.role === "wait" && item.outcome === "answered")
@@ -669,6 +698,11 @@ function lastWords(
 }
 
 /** An open ask in a few words, for the row: the question, or what the approval would do. */
+/** What a row says of the ask open in it: its few words, and whether it is a question for the owner. */
+export function askOf(ask: Ask): { readonly ask: string; readonly question?: true } {
+	return ask.type === "question" ? { ask: askWords(ask), question: true } : { ask: askWords(ask) };
+}
+
 export function askWords(ask: Ask): string {
 	const words = ask.type === "question" ? ask.question : (ask.label ?? ask.tool);
 	return plain(words).slice(0, 120);
@@ -1049,24 +1083,55 @@ export async function items(
 	let scanned = 0;
 	let last: number | undefined;
 	let cursor: Parameters<typeof chat.entries>[2];
+	/** The entries read, oldest first once the scan is over: an entry's run is known from the input before it. */
+	const read: EntryRecord[] = [];
 	// forward (`after`, the live tail) one step; back in time, steps until the page holds enough to read
 	do {
 		const page = await chat.entries(range, PAGE, cursor, ctx);
 		for (const entry of page.items) {
 			last = Number(entry.id);
+			read.push(entry);
 			const item = itemOf(entry);
 			if (item === undefined) continue;
-			found.push(item);
 			if (item.role === "user" || (item.role === "assistant" && item.text.trim() !== "")) messages++;
 		}
 		scanned += page.items.length;
 		cursor = page.next;
 	} while (order === "descending" && cursor !== undefined && messages < PAGE_MESSAGES && scanned < PAGE_SCAN);
+	if (order === "descending") read.reverse();
+	// the lead's greeting is nobody's input, and how its run ended is the first-run screen's to say: an answer that
+	// errored in that run draws nothing, as its input does. A run is what follows an input, of any named kind
+	// (`isInputKind`), drawn or not; for the oldest entry of a page cut inside a run, the entries before the page say
+	const first = read[0];
+	let greeting = first === undefined || isInputKind(first.kind) ? false : await greetingBefore(chat, first, ctx);
+	for (const entry of read) {
+		if (isInputKind(entry.kind)) greeting = entry.kind === GREETING;
+		const item = itemOf(entry);
+		if (item === undefined) continue;
+		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
+		found.push(item);
+	}
 	return {
-		items: order === "descending" ? found.reverse() : found,
+		items: found,
 		// the cursor would only continue this scan; the last id scanned bounds the next one just as well
 		...(cursor === undefined || last === undefined ? {} : { next: last }),
 	};
+}
+
+/** Whether `entry` is in a greeting's run: the newest input of any kind before it is the greeting's. */
+async function greetingBefore(
+	chat: NonNullable<Awaited<ReturnType<Harness["conversation"]>>>,
+	entry: EntryRecord,
+	ctx: Context,
+): Promise<boolean> {
+	let cursor: Parameters<typeof chat.entries>[2];
+	const range = { order: "descending", maxEntryId: (Number(entry.id) - 1) as EntryId } as const;
+	do {
+		const page = await chat.entries(range, PAGE, cursor, ctx);
+		for (const before of page.items) if (isInputKind(before.kind)) return before.kind === GREETING;
+		cursor = page.next;
+	} while (cursor !== undefined);
+	return false;
 }
 
 /**

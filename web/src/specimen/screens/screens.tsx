@@ -13,7 +13,7 @@ import { ConnectCard } from "../../chat/Connect.tsx";
 import { Bubble, DaySeparator, Mention, Run, UnreadDivider } from "../../chat/Feed.tsx";
 import { ImageFile } from "../../chat/Files.tsx";
 import { BringBlock, type BringHarness, FirstBring, pickKey } from "../../chat/FirstBring.tsx";
-import { FirstRun, Starters } from "../../chat/FirstRun.tsx";
+import { FirstRun } from "../../chat/FirstRun.tsx";
 import { Header } from "../../chat/Header.tsx";
 import { Line } from "../../chat/Line.tsx";
 import { PullRequestCard } from "../../chat/Object.tsx";
@@ -448,6 +448,38 @@ export function Screens() {
 				</div>
 			</Section>
 			<Section
+				id="first-run-greeting"
+				note="A provider picked: the greeting is on its way, the real check of the credential. Cancel goes in without it."
+				bleed
+			>
+				<div className="flex-1">
+					<FirstRun
+						providers={PROVIDERS.map((provider) =>
+							provider.id === "anthropic" ? { ...provider, note: "Connected · use it" } : provider,
+						)}
+						greeting={{ state: "running" }}
+					/>
+				</div>
+			</Section>
+			<Section
+				id="first-run-greeting-failed"
+				note="The greeting failed: why, in the chat's words and the way on this screen offers; Try again, the providers above, or in without one. What stays is said as the account's credential came: here a sign-in."
+				bleed
+			>
+				<div className="flex-1">
+					<FirstRun
+						providers={PROVIDERS.map((provider) =>
+							provider.id === "anthropic" ? { ...provider, note: "Connected · use it" } : provider,
+						)}
+						greeting={{
+							state: "failed",
+							why: "the sign-in to the model provider expired. Sign in again above, or pick another provider.",
+							kept: "Your sign-in is kept.",
+						}}
+					/>
+				</div>
+			</Section>
+			<Section
 				id="first-bring"
 				note="In the desktop app, when other harnesses are here: pick what to bring along, or start fresh."
 				bleed
@@ -468,12 +500,19 @@ export function Screens() {
 					done="3 skills and 1 agent"
 				/>
 			</Section>
-			<Section id="first-chat" note="The agent's first words, and requests a tap sends as written." bleed>
+			<Section
+				id="first-chat"
+				note="The first chat: the lead's greeting, as it was answered; the starters went with it."
+				bleed
+			>
 				{phone ? null : <Band rows={ROWS.filter((row) => row.id === "sancho")} selected="sancho" />}
 				<ChatScreen name="Sancho" face={SANCHO.face}>
 					<Run who={SANCHO} compact>
 						<Bubble>
-							<p>Hi, I'm Sancho. Ask me anything: I can read the web, write, plan and keep track of things for you.</p>
+							<p>
+								Hi, I'm Sancho, the first of your band. I can read the web, write, plan and keep track of things for
+								you, and wake up on a schedule to check on something.
+							</p>
 							<p>Connect GitHub and I'll keep an eye on your pull requests.</p>
 						</Bubble>
 						<ConnectCard
@@ -486,13 +525,6 @@ export function Screens() {
 							}}
 						/>
 					</Run>
-					<Starters
-						starters={[
-							"Plan a long weekend somewhere warm in November",
-							"Summarise today's tech news in five bullets",
-							"Every weekday at 8, tell me what's on my plate",
-						]}
-					/>
 				</ChatScreen>
 			</Section>
 			<Section id="group" note="A message asks everyone unless it mentions someone; each answers under its face." bleed>

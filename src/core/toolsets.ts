@@ -98,6 +98,12 @@ export const isGroupTools = (name: string) => name === GROUP_TOOLS || name.start
 export const READ_USAGE = "read_usage";
 
 /**
+ * End the routine a run is for (`routines.ts`): offered only in a routine's run, whose conversation names the one routine
+ * it can end, never in a chat; so it is in no toolset an agent's file can list.
+ */
+export const END_ROUTINE = "end_routine";
+
+/**
  * The tools every agent chat gets, a group member's too: all of banda's own. Only a connection's tools stay outside, by
  * account. What leaves the box is held whatever a chat may run: `requests` (`ask_hosts`) is how the agent
  * asks the owner ahead of it, so being base, it widens nothing.

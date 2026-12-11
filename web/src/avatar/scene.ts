@@ -13,7 +13,8 @@ import {
 	renderAvatarSvg,
 } from "open-bot-avatar";
 import { type AvatarMaterial, mountAvatar } from "open-bot-avatar/dom";
-import type { Drawn } from "./states.ts";
+import { GLASS_FILTER, glassColor } from "./glass.ts";
+import { type Drawn, OWN_BEAT_MS } from "./states.ts";
 
 export type FaceView = {
 	readonly definition: AvatarDefinition;
@@ -53,9 +54,18 @@ type Look = { readonly state: Drawn; readonly mood: AvatarMood };
 
 /** How long a look holds before another may replace it: its state's beat (none for banda's own), or happy's when longer. */
 export const beatOf = (look: Look): number =>
-	Math.max(typeof look.state === "string" ? STATE_BEAT_MS[look.state] : 0, look.mood === "happy" ? HAPPY_BEAT_MS : 0);
+	Math.max(
+		typeof look.state === "string" ? STATE_BEAT_MS[look.state] : (OWN_BEAT_MS.get(look.state) ?? 0),
+		look.mood === "happy" ? HAPPY_BEAT_MS : 0,
+	);
 
 const same = (a: Look, b: Look) => a.state === b.state && a.mood === b.mood;
+
+/** The finish is glass, which a face only keeps its colour on when given more of it (glass.ts). */
+const onGlass = (material: AvatarMaterial) => typeof material === "object" && material.id === "glass";
+
+/** The colour a face is drawn in, on whatever it is drawn: on glass, its own hue deepened. */
+const colourOn = (color: string, material: AvatarMaterial) => (onGlass(material) ? glassColor(color) : color);
 
 /** The owner asked for less motion: every face is a still drawing of its look, never a live scene. */
 const lessMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -108,7 +118,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 	};
 	const options = (v: FaceView, still: boolean) => ({
 		definition: v.definition,
-		color: v.color,
+		color: colourOn(v.color, v.material),
 		state: v.state,
 		mood: v.mood,
 		material: v.material,
@@ -225,13 +235,19 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 			if (identity) failed = false;
 			const flatChanged = view !== undefined && (view.material === "flat") !== (next.material === "flat");
 			view = next;
+			element.style.filter = onGlass(next.material) ? GLASS_FILTER : "";
 			if (next.animated) watch();
 			if (failed) return;
 			if (flatChanged && !live) release();
 			if (live && mounted) {
 				try {
 					// The library rebuilds its scene only if the geometry itself differs.
-					if (identity) mounted.update({ definition: next.definition, color: next.color, material: next.material });
+					if (identity)
+						mounted.update({
+							definition: next.definition,
+							color: colourOn(next.color, next.material),
+							material: next.material,
+						});
 				} catch {
 					fallback();
 					return;

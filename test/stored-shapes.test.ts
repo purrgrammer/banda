@@ -15,12 +15,13 @@ import { acceptedNames, Connected, ToolSettings } from "../src/core/connections.
 import { Devices, INVITE_MS, pairingState } from "../src/core/devices.ts";
 import { Tickets } from "../src/core/egress.ts";
 import { HOME_FORMAT } from "../src/core/format.ts";
+import { Greeting, type GreetingDoc } from "../src/core/greeting.ts";
 import { Harnesses } from "../src/core/harness.ts";
 import { keepReading, Readings } from "../src/core/objects.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { Proposals } from "../src/core/proposals.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
-import { Routines } from "../src/core/routines.ts";
+import { RoutineRuns, Routines } from "../src/core/routines.ts";
 import { type RunStat, RunStats } from "../src/core/run-stats.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineWait } from "../src/core/wait.ts";
@@ -853,6 +854,23 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 		rmnpqrstuvw: { path: "agents/mara/routines/tea.md", agent: "mara", since: 2, gone: 4, runs: [{ at: 3 }] },
 		// one only a box file made
 		rxyz2345678: { path: "routines/standup.md" },
+		// ended by a run of it: held, with when, why and which run, until the owner resumes it
+		rqrstuvwxyz: {
+			path: "agents/mara/routines/pr.md",
+			agent: "mara",
+			since: 5,
+			paused: "ended",
+			ended: { at: 9, why: "PR 142 merged.", run: 31 },
+		},
+	};
+	// the run its record names
+	const runs = {
+		31: {
+			agent: "mara",
+			routine: "rqrstuvwxyz",
+			chat: 3,
+			wake: { routine: "rqrstuvwxyz", due: 8, description: "PR 142 check" },
+		},
 	};
 	const watches = {
 		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
@@ -863,11 +881,13 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 	await before.commit(async (tx) => {
 		Object.assign((await tx.doc(Routines)).routines, structuredClone(routines));
 		Object.assign((await tx.doc(Watches)).watches, structuredClone(watches));
+		Object.assign((await tx.doc(RoutineRuns)).runs, structuredClone(runs));
 	}, context);
 	await before.close(context);
 	const after = await open(home);
 	try {
 		expect((await after.snapshot(Routines, context))?.routines).toEqual(routines);
+		expect((await after.snapshot(RoutineRuns, context))?.runs).toEqual(runs);
 		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
 	} finally {
 		await after.close(context);
@@ -1003,6 +1023,23 @@ it("reads tickets 0.1.0-alpha.11 and earlier kept (Tickets version 1, no `kept`)
 			t1: { ...held, kept: held.at },
 			t2: { ...held, ticket: "t2", unasked: true, kept: held.at },
 		});
+	} finally {
+		await after.close(context);
+	}
+});
+
+it("reopens the lead's greeting as stored: its turn, its tries, its provider, and the owner's word to go in without", async () => {
+	const home = await tempHome();
+	// the newest try's turn, on the provider the band thought with then, after one that failed; skipped by the owner
+	const greeting: GreetingDoc = { turn: 12, tries: 2, provider: "openai", skipped: true };
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		Object.assign(await tx.doc(Greeting), structuredClone(greeting));
+	}, context);
+	await before.close(context);
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Greeting, context)).toEqual(greeting);
 	} finally {
 		await after.close(context);
 	}

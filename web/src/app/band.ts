@@ -9,7 +9,6 @@ import { asksIn, chipCount } from "../chat/face-words.ts";
 import type { FaceState, RowView, Who } from "../chat/types.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
-import { firstWords } from "./first-words.ts";
 import { askNotice, harnessActivity } from "./harness-activity.ts";
 
 /** The time at a row's right: the hour today, the weekday this week, else the day and month. */
@@ -28,13 +27,15 @@ export function rowTime(at: number | undefined, now: number): string {
  * A chat's face, from its row: at work, then waiting on the owner, then stopped by a failure, then a routine's run that
  * spoke and is unread, else idle. Each says more than the ones after it, and one that ends gives way to the next.
  */
-export const stateOf = (row: Pick<ChatRow, "state" | "look"> | undefined): FaceState | undefined =>
+export const stateOf = (row: Pick<ChatRow, "state" | "look" | "question"> | undefined): FaceState | undefined =>
 	row === undefined
 		? undefined
 		: row.state === "running"
 			? "working"
 			: row.state === "waiting"
-				? "waiting"
+				? row.question === true
+					? "question"
+					: "waiting"
 				: row.look === "failed"
 					? "failed"
 					: row.look === "said"
@@ -80,8 +81,8 @@ export function bandRows(
 			to: { name: "agent", id: agent.id },
 			name: agent.name,
 			faces: [{ id: agent.id, face: agent.face, name: agent.name }],
-			// before anything was said, its first words, as its chat shows them (the lead names no tools: it gets every one)
-			excerpt: main?.excerpt ?? firstWords(agent.name, agent.tools),
+			// before anything was said, who it is, as its chat shows it: never words it did not say
+			excerpt: main?.excerpt ?? agent.description ?? "Nothing said yet",
 			...(main?.by === "owner" ? { by: "You" } : {}),
 			time: rowTime(main?.said, now),
 			at,

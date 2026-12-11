@@ -5,11 +5,10 @@
  */
 
 import { SquareIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Conversation, ConversationContent, useConversation } from "@/components/ai-elements/conversation";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { Composer } from "../chat/Composer.tsx";
-import { Bubble, Run } from "../chat/Feed.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
 import { Floats } from "../chat/Floats.tsx";
 import { arrivalsOf, openAskWords } from "../chat/floats.ts";
@@ -28,11 +27,11 @@ import { useTranscript } from "../lib/transcript.ts";
 import { ActivitySheet } from "./Activity.tsx";
 import { stateOf } from "./band.ts";
 import { FeedView } from "./Feed.tsx";
-import { FACE_STARTER, firstStarters, firstWords } from "./first-words.ts";
 import { useHarnessMenu } from "./HarnessSession.tsx";
 import { harnessActivity } from "./harness-activity.ts";
 import { type PendingMessage, settledByAnswer, shownMessages, stillPending } from "./outgoing.ts";
 import { useSkills } from "./Skills.tsx";
+import { FACE_STARTER, firstStarters } from "./starters.ts";
 import { useViewContext } from "./view-context.ts";
 
 /**
@@ -105,11 +104,20 @@ export function AgentChat({
 	const glad = useGlad(who.id);
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], row === undefined ? [] : [row.chat]);
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
+	const accepted = agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent;
 	// the lead gets every tool; another agent, what its accepted file names
-	const tools =
-		agent === shell.companion?.id
-			? undefined
-			: (agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent?.tools ?? []);
+	const tools = agent === shell.companion?.id ? undefined : (accepted?.tools ?? []);
+	// nothing shown yet, whether or not a chat exists (a greeting cancelled or gone in without leaves one that draws
+	// nothing): who the agent is, in its file's words, and what to say first; never a message it did not send
+	const empty = (
+		<>
+			{accepted?.description === undefined ? null : <p className="text-body text-ink-2">{accepted.description}</p>}
+			<Starters
+				starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools)]}
+				onPick={(starter) => void attempt("send it", () => send(agent, starter, []))}
+			/>
+		</>
+	);
 	const mentionables = useMemo(
 		() =>
 			agents.flatMap(({ accepted }) => {
@@ -137,15 +145,7 @@ export function AgentChat({
 			{row === undefined ? (
 				<>
 					<div className="min-h-0 flex-1 overflow-y-auto">
-						<div className="flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-5 [&>[data-compact-agent-run]]:-ms-2">
-							<Run who={who} compact>
-								<Bubble>{firstWords(who.name, tools)}</Bubble>
-							</Run>
-							<Starters
-								starters={[...(defaultFace(who) ? [FACE_STARTER] : []), ...firstStarters(tools)]}
-								onPick={(starter) => void attempt("send it", () => send(agent, starter, []))}
-							/>
-						</div>
+						<div className="flex w-full max-w-[44rem] flex-col gap-3 px-4 pt-4 pb-5">{empty}</div>
 					</div>
 					<Foot
 						agent={agent}
@@ -163,7 +163,7 @@ export function AgentChat({
 					who={who}
 					mentionables={mentionables}
 					agent={agent}
-					tools={tools}
+					empty={empty}
 					at={at}
 					onMissing={onMissing}
 					onRoutine={onRoutine}
@@ -183,7 +183,7 @@ function Timeline({
 	who,
 	mentionables,
 	agent,
-	tools,
+	empty,
 	at,
 	onRoutine,
 	activity,
@@ -193,6 +193,8 @@ function Timeline({
 	onMissing,
 }: {
 	chat: number;
+	/** What the chat shows while nothing in it draws: the agent's description and the starters. */
+	empty: ReactNode;
 	activity: { anchor?: number } | undefined;
 	onActivity: (entry: number) => void;
 	/** The working line was tapped: the current work's activity. */
@@ -203,8 +205,6 @@ function Timeline({
 	onRoutine?: ((name: string) => void) | undefined;
 	who: Who;
 	agent: string;
-	/** Its tools, for its first words; undefined for the lead. */
-	tools: readonly string[] | undefined;
 	onMissing?: ((at: number) => void) | undefined;
 	at?: number | undefined;
 }) {
@@ -328,11 +328,9 @@ function Timeline({
 					</button>
 				) : null}
 				{transcript.loaded ? null : <ChatLoading />}
-				{/* the chat's beginning, once reached: the agent's first words, as the empty chat showed them */}
-				{transcript.loaded && !transcript.older ? (
-					<Run who={who} compact>
-						<Bubble>{firstWords(who.name, tools)}</Bubble>
-					</Run>
+				{/* the chat's beginning reached and nothing drawn, nothing on its way: as empty as one with no chat at all */}
+				{transcript.loaded && !transcript.older && segments.length === 0 && visibleOutgoing.length === 0 ? (
+					<div className="flex flex-col gap-3">{empty}</div>
 				) : null}
 				<Mentionable.Provider value={named}>
 					<FeedView
