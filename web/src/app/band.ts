@@ -88,23 +88,28 @@ export function bandRows(
 			at,
 			unread: main?.unread ?? 0,
 			reactions: main?.reactions ?? 0,
+			// how many asks wait is the daemon's count (its own asks and its coding sessions'); the sessions only word them
 			...(main?.ask !== undefined
-				? { ask: main.ask, asks: 1 }
+				? { ask: main.ask, asks: Math.max(1, main.asks) }
 				: (() => {
-						if (delegated.waiting) {
+						if ((main?.asks ?? 0) > 0) {
+							const asking = Math.max(
+								1,
+								delegated.sessions.filter((session) => (session.asks?.length ?? 0) > 0).length,
+							);
 							const notice = askNotice(delegated.sessions);
 							return {
-								ask: `${delegated.sessions.length} coding session${delegated.sessions.length === 1 ? "" : "s"}`,
-								asks: delegated.sessions.length,
+								ask: `${asking} coding session${asking === 1 ? "" : "s"}`,
+								asks: main?.asks,
 								...(notice === undefined ? {} : { notice }),
 							};
 						}
 						const change = waiting.find((each) => each.agent === agent.id);
 						return change === undefined ? {} : { ask: change.words, asks: 1 };
 					})()),
-			// the face says what the agent's own turn does: a coding session at work is not the agent thinking, and one
-			// that asks waits on the owner beside whatever the agent does (the row's ask says so)
-			state: stateOf(main) === "working" ? "working" : delegated.waiting ? "waiting" : stateOf(main),
+			// the face says what the agent's own turn does, as the daemon says it: a coding session at work is not the
+			// agent thinking, and one that asks waits on the owner beside whatever the agent does (the row's ask says so)
+			state: stateOf(main),
 			paused,
 		};
 	});

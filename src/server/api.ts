@@ -379,6 +379,8 @@ export type ChatRow = {
 	/** When it last heard or said something (epoch ms), for the list's relative time; absent before anything was said. */
 	readonly at?: number;
 	readonly state: State;
+	/** What waits on the owner in it: its open asks (a routine's approvals shown here) and its coding sessions' asks. */
+	readonly asks: number;
 	readonly unanswered: number;
 	/** Visible agent replies after the owner's last opening of this chat; a reaction is never one. */
 	readonly unread: number;

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { defaultAvatarFace } from "../src/core/avatar-face.ts";
 import type { ChatRow, GroupRow, HarnessSessionView } from "../src/server/api.ts";
-import { attentionOf, bandRows, titleOf } from "../web/src/app/band.ts";
+import { attentionOf, type BandRow, bandRows, titleOf } from "../web/src/app/band.ts";
 
 const NOW = Date.parse("2026-11-03T12:00:00");
 const agents = [
@@ -16,6 +16,7 @@ const chat = (agent: string, at: number, more: Partial<ChatRow> = {}): ChatRow =
 	agent,
 	title: "",
 	state: "idle",
+	asks: 0,
 	unanswered: 0,
 	unread: 0,
 	reactions: 0,
@@ -161,9 +162,22 @@ describe("band rows", () => {
 		// the agent's own turn works: its face does, whatever its sessions do
 		expect(mara("running", [session])).toMatchObject({ state: "working" });
 		expect(mara("running", [])).toMatchObject({ state: "working" });
-		// a session asks: that waits on the owner, and the row says so, while the agent's own work still shows
-		expect(mara("idle", [asking])).toMatchObject({ state: "waiting", ask: "1 coding session" });
-		expect(mara("running", [asking])).toMatchObject({ state: "working", ask: "1 coding session" });
+		// a session asks: the daemon counts it and says the chat waits on the owner; the row says so, while the agent's
+		// own work still shows
+		expect(mara("waiting", [asking], { asks: 1 })).toMatchObject({
+			state: "waiting",
+			ask: "1 coding session",
+			asks: 1,
+		});
+		expect(mara("running", [asking], { asks: 1 })).toMatchObject({ state: "working", ask: "1 coding session" });
+		expect(attentionOf([mara("waiting", [asking], { asks: 1 }) as BandRow])).toEqual({ asks: 1, unread: 0 });
+		// answered, ended or stopped, the daemon counts it no more: a session still listing it is not the count
+		expect(mara("idle", [asking])).toMatchObject({ state: "idle" });
+		expect(mara("idle", [asking])?.ask).toBeUndefined();
+		// its own ask and a session's are two asks on one row, counted once in the title
+		const both = mara("waiting", [asking], { ask: "Book the 9:15?", asks: 2 }) as BandRow;
+		expect(both).toMatchObject({ ask: "Book the 9:15?", asks: 2 });
+		expect(attentionOf([both])).toEqual({ asks: 1, unread: 0 });
 		// the agent's own ask: waiting, or working when something else of its goes on beside the ask
 		expect(mara("waiting", [], { ask: "Book the 9:15?" })).toMatchObject({ state: "waiting", ask: "Book the 9:15?" });
 		expect(mara("running", [], { ask: "Book the 9:15?" })).toMatchObject({ state: "working", ask: "Book the 9:15?" });

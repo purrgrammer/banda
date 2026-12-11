@@ -1650,6 +1650,15 @@ export async function steer(
 	return true;
 }
 
+/**
+ * The asks of `session` that wait on the owner now: none once it ended or the owner stopped it, and none the owner
+ * answered (an answer waits there until the session hands it to the harness).
+ */
+export const asksWaiting = (session: HarnessSession): readonly HarnessAsk[] =>
+	session.ended !== undefined || session.stop === true
+		? []
+		: (session.asks ?? []).filter((ask) => session.answers?.[ask.id] === undefined);
+
 /** The owner's Stop. False when it is not running. */
 export async function stopSession(tx: Tx, task: number): Promise<boolean> {
 	const session = (await tx.doc(Harnesses)).sessions[task];
