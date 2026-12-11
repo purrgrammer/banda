@@ -989,7 +989,7 @@ it("reopens connection calls as stored, by connection, account, tool and source,
 	}
 });
 
-it("reads tickets 0.1.0-alpha.11 and earlier kept (Tickets version 1, no `kept`) as kept from when they were held", async () => {
+it("reads tickets stored as version 1: one with no `kept` (0.1.0-alpha.11 and earlier) as kept from when it was held, one with it as it is", async () => {
 	const home = await tempHome();
 	const v1 = defineDoc<{ tickets: { [ticket: string]: JsonObject } }>({
 		kind: "banda.tickets",
@@ -1013,7 +1013,12 @@ it("reads tickets 0.1.0-alpha.11 and earlier kept (Tickets version 1, no `kept`)
 	const before = await open(home);
 	await before.commit(async (tx) => {
 		// alpha.9 to alpha.11 also marked a request over the limit `unasked`; nothing reads it now, and it stays
-		(await tx.doc(v1)).tickets = { t1: held, t2: { ...held, ticket: "t2", unasked: true } };
+		(await tx.doc(v1)).tickets = {
+			t1: held,
+			t2: { ...held, ticket: "t2", unasked: true },
+			// 0.1.0-alpha.12 and later keep the clock themselves, still as version 1: theirs stays as it is
+			t3: { ...held, ticket: "t3", kept: held.at + 60_000 },
+		};
 	}, context);
 	await before.close(context);
 
@@ -1023,6 +1028,7 @@ it("reads tickets 0.1.0-alpha.11 and earlier kept (Tickets version 1, no `kept`)
 		expect((await after.snapshot(Tickets, context))?.tickets).toEqual({
 			t1: { ...held, kept: held.at },
 			t2: { ...held, ticket: "t2", unasked: true, kept: held.at },
+			t3: { ...held, ticket: "t3", kept: held.at + 60_000 },
 		});
 	} finally {
 		await after.close(context);
