@@ -3,7 +3,7 @@
  * with a provider the owner picked and the lead has answered them once (or they entered without a greeting); nothing
  * until both are known. Pure, for the tests: the screens hold no state of their own about it.
  */
-import type { GreetingView, TiersView } from "../lib/api.ts";
+import type { ComputerView, GreetingView, TiersView } from "../lib/api.ts";
 
 /** Whether the daemon has said all it will of the greeting: first run is over for its part. */
 export const greetingSettled = (view: GreetingView | undefined) =>
@@ -35,6 +35,16 @@ export function firstRunStep(tiers: TiersView | undefined, greeting: GreetingVie
  * another provider than the band thinks with now (the owner changed it, so the new one is tried by itself). A failure
  * on the same provider waits for the owner: Try again, another provider, or in without one.
  */
+/**
+ * What the greeting screen says of the agents' computer while the greeting runs: a tool the lead reaches for runs
+ * there and waits for it, so the owner knows what the wait is. Nothing while it is up, off, or not said.
+ */
+export function computerLine(name: string, computer: ComputerView["state"] | undefined): string | undefined {
+	if (computer === "starting") return `${name}'s computer is starting.`;
+	if (computer === "building") return `${name}'s computer is being prepared, which takes a few minutes the first time.`;
+	return undefined;
+}
+
 export function greetingDue(tiers: TiersView | undefined, greeting: GreetingView | undefined): boolean {
 	if (tiers === undefined || greeting === undefined || !providerPicked(tiers)) return false;
 	if (greeting.state === "none") return true;

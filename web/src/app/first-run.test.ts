@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GreetingView, TiersView } from "../lib/api.ts";
-import { firstRunStep, greetingDue } from "./first-run.ts";
+import { computerLine, firstRunStep, greetingDue } from "./first-run.ts";
 
 const tiers = (picks: Partial<TiersView> = {}): TiersView => ({
 	provider: { id: "anthropic", name: "Anthropic", local: false },
@@ -38,6 +38,16 @@ describe("first run", () => {
 		expect(firstRunStep(tiers(), failed("anthropic"))).toBe("providers");
 		expect(firstRunStep(tiers(), { state: "answered" })).toBe("done");
 		expect(firstRunStep(tiers(), { state: "skipped" })).toBe("done");
+	});
+
+	it("says the computer is getting ready while the greeting may wait for it, and nothing otherwise", () => {
+		expect(computerLine("Sancho", "starting")).toBe("Sancho's computer is starting.");
+		expect(computerLine("Sancho", "building")).toBe(
+			"Sancho's computer is being prepared, which takes a few minutes the first time.",
+		);
+		expect(computerLine("Sancho", "up")).toBeUndefined();
+		expect(computerLine("Sancho", "offline")).toBeUndefined();
+		expect(computerLine("Sancho", undefined)).toBeUndefined();
 	});
 
 	it("asks for the greeting once a provider is picked, and again only on another provider after a failure", () => {

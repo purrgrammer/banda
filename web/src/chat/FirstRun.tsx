@@ -51,7 +51,8 @@ const SEARCH_FROM = 6;
  * whatever happened (`kept`: the key, the sign-in, the environment's credential or the server, as the account says).
  */
 export type GreetingShown =
-	| { readonly state: "running" }
+	/** `computer`: a line on the agents' computer getting ready, while a tool the lead reaches for would wait for it. */
+	| { readonly state: "running"; readonly computer?: string | undefined }
 	| { readonly state: "failed"; readonly why: string; readonly kept: string };
 
 /** On a touch screen the screen's buttons reach 44px, as a finger needs. */
@@ -222,6 +223,7 @@ export function FirstRun({
 						{name} is greeting you…
 					</p>
 					<p className="text-meta text-ink-2">The greeting is how your provider is checked.</p>
+					{greeting.computer === undefined ? null : <p className="text-meta text-ink-2">{greeting.computer}</p>}
 					<Button type="button" variant="outline" className={TOUCH} onClick={onSkipGreeting}>
 						Cancel
 					</Button>
@@ -236,9 +238,7 @@ export function FirstRun({
 					<p className="text-body text-ink">
 						{name} couldn't greet you: {greeting.why}
 					</p>
-					<p className="text-meta text-ink-2">
-						{greeting.kept} Try again, pick another provider above, or go in without a greeting.
-					</p>
+					<p className="text-meta text-ink-2">{greeting.kept} Try again, or go in without a greeting.</p>
 					<div className="flex flex-wrap justify-center gap-2">
 						<Button type="button" className={TOUCH} onClick={onRetryGreeting}>
 							Try again

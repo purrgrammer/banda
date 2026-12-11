@@ -19,8 +19,8 @@ import { ProviderMark, ServerMark } from "../chat/ProviderMark.tsx";
 import { runsOnDevice } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
-import { useShellPick } from "../lib/shell.ts";
-import { greetingDue } from "./first-run.ts";
+import { useShellPart, useShellPick } from "../lib/shell.ts";
+import { computerLine, greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
 
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
@@ -71,6 +71,7 @@ export function Onboarding() {
 	const tiers = useTiers();
 	const greeting = useGreeting();
 	const name = useShellPick((shell) => shell.companion?.name ?? DEFAULT_NAME);
+	const computer = useShellPart("computer");
 	// a provider picked and no greeting yet, by whichever way it was connected: the daemon is asked, once per state
 	const due = greetingDue(tiers, greeting);
 	useEffect(() => {
@@ -149,7 +150,7 @@ export function Onboarding() {
 			name={name}
 			greeting={
 				greeting?.state === "running"
-					? greeting
+					? { state: "running", computer: computerLine(name, computer?.state) }
 					: greeting?.state === "failed"
 						? {
 								state: "failed",
