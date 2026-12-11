@@ -49,7 +49,7 @@ describe("the guarded microVM backend", () => {
 			await expect(box.ensure()).rejects.toThrow("The bundled computer is missing.");
 			expect(kvmAccess).toHaveBeenCalledExactlyOnceWith(constants.R_OK | constants.W_OK);
 			expect(bundle).toHaveBeenCalledExactlyOnceWith();
-			expect(box.state()).toMatchObject({ state: "offline" });
+			expect(box.state()).toMatchObject({ state: "offline", problem: "failed" });
 			expect(box.kind).toBe("microvm");
 			await expect(access(join(root, "computer"))).rejects.toMatchObject({ code: "ENOENT" });
 			expect((await readFile(join(root, "auth/egress.key"), "utf8")).trim()).toMatch(/^[a-f0-9]{64}$/);
@@ -66,7 +66,11 @@ describe("the guarded microVM backend", () => {
 		try {
 			await expect(box.ensure()).rejects.toThrow("The computer needs access to /dev/kvm.");
 			expect(kvmAccess).toHaveBeenCalledExactlyOnceWith(constants.R_OK | constants.W_OK);
-			expect(box.state()).toMatchObject({ state: "offline", why: expect.stringContaining("/dev/kvm") });
+			expect(box.state()).toMatchObject({
+				state: "offline",
+				problem: "no-kvm",
+				why: expect.stringContaining("/dev/kvm"),
+			});
 			expect(box.kind).toBe("microvm");
 			await expect(box.env(root).exec("printf host-execution > host-fallback", undefined, context)).rejects.toThrow(
 				"The computer needs access to /dev/kvm.",

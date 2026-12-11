@@ -5,6 +5,7 @@ import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { ComputerError } from "./problem.ts";
 
 export const MICROSANDBOX_VERSION = "0.7.14";
 export const MICROSANDBOX_ARCHIVE_SHA256 = "9cc2bd2874cc1aa98cb139429a9482830b1e64b48255aa9f40a25b8979a23a9f";
@@ -233,54 +234,74 @@ export async function fileSha256(path: string): Promise<string> {
 	return digest.digest("hex");
 }
 
+/** A bundle that does not verify: a file of it gone, out of its folder or not the bytes its manifest pins. */
+const corrupt = (message: string, cause?: unknown) =>
+	new ComputerError("bundle-corrupt", message, cause === undefined ? undefined : { cause });
+
 export async function verifyBundleFile(root: string, path: string, sha256: string): Promise<string> {
 	const actualRoot = await realpath(root);
-	const actual = await realpath(resolve(actualRoot, path));
+	const actual = await realpath(resolve(actualRoot, path)).catch((error: unknown) => {
+		throw corrupt(`The computer bundle's ${path} is missing.`, error);
+	});
 	const below = relative(actualRoot, actual);
 	if (below === "" || below === ".." || below.startsWith("../") || isAbsolute(below))
-		throw new Error(`The computer bundle's ${path} is outside its folder.`);
+		throw corrupt(`The computer bundle's ${path} is outside its folder.`);
 	if (!(await stat(actual)).isFile() || (await fileSha256(actual)) !== sha256)
-		throw new Error(`The computer bundle's ${path} failed SHA-256 verification.`);
+		throw corrupt(`The computer bundle's ${path} failed SHA-256 verification.`);
 	return actual;
 }
 
 /** Runtime assets belong to this installation; configuration can never select host-executable bytes. */
 export async function installedMicrovmAssets(): Promise<MicrovmAssets> {
 	if (process.env.BANDA_COMPUTER_BUNDLE !== undefined)
-		throw new Error(
+		throw new ComputerError(
+			"failed",
 			"BANDA_COMPUTER_BUNDLE is not supported. The computer runtime must come from banda's installation.",
 		);
 	const target = microvmTarget(process);
 	if (target === undefined)
-		throw new Error("The bundled computer currently supports Apple silicon Macs and Linux on x64 or ARM64.");
+		throw new ComputerError(
+			"failed",
+			"The bundled computer currently supports Apple silicon Macs and Linux on x64 or ARM64.",
+		);
 	return readMicrovmAssets(fileURLToPath(new URL("../../computer/", import.meta.url)), target);
 }
 
 /** Data validation for staging and tests, never an executable runtime-selection API. */
 export async function readMicrovmAssets(directory: string, expectedTarget?: MicrovmTarget): Promise<MicrovmAssets> {
-	const root = await realpath(directory).catch(() => {
-		throw new Error("The bundled computer is missing. Reinstall banda, or prepare its development bundle.");
-	});
-	const value: unknown = JSON.parse(await readFile(resolve(root, "manifest.json"), "utf8"));
-	if (!Value.Check(MicrovmManifest, value))
-		throw new Error("The computer bundle's manifest is invalid or unsupported.");
+	const missing = (error: unknown) => {
+		throw new ComputerError(
+			"bundle-missing",
+			"The bundled computer is missing. Reinstall banda, or prepare its development bundle.",
+			{ cause: error },
+		);
+	};
+	const root = await realpath(directory).catch(missing);
+	const manifest = await readFile(resolve(root, "manifest.json"), "utf8").catch(missing);
+	let value: unknown;
+	try {
+		value = JSON.parse(manifest);
+	} catch (error) {
+		throw corrupt("The computer bundle's manifest is not JSON.", error);
+	}
+	if (!Value.Check(MicrovmManifest, value)) throw corrupt("The computer bundle's manifest is invalid or unsupported.");
 	if (expectedTarget !== undefined && value.target !== expectedTarget)
-		throw new Error("The bundled computer was built for a different operating system or CPU.");
+		throw corrupt("The bundled computer was built for a different operating system or CPU.");
 	const buildInput = MICROVM_PLATFORMS[value.target];
 	if (
 		value.runtimeBuild.compiler.target !== buildInput.rustTarget ||
 		value.runtimeBuild.agentdSha256 !== buildInput.agentd.sha256
 	)
-		throw new Error("The computer runtime was built for different native inputs.");
+		throw corrupt("The computer runtime was built for different native inputs.");
 	if (
 		"manylinux" in buildInput
 			? value.runtimeBuild.environment.platform !== "linux" ||
 				value.runtimeBuild.environment.image !== buildInput.manylinux
 			: value.runtimeBuild.environment.platform !== "darwin"
 	)
-		throw new Error("The computer runtime was built for a different platform baseline.");
+		throw corrupt("The computer runtime was built for a different platform baseline.");
 	if (!value.browser.url.endsWith(`/banda-browser-${value.browser.sha256}.tar`))
-		throw new Error("The browser download's filename differs from its pinned SHA-256.");
+		throw corrupt("The browser download's filename differs from its pinned SHA-256.");
 	const check = (entry: { path: string; sha256: string }) => verifyBundleFile(root, entry.path, entry.sha256);
 	const msb = await check(value.msb);
 	const firmware = await check(value.firmware);

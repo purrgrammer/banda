@@ -43,6 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
+import { computerWords, pressStart, type StartOutcome } from "@/lib/computer-words";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
@@ -664,6 +665,8 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
+	/** Start the band's computer, when it is off: the computer as that attempt left it; rejects with why it could not ask. */
+	readonly onStartComputer?: () => Promise<ComputerView>;
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
 	readonly onFinish?: (finish: NonNullable<SettingsData["finish"]>) => void;
 	readonly onCentred?: (centred: boolean) => void;
@@ -1049,6 +1052,7 @@ export function AppSettings({
 						computer={data.computer}
 						runningBrowsers={data.runningBrowsers ?? 0}
 						onPrepareBrowser={act.onPrepareBrowser}
+						onStart={act.onStartComputer}
 					/>
 				)}
 				{backups}
@@ -1548,15 +1552,34 @@ export function Computer({
 	computer,
 	runningBrowsers = 0,
 	onPrepareBrowser,
+	onStart,
 }: {
 	computer: NonNullable<SettingsData["computer"]>;
 	runningBrowsers?: number;
 	onPrepareBrowser?: SettingsActions["onPrepareBrowser"];
+	onStart?: SettingsActions["onStartComputer"] | undefined;
 }) {
-	const { state, why, box, network } = computer;
+	const { box, network } = computer;
+	const [pending, setPending] = useState(false);
+	const [outcome, setOutcome] = useState<StartOutcome | undefined>(undefined);
+	// what the last press came to is about the computer as it left it, off: it goes once the daemon says anything else
+	useEffect(() => {
+		if (computer.state !== "offline") setOutcome(undefined);
+	}, [computer.state]);
+	// the daemon's state, as the stream says it (it writes a change at once, a start from elsewhere included); while
+	// the owner's press is under way, starting
+	const state = pending ? "starting" : computer.state;
 	const coming = state === "starting" || state === "building";
+	const tried = outcome !== undefined && "view" in outcome && computer.state === "offline";
+	const words = computerWords(
+		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
+		{ tried },
+	);
+	const refused = outcome !== undefined && "refused" in outcome ? outcome.refused : undefined;
+	// the button stays, disabled, while its press runs: the focus stays on it, and it says what it is doing
+	const action = onStart === undefined ? undefined : pending ? "Starting…" : words?.action;
 	return (
-		<Block title="The computer" note="Where the band works: its files, its commands, its browser.">
+		<Block title="The band's computer" note="Where the band works: its files, its commands, its browser.">
 			<Rows>
 				<RowOf
 					lead={
@@ -1571,40 +1594,57 @@ export function Computer({
 								aria-hidden="true"
 								className={cn(
 									"relative size-2.5 rounded-full",
-									state === "up" ? "bg-alive" : coming ? "animate-pulse bg-alive" : "bg-ink-2/50",
+									state === "up" ? "bg-alive" : coming ? "animate-pulse bg-alive" : "bg-danger",
 								)}
 							/>
 						</span>
 					}
 					title={
-						state === "up"
-							? "Running"
-							: state === "building"
-								? "Preparing the agent's computer…"
-								: state === "starting"
-									? "Starting…"
-									: "Off"
+						// the state and its fix in one live region, so a screen reader says both when either changes
+						<span role="status">
+							{words?.state ?? "Running"}
+							{words?.detail === undefined ? null : <span className="block text-meta text-ink">{words.detail}</span>}
+						</span>
 					}
 					detail={
-						state === "offline" ? (
-							<>
-								{why === undefined ? null : (
-									<span className="block whitespace-pre-line break-words text-ink">{why}</span>
-								)}
-								<span className="block">
-									The band answers, but can't browse, run commands or save files until it starts.
-								</span>
-							</>
-						) : state === "building" ? (
-							"The first run takes several minutes; it is ready once this says Running."
-						) : state === "starting" ? (
-							"A moment: its files and commands are coming up."
-						) : (
+						words === undefined ? (
 							"Ready to run commands and keep files."
+						) : state === "offline" ? (
+							<>
+								<span className="block">The band answers, but can't browse, run commands or save files.</span>
+								{refused !== undefined && action !== undefined ? (
+									<span className="block text-ink" role="alert">
+										{refused}
+									</span>
+								) : null}
+							</>
+						) : undefined
+					}
+					end={
+						action === undefined || onStart === undefined ? null : (
+							<Button
+								variant="outline"
+								size="xs"
+								// aria-disabled, not disabled: a focused button made disabled loses the focus to the page
+								aria-disabled={pending}
+								aria-busy={pending}
+								className="aria-disabled:pointer-events-none aria-disabled:opacity-40"
+								onClick={() => {
+									if (pending) return;
+									setOutcome(undefined);
+									setPending(true);
+									void pressStart(onStart).then((next) => {
+										setOutcome(next);
+										setPending(false);
+									});
+								}}
+							>
+								{action}
+							</Button>
 						)
 					}
 				/>
-				<ComputerBrowser computer={computer} running={runningBrowsers} onPrepare={onPrepareBrowser} />
+				<ComputerBrowser computer={{ ...computer, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
 				<RowOf
 					lead={<span className="w-8 shrink-0" />}
 					title={box === "host" ? "On this computer, unguarded" : "In a sandbox of its own"}

@@ -19,7 +19,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type BoxEgress, openBox } from "../src/box/box.ts";
 import { writeHash } from "../src/box/browser.ts";
-import { containerBox, proxyDown } from "../src/box/container.ts";
+import { containerBox, DockerError, proxyDown } from "../src/box/container.ts";
 import { browserLogin, browserMark, proxyMark, tabStamp } from "../src/box/guarded-proxy.ts";
 import { boxEnv, boxTools } from "../src/box/tools.ts";
 import { ActivityLog } from "../src/core/activity.ts";
@@ -2586,10 +2586,13 @@ describe("a held write's release", () => {
 		for (const said of [
 			"docker exec: Error response from daemon: No such container: x",
 			"docker exec: Error response from daemon: Container abc is not running",
-			"Docker isn't running: start Docker Desktop (or the Docker service), and the computer starts by itself.",
 		])
 			expect(proxyDown(new Error(said)), said).toBeDefined();
-		expect(proxyDown(new Error("docker exec: it did not answer in time"))).toBeUndefined();
+		// Docker's own trouble, by its code: the words say nothing
+		for (const problem of ["docker-missing", "docker-stopped", "docker-denied"] as const)
+			expect(proxyDown(new DockerError(problem, "whatever")), problem).toBeDefined();
+		expect(proxyDown(new Error("Docker isn't running"))).toBeUndefined();
+		expect(proxyDown(new DockerError("failed", "docker exec: it did not answer in time"))).toBeUndefined();
 	});
 
 	it("a replay that cannot start Docker reports a known failure rather than an uncertain send", async () => {

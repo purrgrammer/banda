@@ -417,7 +417,9 @@ export type ChatRow = {
  */
 export type ComputerView = {
 	readonly state: "starting" | "building" | "up" | "offline";
-	/** Offline: why, in plain words where it is the owner's to fix (Docker missing, stopped, too old). */
+	/** Offline: why, as one of a closed list of codes (`problem.ts`); the app says it in words, with the fix. */
+	readonly problem?: import("../box/problem.ts").ComputerProblem;
+	/** Offline: the failure's own message, for a developer reading the API; never words for the owner. */
 	readonly why?: string;
 	/** `host`: no box, its commands run on the daemon's own machine, unguarded (host mode, asked for by name). */
 	readonly box: import("../box/box.ts").BoxKind;
