@@ -364,7 +364,7 @@ function Connect({
 	};
 	const [key, setKey] = useState("");
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | undefined>(account?.error);
+	const [error, setError] = useState(account?.error && `${provider.name} didn't finish: ${account.error}. Try again.`);
 	const signing = account?.connecting === true;
 	// a sign-in finishes in another tab: follow it until it connects, fails or ends
 	useEffect(() => {
@@ -375,7 +375,7 @@ function Connect({
 					const now = all.find((each) => each.id === provider.id)?.accounts[0];
 					if (now === undefined) return;
 					onAccount(now);
-					if (now.error !== undefined) setError(`${provider.name} didn't finish: ${now.error}`);
+					if (now.error !== undefined) setError(`${provider.name} didn't finish: ${now.error}. Try again.`);
 				},
 				() => {},
 			);
