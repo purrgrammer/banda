@@ -112,13 +112,13 @@ it.skipIf(!hasChrome())(
 				// Follow, refused: GitHub fails the first look
 				failing = 1;
 				await enter(page, menu);
+				await page.run("void (window.trigger = window.pressed)");
 				await page.until(byText("[role=menuitem]", "Follow until merged"));
 				await enter(page, byText("[role=menuitem]", "Follow until merged"));
 				await page.until(`document.querySelector("[role=alert][data-act-problem]")`);
-				await page.until(
-					"document.activeElement === window.pressed || document.activeElement?.matches('[aria-label^=\"Actions for\"]')",
-				);
-				await page.run(`window.pressed = ${menu}`);
+				// the menu closed: the focus is back on its button, the one the owner pressed
+				await page.until("document.activeElement === window.trigger", 5_000);
+				await page.run("void (window.pressed = window.trigger)");
 				const refused = await said(page);
 				expect(refused.line).toMatch(/^Couldn't follow it\. /);
 				expect(refused.line).not.toContain(KEY);
@@ -137,14 +137,16 @@ it.skipIf(!hasChrome())(
 				await page.until(more, 20_000);
 				down = true;
 				await enter(page, more);
+				await page.run("void (window.trigger = window.pressed)");
 				await page.until(byText("[role=menuitem]", "Check now"));
 				await enter(page, byText("[role=menuitem]", "Check now"));
 				await page.until(`document.querySelector("li [role=alert][data-act-problem]")`, 20_000);
-				await page.run(`window.pressed = ${more}`);
+				await page.until("document.activeElement === window.trigger", 5_000);
+				await page.run("void (window.pressed = window.trigger)");
 				const unread = await said(page);
 				expect(unread.line).toMatch(/^Couldn't check it\. /);
 				expect(unread.line).not.toContain(KEY);
-				expect(unread).toMatchObject({ describedBy: unread.lineId, toasts: 0 });
+				expect(unread).toMatchObject({ focused: true, describedBy: unread.lineId, toasts: 0 });
 				down = false;
 
 				// the detail: Pause, then Resume, each keeping the focus on the button pressed
