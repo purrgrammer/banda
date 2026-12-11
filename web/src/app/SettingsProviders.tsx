@@ -75,7 +75,7 @@ export function SettingsProviders({
 	/** The owner's servers, as rows of the providers' list. */
 	serverRows?: ReactNode;
 }) {
-	const { providers, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename } =
+	const { providers, open, waiting, error, said, pick, answer, cancel, key, onward, use, signOut, add, rename } =
 		useProviderConnect();
 	const [adding, setAdding] = useState(false);
 	const opener = useRef<HTMLElement | null>(null);
@@ -92,6 +92,7 @@ export function SettingsProviders({
 				by: provider.oauth ? ("sign-in" as const) : ("key" as const),
 				connected: account.connected,
 				...(account.signedIn === true ? { signedIn: true } : {}),
+				...(account.check === undefined ? {} : { check: account.check.result }),
 				...(account.ambient === true ? { ambient: true as const } : {}),
 				...(account.source === undefined ? {} : { source: account.source }),
 				connecting: account.connecting,
@@ -110,6 +111,8 @@ export function SettingsProviders({
 				open={open}
 				waiting={waiting}
 				error={error}
+				said={said}
+				onSaid={onward}
 				onUse={(id) => void use(id)}
 				onConnect={(id) => void pick(id)}
 				onKey={(id, value) => void key(id, value)}

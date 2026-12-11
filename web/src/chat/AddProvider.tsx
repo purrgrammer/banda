@@ -14,8 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
+import { keyCheckWords } from "../../../src/core/key-check.ts";
 import type { FormField, FormMethod } from "../../../src/core/provider-forms.ts";
 import type { Connecting, CustomProviderSave, ModelsListView } from "../areas/custom-providers.ts";
+import { keyRefusal } from "../areas/key-said.ts";
 import type { ProviderAccountView, ProviderView } from "../areas/tiers.ts";
 import { ProviderMark, ServerMark } from "./ProviderMark.tsx";
 import { ProviderSignIn } from "./ProviderSignIn.tsx";
@@ -59,7 +61,9 @@ const saved = (account: ProviderAccountView) =>
 		? "Signed in."
 		: account.ambient === true
 			? `Its credential comes from ${account.source ?? "your environment"}, outside banda.`
-			: "Its credentials are saved; banda hasn't used them yet.";
+			: account.check?.result === "accepted"
+				? "Its key is checked."
+				: "Its credentials are saved; banda hasn't used them yet.";
 
 /** A price from the catalog, as people read one; none when the catalog has none. */
 const priceOf = (cost: { readonly input: number; readonly output: number }) =>
@@ -363,6 +367,9 @@ function Connect({
 			: undefined;
 	};
 	const [key, setKey] = useState("");
+	/** The provider refused the key typed: said on its field. */
+	const [refused, setRefused] = useState<string | undefined>(undefined);
+	const keyField = useRef<HTMLInputElement>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | undefined>(account?.error);
 	const signing = account?.connecting === true;
@@ -389,11 +396,17 @@ function Connect({
 	const connectWith = async (how: Connecting) => {
 		setBusy(true);
 		setError(undefined);
+		setRefused(undefined);
 		try {
 			await actions.connect(provider.id, how);
 			await refreshAccount();
 		} catch (thrown) {
-			setError(thrown instanceof Error ? thrown.message : String(thrown));
+			const refusal = keyRefusal(provider.id, thrown)?.problem;
+			if (refusal !== undefined && how.type === "api_key" && form === undefined) {
+				setRefused(refusal);
+				keyField.current?.focus();
+				keyField.current?.select();
+			} else setError(thrown instanceof Error ? thrown.message : String(thrown));
 		} finally {
 			setBusy(false);
 		}
@@ -510,22 +523,30 @@ function Connect({
 						>
 							<FieldOf
 								label={`${provider.name} API key`}
-								note="Kept on the computer banda runs on, apart from everything else. It's never shown again."
+								note={`Kept on the computer banda runs on, apart from everything else. It's never shown again. banda checks it with ${provider.name} first.`}
+								problem={refused}
 							>
 								{(id) => (
 									<Input
+										ref={keyField}
 										id={id}
 										type="password"
 										autoComplete="off"
 										placeholder="Paste it"
+										aria-invalid={refused === undefined ? undefined : true}
+										aria-describedby={refused === undefined ? undefined : `${id}-problem`}
 										value={key}
 										onChange={(event) => {
 											setError(undefined);
+											setRefused(undefined);
 											setKey(event.target.value);
 										}}
 									/>
 								)}
 							</FieldOf>
+							<p aria-live="polite" className={cn("text-meta text-ink-2", !(busy && !signing) && "sr-only")}>
+								{busy && !signing ? `Checking the key with ${provider.name}…` : ""}
+							</p>
 							<Button type="submit" className="self-start" disabled={busy || key.trim() === ""}>
 								{busy && !signing ? <Spinner className="size-3.5" /> : null}
 								Connect
@@ -630,11 +651,15 @@ function Models({
 		<div className="flex flex-col gap-3">
 			<span className="flex items-center gap-2 text-meta text-ink-2">
 				<ProviderMark provider={provider.id} />{" "}
-				{account.ambient
-					? `From ${account.source ?? "your environment"}, outside banda`
-					: account.signedIn
-						? "Signed in"
-						: "Saved. banda hasn't used it yet: the first answer will say whether it works."}
+				<span role="status">
+					{account.ambient
+						? `From ${account.source ?? "your environment"}, outside banda`
+						: account.signedIn
+							? "Signed in"
+							: account.check !== undefined
+								? keyCheckWords(account.check, provider.name)
+								: "Saved. banda hasn't used it yet: the first answer will say whether it works."}
+				</span>
 			</span>
 			<p className="text-meta text-ink-2">
 				{listing?.source === "refreshed"

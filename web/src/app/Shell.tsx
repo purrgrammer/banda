@@ -13,7 +13,7 @@ import type { FactView } from "../../../src/server/api.ts";
 import { centreBand, pinChat, useBand } from "../areas/band.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
 import { movedAway } from "../areas/routines.ts";
-import { changeModels, useTiers } from "../areas/tiers.ts";
+import { changeModels, useFirstRunHeld, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
@@ -126,7 +126,12 @@ export function Shell() {
 	// first run until the band can think: a provider with a credential, and not one from outside banda that the owner
 	// never picked (a stale ANTHROPIC_API_KEY would otherwise skip this screen and fail every answer)
 	const current = tiers?.providers.find((provider) => provider.id === tiers.provider.id);
-	if (tiers !== undefined && (current === undefined || (current.ambient === true && !tiers.chosen)))
+	// a first run showing stays while it has a key's check to say (`holdFirstRun`), though the provider is connected
+	const held = useFirstRunHeld();
+	const showing = useRef(false);
+	const first = tiers !== undefined && (current === undefined || (current.ambient === true && !tiers.chosen));
+	showing.current = first || (showing.current && held);
+	if (showing.current)
 		return (
 			<div className="h-svh bg-paper">
 				<Onboarding />

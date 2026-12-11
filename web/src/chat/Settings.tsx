@@ -1117,6 +1117,8 @@ export type ProviderRow = {
 	readonly ways?: readonly SignInWay[] | undefined;
 	readonly way?: string | undefined;
 	readonly error?: string | undefined;
+	/** What checking its key said when it was saved: accepted, or kept unchecked. */
+	readonly check?: "accepted" | "unchecked" | "rejected" | undefined;
 };
 
 /**
@@ -1151,6 +1153,8 @@ export function ModelProviders({
 	open,
 	waiting,
 	error,
+	said,
+	onSaid,
 	onUse,
 	onConnect,
 	onKey,
@@ -1181,6 +1185,10 @@ export function ModelProviders({
 	waiting?: string | undefined;
 	/** What went wrong, who, what and the fix, in words. */
 	error?: string | undefined;
+	/** What came of a key just saved, said at its account: refused on its field, or kept unchecked. */
+	said?: { readonly id: string; readonly problem?: string; readonly notice?: string } | undefined;
+	/** The owner read the notice of a key kept unchecked. */
+	onSaid?: (() => void) | undefined;
 	onUse?: ((id: string) => void) | undefined;
 	onConnect?: ((id: string) => void) | undefined;
 	onKey?: ((id: string, key: string) => void) | undefined;
@@ -1293,11 +1301,19 @@ export function ModelProviders({
 										? `In use · from ${from}, outside banda`
 										: `From ${from}, outside banda`
 									: using
-										? "In use"
+										? provider.check === "accepted"
+											? "In use · key checked"
+											: provider.check === "unchecked"
+												? "In use · key not checked"
+												: "In use"
 										: provider.connected
 											? provider.signedIn === true
 												? "Signed in"
-												: "Key saved, not yet used"
+												: provider.check === "accepted"
+													? "Key checked"
+													: provider.check === "unchecked"
+														? "Key saved, not checked"
+														: "Key saved, not yet used"
 											: provider.by === "sign-in"
 												? "Sign in with your account"
 												: "Use a key";
@@ -1373,8 +1389,18 @@ export function ModelProviders({
 									provider={{ ...provider, name }}
 									action="Connect"
 									busy={provider.id === waiting}
+									problem={said?.id === provider.id ? said.problem : undefined}
 									className="border-t border-line-soft p-3"
 									onKey={onKey}
+								/>
+							) : null}
+							{said?.id === provider.id && said.notice !== undefined ? (
+								<ProviderKeyForm
+									provider={{ ...provider, name }}
+									notice={said.notice}
+									onContinue={onSaid}
+									next="OK"
+									className="border-t border-line-soft p-3"
 								/>
 							) : null}
 							{here && signing ? (

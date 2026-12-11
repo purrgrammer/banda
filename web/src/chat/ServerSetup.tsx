@@ -193,7 +193,7 @@ export function FieldOf({
 					<span className="text-meta text-ink-2">{note}</span>
 				)
 			) : (
-				<span role="alert" className="text-meta text-danger">
+				<span id={`${id}-problem`} role="alert" className="text-meta text-danger">
 					{problem}
 				</span>
 			)}

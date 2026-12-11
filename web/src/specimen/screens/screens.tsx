@@ -2,6 +2,7 @@
 import { CalendarClockIcon } from "lucide-react";
 import { type ReactNode, useContext, useState } from "react";
 import { SERVER_KINDS } from "../../../../src/core/custom-providers.ts";
+import { keyCheckWords } from "../../../../src/core/key-check.ts";
 import { ExchangeScreen } from "../../app/Exchange.tsx";
 import { AgentMessage } from "../../chat/AgentMessage.tsx";
 import { ApprovalCard, Facts, WaitingPill } from "../../chat/Approval.tsx";
@@ -18,6 +19,7 @@ import { Header } from "../../chat/Header.tsx";
 import { Line } from "../../chat/Line.tsx";
 import { PullRequestCard } from "../../chat/Object.tsx";
 import { ProposalCard } from "../../chat/Proposal.tsx";
+import { ProviderKeyForm } from "../../chat/ProviderKeyForm.tsx";
 import { ProviderMark, ServerMark } from "../../chat/ProviderMark.tsx";
 import { RowActions, type RowView, type Who } from "../../chat/Row.tsx";
 import { VoiceMessage } from "../../chat/Voice.tsx";
@@ -444,6 +446,23 @@ export function Screens() {
 								? { ...provider, connecting: true, asks: true, ways: SIGN_IN_WAYS, way: "browser" }
 								: provider,
 						)}
+					/>
+				</div>
+			</Section>
+			<Section
+				id="key-check"
+				note="A key is checked with its provider when it is saved: while it asks; refused, not kept, said on the field; kept but not checked (no network, the provider slow or down), never called wrong. An accepted key simply goes on."
+			>
+				<div className="flex max-w-sm flex-col gap-4">
+					<ProviderKeyForm provider={{ id: "groq", name: "Groq" }} busy />
+					<ProviderKeyForm
+						provider={{ id: "groq", name: "Groq" }}
+						problem={keyCheckWords({ result: "rejected", status: 401 }, "Groq")}
+					/>
+					<ProviderKeyForm
+						provider={{ id: "groq", name: "Groq" }}
+						notice={keyCheckWords({ result: "unchecked", why: "offline" }, "Groq")}
+						onContinue={() => {}}
 					/>
 				</div>
 			</Section>

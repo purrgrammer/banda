@@ -52,10 +52,16 @@ export function FirstRun({
 	onAnswer,
 	onWay,
 	onCancel,
+	said,
+	onContinue,
 	more,
 	others = [],
 	onOther,
 }: {
+	/** What came of the key just saved, said at its provider: refused on the field, or kept unchecked. */
+	said?: { readonly id: string; readonly problem?: string; readonly notice?: string } | undefined;
+	/** Going on past a key kept unchecked. */
+	onContinue?: () => void;
 	/** What a search finds past the providers listed: Add a provider opens on the one picked. */
 	others?: readonly OtherChoice[];
 	onOther?: (id: string) => void;
@@ -141,7 +147,15 @@ export function FirstRun({
 								<ChevronRightIcon className={cn("size-4 text-ink-3", provider.id === open && "rotate-90")} />
 							</button>
 							{provider.id === open ? (
-								<ProviderKeyForm provider={provider} className="bg-paper-2 px-3.5 pb-3.5" onKey={onKey} />
+								<ProviderKeyForm
+									provider={provider}
+									busy={provider.id === waiting}
+									problem={said?.id === provider.id ? said.problem : undefined}
+									notice={said?.id === provider.id ? said.notice : undefined}
+									onContinue={onContinue}
+									className="bg-paper-2 px-3.5 pb-3.5"
+									onKey={onKey}
+								/>
 							) : null}
 							{signing ? (
 								<ProviderSignIn

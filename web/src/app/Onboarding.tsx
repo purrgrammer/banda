@@ -19,7 +19,7 @@ import { useAddProviderActions } from "./SettingsProviders.tsx";
 const FIRST = ["anthropic", "openai", "github-copilot", "google"];
 
 export function Onboarding() {
-	const { providers, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
+	const { providers, open, waiting, error, said, pick, answer, cancel, key, onward, use } = useProviderConnect();
 	const actions = useAddProviderActions();
 	/** Add a provider, open at a step: all of them, one provider, or a kind of server. */
 	const [more, setMore] = useState<Step | undefined>(undefined);
@@ -75,6 +75,8 @@ export function Onboarding() {
 			open={open}
 			waiting={waiting}
 			error={error}
+			said={said}
+			onContinue={onward}
 			onPick={(id) => {
 				// an ambient key is usable as it is: the tap is the owner's pick of it (Settings connects over it)
 				if (first.find((each) => each.account.id === id)?.account.ambient === true) void use(id);

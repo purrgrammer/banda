@@ -3,9 +3,11 @@
  * opens, and after each change), and a chat's own tier.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { KeyCheck } from "../../../src/core/key-check.ts";
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
+import { type KeySaid, keyRefusal, keySaid } from "./key-said.ts";
 
 export const shell: ShellHandlers = {};
 
@@ -57,6 +59,8 @@ export type ProviderAccountView = {
 	readonly connected: boolean;
 	/** Its credential came from a finished sign-in; a key or a cloud's settings is saved and not yet tried. */
 	readonly signedIn?: true;
+	/** What checking its key said when it was saved, while the daemon that checked it runs. */
+	readonly check?: KeyCheck;
 	/** Connected by a credential from around the daemon, not one connected here: unverified, and not ours to forget. */
 	readonly ambient?: boolean;
 	/** What that credential came from ("ANTHROPIC_API_KEY"), as pi-ai names it. */
@@ -98,14 +102,14 @@ export const readProviders = () => api<ProviderView[]>("/providers");
 
 /** Connect with a key, or start a sign-in (`method` one of the provider's ways); a sign-in replaces one under way. */
 export const connectProvider = (id: string, type: "oauth" | "api_key", key?: string, method?: string) =>
-	api<{ url?: string }>(`/providers/${encodeURIComponent(id)}`, {
+	api<{ url?: string; check?: KeyCheck }>(`/providers/${encodeURIComponent(id)}`, {
 		method: "POST",
 		body: JSON.stringify({ type, ...(key === undefined ? {} : { key }), ...(method === undefined ? {} : { method }) }),
 	});
 
 /** Add another account to `provider`, named `label`: with a key, or a sign-in whose link comes back. */
 export const addProviderAccount = (provider: string, label: string, type: "oauth" | "api_key", key?: string) =>
-	api<{ id: string; url?: string }>(`/providers/${encodeURIComponent(provider)}/accounts`, {
+	api<{ id: string; url?: string; check?: KeyCheck }>(`/providers/${encodeURIComponent(provider)}/accounts`, {
 		method: "POST",
 		body: JSON.stringify({ label, type, ...(key === undefined ? {} : { key }) }),
 	});
@@ -140,6 +144,27 @@ export const disconnectProvider = (id: string) =>
 	api<Record<string, never>>(`/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 /**
+ * First run, held open past the moment a provider connects: while a key is checked (the daemon connects it before it
+ * answers), and while a key it could not check is said to be unchecked, until the owner goes on. Settings holds it too,
+ * to no effect: only a first run that is showing stays (`../app/Shell.tsx`).
+ */
+let firstRunHeld = false;
+const heldListeners = new Set<() => void>();
+export function holdFirstRun(held: boolean) {
+	if (firstRunHeld === held) return;
+	firstRunHeld = held;
+	for (const listener of heldListeners) listener();
+}
+export const useFirstRunHeld = () =>
+	useSyncExternalStore(
+		(listener) => {
+			heldListeners.add(listener);
+			return () => heldListeners.delete(listener);
+		},
+		() => firstRunHeld,
+	);
+
+/**
  * Connecting providers, for first run and Settings alike: the providers as the daemon sees them (read again every two
  * seconds while shown, so a sign-in finished in another tab shows); `pick` opens a provider's sign-in in a tab of its
  * own (opened from the tap, so it is not blocked; picked again, or another `method`, it replaces the one under way) or
@@ -152,6 +177,7 @@ export function useProviderConnect() {
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [waiting, setWaiting] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
+	const [said, setSaid] = useState<KeySaid | undefined>(undefined);
 	const pending = useRef<string | undefined>(undefined);
 	// reads are numbered: one that left before a sign-in started says nothing about how that sign-in ended
 	const reads = useRef(0);
@@ -208,6 +234,7 @@ export function useProviderConnect() {
 		if (found === undefined) return;
 		const { provider, account } = found;
 		setError(undefined);
+		setSaid(undefined);
 		// an ambient credential is already usable, so Use still works; Connect means connect over it, and must not
 		// fall through to using the very credential the owner is trying to replace
 		if (account.connected && account.ambient !== true) return use(id);
@@ -245,18 +272,34 @@ export function useProviderConnect() {
 	};
 	const key = async (id: string, value: string) => {
 		setError(undefined);
+		setSaid(undefined);
 		setWaiting(id);
+		// the daemon connects the key before it answers: first run stays until this one knows what to say
+		holdFirstRun(true);
+		let held = false;
 		try {
-			await connectProvider(id, "api_key", value);
+			const { check } = await connectProvider(id, "api_key", value);
+			const next = keySaid(id, accountIn(providers, id)?.provider.name ?? id, check);
+			held = next !== undefined;
+			setSaid(next);
 			await changeModels({ provider: id });
-			setOpen(undefined);
+			if (!held) setOpen(undefined);
 			await readTiers();
 			await refresh();
 		} catch (reason) {
-			failed(reason);
+			const refused = keyRefusal(id, reason);
+			if (refused === undefined) failed(reason);
+			else setSaid(refused);
 		} finally {
 			setWaiting(undefined);
+			if (!held) holdFirstRun(false);
 		}
+	};
+	/** Past a key kept unchecked: the notice goes, and first run with it. */
+	const onward = () => {
+		setSaid(undefined);
+		setOpen(undefined);
+		holdFirstRun(false);
 	};
 	const signOut = async (id: string) => {
 		setError(undefined);
@@ -275,14 +318,18 @@ export function useProviderConnect() {
 		if (found === undefined) return;
 		setError(undefined);
 		if (value !== undefined) {
+			setSaid(undefined);
 			setWaiting(provider);
 			try {
-				const { id } = await addProviderAccount(provider, label, "api_key", value);
+				const { id, check } = await addProviderAccount(provider, label, "api_key", value);
+				setSaid(keySaid(id, `${found.name} · ${label}`, check));
 				await changeModels({ provider: id });
 				await readTiers();
 				await refresh();
 			} catch (reason) {
-				failed(reason);
+				const refused = keyRefusal(provider, reason);
+				if (refused === undefined) failed(reason);
+				else setError(refused.problem);
 				await refresh();
 			} finally {
 				setWaiting(undefined);
@@ -306,7 +353,7 @@ export function useProviderConnect() {
 			failed(reason);
 		}
 	};
-	return { providers, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename };
+	return { providers, open, waiting, error, said, pick, answer, cancel, key, onward, use, signOut, add, rename };
 }
 
 /** Put a chat on `tier`, from its next run on; rejects with why not. */

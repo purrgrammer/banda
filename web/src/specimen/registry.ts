@@ -220,6 +220,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "first-run", title: "First run", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{ id: "first-run-signing-in", title: "First run, signing in", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{
+		id: "key-check",
+		title: "A key, checked",
+		group: "screens",
+		status: "app",
+		sources: ["web/src/chat/ProviderKeyForm.tsx", "src/core/key-check.ts"],
+	},
+	{
 		id: "first-bring",
 		title: "First run: bring your own",
 		group: "screens",
