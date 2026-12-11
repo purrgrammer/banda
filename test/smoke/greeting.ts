@@ -4,13 +4,14 @@
  * meets it, and screenshots of what it shows at desktop and phone width, light and dark, into the home. `GREETING`
  * picks the scene: `answer` (the lead answers; the chat opens on its message), `slow` (the lead takes its time, with
  * Cancel), `fail` (the provider refuses the key), `nomodel` (the model is not there), `silent` (a run with no word),
- * `net` (no network), `oauth` (a refused sign-in: the faux provider under the name of one with a sign-in, its
- * credential a made-up one in the home, never a real provider), `retry` (refused, then Try again, then the chat) and
+ * `net` (no network), `oauth` (an expired sign-in: a made-up sign-in credential in the home, the faux provider in
+ * the place of the one it names, so no request leaves this computer), `retry` (refused, then Try again, then the chat) and
  * `skip` (refused, then in without a greeting, then the chat). No key, no real provider: `node test/smoke/greeting.ts`.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { FileCredentialStore } from "../../src/core/provider-credentials.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { readDaemonFile, webLink } from "../../src/home.ts";
@@ -43,16 +44,22 @@ async function open(name: string) {
 			refresh: "made-up",
 			expires: Date.now() + 3_600_000,
 		}));
+	// the oauth scene: pi-ai's providers with the home's credentials (so the account reads as signed in), the faux
+	// provider put in the real one's place, so no request ever leaves this computer
 	const faux = fauxProvider({ provider });
-	const models = createModels();
-	models.setProvider(faux.provider);
+	const models = mode === "oauth" ? builtinModels({ credentials: new FileCredentialStore(home) }) : createModels();
+	// the real provider's way of signing in stays, so its account reads as signed in; its requests go to the faux
+	const auth = models.getProvider(provider)?.auth;
+	models.setProvider(auth === undefined ? faux.provider : { ...faux.provider, auth });
 	let inputs = 0;
 	faux.setResponses(
 		Array.from({ length: 100 }, () => async (request: { messages: readonly { role: string }[] }) => {
 			if (request.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("done");
 			inputs++;
 			const refused = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
-			if (mode === "fail" || mode === "oauth") return refused();
+			if (mode === "fail") return refused();
+			if (mode === "oauth")
+				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "OAuth refresh failed: invalid_grant" });
 			if ((mode === "retry" || mode === "skip") && inputs === 1) return refused();
 			if (mode === "nomodel")
 				return fauxAssistantMessage("", {
@@ -80,14 +87,14 @@ let running = fresh ? undefined : await open("home");
 /** What each scene's screen says once it is there. */
 const SHOWS: Record<Mode, string> = {
 	answer: HELLO.slice(0, 40),
-	slow: "is saying hello",
-	fail: "couldn't say hello",
-	nomodel: "couldn't say hello",
-	silent: "couldn't say hello",
-	net: "couldn't say hello",
-	oauth: "couldn't say hello",
-	retry: "couldn't say hello",
-	skip: "couldn't say hello",
+	slow: "is greeting you",
+	fail: "couldn't greet you",
+	nomodel: "couldn't greet you",
+	silent: "couldn't greet you",
+	net: "couldn't greet you",
+	oauth: "couldn't greet you",
+	retry: "couldn't greet you",
+	skip: "couldn't greet you",
 };
 
 const button = (words: string) =>
@@ -120,13 +127,13 @@ if (hasChrome()) {
 			if (mode === "retry") {
 				// the second try answers: the chat opens on the lead's message, nothing of the failure in it
 				await page.click(button("Try again"));
-				await page.until('!document.body.innerText.includes("couldn\'t say hello")', 60_000);
+				await page.until('!document.body.innerText.includes("couldn\'t greet you")', 60_000);
 				await openChat(page, width);
 				await page.until(`document.body.innerText.includes(${JSON.stringify(HELLO.slice(0, 40))})`, 60_000);
 			}
 			if (mode === "skip") {
 				await page.click(button("Go in without a greeting"));
-				await page.until('!document.body.innerText.includes("couldn\'t say hello")', 60_000);
+				await page.until('!document.body.innerText.includes("couldn\'t greet you")', 60_000);
 				await openChat(page, width);
 			}
 			await new Promise((resolve) => setTimeout(resolve, 800));
