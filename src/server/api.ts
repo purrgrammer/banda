@@ -238,6 +238,11 @@ export type Item =
 			readonly images?: number;
 			/** What a daemon tool says it committed, for the chat's feed (`Receipt`). */
 			readonly receipt?: Receipt;
+			/**
+			 * A message's citations (DESIGN.md "Messages"): its numbered notes whose address the chat read, each with
+			 * what that read said, never the message's words. A note not listed is a footnote like any other.
+			 */
+			readonly citations?: readonly import("../core/citations.ts").Citation[];
 	  }
 	/** A recorded daemon instruction to the model, not a message from the owner. */
 	| { readonly id: number; readonly role: "instruction"; readonly text: string; readonly at?: number }
