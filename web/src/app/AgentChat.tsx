@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Conversation, ConversationContent, useConversation } from "@/components/ai-elements/conversation";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { Composer } from "../chat/Composer.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
 import { Floats } from "../chat/Floats.tsx";
 import { arrivalsOf, openAskWords } from "../chat/floats.ts";
@@ -17,7 +18,7 @@ import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import type { Who } from "../chat/Row.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
-import { type ChatRow, type Item, type Posted, postMessage, readChat, upload } from "../lib/api.ts";
+import { type ChatRow, type Item, type Posted, postMessage, readChat, startComputer, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
 import { useGlad } from "../lib/glad.ts";
@@ -477,8 +478,10 @@ function Foot({
 	onSend: (text: string, files: readonly File[]) => Promise<void>;
 }) {
 	const { list } = useSkills();
+	const { computer, offline } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<ComputerNotice computer={computer} reachable={!offline} onStart={startComputer} />
 			<Composer
 				skills={list.flatMap(({ accepted }) =>
 					accepted === undefined ? [] : [{ name: accepted.name, description: accepted.description }],
