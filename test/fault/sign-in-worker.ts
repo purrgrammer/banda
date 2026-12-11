@@ -41,8 +41,8 @@ const signIns = defineSignInTrouble({
 	fault: (point) => faults.hit(point),
 });
 const credentials = new FileCredentialStore(home, {
-	signIn: async (provider, broken) => {
-		if (harness !== undefined) await signIns.told(harness, provider, broken, clock.now);
+	signIn: async (provider, said) => {
+		if (harness !== undefined) await signIns.told(harness, provider, said, clock.now);
 	},
 });
 const { models } = signInModels(credentials, () => clock.now < START + 15 * MINUTE);

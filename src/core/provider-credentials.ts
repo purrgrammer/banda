@@ -85,12 +85,21 @@ export type FileCredentialStoreOptions = {
 	/** How long a change waits for another process's (default a minute: pi-ai bounds a refresh at 15 s). */
 	readonly waitMs?: number;
 	/**
-	 * Told, once the change has let go of the lock, whether `providerId`'s sign-in is `broken`: true when its OAuth
-	 * refresh threw (`refreshFailed`); false when a credential was stored or kept for it, or it was removed. A failure of
-	 * its own (the lock, the disk) says nothing. What it throws is not the change's.
+	 * Told, outside the lock, what a change or a read says of `providerId`'s sign-in (`SignInSaid`). A failure of the
+	 * store's own (the lock, the disk) says nothing. What it throws is never the change's or the read's.
 	 */
-	readonly signIn?: (providerId: string, broken: boolean) => Promise<void>;
+	readonly signIn?: (providerId: string, said: SignInSaid) => Promise<void>;
 };
+
+/**
+ * What the store saw of a provider's sign-in: `broken`, its OAuth refresh threw (`refreshFailed`), on the credential
+ * that expires at `expires`; else a credential was stored, kept or removed in a change (no `expires`), or a read holds a
+ * sign-in that expires at `expires`, which is news only when it is newer than the one whose renewal failed (renewed
+ * in another process, a fork, the CLI). Never a token.
+ */
+export type SignInSaid =
+	| { readonly broken: true; readonly expires: number }
+	| { readonly broken: false; readonly expires?: number };
 
 export class FileCredentialStore implements CredentialStore {
 	readonly home: string;
@@ -102,7 +111,10 @@ export class FileCredentialStore implements CredentialStore {
 	}
 
 	async read(providerId: string, _options?: AuthOperationOptions): Promise<Credential | undefined> {
-		return (await this.load()).credentials[providerId];
+		const credential = (await this.load()).credentials[providerId];
+		// a sign-in held: newer than one whose renewal failed, it puts that right, whoever renewed it
+		if (credential?.type === "oauth") await this.tell(providerId, { broken: false, expires: credential.expires });
+		return credential;
 	}
 
 	async list(_options?: AuthOperationOptions): Promise<readonly CredentialInfo[]> {
@@ -117,17 +129,17 @@ export class FileCredentialStore implements CredentialStore {
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
 		options?: AuthOperationOptions,
 	): Promise<Credential | undefined> {
-		let refused = false;
+		let refused: number | undefined;
 		let changed: Credential | undefined;
 		try {
-			changed = await this.change(providerId, fn, options, () => {
-				refused = true;
+			changed = await this.change(providerId, fn, options, (expires) => {
+				refused = expires;
 			});
 		} catch (error) {
-			if (refused) await this.tell(providerId, true);
+			if (refused !== undefined) await this.tell(providerId, { broken: true, expires: refused });
 			throw error;
 		}
-		await this.tell(providerId, false);
+		await this.tell(providerId, { broken: false });
 		return changed;
 	}
 
@@ -135,7 +147,7 @@ export class FileCredentialStore implements CredentialStore {
 		providerId: string,
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,
 		options: AuthOperationOptions | undefined,
-		refused: () => void,
+		refused: (expires: number) => void,
 	): Promise<Credential | undefined> {
 		return this.exclusive(options?.signal, async (path) => {
 			const saved = await this.load();
@@ -158,7 +170,7 @@ export class FileCredentialStore implements CredentialStore {
 				next = await fn(before);
 			} catch (error) {
 				await record(failureOf(error));
-				if (refreshFailed(error)) refused();
+				if (before?.type === "oauth" && refreshFailed(error)) refused(before.expires);
 				throw error;
 			}
 			if (next === undefined) {
@@ -193,7 +205,7 @@ export class FileCredentialStore implements CredentialStore {
 				await syncDirectory(join(this.home, "auth"));
 			} else await this.save(path, { credentials, ...(Object.keys(accounts).length === 0 ? {} : { accounts }) });
 		});
-		await this.tell(providerId, false);
+		await this.tell(providerId, { broken: false });
 	}
 
 	/** The labels the owner gave accounts, by provider id. */
@@ -209,10 +221,10 @@ export class FileCredentialStore implements CredentialStore {
 		});
 	}
 
-	/** Tell `signIn`, outside the lock: bookkeeping never fails a change. */
-	private async tell(providerId: string, broken: boolean): Promise<void> {
+	/** Tell `signIn`, outside the lock: bookkeeping never fails a change or a read. */
+	private async tell(providerId: string, said: SignInSaid): Promise<void> {
 		try {
-			await this.#options.signIn?.(providerId, broken);
+			await this.#options.signIn?.(providerId, said);
 		} catch {}
 	}
 

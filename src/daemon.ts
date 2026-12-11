@@ -478,9 +478,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		});
 		registry.install(defineExtension({ name: "banda.sign-in", tasks: [signIns.SignInCheck] }));
 		const credentials = new FileCredentialStore(home, {
-			signIn: async (provider, broken) => {
+			signIn: async (provider, said) => {
 				if (harness === undefined) return;
-				await signIns.told(harness, provider, broken, Date.now()).catch((error: unknown) => {
+				await signIns.told(harness, provider, said, Date.now()).catch((error: unknown) => {
 					log(`sign-in of ${provider}: ${error instanceof Error ? error.message : String(error)}`);
 				});
 			},

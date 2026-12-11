@@ -922,8 +922,8 @@ it("reopens the sign-ins that stopped renewing as stored, by provider account, w
 	const home = await tempHome();
 	const shape = {
 		providers: {
-			anthropic: { since: 1_000, last: 901_000, check: 7 },
-			"anthropic@work": { since: 2_000, last: 2_000, check: 9 },
+			anthropic: { since: 1_000, last: 901_000, expires: 500, check: 7 },
+			"anthropic@work": { since: 2_000, last: 2_000, expires: 1_500, check: 9 },
 		},
 		chat: 3,
 	};

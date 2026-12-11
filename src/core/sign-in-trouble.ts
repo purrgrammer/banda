@@ -8,9 +8,12 @@
  * boundary and are told apart by time alone: the provider is checked again (`SignInCheck`: a renewal through pi-ai,
  * which asks no model), and the sign-in is only called expired once it has kept failing for `CONFIRMED_MS`.
  *
- * The store holds the fact: since when its renewal fails and when it last did. A credential stored or kept for it (a
- * renewal that worked, here or in another process, or the owner signing in again), its check passing, or signing out
- * clears it, and ends its check.
+ * The store holds the fact: since when its renewal fails, when it last did, and when the credential that failed
+ * expires. Expired is derived from an unbroken run of failures: one that comes after its next check was due (the lid
+ * was shut, the daemon stopped, nobody checked in between) is no evidence the failure went on, and starts the run again
+ * from itself. A credential stored or kept for it (a renewal that worked, the owner signing in again), one read that
+ * is newer than the one that failed (renewed in another process), its check passing, or signing out clears it, and
+ * ends its check.
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
@@ -21,6 +24,7 @@ import {
 	type TaskId,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import type { SignInSaid } from "./provider-credentials.ts";
 import { context } from "./store.ts";
 
 /** How long a renewal keeps failing before the owner is told its sign-in expired: a blip heals well within it. */
@@ -28,9 +32,17 @@ export const CONFIRMED_MS = 15 * 60_000;
 /** When its check tries again, from when its renewal first failed; past the last, hourly. */
 const CHECKS_MS = [1, 5, 15, 30, 60].map((minutes) => minutes * 60_000);
 const HOUR = 60 * 60_000;
+/**
+ * How late a check's failure may come and still go on from the one before: its renewal's own time (pi-ai bounds a
+ * refresh at 15 s, the credential store waits a minute at most for another process's).
+ */
+const LATE_MS = 2 * 60_000;
 
-/** A provider whose renewal fails: since when, and when it last did; `check` is the task that tries again. */
-export type SignInFailing = { since: number; last: number; check: number };
+/**
+ * A provider whose renewal fails: since when it has failed without a break, when it last did, and when the credential
+ * that failed expires (never a token); `check` is the task that tries again.
+ */
+export type SignInFailing = { since: number; last: number; expires: number; check: number };
 
 /** Where a kill falls in a check: its renewal tried, before the commit that keeps what it found. */
 export type SignInPoint = "signin:check";
@@ -53,7 +65,14 @@ export function nextCheck(since: number, now: number): number {
 	return now + HOUR;
 }
 
-/** Since when `provider`'s sign-in expired, once its renewal has failed for `CONFIRMED_MS`; else undefined. */
+/**
+ * Whether a failure at `now` goes on from `failing`: it came before its next check was due (and the time a renewal
+ * takes). A later one follows a time nobody checked, which says nothing about whether it failed meanwhile.
+ */
+export const goesOn = (failing: Pick<SignInFailing, "since" | "last">, now: number): boolean =>
+	now <= nextCheck(failing.since, failing.last) + LATE_MS;
+
+/** Since when `provider`'s sign-in expired, once its renewal has failed for `CONFIRMED_MS` without a break; else undefined. */
 export const expiredSince = (failing: Pick<SignInFailing, "since" | "last"> | undefined): number | undefined =>
 	failing !== undefined && failing.last - failing.since >= CONFIRMED_MS ? failing.since : undefined;
 
@@ -132,35 +151,47 @@ export function defineSignInTrouble(options: SignInTroubleOptions) {
 		);
 	}
 
+	/** Whether `said` puts `failing` right: a credential stored or removed, or one held that is newer than the one that failed. */
+	const clears = (failing: SignInFailing | undefined, said: SignInSaid): failing is SignInFailing =>
+		failing !== undefined && !said.broken && (said.expires === undefined || said.expires > failing.expires);
+
 	/**
-	 * What the credential store says of `provider`'s sign-in, kept: `broken`, its renewal failed (the first failure
-	 * starts its check, and so does one whose check is gone); else a credential was stored, kept or removed for it, and
-	 * it is no longer failing. A check asleep is ended; one renewing ends itself, finding nothing to check.
+	 * What the credential store says of `provider`'s sign-in (`SignInSaid`), kept: broken, its renewal failed (the first
+	 * failure starts its check, and so does one whose check is gone; one after a time nobody checked starts the run of
+	 * failures again); else, when it puts it right, it is no longer failing. A check asleep is ended; one renewing ends
+	 * itself, finding nothing to check.
 	 */
 	async function told(
 		harness: Harness,
 		provider: string,
-		broken: boolean,
+		said: SignInSaid,
 		now: number,
 		ctx: Context = context,
 	): Promise<void> {
-		// most renewals work and nothing was failing: no commit for them
-		if (!broken && (await harness.snapshot(SignInTrouble, ctx))?.providers[provider] === undefined) return;
+		// most renewals and reads say nothing new: no commit for them
+		if (!said.broken && !clears((await harness.snapshot(SignInTrouble, ctx))?.providers[provider], said)) return;
 		const asleep = await harness.commit(async (tx) => {
 			// reads first: a transaction reads tables only until its first write
 			const doc = await tx.doc(SignInTrouble);
 			const failing = doc.providers[provider];
 			const check = failing === undefined ? undefined : await tx.task(failing.check as TaskId);
-			if (!broken) {
-				if (failing === undefined) return undefined;
+			if (!said.broken) {
+				if (!clears(failing, said)) return undefined;
 				delete doc.providers[provider];
 				return check?.state.status === "sleeping" ? failing.check : undefined;
 			}
 			if (failing === undefined) {
-				doc.providers[provider] = { since: now, last: now, check: await startCheck(tx, doc, provider) };
+				doc.providers[provider] = {
+					since: now,
+					last: now,
+					expires: said.expires,
+					check: await startCheck(tx, doc, provider),
+				};
 				return undefined;
 			}
+			if (!goesOn(failing, now)) failing.since = now;
 			failing.last = Math.max(failing.last, now);
+			failing.expires = said.expires;
 			if (check === undefined || check.state.status === "terminal") failing.check = await startCheck(tx, doc, provider);
 			return undefined;
 		}, ctx);
