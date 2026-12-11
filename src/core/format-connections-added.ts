@@ -25,6 +25,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 /** Every connection banda shipped as a file, 0.1.0-alpha.1 to 0.1.0-alpha.8; each still ships. */
 export const SHIPPED_AS_FILES: ReadonlySet<string> = new Set(["calendar", "contacts", "drive", "github", "gmail"]);
 
+// doc-shapes: a frozen view of a released version, not a document of this build
 const Accepted = defineDoc<{ files: { [path: string]: JsonObject } }>({
 	kind: "banda.accepted",
 	version: 1,
@@ -78,6 +79,7 @@ export async function connectionsAdded(
 	if (!existsSync(file)) return;
 	// the doc as stored, before it is read in today's shape: whether any build since 0.1.0-alpha.9 wrote it
 	let stored: JsonObject | undefined;
+	// doc-shapes: a frozen view of a released version, not a document of this build
 	const Connected = defineDoc<{ added: { [connection: string]: { at: number } } }>({
 		kind: "banda.connections",
 		version: 4,
