@@ -8,17 +8,24 @@ import { SECRET_MIN } from "./mcp-command.ts";
 export const HIDDEN = "[a credential, hidden]";
 
 /**
- * The ways a request carries `secret`, so an echo of any is found: as it is, URL- and form-encoded, and in base64
- * (standard and URL-safe) at each of the three byte offsets it can start at, as in a `Basic` header's `user:secret`:
- * the characters only the secret's bytes decide. A base64 form shorter than `SECRET_MIN` is left out: it would hide
- * ordinary words.
+ * The ways a request or an answer carries `secret`, so an echo of any is found: as it is, URL- and form-encoded,
+ * escaped in JSON (`/` too, as some encoders write it), and in base64 (standard and URL-safe) at each of the three
+ * byte offsets it can start at, as in a `Basic` header's `user:secret`: the characters only the secret's bytes decide,
+ * its last one or two included. A base64 form shorter than `SECRET_MIN` is left out: it would hide ordinary words.
  */
 function spellings(secret: string): string[] {
-	const forms = [secret, encodeURIComponent(secret), new URLSearchParams({ s: secret }).toString().slice(2)];
+	const forms = [
+		secret,
+		encodeURIComponent(secret),
+		new URLSearchParams({ s: secret }).toString().slice(2),
+		JSON.stringify(secret).slice(1, -1),
+		JSON.stringify(secret).slice(1, -1).replaceAll("/", "\\/"),
+	];
 	const bytes = Buffer.from(secret);
 	for (const offset of [0, 1, 2]) {
 		const all = Buffer.concat([Buffer.alloc(offset), bytes]);
-		const whole = Math.floor(all.length / 3) * 4;
+		// a last byte decides one more character, a last two bytes two: the next shares its bits with what follows
+		const whole = Math.floor(all.length / 3) * 4 + (all.length % 3);
 		const skip = offset === 0 ? 0 : offset + 1;
 		for (const encoding of ["base64", "base64url"] as const) {
 			const core = all.toString(encoding).slice(skip, whole);
@@ -29,11 +36,20 @@ function spellings(secret: string): string[] {
 }
 
 /**
- * A credential after its scheme, as an `Authorization` header sends it: a token68 (RFC 6750) of at least `SECRET_MIN`
- * characters that is no word, a digit, `+/=_~` or a lower letter before a capital in it ("Basic authentication" stays).
+ * A credential after its scheme on the same line, as an `Authorization` header sends it: a token68 (RFC 6750) of at
+ * least `SECRET_MIN` characters that is no word. One of 16 or more is a credential; a shorter one only with a digit,
+ * `+/~` or a lower letter before a capital in it, and not a protocol's version: "Basic authentication", "Bearer
+ * token_type", "Bearer YOUR_API_KEY" and "Basic HTTP/1.1" stay.
  */
 const SCHEME_TOKEN =
-	/\b(?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+((?=[\w.~+/=-]*(?:\d|[+/=_~]|[a-z][A-Z]))[\w.~+/-]{8,}=*)/g;
+	/\b(?:[Bb]earer|[Bb]asic|BEARER|BASIC)[ \t]+((?![A-Za-z]+\/\d[\d.]*(?![\w.~+/=-]))(?=[\w.~+/-]{16}|[\w.~+/-]*(?:\d|[+/~]|[a-z][A-Z]))[\w.~+/-]{8,}=*)/g;
+
+/**
+ * The value of a field a credential is named by, in JSON (`"access_token": "…"`) or a form (`refresh_token=…`): an
+ * answer that carries tokens banda never held (one a sign-in failed to keep) shows none of them.
+ */
+const NAMED_FIELD =
+	/(?:"(?:access_token|refresh_token|id_token|client_secret|device_code|code_verifier|api_key|apiKey|password)"\s*:\s*"((?:[^"\\]|\\.)+)"|\b(?:access_token|refresh_token|id_token|client_secret|device_code|code_verifier|api_key|password)=([^&\s"']+))/g;
 
 /**
  * `text` with every secret in it hidden, in any of its spellings, and whatever follows `Bearer` or `Basic`, so what a
@@ -42,11 +58,17 @@ const SCHEME_TOKEN =
  */
 export function scrub(text: string, secrets: readonly string[]): string {
 	const covered: [number, number][] = [];
+	// a secret shorter than `SECRET_MIN` is no credential banda keeps, and would hide every word it is part of
 	// each place it starts, overlapping ones too: "aa" in "aaa" covers all three
-	for (const form of new Set(secrets.filter((secret) => secret !== "").flatMap(spellings)))
+	for (const form of new Set(secrets.filter((secret) => secret.length >= SECRET_MIN).flatMap(spellings)))
 		for (let at = text.indexOf(form); at !== -1; at = text.indexOf(form, at + 1)) covered.push([at, at + form.length]);
 	for (const match of text.matchAll(SCHEME_TOKEN))
 		covered.push([match.index + match[0].length - (match[1] as string).length, match.index + match[0].length]);
+	for (const match of text.matchAll(NAMED_FIELD)) {
+		const value = (match[1] ?? match[2]) as string;
+		const end = match.index + match[0].length - (match[1] === undefined ? 0 : 1);
+		covered.push([end - value.length, end]);
+	}
 	covered.sort((a, b) => a[0] - b[0]);
 	let out = "";
 	let from = 0;

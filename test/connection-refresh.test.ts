@@ -407,6 +407,23 @@ describe("a token rotated out while a call it made is in flight", () => {
 		expect(JSON.stringify(s.model.requests)).not.toContain(sent);
 	});
 
+	it("minted by this call's own refresh and rotated out before the server answers, is hidden all the same", async () => {
+		const { fake, s } = await signedIn({ refreshes: "always" });
+		// the token kept when the call starts is refused: the call refreshes, and is sent one no snapshot held
+		fake.tokens.clear();
+		let minted = "";
+		fake.onCall = async (_tool, _args, authorization) => {
+			minted = authorization.slice("Bearer ".length);
+			await rotateElsewhere(s);
+			throw new Error(`token ${minted} is not valid for this calendar`);
+		};
+		const result = await read(s);
+		expect(fake.refreshed).toHaveLength(1);
+		expect(minted).not.toBe("");
+		expect(result.error).toBe(true);
+		expect(JSON.stringify(s.model.requests)).not.toContain(minted);
+	});
+
 	it("is hidden from the model when the server's answer says it", async () => {
 		const { fake, s } = await signedIn({ refreshes: "always" });
 		const sent = stored(s).tokens.access;

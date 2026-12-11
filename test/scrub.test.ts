@@ -18,7 +18,7 @@ describe("scrub", () => {
 	});
 
 	it("hides two secrets that overlap as one stretch, none of either showing", () => {
-		expect(scrub("xxABCDEFGHyy", ["ABCDEF", "DEFGH"])).toBe(`xx${HIDDEN}yy`);
+		expect(scrub("xxABCDEFGHIJKLMNyy", ["ABCDEFGHIJ", "GHIJKLMN"])).toBe(`xx${HIDDEN}yy`);
 	});
 
 	it("hides a secret URL-encoded and form-encoded, as a request body or query carries it", () => {
@@ -73,6 +73,54 @@ describe("scrub", () => {
 			),
 			{ numRuns: pbtRuns(200) },
 		);
+	});
+});
+
+describe("scrub, after the review of #240", () => {
+	it("a secret overlapping itself is hidden at every place it starts", () => {
+		expect(scrub("<ababababab>", ["abababab"])).toBe(`<${HIDDEN}>`);
+	});
+
+	it("a scheme hides only a token on its own line, whole, and long ones whatever their letters", () => {
+		const heading = "## Basic\n\nversion2 of the API";
+		expect(scrub(heading, [])).toBe(heading);
+		// the token is what token68 allows: a lookahead past its "=" would hide the start and show "x1"
+		expect(scrub("Bearer abcdefgh=x1", [])).toBe("Bearer abcdefgh=x1");
+		expect(scrub("BEARER ABCDEFGHIJKLMNOP", [])).toBe(`BEARER ${HIDDEN}`);
+		expect(scrub("Bearer abcdefghijklmnopq", [])).toBe(`Bearer ${HIDDEN}`);
+		for (const words of ["Bearer token_type", "Bearer YOUR_API_KEY", "Basic HTTP/1.1"])
+			expect(scrub(words, [])).toBe(words);
+	});
+
+	it("a base64 spelling hides the last characters only the secret decides", () => {
+		// "xy" ends the secret at each offset: its last base64 characters show none of it
+		for (const user of ["u", "us", "use"]) {
+			const encoded = Buffer.from(`${user}:s3cretvaluexy`).toString("base64");
+			const left = scrub(encoded, ["s3cretvaluexy"]).split(HIDDEN);
+			const tail = left.at(-1) ?? "";
+			expect(tail.replace(/=+$/, "").length, user).toBeLessThanOrEqual(1);
+		}
+	});
+
+	it("a JSON-escaped spelling is hidden, its slashes escaped or not", () => {
+		const secret = '1//0gAbc-def_ghi/jkl"mno';
+		expect(scrub(JSON.stringify({ token: secret }), [secret])).toBe(`{"token":"${HIDDEN}"}`);
+		const slashed = JSON.stringify(secret).slice(1, -1).replaceAll("/", "\\/");
+		expect(scrub(`token: ${slashed}`, [secret])).toBe(`token: ${HIDDEN}`);
+	});
+
+	it("a field a credential is named by has its value hidden, in JSON or a form", () => {
+		expect(scrub('{"access_token":"kA7fQ2mZp9","refresh_token": "rT5g","expires":1}', [])).toBe(
+			`{"access_token":"${HIDDEN}","refresh_token": "${HIDDEN}","expires":1}`,
+		);
+		expect(scrub("grant_type=refresh&refresh_token=rT5gH8&client_id=x", [])).toBe(
+			`grant_type=refresh&refresh_token=${HIDDEN}&client_id=x`,
+		);
+	});
+
+	it("a secret shorter than eight characters hides nothing: it is no credential banda keeps", () => {
+		expect(scrub("a banana", ["a"])).toBe("a banana");
+		expect(scrub("key abcdefgh", ["abcdefg", "abcdefgh"])).toBe(`key ${HIDDEN}`);
 	});
 });
 

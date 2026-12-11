@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import type { Area, Deps } from "../src/server/routes/area.ts";
 import { providersArea } from "../src/server/routes/providers.ts";
@@ -26,6 +26,7 @@ type Row = {
 
 async function start(timeoutMs?: number) {
 	const home = await tempHome();
+	const logs: string[] = [];
 	const models = builtinModels({ credentials: new FileCredentialStore(home) });
 	const area = providersArea(timeoutMs === undefined ? {} : { timeoutMs }).start!({
 		home,
@@ -33,7 +34,7 @@ async function start(timeoutMs?: number) {
 		// a store with no sign-in in trouble
 		harness: { snapshot: async () => undefined },
 		changed: () => {},
-		log: () => {},
+		log: (line: string) => logs.push(line),
 	} as unknown as Deps);
 	const call = async <T>(method: string, path: string, body: Record<string, unknown> = {}): Promise<T> => {
 		const reply = await area.route!({
@@ -60,7 +61,7 @@ async function start(timeoutMs?: number) {
 				})
 			).url,
 		);
-	return { area, call, anthropic, signIn, models };
+	return { area, call, anthropic, signIn, models, logs };
 }
 
 /** The loopback port a browser sign-in's link sends the browser back to. */
@@ -119,7 +120,7 @@ describe("a provider's sign-in", () => {
 	});
 
 	it("can switch to the code the provider shows, replacing the browser attempt", async () => {
-		const { call, anthropic, signIn, area } = await start();
+		const { call, anthropic, signIn, area, logs } = await start();
 		try {
 			const browser = callbackPort(await signIn());
 			const code = await signIn("copy_code");
@@ -131,7 +132,8 @@ describe("a provider's sign-in", () => {
 			// a code from another attempt is refused, and says so
 			await call("POST", "/providers/anthropic/answer", { value: "code#not-this-attempt" });
 			await until(async () => (await anthropic()).error !== undefined);
-			expect((await anthropic()).error).toMatch(/state mismatch/);
+			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
+			expect(logs.join("\n")).toMatch(/state mismatch/);
 		} finally {
 			await area.stop?.();
 		}
@@ -194,11 +196,51 @@ it("a daemon stopping with a sign-in pending exits, its callback port free", asy
 }, 60_000);
 
 describe("a provider's sign-in that fails", () => {
-	it("says why without what the owner gave it or a token the provider sent", async () => {
-		const { call, anthropic, area, models } = await start();
-		const minted = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd";
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("Kimi's, answered tokens but no expiry: the owner is told in banda's words, and neither token reaches the log", async () => {
+		const { call, area, logs } = await start();
+		// short, opaque, valid: shorter than any key shape, and never kept, so only their field names them
+		const access = "kA7fQ2mZp9Lx4Rw8Tn3Vb6Yc";
+		const refresh = "rT5gH8jK2mN4pQ7s";
+		vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+			const url = String(input instanceof Request ? input.url : input);
+			if (url.endsWith("/api/oauth/device_authorization"))
+				return Response.json({
+					device_code: "kimi-device-code-0123",
+					user_code: "ABCD-EFGH",
+					verification_uri: "https://auth.kimi.com/device",
+					verification_uri_complete: "https://auth.kimi.com/device?user_code=ABCD-EFGH",
+					interval: 0.01,
+					expires_in: 60,
+				});
+			if (url.endsWith("/api/oauth/token")) return Response.json({ access_token: access, refresh_token: refresh });
+			return new Response("not found", { status: 404 });
+		});
 		try {
-			// pi-ai's flows put a response body in their errors: one that answered with a token, and the code pasted
+			const started = call("POST", "/providers/kimi-coding", { type: "oauth" }).catch((error: unknown) => error);
+			const kimi = async () =>
+				(await call<{ id: string; accounts: Row[] }[]>("GET", "/providers"))
+					.find((row) => row.id === "kimi-coding")
+					?.accounts.find((row) => row.id === "kimi-coding");
+			const failed = await until(async () => (await kimi())?.error);
+			await started;
+			expect(failed).toBe("signing in did not finish: what it said is in banda's log");
+			const logged = logs.join("\n");
+			expect(logged).toContain("response missing fields");
+			for (const token of [access, refresh]) {
+				expect(logged).not.toContain(token);
+				expect(JSON.stringify(await call("GET", "/providers"))).not.toContain(token);
+			}
+		} finally {
+			await area.stop?.();
+		}
+	});
+
+	it("tells the owner banda's words, and the log what it said without what the owner gave it", async () => {
+		const { call, anthropic, area, models, logs } = await start();
+		try {
+			// pi-ai's flows put a response body in their errors: the code pasted, the key typed
 			models.login = (async (_id: string, type: string, callbacks: Parameters<typeof models.login>[2]) => {
 				if (type === "api_key") {
 					const key = await callbacks.prompt({ type: "secret", message: "Key" });
@@ -206,19 +248,17 @@ describe("a provider's sign-in that fails", () => {
 				}
 				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
 				const pasted = await callbacks.prompt({ type: "text", message: "Paste the code" });
-				throw new Error(`token response missing fields: {"access_token":"${minted}","code":"${pasted}"}`);
+				throw new Error(`the code ${pasted} was refused`);
 			}) as typeof models.login;
 			await call("POST", "/providers/anthropic", { type: "oauth" });
 			await call("POST", "/providers/anthropic/answer", { value: "pasted#code1" });
 			await until(async () => (await anthropic()).error !== undefined);
-			const failed = (await anthropic()).error as string;
-			expect(failed).toContain("token response missing fields");
-			expect(failed).not.toContain(minted);
-			expect(failed).not.toContain("pasted#code1");
+			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
 			await call("POST", "/providers/anthropic", { type: "api_key", key: "plainkey7" });
-			const refused = (await anthropic()).error as string;
-			expect(refused).toContain("was refused");
-			expect(refused).not.toContain("plainkey7");
+			expect((await anthropic()).error).toBe("signing in did not finish: what it said is in banda's log");
+			const logged = logs.join("\n");
+			expect(logged).toContain("the code [a credential, hidden] was refused");
+			expect(logged).toContain("the key [a credential, hidden] was refused");
 		} finally {
 			await area.stop?.();
 		}
