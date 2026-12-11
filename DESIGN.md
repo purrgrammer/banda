@@ -144,8 +144,8 @@ one that gives them one more thing to manage stays out.
   the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
   checked again on its own, asking no model; called expired only once its checks kept failing, without a break, for a
   quarter of an hour (a failure after a time nobody checked, the lid shut or the daemon stopped, starts the count again),
-  so a blip of the network says nothing; and cleared by any renewal that works, by a newer sign-in read (renewed in
-  another process), by signing in again, or by signing out.
+  so a blip of the network says nothing; once confirmed it stays, a sleep included, and is cleared only by evidence: a
+  renewal that works, a newer sign-in read (renewed in another process), signing in again, or signing out.
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and

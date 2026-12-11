@@ -11,7 +11,7 @@
  * The store holds the fact: since when its renewal fails, when it last did, and when the credential that failed
  * expires. Expired is derived from an unbroken run of failures: one that comes after its next check was due (the lid
  * was shut, the daemon stopped, nobody checked in between) is no evidence the failure went on, and starts the run again
- * from itself. A credential stored or kept for it (a renewal that worked, the owner signing in again), one read that
+ * from itself, until an expiry is confirmed: from then on only evidence undoes it. A credential stored or kept for it (a renewal that worked, the owner signing in again), one read that
  * is newer than the one that failed (renewed in another process), its check passing, or signing out clears it, and
  * ends its check.
  */
@@ -189,7 +189,8 @@ export function defineSignInTrouble(options: SignInTroubleOptions) {
 				};
 				return undefined;
 			}
-			if (!goesOn(failing, now)) failing.since = now;
+			// a run broken by a time nobody checked starts again; an expiry already confirmed is undone only by evidence
+			if (!goesOn(failing, now) && expiredSince(failing) === undefined) failing.since = now;
 			failing.last = Math.max(failing.last, now);
 			failing.expires = said.expires;
 			if (check === undefined || check.state.status === "terminal") failing.check = await startCheck(tx, doc, provider);

@@ -321,6 +321,30 @@ describe("a sign-in that stops renewing, in the store", () => {
 		await s.harness.close(context);
 	});
 
+	it("an expiry already confirmed stays through a sleep: hours later, failing again, it is expired since the same time", async () => {
+		const s = await setup();
+		const start = s.clock.now;
+		const failed = (at: number) => s.signIns.told(s.harness, PROVIDER, { broken: true, expires: 0 }, at);
+		for (const minutes of [0, 1, 5, 15]) await failed(start + minutes * MINUTE);
+		expect(expiredSince(await s.failing())).toBe(start);
+		// the lid shuts for 8 hours; on waking it fails again: only a renewal, a newer sign-in or signing in puts it right
+		await failed(start + 15 * MINUTE + 8 * 60 * MINUTE);
+		expect(await s.failing()).toMatchObject({ since: start, last: start + 15 * MINUTE + 8 * 60 * MINUTE });
+		expect(expiredSince(await s.failing())).toBe(start);
+		await s.harness.close(context);
+	});
+
+	it("a check failing late by its renewal's own time (90 s past its step) goes on from the run before", async () => {
+		const s = await setup();
+		const start = s.clock.now;
+		const failed = (at: number) => s.signIns.told(s.harness, PROVIDER, { broken: true, expires: 0 }, at);
+		await failed(start);
+		// the 1-minute check's renewal took its time: its failure lands 90 s after the step
+		await failed(start + MINUTE + 90_000);
+		expect(await s.failing()).toMatchObject({ since: start, last: start + MINUTE + 90_000 });
+		await s.harness.close(context);
+	});
+
 	it("two failures hours apart with nothing checked between are no run: it is not expired", async () => {
 		const s = await setup();
 		const start = s.clock.now;
