@@ -141,8 +141,10 @@ one that gives them one more thing to manage stays out.
   that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
   description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
   app draws passes for a message the agent did not send.
-  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("The band's
-  computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
+  Returning owners open straight into their last chat. While the box starts, the chat says so in a line above the
+  composer ("The band's computer is starting…"), never only a footer notice; off, the line says the fix and offers Start
+  it where starting again can help. It speaks of the computer only (its browser is said in Settings and the work line),
+  and says nothing while banda itself does not answer, whose notice is the one that is true then. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
   the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
   checked again on its own, asking no model; called expired only once its checks kept failing, without a break, for a

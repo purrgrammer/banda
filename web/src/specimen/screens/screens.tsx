@@ -34,6 +34,7 @@ export function ChatScreen({
 	pill,
 	keyboard = false,
 	panelOpen = false,
+	notice,
 	children,
 }: {
 	name: string;
@@ -45,6 +46,8 @@ export function ChatScreen({
 	keyboard?: boolean;
 	/** The panel is open beside it: its toggle shows pressed. */
 	panelOpen?: boolean;
+	/** A line above the composer: the band's computer, when it is not up. */
+	notice?: ReactNode;
 	children: ReactNode;
 }) {
 	const { width } = useContext(StageContext);
@@ -61,6 +64,7 @@ export function ChatScreen({
 			</div>
 			<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
 				{pill === undefined ? null : <WaitingPill ask={pill} />}
+				{notice}
 				<Composer to={name} group={group} mentionables={group ? faces : undefined} className="w-full" />
 			</div>
 			{keyboard ? <Keyboard /> : null}
