@@ -74,6 +74,12 @@ export type BoxSetup = {
 	/** Bring up the base runtime, reporting image preparation and accepting the box's shutdown signal. */
 	ensure(building?: () => void, shutdown?: AbortSignal): Promise<void>;
 	/**
+	 * Whether its workspace has ever been made (host: the folder; computer: its folder in the home; container: its
+	 * volume), asked without bringing anything up. A workspace that never existed holds nothing to read, so a read of
+	 * its files can answer "none" at once rather than wait for a bring-up; absent, nothing is known and every read waits.
+	 */
+	exists?(): Promise<boolean>;
+	/**
 	 * Whether what leaves the box still goes through what the last bring-up left: a native computer's proxy, the one
 	 * that was told then and every time since, with no change to it under way. Asked at no cost, and false whenever
 	 * that is not known; absent for a box that has no such thing to say.
@@ -105,6 +111,8 @@ export type Box = {
 	readonly browser?: PreparedBrowser;
 	/** Bring it up, if it is not; what failed, thrown. */
 	ensure(): Promise<void>;
+	/** Whether its workspace has ever been made (`BoxSetup.exists`), without bringing it up; true once it has been. */
+	exists(): Promise<boolean>;
 	/**
 	 * Repair it before a new effect on something already open in it, where part of it can go while the rest stays up
 	 * (a native computer's proxy); absent for a box whose loss ends its connection, which costs such an effect nothing.
@@ -176,6 +184,23 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 			() => log("box: up"),
 			(error: unknown) => log(`box: ${error instanceof Error ? error.message : String(error)}`),
 		);
+	// a workspace made once is never unmade under a running daemon: asked of the setup until it says so, then known.
+	// Asked once per state of the box (a bring-up under way, an image being built): the answer, or the failure to get
+	// one (Docker not answering), holds until the state moves, so a prompt never asks again what the last one asked
+	let known = false;
+	let asked: { readonly state: BoxState; readonly answer: Promise<boolean> } | undefined;
+	const exists = (): Promise<boolean> => {
+		if (known || setup.exists === undefined) return Promise.resolve(true);
+		if (asked?.state !== state) {
+			const answer = setup.exists().then((yes) => {
+				if (yes) known = true;
+				return yes;
+			});
+			answer.catch(() => undefined);
+			asked = { state, answer };
+		}
+		return asked.answer;
+	};
 	const connection = new BoxConnection({
 		command: async () => {
 			await ensure();
@@ -233,6 +258,7 @@ export function openBox(setup: BoxSetup, log: (line: string) => void): Box {
 					},
 				}),
 		ensure,
+		exists,
 		// what its last bring-up left up, and stands as that left it, needs no repair
 		...(setup.kind === "microvm"
 			? {

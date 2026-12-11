@@ -441,8 +441,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const effects = [...(agentBox.egress === undefined ? [] : [askHostsTool()]), ...(options.effects ?? [])];
 		if (effects.length > 0)
 			registry.install(defineExtension({ name: "banda.effects", tools: effects.map((tool) => core.effect(tool)) }));
-		// memory: files in the box, found through the one derived store
-		const memoryFiles = boxMemory({ env: () => agentBox.env(), root: agentBox.workspace });
+		// memory: files in the box, found through the one derived store; a workspace never made holds none, so a
+		// read answers at once rather than wait for a first bring-up (minutes), and a chat's first request, the lead's
+		// greeting among them, never waits for the computer. A workspace that exists is read as it is, after the box
+		// comes up: a restart loses no memory.
+		const memoryFiles = boxMemory({
+			env: () => agentBox.env(),
+			root: agentBox.workspace,
+			exists: () => agentBox.exists(),
+		});
 		const memoryLock = new MemoryLock();
 		const index = new Search(join(home, "search.db"));
 		search = index;

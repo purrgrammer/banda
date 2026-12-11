@@ -383,6 +383,16 @@ export function containerBox(home: string): BoxSetup {
 				...guarded.browser(agent),
 			}),
 		},
+		// the workspace is a volume, made at the box's first bring-up and kept when the box is made again
+		exists: async () => {
+			try {
+				await docker(["volume", "inspect", "--format", "{{.Name}}", `${name}-workspace`], 10_000);
+				return true;
+			} catch (error) {
+				if (/no such volume/i.test(String(error))) return false;
+				throw error;
+			}
+		},
 		ensure: async (building = () => {}) => {
 			if (browserState.state !== "ready") browserSet({ state: "preparing", phase: "checking" });
 			try {

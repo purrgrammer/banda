@@ -28,14 +28,22 @@ import { write } from "./agents.ts";
 import type { FactView, MemoryView } from "./api.ts";
 import { BadRequest } from "./http.ts";
 
-/** Regular files only, never through a link. This is not isolation between agents sharing one box. */
-export function boxMemory(workspace: Pick<Workspace, "env" | "root">): MemoryFiles {
+/**
+ * Regular files only, never through a link. This is not isolation between agents sharing one box. With `exists`, a
+ * workspace never made (`Box.exists`) is read as holding nothing, at once: a read never brings the computer up for
+ * files that cannot be there; one that exists is read through the box, waiting for it as any read does.
+ */
+export function boxMemory(
+	workspace: Pick<Workspace, "env" | "root"> & { readonly exists?: () => Promise<boolean> },
+): MemoryFiles {
 	const at = (path: string) => {
 		if (audienceOf(path) === undefined) throw new Error("Not a memory path");
 		return `${workspace.root}/${path}`;
 	};
+	const made = async () => workspace.exists === undefined || (await workspace.exists());
 	return {
 		read: async (path, ctx) => {
+			if (!(await made())) return undefined;
 			const opened = await workspace.env().openBinaryReader(at(path), { noFollow: true }, ctx);
 			if (!opened.ok) {
 				if (opened.error.code === "not_found") return undefined;
@@ -58,6 +66,7 @@ export function boxMemory(workspace: Pick<Workspace, "env" | "root">): MemoryFil
 		write: (path, text, ctx) => write(workspace.env(), workspace as Workspace, at(path), text, ctx),
 		list: async (ctx) => {
 			const paths: string[] = [];
+			if (!(await made())) return paths;
 			for (const folder of ["memory", "memory/agents"]) {
 				const listed = await workspace.env().listDir(`${workspace.root}/${folder}`, ctx);
 				if (!listed.ok) {

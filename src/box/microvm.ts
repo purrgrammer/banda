@@ -12,6 +12,7 @@ import {
 	realpath,
 	rename,
 	rm,
+	stat,
 	writeFile,
 } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
@@ -24,7 +25,7 @@ import { marked } from "../core/processes.ts";
 import type { BoxSetup } from "./box.ts";
 import type { BrowserPreparation } from "./browser-preparation.ts";
 import { BROWSER_UID, browserStart } from "./browser-start.ts";
-import { importDockerComputer } from "./docker-import.ts";
+import { type Docker, dockerComputerFolders, importDockerComputer } from "./docker-import.ts";
 import { guardedProxy, type ProxyTransport, proxyReady, TRUST, TRUST_ENV } from "./guarded-proxy.ts";
 import { installedMicrovmAssets, type MicrovmAssets, microvmTarget } from "./microvm-assets.ts";
 import { BrowserDownloadError, downloadMicrovmBrowser } from "./microvm-download.ts";
@@ -421,6 +422,25 @@ export async function create(
 			{ cause: error },
 		);
 	}
+}
+
+/**
+ * Whether `home`'s computer has a workspace: its folder, through a link as every read goes; or, before the computer's
+ * folder first exists, the Docker volume the first bring-up brings it from (`importDockerComputer`), read by the same
+ * listing that decides the import, so memory a home kept in Docker is never read as none while it waits.
+ */
+export async function computerWorkspaceExists(home: string, docker?: Docker): Promise<boolean> {
+	const storage = join(home, "computer");
+	const made = await stat(join(storage, "workspace")).then(
+		(found) => found.isDirectory(),
+		() => false,
+	);
+	if (made) return true;
+	const fresh = await lstat(storage).then(
+		() => false,
+		() => true,
+	);
+	return fresh && (await dockerComputerFolders(home, docker)).includes("workspace");
 }
 
 async function exportsFor(home: string): Promise<string> {
@@ -1007,6 +1027,8 @@ export function microvmBox(input: string): BoxSetup {
 			}),
 		},
 		ensure,
+		// the workspace is a folder of the home's computer storage, made at its first bring-up (`image`)
+		exists: () => computerWorkspaceExists(homeArg),
 		intact: () =>
 			!closed &&
 			!startup.signal.aborted &&
