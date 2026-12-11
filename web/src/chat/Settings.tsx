@@ -43,6 +43,8 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
+import { computerWords } from "@/lib/computer-words";
+import { Refused } from "@/lib/refusals";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView } from "../lib/api.ts";
@@ -657,6 +659,8 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
+	/** Start the band's computer, when it is off; rejects with why the daemon would not. */
+	readonly onStartComputer?: () => Promise<unknown>;
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
 	readonly onCentred?: (centred: boolean) => void;
 	readonly onPause?: (paused: boolean) => void;
@@ -1008,6 +1012,7 @@ export function AppSettings({
 						computer={data.computer}
 						runningBrowsers={data.runningBrowsers ?? 0}
 						onPrepareBrowser={act.onPrepareBrowser}
+						onStart={act.onStartComputer}
 					/>
 				)}
 				{backups}
@@ -1472,15 +1477,21 @@ export function Computer({
 	computer,
 	runningBrowsers = 0,
 	onPrepareBrowser,
+	onStart,
 }: {
 	computer: NonNullable<SettingsData["computer"]>;
 	runningBrowsers?: number;
 	onPrepareBrowser?: SettingsActions["onPrepareBrowser"];
+	onStart?: SettingsActions["onStartComputer"] | undefined;
 }) {
-	const { state, why, box, network } = computer;
+	const { state, box, network } = computer;
 	const coming = state === "starting" || state === "building";
+	const words = computerWords(computer);
+	const [pending, setPending] = useState(false);
+	const [refused, setRefused] = useState<string | undefined>(undefined);
+	const action = words?.action !== undefined && onStart !== undefined ? words.action : undefined;
 	return (
-		<Block title="The computer" note="Where the band works: its files, its commands, its browser.">
+		<Block title="The band's computer" note="Where the band works: its files, its commands, its browser.">
 			<Rows>
 				<RowOf
 					lead={
@@ -1500,31 +1511,45 @@ export function Computer({
 							/>
 						</span>
 					}
-					title={
-						state === "up"
-							? "Running"
-							: state === "building"
-								? "Preparing the agent's computer…"
-								: state === "starting"
-									? "Starting…"
-									: "Off"
-					}
+					title={words?.title ?? "Running"}
 					detail={
-						state === "offline" ? (
-							<>
-								{why === undefined ? null : (
-									<span className="block whitespace-pre-line break-words text-ink">{why}</span>
-								)}
-								<span className="block">
-									The band answers, but can't browse, run commands or save files until it starts.
-								</span>
-							</>
-						) : state === "building" ? (
-							"The first run takes several minutes; it is ready once this says Running."
-						) : state === "starting" ? (
-							"A moment: its files and commands are coming up."
-						) : (
+						words === undefined ? (
 							"Ready to run commands and keep files."
+						) : (
+							<>
+								{words.detail === undefined ? null : <span className="block text-ink">{words.detail}</span>}
+								{state === "offline" ? (
+									<span className="block">
+										The band answers, but can't browse, run commands or save files until it starts.
+									</span>
+								) : null}
+								{refused !== undefined && action !== undefined ? (
+									<span className="block text-ink" role="alert">
+										{refused}
+									</span>
+								) : null}
+							</>
+						)
+					}
+					end={
+						action === undefined || onStart === undefined ? null : (
+							<Button
+								variant="outline"
+								size="xs"
+								disabled={pending}
+								onClick={() => {
+									setRefused(undefined);
+									setPending(true);
+									void onStart()
+										.catch((error: unknown) =>
+											setRefused(error instanceof Refused ? error.message : "banda did not answer. Try again."),
+										)
+										.finally(() => setPending(false));
+								}}
+							>
+								{pending ? <Spinner /> : null}
+								{action}
+							</Button>
 						)
 					}
 				/>

@@ -21,7 +21,15 @@ import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
 import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
 import { SkillCatalogue } from "../chat/Skill.tsx";
-import { actOnFact, prepareBrowser, readMemory, runsOnDevice, setPaused, signOutSite } from "../lib/api.ts";
+import {
+	actOnFact,
+	prepareBrowser,
+	readMemory,
+	runsOnDevice,
+	setPaused,
+	signOutSite,
+	startComputer,
+} from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
@@ -859,6 +867,7 @@ function Main() {
 						onCentred={centreBand}
 						onPause={(paused) => void setPaused(paused)}
 						onPrepareBrowser={prepareBrowser}
+						onStartComputer={startComputer}
 						onConnect={() => go({ name: "connections" })}
 						onSignOut={(agent, site) => void signOutSite(agent, site).then(showCapabilities)}
 						onDetails={(connection) => go({ name: "connections", connection })}

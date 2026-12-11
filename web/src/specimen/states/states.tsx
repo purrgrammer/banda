@@ -1,5 +1,6 @@
 /** Empty and loading: every place that waits on the daemon, and every place that can have nothing in it yet. */
 import { useContext } from "react";
+import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
 import { firstStarters, firstWords } from "../../app/first-words.ts";
 import { Band } from "../../chat/Band.tsx";
 import { Bubble, Run } from "../../chat/Feed.tsx";
@@ -16,6 +17,7 @@ import { Panel } from "../../chat/Panel.tsx";
 import { Search } from "../../chat/Search.tsx";
 import { AppSettings, Computer, SettingsPage } from "../../chat/Settings.tsx";
 import type { ComputerView } from "../../lib/api.ts";
+import { Refused } from "../../lib/refusals.ts";
 import { MARA, OTTO, ROWS, SETTINGS } from "../fixtures.ts";
 import { ChatScreen } from "../screens/screens.tsx";
 import { Group, Section, StageContext } from "../stage.tsx";
@@ -100,7 +102,7 @@ export function States() {
 									connections: [],
 									computer: {
 										state: "offline",
-										why: "Docker isn't running: start Docker Desktop (or the Docker service), and the computer starts by itself.",
+										problem: "docker-stopped",
 										box: "container",
 										network: "guarded",
 										browser: { state: "idle" },
@@ -146,11 +148,45 @@ export function States() {
 										box: "microvm",
 										network: "guarded",
 										browser: { state: "idle" },
-										why: "The computer's bundled files are incomplete. Reinstall this build of banda.",
+										problem: "bundle-missing",
 									},
 								}}
 							/>
 						</SettingsPage>
+					</div>
+				</Group>
+				{(
+					[
+						["The band's computer starting", { state: "starting" }],
+						["The band's computer prepared, the first time", { state: "building" }],
+						...COMPUTER_PROBLEMS.map(
+							(problem) => [`The band's computer off: ${problem}`, { state: "offline", problem }] as const,
+						),
+					] satisfies readonly (readonly [string, Pick<ComputerView, "state" | "problem">])[]
+				).map(([label, state]) => (
+					<Group key={label} label={label} className="items-start">
+						<div className="w-[30rem] max-w-full">
+							<Computer
+								computer={{ ...state, box: "microvm", network: "guarded", browser: { state: "idle" } }}
+								onStart={async () => {}}
+							/>
+						</div>
+					</Group>
+				))}
+				<Group label="The band's computer refusing to start, with why" className="items-start">
+					<div className="w-[30rem] max-w-full">
+						<Computer
+							computer={{
+								state: "offline",
+								problem: "failed",
+								box: "microvm",
+								network: "guarded",
+								browser: { state: "idle" },
+							}}
+							onStart={async () => {
+								throw new Refused("There is no computer to start here.", 409);
+							}}
+						/>
 					</div>
 				</Group>
 				{(

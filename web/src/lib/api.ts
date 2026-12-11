@@ -19,6 +19,7 @@ import {
 	type ChatContext,
 	type ChatPrompt,
 	type CompanionView,
+	type ComputerView,
 	type ControlView,
 	type CreateAgent,
 	type ExchangeView,
@@ -201,6 +202,9 @@ export const { events, shellEvents, takeReopen } = transport.identified ? apart 
 /** Watch chat `chat`'s browser tab: its state, and its page live, until `signal` aborts or the stream ends. */
 export const browserEvents = (chat: number, onEvent: (event: ViewEvent) => void, signal: AbortSignal) =>
 	stream(`/chats/${chat}/browser`, onEvent, signal);
+
+/** Start the band's computer when it is off: the daemon's state for it now, or rejects with why not. */
+export const startComputer = () => api<ComputerView>("/computer/start", { method: "POST" });
 
 /** Prepare the shared browser without opening a page. Progress arrives through the computer events. */
 export const prepareBrowser = () => api<{ readonly ok: true }>("/computer/browser/prepare", { method: "POST" });
