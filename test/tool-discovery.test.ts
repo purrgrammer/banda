@@ -36,7 +36,7 @@ it("uses pi search, preserves loaded tools after reopen, and filters revoked aut
 });
 
 it("keeps discovery in ordinary and group agents, without adding direct-chat tools to a group", () => {
-	const tools = chatTools({ id: "reader", tools: [] }, [], [], true);
+	const tools = chatTools({ id: "reader", tools: [] }, [], [], "group");
 	expect(tools).toContain("tool_search");
 	expect(tools).toContain("message_group");
 	expect(tools).not.toContain("message_user");

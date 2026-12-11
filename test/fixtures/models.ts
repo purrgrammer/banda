@@ -29,7 +29,21 @@ export function echoModels(faults?: Faults, options?: RegisterFauxProviderOption
 	const faux = fauxProvider(options);
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const echo = (context: { messages: readonly { role: string; content: unknown }[] }) => {
+	const echo = echoReply(faults);
+	const answer =
+		gate === undefined
+			? echo
+			: async (context: Parameters<typeof echo>[0]) => {
+					await gate();
+					return echo(context);
+				};
+	faux.setResponses(Array.from({ length: 10_000 }, () => answer as never));
+	return { models, faux };
+}
+
+/** `echoModels`' answer to one request, for a script that answers some requests its own way and the rest so. */
+export function echoReply(faults?: Faults) {
+	return (context: { messages: readonly { role: string; content: unknown }[] }) => {
 		faults?.hit("model");
 		// pi-durable's compaction asks for a summary of a serialized transcript: it gets one, naming what it read
 		const last = context.messages.at(-1);
@@ -67,15 +81,6 @@ export function echoModels(faults?: Faults, options?: RegisterFauxProviderOption
 		});
 		return fauxAssistantMessage(calls, { stopReason: "toolUse" });
 	};
-	const answer =
-		gate === undefined
-			? echo
-			: async (context: Parameters<typeof echo>[0]) => {
-					await gate();
-					return echo(context);
-				};
-	faux.setResponses(Array.from({ length: 10_000 }, () => answer as never));
-	return { models, faux };
 }
 
 /** What pi-durable's summarization prompt asks, as the faux model recognizes it. */

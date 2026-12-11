@@ -55,8 +55,11 @@ import {
 	type ProposalEdits,
 } from "../core/proposals.ts";
 import { RELEASED } from "../core/release.ts";
+import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
 	Control,
+	type EndedData,
+	ROUTINE_ENDED,
 	ROUTINE_SAID,
 	ROUTINE_TASK,
 	RoutineRuns,
@@ -387,6 +390,18 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		const data = entry.data as unknown as TroubleData;
 		return { id, role: "notice", text: troubleText(data), routine: data, at: data.at };
 	}
+	if (entry.kind === ROUTINE_ENDED) {
+		const data = entry.data as unknown as EndedData;
+		return {
+			id,
+			role: "ended",
+			routine: data.routine,
+			name: data.name,
+			text: data.description,
+			why: data.why,
+			at: data.at,
+		};
+	}
 	if (entry.kind === WATCH_TROUBLE) {
 		const data = entry.data as unknown as WatchTroubleData;
 		return { id, role: "notice", text: watchTroubleText(data), watch: data, at: data.at };
@@ -557,6 +572,11 @@ export function troubleText(data: TroubleData): string {
 	return `${what} paused: it ran ${data.runsADay} times today, the most it may`;
 }
 
+/** A routine a run ended, as its line says it: its title, as its row says it, and why. */
+export function endedText(item: { readonly name: string; readonly text: string; readonly why: string }): string {
+	return endedWords(routineTitle(item.name, item.text), item.why);
+}
+
 /** A watch unable to look for an hour, or paused alone at its wakes a day, in the daemon's words. */
 export function watchTroubleText(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
@@ -566,8 +586,8 @@ export function watchTroubleText(data: WatchTroubleData): string {
 
 /**
  * Count what reached the owner after entry `after`: as `unread`, speaking calls that show words, files or a browser, a
- * routine's trouble and a watch's, never a question (its ask says it), the model's notes or tool results; as
- * `reactions`, emoji on the owner's messages, which are never unread.
+ * routine's trouble and a watch's, a routine a run ended, never a question (its ask says it), the model's notes or tool
+ * results; as `reactions`, emoji on the owner's messages, which are never unread.
  */
 async function unread(
 	harness: Harness,
@@ -585,7 +605,12 @@ async function unread(
 		const page = await chat.entries({ minEntryId: (after + 1) as EntryId, order: "ascending" }, PAGE, cursor, ctx);
 		for (const entry of page.items) {
 			const item = itemOf(entry);
-			if (item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) troubles++;
+			// a routine a run ended is news too, though no trouble: something the owner allowed stopped
+			if (
+				(item?.role === "notice" && (item.routine !== undefined || item.watch !== undefined)) ||
+				item?.role === "ended"
+			)
+				troubles++;
 			if (item?.role === "tool") results.set(item.call, item);
 			if (item?.role === "assistant")
 				calls.push(
@@ -628,6 +653,7 @@ function lastWords(
 		// a routine in trouble reached the owner: its line is news, as a reply is
 		if (item?.role === "notice" && item.routine !== undefined)
 			return { text: line(item.text), by: "agent", ...(item.at === undefined ? {} : { at: item.at }) };
+		if (item?.role === "ended") return { text: line(endedText(item)), by: "agent", at: item.at };
 		// an ask the owner answered is the owner's newest act in the chat: it orders the row as a message does, and its
 		// words say it is done, so an answered question never reads as the open one it was
 		if (item?.role === "wait" && item.outcome === "answered")
