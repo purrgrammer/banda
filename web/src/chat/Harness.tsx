@@ -10,6 +10,7 @@ import {
 	ChevronRightIcon,
 	CircleAlertIcon,
 	FileTextIcon,
+	HandIcon,
 	type LucideIcon,
 	MessageSquareIcon,
 	PencilIcon,
@@ -617,17 +618,21 @@ export function HarnessCard({
 					: headlineOf(last, folder, session.root);
 	const outcome = outcomeWords(session);
 	const failed = state === "failed" || state === "interrupted";
+	// an ask reads as one before its words do: the hand, in ink, as the band's row and the composer's edge draw it
+	const asks = state === "waiting" && outcome === undefined;
 	const summary = (
-		<span className="flex min-w-0 items-baseline gap-1 truncate text-meta text-ink-2">
+		<span
+			className={cn(
+				"flex min-w-0 items-baseline gap-1 truncate text-meta",
+				asks ? "font-medium text-ink" : "text-ink-2",
+			)}
+		>
 			{outcome === undefined ? (
 				<>
+					{asks ? <HandIcon aria-hidden="true" className="size-3.5 shrink-0 self-center" /> : null}
 					<span className="shrink-0">{verb}</span>
 					{object === "" ? null : code ? (
-						<KeepEnd ends={commandEnds(object)} shimmer={state === "working"} className="font-code text-meta" />
-					) : state === "working" ? (
-						<Shimmer as="span" className="min-w-0 truncate text-meta">
-							{object}
-						</Shimmer>
+						<KeepEnd ends={commandEnds(object)} className="font-code text-meta" />
 					) : (
 						<span className="min-w-0 truncate">{object}</span>
 					)}
@@ -653,7 +658,7 @@ export function HarnessCard({
 		</>
 	);
 	return (
-		<Tile data-harness-card="" className="flex min-w-0 flex-col p-1">
+		<Tile data-harness-card="" className={cn("flex min-w-0 flex-col p-1", asks && "border-ink")}>
 			<span role="status" aria-live="polite" className="sr-only">
 				{state === "working" && session.background !== undefined
 					? `${harness} is working in the background`

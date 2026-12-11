@@ -3,7 +3,15 @@
  * the owner may edit; one primary button that is the effect's own verb, a quiet Don't, and at most one scope. And the
  * change card: an agent's change to itself, shown in full.
  */
-import { CheckIcon, ChevronRightIcon, CircleSlashIcon, ClockIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import {
+	CheckIcon,
+	ChevronRightIcon,
+	CircleSlashIcon,
+	ClockIcon,
+	HandIcon,
+	TriangleAlertIcon,
+	XIcon,
+} from "lucide-react";
 import { type ReactNode, useId, useReducer, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -278,7 +286,7 @@ export function WaitingPill({ ask, onClick }: { ask: string; onClick?: () => voi
 			onClick={onClick}
 			className="inline-flex h-8 max-w-full items-center gap-2 rounded-full bg-ink px-3.5 text-meta font-medium text-paper shadow-composer"
 		>
-			<span className="size-1.5 shrink-0 rounded-full bg-paper" />
+			<HandIcon aria-hidden="true" className="size-3.5 shrink-0" />
 			{/* what it waits on gives way, never that it waits */}
 			<span className="flex min-w-0 gap-1">
 				<span className="shrink-0">Waiting on you:</span>
