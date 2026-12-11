@@ -86,15 +86,19 @@ for (const minutes of [1, 5]) {
 }
 clock.now = START + 15 * MINUTE;
 await until("the trouble cleared", async () => (await failing()) === undefined);
-// no check left alive, however many a kill made
-const live = await opened.commit(async (tx) => {
-	const found: string[] = [];
-	for (const status of ["pending", "running", "waiting", "sleeping", "completing"] as const)
-		found.push(
-			...(await tx.scanTasks({ kind: "banda.sign-in-check", status }, 100)).items.map((task) => String(task.id)),
-		);
-	return found;
-}, context);
+// no check left alive, however many a kill made: one a kill cut off after the clear runs again, finds nothing to
+// check and ends, so this waits for that (and fails naming it if one never ends)
+const alive = () =>
+	opened.commit(async (tx) => {
+		const found: string[] = [];
+		for (const status of ["pending", "running", "waiting", "sleeping", "completing"] as const)
+			found.push(
+				...(await tx.scanTasks({ kind: "banda.sign-in-check", status }, 100)).items.map((task) => String(task.id)),
+			);
+		return found;
+	}, context);
+await until("no check alive", async () => (await alive()).length === 0).catch(() => undefined);
+const live = await alive();
 console.log(
 	JSON.stringify({
 		failing: (await failing()) ?? null,

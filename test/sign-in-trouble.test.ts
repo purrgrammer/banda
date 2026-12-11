@@ -234,6 +234,20 @@ describe("a sign-in that stops renewing, in the store", () => {
 		await s.harness.close(context);
 	});
 
+	it("a check that starts late, after a restart, checks at once rather than at the step after", async () => {
+		const s = await setup();
+		const start = s.clock.now;
+		await expect(s.models.getAuth(PROVIDER)).rejects.toThrow();
+		const first = (await s.failing())?.check as TaskId;
+		await s.harness.abortTask(first, context);
+		await until(async () => (await s.status(first)) === "terminal");
+		// the daemon was down past the first step: its start makes a check, which is due already
+		s.clock.now = start + 3 * MINUTE;
+		await s.signIns.reconcile(s.harness);
+		await until(async () => (await s.failing())?.last === start + 3 * MINUTE);
+		await s.harness.close(context);
+	});
+
 	it("signing out clears it", async () => {
 		const s = await setup();
 		await expect(s.models.getAuth(PROVIDER)).rejects.toThrow();

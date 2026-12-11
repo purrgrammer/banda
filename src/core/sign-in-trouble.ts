@@ -47,7 +47,7 @@ export const SignInTrouble = defineDoc<{
 	checkpointWhen: () => true,
 });
 
-/** When to check a renewal failing `since` again, at `now`. */
+/** When to check a renewal failing `since` again, after a check at `now`. */
 export function nextCheck(since: number, now: number): number {
 	for (const step of CHECKS_MS) if (since + step > now) return since + step;
 	return now + HOUR;
@@ -83,9 +83,10 @@ export function defineSignInTrouble(options: SignInTroubleOptions) {
 				runtime.commit(async (tx) => {
 					const failing = (await tx.doc(SignInTrouble)).providers[task.input.provider];
 					if (failing?.check !== Number(task.id)) return ended("cleared");
+					// its first try, from when the failure began: one already due (a start after a restart) runs at once
 					return {
 						status: "sleeping",
-						until: nextCheck(failing.since, runtime.now()),
+						until: nextCheck(failing.since, failing.since),
 						checkpoint: { phase: "check" },
 					};
 				}, ctx),
