@@ -1,14 +1,24 @@
 /** The band's rows: the newest thing said and who said it, an open ask in a few words, and where the owner read. */
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { createRegistry } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, defineTask } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { readChat } from "../src/core/chat-reads.ts";
+import { RoutineRuns } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { WAIT } from "../src/core/wait.ts";
 import { askWords, chats } from "../src/server/transcript.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome } from "./helpers.ts";
+import { tempHome, until } from "./helpers.ts";
+
+/** A task no registry here holds: it is parked, as a task of a definition the daemon lost would be. */
+const Lost = defineTask<null, { phase: "idle" }, null>({
+	name: "test.lost",
+	version: 1,
+	initial: () => ({ phase: "idle" }),
+	phases: { idle: async () => {} },
+	abort: async () => {},
+});
 
 describe("chat rows", () => {
 	it("carry the newest words, who said them, and the read cursor", async () => {
@@ -65,6 +75,52 @@ describe("chat rows", () => {
 			expect(row?.read).toBeGreaterThan(0);
 			expect(row?.unread).toBe(0);
 			expect(row?.ask).toBeUndefined();
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("look failed while a task of theirs cannot run, a routine's run's included", async () => {
+		const harness = await openStore(await tempHome(), { registry: createRegistry(), models: echoModels().models });
+		try {
+			const [home, other] = await harness.commit(async (tx) => {
+				const chat = async () => {
+					const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+					(await tx.doc(Routes)).chats[id] = { origin: { gateway: "web", peer: "owner" }, agent: "sancho" };
+					return id;
+				};
+				return [await chat(), await chat()];
+			}, context);
+			const park = (chat: ConversationId) =>
+				harness.commit(
+					(tx) => tx.createTask(Lost, null, { ownership: { kind: "conversation" }, conversationId: chat }),
+					context,
+				);
+			const looks = async () => new Map((await chats(harness)).map((row) => [row.chat, row.look]));
+			expect(await looks()).toEqual(
+				new Map([
+					[home, undefined],
+					[other, undefined],
+				]),
+			);
+
+			// a routine's run runs in a conversation of its own, and its row is the chat it speaks in
+			const run = await harness.commit(async (tx) => {
+				const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+				(await tx.doc(RoutineRuns)).runs[id] = {
+					agent: "sancho",
+					routine: "r",
+					chat: home,
+					wake: { routine: "r", due: 0, description: "R" },
+				};
+				return id;
+			}, context);
+			await park(run);
+			await until(async () => (await looks()).get(home) === "failed");
+			expect((await looks()).get(other)).toBeUndefined();
+
+			await park(other);
+			await until(async () => (await looks()).get(other) === "failed");
 		} finally {
 			await harness.close(context);
 		}
