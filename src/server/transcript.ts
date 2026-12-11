@@ -42,9 +42,9 @@ import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
 import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
-import { GREETING } from "../core/greeting.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
+import { GREETING, isInputKind } from "../core/inputs.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -1034,20 +1034,15 @@ export async function items(
 		cursor = page.next;
 	} while (order === "descending" && cursor !== undefined && messages < PAGE_MESSAGES && scanned < PAGE_SCAN);
 	if (order === "descending") read.reverse();
-	// the lead's greeting is nobody's input, and its run's failure is the first-run screen's to say: an answer that
-	// errored in that run draws nothing, as its input does. The run an entry is in is the newest input before it; for
-	// the oldest entry of a page cut inside a run, the entry before the page says
+	// the lead's greeting is nobody's input, and how its run ended is the first-run screen's to say: an answer that
+	// errored in that run draws nothing, as its input does. A run is what follows an input, of any named kind
+	// (`isInputKind`), drawn or not; for the oldest entry of a page cut inside a run, the entries before the page say
 	const first = read[0];
-	const firstItem = first === undefined ? undefined : itemOf(first);
-	let greeting =
-		first === undefined || first.kind === GREETING || (firstItem !== undefined && startsRun(firstItem))
-			? false
-			: await greetingBefore(chat, first, ctx);
+	let greeting = first === undefined || isInputKind(first.kind) ? false : await greetingBefore(chat, first, ctx);
 	for (const entry of read) {
-		if (entry.kind === GREETING) greeting = true;
+		if (isInputKind(entry.kind)) greeting = entry.kind === GREETING;
 		const item = itemOf(entry);
 		if (item === undefined) continue;
-		if (startsRun(item)) greeting = false;
 		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
 		found.push(item);
 	}
@@ -1058,7 +1053,7 @@ export async function items(
 	};
 }
 
-/** Whether `entry` is in a greeting's run: the newest input before it is the greeting's, with no other input between. */
+/** Whether `entry` is in a greeting's run: the newest input of any kind before it is the greeting's. */
 async function greetingBefore(
 	chat: NonNullable<Awaited<ReturnType<Harness["conversation"]>>>,
 	entry: EntryRecord,
@@ -1068,11 +1063,7 @@ async function greetingBefore(
 	const range = { order: "descending", maxEntryId: (Number(entry.id) - 1) as EntryId } as const;
 	do {
 		const page = await chat.entries(range, PAGE, cursor, ctx);
-		for (const before of page.items) {
-			if (before.kind === GREETING) return true;
-			const item = itemOf(before);
-			if (item !== undefined && startsRun(item)) return false;
-		}
+		for (const before of page.items) if (isInputKind(before.kind)) return before.kind === GREETING;
 		cursor = page.next;
 	} while (cursor !== undefined);
 	return false;

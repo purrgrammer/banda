@@ -77,7 +77,7 @@ type Running = {
 async function setup(): Promise<Running> {
 	const harness = await openStore(home!, { models, registry, wrapStorage });
 	harness.resume();
-	const deps = { harness, core, config: { model: FAUX_MODEL }, changed() {} } as unknown as Deps;
+	const deps = { harness, core, registry, config: { model: FAUX_MODEL }, changed() {} } as unknown as Deps;
 	const route = greetingArea({ fault: (point) => faults.hit(point as FaultPoint) }).start?.(deps)?.route;
 	if (route === undefined) throw new Error("the greeting area has no route");
 	const call = async (method: "GET" | "POST", path: string) => {

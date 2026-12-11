@@ -16,7 +16,10 @@ greeting (`POST /api/greeting`) when a provider is picked and none was asked for
 failed one was on another provider than the band thinks with now; the daemon's answer is one commit
 (`src/core/greeting.ts`), so however many ask, one turn is queued, as a routine's wake is (`followUp`), under the
 input kind `banda.greeting`, which the transcript draws as nothing, and so is its run's errored answer: the failure is
-the screen's. A home with any chat in `Routes` is past first run, and a lead that cannot greet (archived) is skipped
+the screen's (a run is what follows an input of any named kind, `isInputKind`, drawn or not, so no other run's failure
+is hidden; the Turn's end sends no "The run failed" for a greeting). The greeting's turn has `message_user` alone:
+`greet` sets the chat's tools and tells the lead the rest in the input after the owner's words (`toolLines`, from the
+registry); the Turn's end, for that one input kind, gives the chat every tool and its own set back. A home with any chat in `Routes` is past first run, and a lead that cannot greet (archived) is skipped
 in the same commit. The state is derived: the Turn's end, and whether the run spoke to the owner through a speaking
 tool, read from the chat's start through that run alone, as the nudge rule reads a chat. The greeting never waits for
 the agents' computer because memory lives in its workspace, and a box knows whether its workspace was ever made
