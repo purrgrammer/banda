@@ -107,7 +107,7 @@ import { readDefinitions, setDefinitions } from "../core/definitions.ts";
 import { followWords, kindLabel } from "../core/follow.ts";
 import { gmailAttachment, MAX_GMAIL_ATTACHMENT_BYTES, MAX_GMAIL_SEND_ATTACHMENT_BYTES } from "../core/gmail-rest.ts";
 import { InsufficientScope, type McpResult, type McpTool, notesOf, Unauthorized } from "../core/mcp.ts";
-import { commandLineOf } from "../core/mcp-command.ts";
+import { commandLineOf, SECRET_MIN } from "../core/mcp-command.ts";
 import {
 	connectionWord,
 	type LocalMcpConfig,
@@ -730,9 +730,37 @@ export function openCapabilities(options: CapabilityOptions) {
 		return generation === undefined ? { refused: changedSignIn } : { account: { key, generation } };
 	}
 
+	/**
+	 * The credentials a call was made with that may not be kept yet (a key being given, tokens being traded for), on what
+	 * it threw: whatever tells that error scrubs them, as it scrubs those kept, whichever words it tells it in.
+	 */
+	const tried = new WeakMap<object, readonly string[]>();
+	/** Run `call` with `inPlay`, its credentials not kept yet: what it throws carries them, for `hidden`. */
+	async function trying<T>(inPlay: readonly (string | undefined)[], call: () => Promise<T>): Promise<T> {
+		try {
+			return await call();
+		} catch (error) {
+			const thrown = typeof error === "object" && error !== null ? error : new Error(String(error));
+			const secrets = inPlay.filter((each): each is string => each !== undefined && each.length >= SECRET_MIN);
+			tried.set(thrown, [...(tried.get(thrown) ?? []), ...secrets]);
+			throw thrown;
+		}
+	}
+	/** Every secret `credentials` hold. */
+	const secretsIn = (credentials: Credentials) =>
+		"key" in credentials
+			? [credentials.key]
+			: [credentials.oauth.tokens.access, credentials.oauth.tokens.refresh, credentials.oauth.client.secret];
+	/** `text` of `error`, scrubbed of `used`, the credentials it was made with and every credential kept. */
+	const hidden = async (text: string, error: unknown, used: Iterable<string> = []) =>
+		scrub(text, [
+			...used,
+			...((typeof error === "object" && error !== null && tried.get(error)) || []),
+			...(await secrets(home)),
+		]);
+
 	/** What a server's error says, in words, its credentials never among them. */
-	const problemOf = async (error: unknown) =>
-		scrub(error instanceof Error ? error.message : String(error), await secrets(home));
+	const problemOf = async (error: unknown) => hidden(error instanceof Error ? error.message : String(error), error);
 
 	/**
 	 * A service's failure as the owner is told it: banda's `words`, naming the service and what failed, and banda's own
@@ -744,11 +772,12 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (error instanceof BadRequest || error instanceof TakenBack || error instanceof SignInEnded)
 			return `${words.replace(/\.$/, "")}: ${error.message}`;
 		const said = error instanceof Error ? error.message : String(error);
-		say(`${words} ${scrub(said, [...used, ...(await secrets(home))]).slice(0, 2000)}`);
+		say(`${words} ${(await hidden(said, error, used)).slice(0, 2000)}`);
 		return words;
 	};
 	/** The same, as the daemon's refusal: a 502 in banda's words. */
-	const serviceFailed = async (words: string, error: unknown) => new BadRequest(await serviceWords(words, error), 502);
+	const serviceFailed = async (words: string, error: unknown, used: Iterable<string> = []) =>
+		new BadRequest(await serviceWords(words, error, used), 502);
 
 	// ---- what is in effect, as tools
 
@@ -2138,6 +2167,15 @@ export function openCapabilities(options: CapabilityOptions) {
 		credentials: Credentials,
 		ctx: Context,
 	): Promise<{ readonly id: string; readonly numbered?: true }> {
+		// the one place credentials not kept yet are sent: what it throws carries them, so no teller can leak them
+		return trying(secretsIn(credentials), () => readAccountWith(connection, credentials, ctx));
+	}
+
+	async function readAccountWith(
+		connection: Connection,
+		credentials: Credentials,
+		ctx: Context,
+	): Promise<{ readonly id: string; readonly numbered?: true }> {
 		const read = connection.account;
 		const url = connection.url as string;
 		const bearer = "key" in credentials ? credentials.key : credentials.oauth.tokens.access;
@@ -2150,7 +2188,7 @@ export function openCapabilities(options: CapabilityOptions) {
 					builtIn.check(bearer, ctx.abortSignal, fetcher),
 				)(undefined);
 				if (refused !== undefined) {
-					say(`${connection.service} key check: ${refused.detail}`);
+					say(`${connection.service} key check: ${scrub(refused.detail, [bearer])}`);
 					throw new BadRequest(refused.words);
 				}
 				return { id: builtIn.account };
@@ -2167,7 +2205,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			// a built-in adapter's error words hold no URL, body or token, and say why Google refused
 			if (answer.isError || id === "") {
 				// what the service said (a Node error's message, say) is the log's
-				if (answer.isError) say(`${connection.service} sign-in read: ${plainLine(answer.text)}`);
+				if (answer.isError) say(`${connection.service} sign-in read: ${plainLine(scrub(answer.text, [bearer]))}`);
 				throw new BadRequest(`${connection.service} did not say who you are`);
 			}
 			return { id };
@@ -2407,7 +2445,11 @@ export function openCapabilities(options: CapabilityOptions) {
 			return { url: started.url };
 		} catch (error) {
 			if (error instanceof BadRequest) throw error;
-			throw await serviceFailed(`${connection.service} didn't answer, so signing in could not start.`, error);
+			throw await serviceFailed(
+				`${connection.service} didn't answer, so signing in could not start.`,
+				error,
+				connection.client === undefined ? [] : [oauthClient(connection).secret ?? ""],
+			);
 		}
 	}
 
@@ -2554,7 +2596,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				await pause(wait);
 				if (signal.aborted) return;
 				if (now() >= device.expires) return finish("the code expired before it was typed: sign in again");
-				const asked = await pollDevice(server, client, device, resource, now(), fetcher);
+				const asked = await trying([device.deviceCode, client.secret], () =>
+					pollDevice(server, client, device, resource, now(), fetcher),
+				);
 				if (signal.aborted) return;
 				if ("wait" in asked) {
 					wait = asked.wait;
@@ -2604,7 +2648,10 @@ export function openCapabilities(options: CapabilityOptions) {
 		const client = shipped === undefined ? pending.client : oauthClient(connection);
 		let tokens: Awaited<ReturnType<typeof exchange>>;
 		try {
-			tokens = await exchange({ ...pending, client }, query.code, now(), fetcher);
+			const code = query.code;
+			tokens = await trying([code, pending.verifier, client.secret], () =>
+				exchange({ ...pending, client }, code, now(), fetcher),
+			);
 		} catch (error) {
 			return { ok: false, words: await serviceWords(`Signing in to ${connection.service} did not finish.`, error) };
 		}

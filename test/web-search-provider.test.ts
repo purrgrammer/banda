@@ -643,6 +643,21 @@ describe("Brave Search as a connection", () => {
 		return { ...opened, fake, duck, model, settings, search, searches, settingLogs: logs };
 	}
 
+	it("a key whose check Brave refuses repeating it: the log has the refusal, never the key; the owner neither", async () => {
+		const s = await world();
+		await s.capabilities.addShipped("brave");
+		// Brave's error code is the one thing of its answer the log keeps: here it is the key itself
+		const echoed = "BANDA_ECHOED_KEY";
+		s.fake.accept(echoed);
+		s.fake.refuse({ status: 422, code: echoed });
+		const refused = await s.capabilities.setKey("brave", echoed).catch((error: Error) => error.message);
+		expect(refused).toBe("Brave Search did not take the key: it did not answer: try again later");
+		const logged = s.logs.find((line) => line.startsWith("Brave Search key check:"));
+		expect(logged).toContain("[a credential, hidden]");
+		expect(s.logs.join("\n")).not.toContain(echoed);
+		expect(JSON.stringify(await s.capabilities.view())).not.toContain(echoed);
+	});
+
 	it("keeps a key the owner gives, offers the model no tool, and searches with it once the owner chooses it", async () => {
 		const s = await world();
 		// shipped, not yet added: nothing to choose, one to connect

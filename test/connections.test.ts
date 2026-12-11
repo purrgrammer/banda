@@ -328,6 +328,52 @@ describe("a server that fails as it lists", () => {
 			await new Promise<void>((resolve) => down.close(() => resolve()));
 		}
 	});
+
+	it("whose error repeats a key being given: the log keeps what it said, never the key, and the owner sees neither", async () => {
+		const key = "sk-ECHOED-0123456789abcdef";
+		// it greets, then refuses to list, saying back the header it was sent
+		const echoing = createServer((req, res) => {
+			let text = "";
+			req.on("data", (chunk) => {
+				text += chunk;
+			});
+			req.on("end", () => {
+				const message = JSON.parse(text || "{}") as { id?: unknown; method?: string };
+				if (message.id === undefined) return void res.writeHead(202).end();
+				const reply =
+					message.method === "initialize"
+						? {
+								result: {
+									protocolVersion: "2025-06-18",
+									capabilities: { tools: {} },
+									serverInfo: { name: "echo", version: "1" },
+								},
+							}
+						: { error: { code: -32603, message: `listing broke for ${req.headers.authorization}` } };
+				res
+					.writeHead(200, { "content-type": "application/json", "mcp-session-id": "echo" })
+					.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, ...reply }));
+			});
+		});
+		await new Promise<void>((resolve) => echoing.listen(0, "127.0.0.1", resolve));
+		try {
+			const url = `http://127.0.0.1:${(echoing.address() as AddressInfo).port}/mcp`;
+			const fake = await startFakeMcp({ auth: "none" });
+			fakes.push(fake);
+			const s = await open(fake);
+			await define(s, "notes", connectionDefinition({ url, auth: "key", service: "Notes", reads: ["whoami"] }));
+			// the key is not kept yet, so no list of kept secrets knows it: the call it was tried with carries it
+			await expect(s.capabilities.setKey("notes", key, context, "sancho")).rejects.toThrow(
+				/^Notes did not take the key\.$/,
+			);
+			const logged = s.logs.find((line) => line.startsWith("Notes did not take the key."));
+			expect(logged).toContain("listing broke for Bearer [a credential, hidden]");
+			expect(s.logs.join("\n")).not.toContain(key);
+			expect(JSON.stringify(await s.capabilities.view())).not.toMatch(/sk-ECHOED|listing broke/);
+		} finally {
+			await new Promise<void>((resolve) => echoing.close(() => resolve()));
+		}
+	});
 });
 
 describe("probing what the companion named", () => {
