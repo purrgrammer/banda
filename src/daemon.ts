@@ -7,7 +7,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { MutableModels } from "@earendil-works/pi-ai";
+import type { CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import {
 	type ConversationId,
@@ -64,6 +64,7 @@ import { Control, RoutineRefused, Routines } from "./core/routines.ts";
 import { Search } from "./core/search.ts";
 import { searchService } from "./core/search-service.ts";
 import { searchExtension } from "./core/search-tools.ts";
+import { defineSignInTrouble, SignInTrouble } from "./core/sign-in-trouble.ts";
 import { skillsExtension } from "./core/skills.ts";
 import { status } from "./core/status.ts";
 import { context, openStore } from "./core/store.ts";
@@ -132,8 +133,11 @@ export type DaemonOptions = {
 	readonly home: string;
 	/** Loopback port; 0 picks a free one. */
 	readonly port?: number;
-	/** pi-ai models; default every built-in provider, keys from the environment. */
-	readonly models?: MutableModels;
+	/**
+	 * pi-ai models; default every built-in provider, keys from the environment. Made from the home's credential store,
+	 * a sign-in that stops renewing is told (`core/sign-in-trouble.ts`); a test's or the smoke run's provider may sign in.
+	 */
+	readonly models?: MutableModels | ((credentials: CredentialStore) => MutableModels);
 	readonly settings?: HarnessSettings;
 	readonly log?: (line: string) => void;
 	/** The built web UI it serves; default `web/dist`. */
@@ -473,8 +477,28 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		// each area's extensions, before the store opens: what it installs is there when anything resumes
 		const boot: Boot = { core, blobs, config, home, box: agentBox.kind, retrieval, root: agentBox.workspace, log };
 		for (const area of AREAS) for (const extension of area.install?.(boot) ?? []) registry.install(extension);
-		const credentials = new FileCredentialStore(home);
-		const models = cacheLong(timeThinking(dropEmptyReplies(options.models ?? builtinModels({ credentials }))));
+		// a provider's sign-in that stops renewing, kept in the store and checked until it works again; a renewal before
+		// the store is open is told by the next one, or the check that a failure starts
+		const signIns = defineSignInTrouble({
+			renew: async (provider) => {
+				await models.getAuth(provider);
+				return true;
+			},
+		});
+		registry.install(defineExtension({ name: "banda.sign-in", tasks: [signIns.SignInCheck] }));
+		const credentials = new FileCredentialStore(home, {
+			signIn: async (provider, said) => {
+				if (harness === undefined) return;
+				await signIns.told(harness, provider, said, Date.now()).catch((error: unknown) => {
+					log(`sign-in of ${provider}: ${error instanceof Error ? error.message : String(error)}`);
+				});
+			},
+		});
+		const made =
+			typeof options.models === "function"
+				? options.models(credentials)
+				: (options.models ?? builtinModels({ credentials }));
+		const models = cacheLong(timeThinking(dropEmptyReplies(made)));
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
 		const stored = await credentials.list().catch((error: unknown) => {
 			log(`provider accounts: ${error instanceof Error ? error.message : String(error)}`);
@@ -517,7 +541,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			await tx.doc(Permissions);
 			await tx.doc(Connected);
 			await tx.doc(SignedIn);
+			await tx.doc(SignInTrouble);
 		}, context);
+		// a sign-in still failing is checked again, whatever ended its check before
+		await signIns.reconcile(open);
 		// the proxy learns what the store holds at every bring-up of the box, and whenever the permissions change (a
 		// host the owner allowed takes writes at the proxy; one taken back, no more)
 		let port = 0;

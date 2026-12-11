@@ -421,6 +421,8 @@ function Main() {
 				connections: (shell.capabilities?.connections ?? []).some(
 					(view) => view.state === "problem" || (view.accounts ?? []).some((account) => account.stale === true),
 				),
+				// a provider's sign-in that expired, to sign in to again
+				settings: (shell.expiredSignIns ?? []).length > 0,
 			}}
 			onConnections={() => go({ name: "connections" })}
 			onSettings={() => go({ name: "settings" })}
@@ -774,6 +776,8 @@ function Main() {
 			return (
 				<SettingsPage title="Settings" phone={phone} onBack={back}>
 					<AppSettings
+						// a sign-in that expired is what lit Settings: it opens where that is said
+						{...((shell.expiredSignIns ?? []).length > 0 ? { tab: "model", waiting: "model" } : {})}
 						bring={<BringSettings />}
 						memory={
 							<MemorySettings

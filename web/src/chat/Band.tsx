@@ -66,7 +66,7 @@ export function Band({
 	onNew?: () => void;
 	onSkills?: () => void;
 	/** What waits on the owner: a dot on the menu and on that item. */
-	waiting?: { readonly skills?: boolean; readonly connections?: boolean };
+	waiting?: { readonly skills?: boolean; readonly connections?: boolean; readonly settings?: boolean };
 	onConnections?: () => void;
 	onSettings?: () => void;
 	className?: string;
@@ -236,16 +236,16 @@ function Menu({
 	onConnections,
 	onSettings,
 }: {
-	waiting: { readonly skills?: boolean; readonly connections?: boolean };
+	waiting: { readonly skills?: boolean; readonly connections?: boolean; readonly settings?: boolean };
 	onSkills?: (() => void) | undefined;
 	onConnections?: (() => void) | undefined;
 	onSettings?: (() => void) | undefined;
 }) {
-	const any = waiting.skills === true || waiting.connections === true;
+	const any = waiting.skills === true || waiting.connections === true || waiting.settings === true;
 	const items = [
 		{ label: "Skills", icon: BookOpenIcon, on: onSkills, dot: waiting.skills === true },
 		{ label: "Connections", icon: PlugIcon, on: onConnections, dot: waiting.connections === true },
-		{ label: "Settings", icon: SettingsIcon, on: onSettings, dot: false },
+		{ label: "Settings", icon: SettingsIcon, on: onSettings, dot: waiting.settings === true },
 	];
 	return (
 		<DropdownMenu>

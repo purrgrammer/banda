@@ -30,6 +30,8 @@ async function start(timeoutMs?: number) {
 	const area = providersArea(timeoutMs === undefined ? {} : { timeoutMs }).start!({
 		home,
 		models,
+		// a store with no sign-in in trouble
+		harness: { snapshot: async () => undefined },
 		changed: () => {},
 		log: () => {},
 	} as unknown as Deps);

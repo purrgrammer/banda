@@ -56,7 +56,7 @@ import { ProviderAccountForm, ProviderAccountRename } from "./ProviderAccountFor
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
 import { ProviderSignIn, type SignInWay } from "./ProviderSignIn.tsx";
-import { offersConnect, providerTitle, shownProviders } from "./provider-rows.ts";
+import { offersConnect, providerTitle, sentence, shownProviders, signInExpired } from "./provider-rows.ts";
 import type { Who } from "./Row.tsx";
 import { shownTier, tierNote, tierPickable, tierPicks } from "./tier-picks.ts";
 import { WebSearchSetting } from "./WebSearchSetting.tsx";
@@ -909,6 +909,7 @@ export type SettingsTab = "general" | "memory" | "model" | "usage" | "connection
 export function AppSettings({
 	data,
 	tab = "general",
+	waiting,
 	memory,
 	providers,
 	usage,
@@ -921,6 +922,8 @@ export function AppSettings({
 }: {
 	data: SettingsData;
 	tab?: SettingsTab;
+	/** A tab where something waits on the owner, with a dot: Model, while a provider's sign-in expired. */
+	waiting?: SettingsTab;
 	memory?: ReactNode;
 	/** The home's backups, to take, restore and delete, on the computer banda runs on (`BackupsSettings`). */
 	backups?: ReactNode;
@@ -944,7 +947,12 @@ export function AppSettings({
 			<TabsList aria-label="Settings" className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none]">
 				<TabsTrigger value="general">General</TabsTrigger>
 				{memory === undefined ? null : <TabsTrigger value="memory">Memory</TabsTrigger>}
-				<TabsTrigger value="model">Model</TabsTrigger>
+				<TabsTrigger value="model">
+					Model
+					{waiting === "model" ? (
+						<span role="img" aria-label="waits on you" className="ml-1.5 size-1.5 rounded-full bg-ink" />
+					) : null}
+				</TabsTrigger>
 				{usage === undefined ? null : <TabsTrigger value="usage">Usage</TabsTrigger>}
 				<TabsTrigger value="connections">Connections</TabsTrigger>
 				<TabsTrigger value="agents">Agents</TabsTrigger>
@@ -1148,6 +1156,8 @@ export type ProviderRow = {
 	readonly connected: boolean;
 	/** A sign-in finished for it; otherwise its key is saved, which nothing has tried. */
 	readonly signedIn?: boolean | undefined;
+	/** Since when its sign-in stopped renewing, once that kept failing: it offers to sign in again. */
+	readonly expired?: number | undefined;
 	/**
 	 * Connected by a credential from around the daemon (ANTHROPIC_API_KEY and its kind), not one connected here:
 	 * the band can think with it, but nothing has tried it and signing out cannot take it away.
@@ -1275,9 +1285,10 @@ export function ModelProviders({
 					const ambient = provider.ambient === true;
 					// an account beyond the provider's first, not connected: added and failed, or signed out of elsewhere
 					const extra = provider.provider !== undefined && provider.provider !== provider.id;
+					const expired = provider.connected && provider.expired !== undefined;
 					const signing =
 						provider.by === "sign-in" &&
-						(!provider.connected || ambient) &&
+						(!provider.connected || ambient || expired) &&
 						(provider.id === waiting || provider.connecting === true);
 					const from = ambient ? (provider.source ?? "your environment") : undefined;
 					const actions = accountMenu(provider, shown, {
@@ -1337,15 +1348,19 @@ export function ModelProviders({
 									? using
 										? `In use · from ${from}, outside banda`
 										: `From ${from}, outside banda`
-									: using
-										? "In use"
-										: provider.connected
-											? provider.signedIn === true
-												? "Signed in"
-												: "Key saved, not yet used"
-											: provider.by === "sign-in"
-												? "Sign in with your account"
-												: "Use a key";
+									: expired
+										? using
+											? `In use · ${signInExpired(provider.expired as number, Date.now())}`
+											: sentence(signInExpired(provider.expired as number, Date.now()))
+										: using
+											? "In use"
+											: provider.connected
+												? provider.signedIn === true
+													? "Signed in"
+													: "Key saved, not yet used"
+												: provider.by === "sign-in"
+													? "Sign in with your account"
+													: "Use a key";
 					return (
 						<div key={provider.id} className="flex flex-col">
 							<RowOf
@@ -1354,7 +1369,19 @@ export function ModelProviders({
 								detail={detail}
 								end={
 									<span className="flex shrink-0 gap-1.5">
-										{provider.connected && !using ? (
+										{expired ? (
+											// a sign-in comes back to the computer banda runs on: a device only says it expired
+											here && !signing ? (
+												<Button
+													variant="outline"
+													size="xs"
+													aria-label={`Sign in to ${name} again`}
+													onClick={() => onConnect?.(provider.id)}
+												>
+													Sign in again
+												</Button>
+											) : null
+										) : provider.connected && !using ? (
 											<Button
 												variant="outline"
 												size="xs"
