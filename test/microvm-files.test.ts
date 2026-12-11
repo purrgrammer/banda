@@ -6,7 +6,19 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readFile, readlink, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	lstat,
+	mkdir,
+	mkdtemp,
+	readFile,
+	readlink,
+	realpath,
+	rm,
+	stat,
+	symlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -44,8 +56,8 @@ beforeEach(async () => {
 	cleanup.push(home, bundle, link);
 	asked = join(bundle, "asked");
 	// the runtime, faked: it writes down each command with its MSB_HOME (beside itself, and in MSB_HOME), lists and
-	// removes the machines of an earlier version's folder's `machines.json`, refuses to read one marked `unreadable`,
-	// and as `machine` runs on, as a machine's process does
+	// removes the machines of an earlier version's folder's `machines.json`, refuses to read one marked `unreadable`
+	// and to remove the machines of one marked `stuck`, and as `machine` runs on, as a machine's process does
 	msb = join(bundle, "msb");
 	await writeFile(
 		msb,
@@ -59,6 +71,8 @@ else {
   appendFileSync(home + "/asked", args.join(" ") + "\\n");
   const machines = existsSync(home + "/machines.json") ? JSON.parse(readFileSync(home + "/machines.json", "utf8")) : [];
   if (existsSync(home + "/unreadable")) { process.stderr.write("database disk image is malformed"); process.exit(1); }
+  // the cleaner took the runtime's locks: it lists its machines, and will not remove them (msb 0.7.14's words)
+  if (existsSync(home + "/stuck") && args[0] === "remove") { process.stderr.write("error: sandbox still running: cannot remove sandbox '" + args.at(-1) + "': still running"); process.exit(1); }
   if (args[0] === "list") process.stdout.write(JSON.stringify(machines.map((name) => ({ name, status: "Running" }))));
   if (args[0] === "inspect") {
     if (!machines.includes(args[1])) { process.stderr.write("sandbox not found: " + args[1]); process.exit(1); }
@@ -139,56 +153,66 @@ describe("an earlier version's runtime folder in /tmp", () => {
 	const vm = (suffix: string) =>
 		`banda-microvm-${createHash("sha256").update(home).digest("hex").slice(0, 10)}-0123456789ab${suffix}`;
 	/** The folder an earlier version kept under the link's name, with what it says runs from it. */
-	async function earlier(machines: string[], { unreadable = false } = {}) {
+	async function earlier(machines: string[], state?: "unreadable" | "stuck") {
 		await mkdir(link, { mode: 0o700 });
 		await writeFile(join(link, "home.json"), JSON.stringify({ home }));
 		await mkdir(join(link, "db"), { mode: 0o700 });
 		await writeFile(join(link, "db", "msb.db"), "the database");
 		await writeFile(join(link, "machines.json"), JSON.stringify(machines));
-		if (unreadable) await writeFile(join(link, "unreadable"), "");
+		if (state !== undefined) await writeFile(join(link, state), "");
 	}
-
-	it("is retired when the computer is opened: its machines removed through it, then it, and the link made", async () => {
-		await earlier([vm(""), vm("-proxy")]);
-		await (await homeComputers(home)).list();
-		expect(await readFile(asked, "utf8")).toBe(
-			[
-				`${link} list --format json`,
-				`${link} list --format json`,
-				`${link} inspect ${vm("")} --format json`,
-				`${link} inspect ${vm("-proxy")} --format json`,
-				`${link} inspect ${vm("")} --format json`,
-				`${link} remove --force ${vm("")}`,
-				`${link} inspect ${vm("-proxy")} --format json`,
-				`${link} remove --force ${vm("-proxy")}`,
-				`${link} list --format json`,
-				"",
-			].join("\n"),
-		);
-		// the folder went, the link to the home's files is in its place, and the runtime now writes in the home
-		expect(await readlink(link)).toBe(files);
-		await expect(lstat(join(files, "db", "msb.db"))).rejects.toMatchObject({ code: "ENOENT" });
-		expect(await readFile(join(files, "asked"), "utf8")).toBe("list --format json\n");
-	});
-
-	it("is retired when the runtime can no longer read it: its machines stopped by their MSB_HOME, then it", async () => {
-		await earlier([vm("")], { unreadable: true });
+	/** One of its machines running, as the runtime starts one, and a shell that only names the folder. */
+	async function running() {
 		const machine = spawn(msb, ["machine", "--name", vm(""), "--sandbox-id", "1"], {
 			stdio: "ignore",
 			env: { ...process.env, MSB_HOME: link },
 		});
-		const exited = new Promise((done) => machine.once("exit", (_, signal) => done(signal)));
-		// a shell that only names the folder is not one of its machines
 		const bystander = spawn("/bin/sh", ["-c", `sleep 30 # MSB_HOME=${link}`], { stdio: "ignore" });
+		const ended = (child: typeof machine) =>
+			new Promise<NodeJS.Signals | null>((done) => child.once("exit", (_, signal) => done(signal)));
+		const exits = { machine: ended(machine), bystander: ended(bystander) };
 		// whatever ends the test, a timeout included, ends both
 		onTestFinished(() => {
 			machine.kill("SIGKILL");
 			bystander.kill("SIGKILL");
 		});
 		await until(async () => (await readFile(asked, "utf8").catch(() => "")).includes("machine"));
+		return { exits, bystander };
+	}
+
+	it.each([
+		["as it was left", undefined],
+		// what the issue's Macs have: the cleaner took the runtime's lock files, and the runtime lists its machines but
+		// says one "still running" cannot be removed
+		["when the runtime will not remove its machines", "stuck"],
+		["when the runtime can no longer read it", "unreadable"],
+	] as const)("is retired %s: its machines stopped by their MSB_HOME, it removed, the link made", async (_, state) => {
+		await earlier([vm(""), vm("-proxy")], state);
+		const { exits, bystander } = await running();
 		await (await homeComputers(home)).list();
-		expect(await exited).toBe("SIGKILL");
-		expect(bystander.exitCode).toBeNull();
+		expect(await exits.machine).toBe("SIGKILL");
+		// the bystander was not killed: it ends now by this test's own signal, not the retirement's
+		bystander.kill("SIGTERM");
+		expect(await exits.bystander).toBe("SIGTERM");
+		// the folder went without its runtime being asked anything, and the runtime now writes in the home
+		expect(await readlink(link)).toBe(files);
+		expect(await readFile(asked, "utf8")).toBe(
+			`${link} machine --name ${vm("")} --sandbox-id 1\n${link} list --format json\n`,
+		);
+		expect(await readFile(join(files, "asked"), "utf8")).toBe("list --format json\n");
+	});
+
+	it("a retirement cut short is taken up again by the next opening", async () => {
+		await earlier([vm("")]);
+		const kept = join(link, "sandboxes", "kept");
+		await mkdir(kept, { recursive: true });
+		await writeFile(join(kept, "disk"), "");
+		await chmod(kept, 0o500);
+		onTestFinished(() => chmod(kept, 0o700).catch(() => undefined));
+		await expect(homeComputers(home)).rejects.toThrow();
+		expect((await lstat(link)).isDirectory()).toBe(true);
+		await chmod(kept, 0o700);
+		await (await homeComputers(home)).list();
 		expect(await readlink(link)).toBe(files);
 	});
 

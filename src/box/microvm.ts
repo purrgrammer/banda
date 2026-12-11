@@ -247,42 +247,33 @@ async function openRuntime(home: string, { launching = false } = {}): Promise<Ru
 	} catch (error) {
 		if (!(error instanceof EarlierRuntimeFiles)) throw error;
 		if (launching) return runtime(assets, home, true);
-		await retireEarlier(runtime(assets, home, true));
+		await retireEarlier(home);
 		await linked(home);
 	}
 	return computer;
 }
 
 /**
- * The runtime folder an earlier version kept in /tmp, retired when the computer is opened: its machines are this home's
- * earlier generations, which opening the computer retires anyway, and nothing of the owner's is in it (what the
- * machines keep is the home's `computer/`, mounted in; a machine's own disk never outlives its generation). They are
- * removed through the runtime, then the folder. A folder the runtime can no longer read (the cleaner took its
- * database) has its machines stopped by their MSB_HOME, then goes. Its images are loaded again into the home, from the
- * bundle and the browser's kept download, when the computer is next prepared.
+ * The runtime folder an earlier version kept under `home`'s link name in /tmp, retired without asking the runtime: by
+ * the time it is retired the cleaner may have taken the runtime's own locks from it, and the runtime then refuses to
+ * remove a machine ("sandbox still running") or to read the folder at all. Nothing of the owner's is in it (what the
+ * machines keep is the home's `computer/`, mounted in; a machine's own disk never outlives its generation), and its
+ * machines are this home's earlier generations: they are stopped by the variable they were started with, then the
+ * folder goes. A retirement cut short leaves the folder, and the next one goes on from there. Its images are loaded
+ * again into the home, from the bundle and the browser's kept download, when the computer is next prepared.
  */
-async function retireEarlier(earlier: Runtime): Promise<void> {
-	const entry = await lstat(earlier.cache);
+async function retireEarlier(home: string): Promise<void> {
+	const folder = linkPath(home);
+	const entry = await lstat(folder);
 	if (!entry.isDirectory() || entry.uid !== uid)
-		throw new Error(`The computer directory must be your own directory, not a link: ${earlier.cache}`);
-	const readable = await earlier.run(["list", "--format", "json"]).then(
-		(text) => {
-			try {
-				return Value.Check(Listing, JSON.parse(text));
-			} catch {
-				return false;
-			}
-		},
-		() => false,
-	);
-	if (readable) return removeComputers(earlier);
-	for (const pid of machinesOf(earlier.cache))
+		throw new Error(`The computer directory must be your own directory, not a link: ${folder}`);
+	for (const pid of machinesOf(folder))
 		try {
 			process.kill(pid, "SIGKILL");
 		} catch {
 			// gone already
 		}
-	await rm(earlier.cache, { recursive: true, force: true });
+	await rm(folder, { recursive: true, force: true });
 }
 
 const EROFS_MAGIC = 0xe0f5e1e2;
@@ -1092,12 +1083,11 @@ export async function launchMicrovm(argv: readonly string[]): Promise<void> {
  *
  * A home's runtime files went with the home, so its machines are found by the variable they were started with, the
  * home's own link as `MSB_HOME`, stopped, and the link removed. An earlier version's real folder under the link's
- * name still holds them: they are removed through the runtime, then the folder.
+ * name is retired as opening the computer retires it (`retireEarlier`): its machines stopped the same way, then it.
  */
 export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly string[] } = {}): Promise<number> {
 	if (microvmTarget(process) === undefined) return 0;
 	const entries = await readdir(cacheRoot, { withFileTypes: true });
-	let assets: MicrovmAssets | undefined;
 	let swept = 0;
 	for (const entry of entries) {
 		if (!entry.name.startsWith(cachePrefix) || !(entry.isDirectory() || entry.isSymbolicLink())) continue;
@@ -1124,10 +1114,7 @@ export async function sweepMicrovmBoxes({ within: roots }: { within?: readonly s
 						// gone already
 					}
 				await rm(link, { force: true });
-			} else {
-				assets ??= await installedMicrovmAssets();
-				await removeComputers(runtime(assets, home, true));
-			}
+			} else await retireEarlier(home);
 			swept += 1;
 		} catch {
 			// A missing bundle or unreadable/foreign runtime authorizes no process or byte deletion.

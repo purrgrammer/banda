@@ -2,11 +2,11 @@
  * The microVM sweep with `within` (as a test run's teardown calls it) takes up only runtimes whose home is under those
  * roots, and removes what it takes up. A runtime is a link in the temporary folder to its home's runtime files: those
  * went with the home, so its machines are stopped by the variable they were started with and the link removed. An
- * earlier version's real folder under the link's name is removed as before: the home's computers through its runtime,
- * then the folder. Nothing real is reached: the temporary folder's listing, its links, folders and their homes are
+ * earlier version's real folder under the link's name is retired the same way, then removed: its runtime is never
+ * asked. Nothing real is reached: the temporary folder's listing, its links, folders and their homes are
  * invented in a mocked `node:fs/promises` (the real one is never listed), the bundled runtime is a fake path whose
- * commands a mocked `execFile` answers, processes are "killed" by a mocked `killMarked`, and any other process is
- * refused.
+ * commands a mocked `execFile` answers, processes are found by a mocked `marked` and "killed" by a spied
+ * `process.kill`, and any other process is refused.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -16,8 +16,6 @@ const uid = process.getuid?.() ?? 0;
 const cacheRoot = process.platform === "darwin" ? "/private/tmp" : "/tmp";
 const cacheOf = (home: string) =>
 	join(cacheRoot, `banda-msb-${uid}-${createHash("sha256").update(home).digest("hex").slice(0, 16)}`);
-const vmOf = (home: string) =>
-	`banda-microvm-${createHash("sha256").update(home).digest("hex").slice(0, 10)}-0123456789ab`;
 
 const world = vi.hoisted(() => ({
 	/** home -> whether it exists on disk */
@@ -188,22 +186,19 @@ describe("sweepMicrovmBoxes within the run's roots", () => {
 	});
 
 	it.each([`${run}/home-1`, `${canonical}/home-2`])(
-		"removes this run's gone home %s: its computer through the runtime, then its cache; the unmounted one stays",
+		"retires an earlier version's folder of this run's gone home %s without its runtime; the unmounted one stays",
 		async (home) => {
 			world.homes.set(home, false);
 			world.homes.set(unmounted, false);
 			expect(await sweepMicrovmBoxes({ within: roots })).toBe(1);
 			const cache = cacheOf(home);
-			const vm = vmOf(home);
-			expect(world.runtime).toEqual([
-				`${cache} list --format json`,
-				`${cache} inspect ${vm} --format json`,
-				`${cache} inspect ${vm} --format json`,
-				`${cache} remove --force ${vm}`,
-			]);
+			// its machines stopped by their MSB_HOME, then the folder: the runtime, whose locks the cleaner may have
+			// taken from it, is never asked
+			expect(world.runtime).toEqual([]);
+			expect(world.runtimeRequests).toBe(0);
+			expect(world.asked).toEqual([`MSB_HOME=${cache}`]);
+			expect(world.killed).toEqual([101]);
 			expect(world.removed).toEqual([cache]);
-			expect(world.asked).toEqual([]);
-			expect(world.killed).toEqual([]);
 			expect(world.refused).toEqual([]);
 		},
 	);
