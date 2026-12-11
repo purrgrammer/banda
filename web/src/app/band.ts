@@ -52,6 +52,8 @@ export function bandRows(
 	/** Archived agents: no row of their own, but a group they were in still shows their faces. */
 	archived: readonly ChatAgent[] = [],
 	sessions: readonly HarnessSessionView[] = [],
+	/** Whether the computer is up (`computerReady`): the first words a row shows promise only what it can do now. */
+	ready = true,
 ): BandRow[] {
 	const known = [...agents, ...archived];
 	const agentRows = agents.map((agent): BandRow => {
@@ -66,7 +68,7 @@ export function bandRows(
 			name: agent.name,
 			faces: [{ id: agent.id, face: agent.face, name: agent.name }],
 			// before anything was said, its first words, as its chat shows them (the lead names no tools: it gets every one)
-			excerpt: main?.excerpt ?? firstWords(agent.name, agent.tools),
+			excerpt: main?.excerpt ?? firstWords(agent.name, agent.tools, ready),
 			...(main?.by === "owner" ? { by: "You" } : {}),
 			time: rowTime(main?.said, now),
 			at,
