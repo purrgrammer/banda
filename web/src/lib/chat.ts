@@ -799,6 +799,8 @@ export function watchWords(
 export function watchTroubleWords(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
 		return `${data.name} · paused: it woke ${data.wakesADay} times today, the most it may. Resume it in the panel`;
+	// a known state, not an outage: no "can't reach", no since; its words carry the fix
+	if (data.unreadable === true) return `${data.name} · ${data.why}`;
 	const time = new Date(data.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return `${data.name} · can't reach ${data.service ?? "it"} since ${time} · ${data.why}`;
 }

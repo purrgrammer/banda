@@ -77,6 +77,7 @@ import {
 	REPOSITORY,
 	SANCHO,
 	sampleFace,
+	UNREADABLE,
 	VOICE,
 } from "../fixtures.ts";
 import { FrameContext, Group, HeaderStage, Section } from "../stage.tsx";
@@ -892,24 +893,19 @@ export function Parts() {
 								ask: "Tell me when it is approved or a check fails. If Ana asks for changes, summarise what she wants.",
 							}}
 						/>
-						{/* press Follow it: the daemon refuses (its first look failed), and the card says why beside its buttons */}
+						{/* a change to follow what its connection cannot read: said before any answer, in place of what it does;
+						    press Change it and the daemon refuses in the same words, beside its buttons */}
 						<WatchProposal
 							watch={{
 								agent: "Mara",
 								title: "acme/banda · Release run 20",
-								kind: "new",
+								kind: "changed",
 								until: "it ends",
 								account: "@bandarra",
 								ask: "Tell me if the run fails, and why.",
+								unreadable: UNREADABLE.refused,
 							}}
-							onAllow={() =>
-								Promise.reject(
-									new Refused(
-										'it could not be read: GitHub here has no "actions get" tool, so a workflow run cannot be followed through it',
-										502,
-									),
-								)
-							}
+							onAllow={() => Promise.reject(new Refused(UNREADABLE.refused, 409))}
 							onDecline={() => Promise.resolve()}
 						/>
 						<WatchProposal

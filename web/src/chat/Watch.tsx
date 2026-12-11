@@ -82,6 +82,11 @@ export type WatchProposalView = {
 	readonly wakesADay?: number;
 	/** What matters, and what to do about it. */
 	readonly ask: string;
+	/**
+	 * Its connection, as listed now, cannot read what it would follow: the daemon's words, said before any answer.
+	 * Allowing it is refused in the same words, as any refusal is said on the card; declining is the answer that holds.
+	 */
+	readonly unreadable?: string | undefined;
 };
 
 export function WatchProposal({
@@ -125,7 +130,13 @@ export function WatchProposal({
 					]}
 				/>
 			)}
-			<p className="text-meta text-ink-2">{card.does}</p>
+			{watch.unreadable === undefined || kind === "removed" ? (
+				<p className="text-meta text-ink-2">{card.does}</p>
+			) : (
+				<p className="text-meta text-danger" role="note" data-watch-unreadable>
+					{watch.unreadable}
+				</p>
+			)}
 			<ActProblem act={act} />
 			<span className="flex items-center gap-2">
 				<Button

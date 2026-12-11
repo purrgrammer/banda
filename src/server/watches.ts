@@ -30,7 +30,6 @@ import {
 	accountFor,
 	boxWatchTexts,
 	cannotFollow,
-	cannotRead,
 	DEFAULT_WAKES_A_DAY,
 	Followed,
 	folderState,
@@ -42,6 +41,9 @@ import {
 	onlyFoundWatch,
 	parseWatch,
 	targetOf,
+	type Unreadable,
+	unreadableIn,
+	unreadableNow,
 	type Watch,
 	Watches,
 	type WatchRecord,
@@ -376,27 +378,25 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 }
 
 /**
- * For each watch's file (the change waiting, else the one in effect), why its connection, with the tools its server
- * lists now, cannot read what it follows (`cannotRead`), by id; none for one it can, or that resolves to nothing. In a
- * commit that writes nothing.
+ * For each watch's file (the change waiting, else the one in effect), why it would read nothing: its connection, with
+ * the tools its server lists now, cannot read what it follows (`cannotRead`), by id; none for one it can, or that
+ * resolves to nothing. From a snapshot: a list writes nothing.
  */
 async function unreadables(
 	harness: Harness,
 	files: readonly { id: string; name: string; text: string }[],
 	ctx: Context,
-): Promise<Map<string, string>> {
-	if (files.length === 0) return new Map();
-	return harness.commit(async (tx) => {
-		const out = new Map<string, string>();
-		for (const { id, name, text } of files) {
-			const parsed = parseWatch(name, text);
-			if (!("watch" in parsed)) continue;
-			const found = await followed(tx, parsed.watch.object);
-			const why = found === undefined ? undefined : await cannotRead(tx, found.connection, found.ref.kind);
-			if (why !== undefined) out.set(id, why);
-		}
-		return out;
-	}, ctx);
+): Promise<Map<string, Unreadable>> {
+	const out = new Map<string, Unreadable>();
+	if (files.length === 0) return out;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (doc === undefined) return out;
+	for (const { id, name, text } of files) {
+		const parsed = parseWatch(name, text);
+		const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
+		if (unreadable !== undefined) out.set(id, unreadable);
+	}
+	return out;
 }
 
 /**
@@ -488,6 +488,10 @@ export async function accept(
 			const owner = ref.agent;
 			if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
 				throw new BadRequest(`${agentPath(owner)} is no agent: a watch in its folder has no one to wake`, 409);
+			// what it would follow, new or changed, its connection as listed now cannot read: refused in words, so the
+			// owner never allows what reads nothing (a change is not looked at first, as a new watch is)
+			const unreadable = await unreadableNow(tx, parsed.watch.object);
+			if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 			const files = (await tx.doc(Accepted)).files;
 			const before = files[path] !== undefined;
 			files[path] = { sha, text: box.text, at: now };
@@ -751,6 +755,9 @@ export async function createWatch(
 			throw new BadRequest(`${await agentWords(tx, made.agent)} is archived: restore it first`, 409);
 		const found = await followed(tx, object);
 		if (found === undefined) throw new BadRequest(await cannotFollow(tx, object), 404);
+		// a kind its connection, as listed now, cannot read is never followed: refused in words, nothing kept
+		const unreadable = await unreadableNow(tx, object);
+		if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 		const ends = Object.keys(found.kind.follow.ends);
 		if (made.until !== undefined && !ends.includes(made.until))
 			throw new BadRequest(
@@ -825,6 +832,29 @@ export async function createWatch(
 }
 
 /** Look now at watch `id`'s object, as the owner; once per click `key`. */
+/**
+ * Before the owner's Check now on watch `id`: when its connection, as listed, cannot read what it follows, list that
+ * connection's tools again first (`relist`), so a server that came to offer them (with no new version, which nothing
+ * else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more, and no
+ * look ever relists on its own. Whether it relisted.
+ */
+export async function relistUnreadable(
+	harness: Harness,
+	id: string,
+	relist: (connection: string) => Promise<void>,
+	ctx: Context = context,
+): Promise<boolean> {
+	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
+	const text = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path]?.text;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (record === undefined || record.done !== undefined || text === undefined || doc === undefined) return false;
+	const parsed = parseWatch(watchRef(record).name, text);
+	const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
+	if (unreadable === undefined) return false;
+	await relist(unreadable.connection);
+	return true;
+}
+
 export async function checkNow(
 	check: (id: string, key: string) => Promise<Looked | { readonly outcome: "already" }>,
 	id: string,

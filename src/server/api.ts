@@ -850,11 +850,13 @@ export type WatchView = {
 		readonly version?: number;
 	};
 	/**
-	 * Why it can read nothing, in the daemon's words: its connection, with the tools its server lists now, cannot read
-	 * its kind ("GitHub's connection here can't read workflow runs, so this can't be watched. …"). Its row says this
-	 * instead of how its looks went; it stays until the owner removes it or the connection lists what it needs.
+	 * Why it would read nothing, in the daemon's words: its connection, with the tools its server lists now, cannot read
+	 * the kind its file (the change waiting, else the one in effect) follows. `why` is its row's and its detail's, with
+	 * the fix ("GitHub here can't read a workflow run, so this watch reads nothing. Remove it, …"); `refused` is a
+	 * proposal card's, which allowing it would answer ("A workflow run can't be watched through GitHub here; …"). It
+	 * stays until the owner removes it or the connection lists what it needs.
 	 */
-	readonly unreadable?: string;
+	readonly unreadable?: import("../core/watches.ts").Unreadable;
 	/** When it last looked, and when it looks next. */
 	readonly looked?: number;
 	readonly next?: number;

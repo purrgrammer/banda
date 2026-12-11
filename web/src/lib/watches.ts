@@ -87,7 +87,7 @@ export function untilWords(watch: WatchView): string | undefined {
 export function sawWords(watch: WatchView, now: number): string | undefined {
 	if (watch.done !== undefined)
 		return `${watch.done.authority === true ? "Ended" : "Done"} ${near(watch.done.at, now)}: ${watch.done.why}`;
-	if (watch.unreadable !== undefined) return watch.unreadable;
+	if (watch.unreadable !== undefined) return watch.unreadable.why;
 	if (watch.paused === "limit") {
 		const limit = watch.accepted?.watch?.wakesADay;
 		return limit === undefined

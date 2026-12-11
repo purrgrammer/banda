@@ -419,6 +419,7 @@ function WatchCallLine({
 						? {}
 						: { wakesADay: shown.wakesADay }),
 					ask: shown?.ask ?? "",
+					...(watch.unreadable === undefined ? {} : { unreadable: watch.unreadable.refused }),
 				}}
 				onAllow={() =>
 					watchActions.allow(id, change.kind === "removed" ? null : (change.sha ?? null)).then(gladOnYes(who.id))

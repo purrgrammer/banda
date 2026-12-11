@@ -937,10 +937,15 @@ or not the model remembers it.
   from the whole ("all checks green again", so it wakes once), which changes wake and which only tell, each said in
   words from the reading's fields, what ends it, and when it is busy. The daemon makes the reads with the account's
   credentials, in the daemon: no box, no model. Any link the connection recognises as that kind can be followed; a
-  kind without the declaration cannot, and the card says so. Nor can a kind whose required reads the connection, as
-  its server lists its tools now, does not offer: the `watch` tool refuses it when it is written, in words naming the
-  kinds that can be, so the owner is never asked to allow what reads nothing; one written before says the same on its
-  row, and stays until removed or the server lists what it needs.
+  kind without the declaration cannot, and the card says so. Nor can a kind the connection cannot read here: one rule
+  says whether it can, each read the kind requires listed by its server now and said by its definition to only read,
+  the rule a look's own reads are made by. Every door that makes a watch's object or changes it asks it first (the
+  `watch` tool, the owner's follow, allowing a file, new or changed) and refuses in words naming the kinds that can be,
+  so the owner is never asked to allow what reads nothing; a card waiting on such a change says so before any answer.
+  One that stands anyway (written before, or its server came to list less) is a known state, not a failure to reach
+  the service: its row says who, what and the fix, its chat draws one line when it begins, and it looks on at the
+  quiet cadence, so a listing that gains the tools ends it. The owner's Check now on it lists its connection again
+  first, since a server can come to offer a tool with no new version; nothing else relists for it.
 - **One reading per object, a cursor per watch.** The daemon keeps one reading per (connection, account, object)
   while any watch holds it, with the few before it, and the same reading draws the object's card, so a followed
   object's card is always current, and five watches on one object ask the service once: a look takes the reading

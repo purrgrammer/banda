@@ -844,6 +844,8 @@
 			"watches.[string].skipped?: Array<string>",
 			"watches.[string].task?: number",
 			"watches.[string].turn?: number",
+			"watches.[string].unreadable?.since: number",
+			"watches.[string].unreadable?.why: string",
 			"watches.[string].until?: string",
 			"watches.[string].wakes?: Array<number>"
 		]

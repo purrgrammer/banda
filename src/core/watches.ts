@@ -41,7 +41,10 @@ import {
 	accountNamed,
 	accountsOn,
 	Connected,
+	type ConnectedValue,
 	type Connection,
+	connectionIn,
+	namesIn,
 	signsIn,
 } from "./connections.ts";
 import {
@@ -52,6 +55,7 @@ import {
 	heldBack,
 	type Item,
 	type Json,
+	kindLabel,
 	lookEvery,
 	type Made,
 	madeNow,
@@ -67,7 +71,7 @@ import {
 } from "./follow.ts";
 import { type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
-import { type OffRead, objectAccess, objectStanding, offWords, unlistedReads } from "./object-access.ts";
+import { kindReadable, type Listing, type OffRead, objectAccess, objectStanding, offWords } from "./object-access.ts";
 import {
 	cardOf,
 	keepReading,
@@ -338,6 +342,11 @@ export type WatchRecord = {
 	 * since the owner did it. A good look clears it.
 	 */
 	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true };
+	/**
+	 * Its connection, as its server lists its tools now, cannot read its kind, since then: it reads nothing, and `why`
+	 * says so with the fix. A known state beside `failed`, never a run of failures; it ends at a look that can read.
+	 */
+	unreadable?: { why: string; since: number };
 	/** The Turn of its newest wake. */
 	turn?: number;
 	/** When it woke, within the last day. */
@@ -603,6 +612,8 @@ export type WatchTroubleData = {
 	readonly at: number;
 	/** It woke this many times in a day, the most it may, and paused itself. */
 	readonly wakesADay?: number;
+	/** Its connection, as listed, cannot read its kind: `why` says who, what and the fix, whole. */
+	readonly unreadable?: true;
 };
 export const TROUBLE = "banda.watch-trouble";
 
@@ -697,7 +708,14 @@ export async function followed(
 ): Promise<
 	{ ref: ObjectRef; kind: ObjectKind & { follow: Follow }; connection: Connection & { version: string } } | undefined
 > {
-	const connections = await acceptedConnections(tx);
+	return followedIn(object, await acceptedConnections(tx));
+}
+
+/** `followed`, among `connections`. */
+function followedIn(
+	object: string,
+	connections: readonly (Connection & { version: string })[],
+): { ref: ObjectRef; kind: ObjectKind & { follow: Follow }; connection: Connection & { version: string } } | undefined {
 	for (const ref of recognise(object, connections)) {
 		const connection = connections.find((each) => each.name === ref.connection);
 		const kind = connection?.objects?.[ref.kind];
@@ -705,6 +723,18 @@ export async function followed(
 			return { ref, kind: { ...kind, follow: kind.follow }, connection };
 	}
 	return undefined;
+}
+
+/**
+ * Why a watch on `object` would read nothing (`cannotRead`), as `doc` (`Connected`, read from a snapshot: this writes
+ * nothing) holds the connections and their listings; none when it can, or when nothing follows it.
+ */
+export function unreadableIn(doc: ConnectedValue, object: string): Unreadable | undefined {
+	const connections = namesIn(doc).flatMap((name) => connectionIn(doc, name) ?? []);
+	const found = followedIn(object, connections);
+	return found === undefined
+		? undefined
+		: cannotRead(found.connection, doc.connections[found.connection.name], found.ref.kind);
 }
 
 /**
@@ -720,41 +750,58 @@ export async function cannotFollow(tx: Tx, object: string): Promise<string> {
 	return `${connection.service} cannot follow a ${kind}`;
 }
 
-/** A kind's words, more than one: "workflow_run" → "workflow runs", "repository" → "repositories". */
-const kindsWords = (kind: string) => {
-	const words = kind.replaceAll("_", " ");
-	return /[^aeiou]y$/.test(words)
-		? `${words.slice(0, -1)}ies`
-		: /(s|x|sh|ch)$/.test(words)
-			? `${words}es`
-			: `${words}s`;
+/** One of a kind, in words: "a workflow run", "an issue". */
+const oneOf = (kind: string) => {
+	const words = kindLabel(kind).toLowerCase();
+	return `${/^[aeiou]/.test(words) ? "an" : "a"} ${words}`;
+};
+
+/** Why a watch cannot read what it follows: its connection, as listed now, cannot read its kind. */
+export type Unreadable = {
+	/** The connection, by name: what listing its tools again could change. */
+	readonly connection: string;
+	/** For a watch not written: "A workflow run can't be watched through GitHub here; a pull request or issue can." */
+	readonly refused: string;
+	/** For one that stands: who, what and the fix, as its row and its one line in the chat say it. */
+	readonly why: string;
 };
 
 /**
- * Why `connection`, with the tools its server lists now, cannot read an object of `kind` for a watch, in the owner's
- * words; none when it can, or when it is not listed at its version yet (then it is not connected, which is said
+ * Why `connection`, as its server lists `listing` now, cannot read an object of `kind` for a watch, in words that name
+ * the kinds it can; none when it can (`kindReadable`), or when it is not listed at its version (not connected yet, said
  * elsewhere). What a kind needs is its own required reads, as its definition declares them: no table of kinds here.
  */
-export async function cannotRead(
-	tx: Tx,
+export function cannotRead(
 	connection: Connection & { readonly version: string },
+	listing: Listing | undefined,
 	kind: string,
-): Promise<string | undefined> {
+): Unreadable | undefined {
 	const objects = connection.objects ?? {};
 	const wanted = objects[kind];
-	if (wanted === undefined || (await unlistedReads(tx, connection, wanted)).length === 0) return undefined;
-	const can: string[] = [];
-	for (const [other, each] of Object.entries(objects))
-		if (each.follow !== undefined && (await unlistedReads(tx, connection, each)).length === 0)
-			can.push(kindsWords(other));
+	if (wanted === undefined || kindReadable(connection, listing, wanted) !== false) return undefined;
+	const can = Object.entries(objects).flatMap(([other, each]) =>
+		each.follow !== undefined && kindReadable(connection, listing, each) === true
+			? [kindLabel(other).toLowerCase()]
+			: [],
+	);
 	const last = can.pop();
-	const others =
-		last === undefined
-			? ""
-			: ` ${[can.join(", "), last].filter((part) => part !== "").join(" and ")} can be.`.replace(/ ./, (first) =>
-					first.toUpperCase(),
-				);
-	return `${connection.service}'s connection here can't read ${kindsWords(kind)}, so this can't be watched.${others}`;
+	const others = last === undefined ? undefined : oneOf([...can, last].join(", ")).replace(/, ([^,]*)$/, " or $1");
+	const one = oneOf(kind);
+	const service = connection.service;
+	return {
+		connection: connection.name,
+		refused: `${one.replace(/^./, (first) => first.toUpperCase())} can't be watched through ${service} here${others === undefined ? "." : `; ${others} can.`}`,
+		why: `${service} here can't read ${one}, so this watch reads nothing. Remove it${others === undefined ? "." : `, or follow ${others} instead.`}`,
+	};
+}
+
+/**
+ * In `tx`: why a watch on `object` would read nothing (`unreadableIn`), as the store holds the connections now. The
+ * one check every door that makes a watch's object, or changes it, goes through: the `watch` tool, the owner's follow,
+ * allowing a file, new or changed, and each look.
+ */
+export async function unreadableNow(tx: Tx, object: string): Promise<Unreadable | undefined> {
+	return unreadableIn(await tx.doc(Connected), object);
 }
 
 /**
@@ -1203,7 +1250,12 @@ export function defineWatches(options: WatchesOptions) {
 	async function resolve(
 		tx: Tx,
 		name: string,
-	): Promise<Resolved | { readonly why: string } | { readonly off: OffRead }> {
+	): Promise<
+		| Resolved
+		| { readonly why: string }
+		| { readonly off: OffRead }
+		| { readonly unreadable: string; readonly service: string }
+	> {
 		const watch = await acceptedWatch(tx, name);
 		const record = (await tx.doc(Watches)).watches[name];
 		if (watch === undefined || record === undefined) return { why: "gone" };
@@ -1221,16 +1273,15 @@ export function defineWatches(options: WatchesOptions) {
 						? `"until: ${watch.until}": nothing ends it, so leave "until" out`
 						: `"until: ${watch.until}" is none of its ends: ${Object.keys(kind.follow.ends).join(", ")}`,
 			};
+		// its connection, as listed now, cannot read its kind: a known state, not a failure to reach it
+		const unreadable = await unreadableNow(tx, watch.object);
+		if (unreadable !== undefined) return { unreadable: unreadable.why, service: connection.service };
 		const picked = await accountFor(tx, agent, connection, watch.account);
 		if ("refused" in picked) return { why: picked.refused };
 		const access = await objectStanding(tx, chat, ref, picked.account);
 		if (access === undefined) {
 			// connected, but its server lists none of a tool the kind must read with: said so, not "not connected"
-			return {
-				why:
-					(await cannotRead(tx, connection, ref.kind)) ??
-					`${connection.service} is not connected for ${await agentWords(tx, agent)}`,
-			};
+			return { why: `${connection.service} is not connected for ${await agentWords(tx, agent)}` };
 		}
 		if (access.off !== undefined) return { off: access.off };
 		if (access.stopped !== undefined) return { off: access.stopped };
@@ -1315,6 +1366,34 @@ export function defineWatches(options: WatchesOptions) {
 	}
 
 	/**
+	 * In `tx`: watch `name` reads nothing, `why`: its connection, as listed now, cannot read its kind. A known state, not
+	 * a failure to reach the service: no run of failures, no "can't reach". The first look that finds it draws one line
+	 * in its agent's chat, as a pause at its wakes a day does, which counts as unread; looks after it draw none until it
+	 * could read again. It keeps looking at the quiet cadence, so a listing that gains the tools ends it.
+	 */
+	async function unreadable(tx: Tx, name: string, record: WatchRecord, why: string, service: string, now: number) {
+		const told = record.unreadable !== undefined;
+		record.unreadable = { why, since: record.unreadable?.since ?? now };
+		delete record.failed;
+		record.looked = now;
+		record.next = now + lookEvery({}, {});
+		if (told) return;
+		const target = await options.agentChat(tx, watchAgent(record));
+		if (target === undefined) return;
+		const data: WatchTroubleData = {
+			watch: name,
+			name: record.name ?? name,
+			service,
+			why,
+			since: now,
+			at: now,
+			unreadable: true,
+		};
+		await tx.appendEntry(target as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+		await log(tx, { at: now, watch: name, what: why, chat: target });
+	}
+
+	/**
 	 * One look at watch `name`'s object: resolve it (first commit), read it as the daemon (outside any commit), and
 	 * keep what it read with the wake or what it tells (second commit). Nothing is kept when the watch, its authority
 	 * or the reading kept changed in between: the next look reads again.
@@ -1356,6 +1435,11 @@ export function defineWatches(options: WatchesOptions) {
 				if (record !== undefined) stop(record, found.off, now);
 				return;
 			}
+			if ("unreadable" in found) {
+				why = found.unreadable;
+				if (record !== undefined) await unreadable(tx, name, record, found.unreadable, found.service, now);
+				return;
+			}
 			if ("why" in found) {
 				why = found.why;
 				if (record !== undefined && found.why !== "gone") {
@@ -1369,6 +1453,8 @@ export function defineWatches(options: WatchesOptions) {
 			// what it follows is written on the record here, before the read: the row and a trouble line name the object
 			// and its service from the first look on, whether or not any look has succeeded yet
 			if (record !== undefined) {
+				// readable again (the server lists what it needs): a later loss is told again
+				delete record.unreadable;
 				// a walk is of one object as one account: a watch now following another, or as another, starts afresh
 				if (record.key !== found.note.key) delete record.pages;
 				const { until, ...note } = found.note;
@@ -2134,8 +2220,8 @@ export function defineWatches(options: WatchesOptions) {
 			if (found === undefined) throw new WatchRefused(`Not written: ${await cannotFollow(tx, object)}.`);
 			const { ref, kind, connection } = found;
 			// a kind its connection, as listed now, cannot read is never written: the owner would allow what reads nothing
-			const unreadable = await cannotRead(tx, connection, ref.kind);
-			if (unreadable !== undefined) throw new WatchRefused(`Not written: ${unreadable}`);
+			const unreadable = await unreadableNow(tx, object);
+			if (unreadable !== undefined) throw new WatchRefused(`Not written: ${unreadable.refused}`);
 			const ends = Object.keys(kind.follow.ends);
 			if (args.until !== undefined && !ends.includes(args.until))
 				throw new WatchRefused(

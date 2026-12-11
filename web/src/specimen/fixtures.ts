@@ -171,6 +171,13 @@ export const ROUTINES: readonly RoutineRowView[] = [
 	},
 ];
 
+/** What the daemon says of a watch on a workflow run where GitHub lists no Actions tools: on a card, and on a row. */
+export const UNREADABLE = {
+	connection: "github",
+	refused: "A workflow run can't be watched through GitHub here; a pull request, issue or repository can.",
+	why: "GitHub here can't read a workflow run, so this watch reads nothing. Remove it, or follow a pull request, issue or repository instead.",
+} as const;
+
 /**
  * What Mara watches: a pull request until it merges, one waiting for the owner, one waiting that she did not ask for,
  * a shared one following what her own does, one it cannot reach, one behind (its
@@ -272,7 +279,7 @@ export const WATCHES: readonly WatchRowView[] = [
 		id: "banda-run-9",
 		name: "purrgrammer/banda · run 9",
 		service: "GitHub",
-		saw: "GitHub's connection here can't read workflow runs, so this can't be watched. Pull requests, issues and repositories can be.",
+		saw: UNREADABLE.why,
 		failing: true,
 	},
 ];

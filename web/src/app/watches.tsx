@@ -87,6 +87,7 @@ export function WatchDetail({
 	const title = watchTitle(watch);
 	const paused = watch.paused !== undefined;
 	const saw = sawWords(watch, now);
+	const unreadable = watch.done === undefined ? watch.unreadable?.why : undefined;
 	const [edit, setEdit] = useState<WatchEdit>(opened);
 	const ends = watch.object?.ends ?? (file?.until === undefined ? [] : [file.until]);
 	const save = (draft: WatchDraft) => {
@@ -142,7 +143,8 @@ export function WatchDetail({
 									],
 								] as const)),
 						...(watch.object?.account === undefined ? [] : ([["As", watch.object.account]] as const)),
-						...(saw === undefined ? [] : ([["Last", saw]] as const)),
+						// what it reads nothing for is said below, in place of what it does, not as its last look
+						...(saw === undefined || unreadable !== undefined ? [] : ([["Last", saw]] as const)),
 						...(watch.next === undefined || paused || watch.done !== undefined
 							? []
 							: ([["Next look", near(watch.next, now)]] as const)),
@@ -166,10 +168,12 @@ export function WatchDetail({
 						Details
 					</Button>
 				) : null}
-				<p className="text-meta text-ink-2">
-					{watch.done !== undefined
-						? `It ended: ${watch.done.why}. What it saw stays in the chat.`
-						: `banda reads it on its own and wakes ${agent.name} with what changed; ${agent.name} says something only when it matters.`}
+				<p className={unreadable === undefined ? "text-meta text-ink-2" : "text-meta text-danger"}>
+					{unreadable !== undefined
+						? unreadable
+						: watch.done !== undefined
+							? `It ended: ${watch.done.why}. What it saw stays in the chat.`
+							: `banda reads it on its own and wakes ${agent.name} with what changed; ${agent.name} says something only when it matters.`}
 				</p>
 			</div>
 			<div data-watch-controls className="max-h-[70%] shrink-0 overflow-y-auto border-t border-line-soft px-4 py-4">

@@ -17,6 +17,7 @@ import {
 	decline,
 	finishEdits,
 	pause,
+	relistUnreadable,
 	remove,
 	requested,
 	watches as views,
@@ -131,6 +132,8 @@ export const watches: AreaModule = {
 				} else {
 					const { key } = body;
 					if (typeof key !== "string") throw new BadRequest("key names the click");
+					// a watch that reads nothing since its connection cannot read its kind lists that connection again first
+					await relistUnreadable(deps.harness, id, deps.relist);
 					const looked = await checkNow((watch, click) => deps.core.checkWatch(deps.harness, watch, click), id, key);
 					deps.changed();
 					return { body: { looked, ...(await answer()) } };
