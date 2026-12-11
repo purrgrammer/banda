@@ -21,9 +21,10 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
-import { type LocalCommand, scrub, secrets, serverEnvOf } from "./connections.ts";
+import { type LocalCommand, secrets, serverEnvOf } from "./connections.ts";
 import { changesWhatRuns, expandArgs } from "./mcp-command.ts";
 import { killGroups, killMarked, type ProcessGroup, treeGroups } from "./processes.ts";
+import { scrub } from "./scrub.ts";
 
 /** What a local server's answer may weigh: as much as a remote one's (`mcp-remote.ts`). */
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;

@@ -1152,10 +1152,3 @@ export async function prunePending(home: string, now: number): Promise<void> {
 			await rm(join(pendingDir(home), file), { force: true });
 	}
 }
-
-/** `text` with every secret in it replaced, so what a server echoes of a credential reaches nobody. */
-export function scrub(text: string, secrets: readonly string[]): string {
-	let out = text;
-	for (const secret of secrets) if (secret !== "") out = out.split(secret).join("[a credential, hidden]");
-	return out;
-}

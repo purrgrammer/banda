@@ -1,0 +1,84 @@
+/**
+ * What a server echoes of a credential is hidden whichever way it is spelled and whatever else is hidden beside it:
+ * a secret inside a longer one, an overlap, its URL, form and base64 spellings, a token after `Bearer` or `Basic`
+ * nobody named; and words that only look like those stay.
+ */
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { redact } from "../src/core/custom-provider.ts";
+import { HIDDEN, scrub } from "../src/core/scrub.ts";
+import { pbtRuns } from "./pbt.ts";
+
+describe("scrub", () => {
+	it("hides a long secret whole when a shorter one inside it comes first", () => {
+		const long = "ghp_outer1234INNERsecret5678tail";
+		const short = "1234INNERsecret5678";
+		expect(scrub(`token ${long} refused`, [short, long])).toBe(`token ${HIDDEN} refused`);
+		expect(scrub(`token ${long} refused`, [long, short])).toBe(`token ${HIDDEN} refused`);
+	});
+
+	it("hides two secrets that overlap as one stretch, none of either showing", () => {
+		expect(scrub("xxABCDEFGHyy", ["ABCDEF", "DEFGH"])).toBe(`xx${HIDDEN}yy`);
+	});
+
+	it("hides a secret URL-encoded and form-encoded, as a request body or query carries it", () => {
+		const secret = "p@ss w/rd+x!y=1";
+		const query = `client_secret=${encodeURIComponent(secret)}`;
+		const form = new URLSearchParams({ client_secret: secret }).toString();
+		expect(scrub(`${query} and ${form}`, [secret])).toBe(`client_secret=${HIDDEN} and client_secret=${HIDDEN}`);
+	});
+
+	it("hides a secret base64-encoded at any offset, as a Basic header's user:secret carries it", () => {
+		const secret = "s3cr3t-client-value";
+		for (const user of ["a", "ab", "abc", "client-id-0001"]) {
+			for (const encoding of ["base64", "base64url"] as const) {
+				const encoded = Buffer.from(`${user}:${secret}`).toString(encoding);
+				const out = scrub(`echo ${encoded} back`, [secret]);
+				expect(out, `${user} ${encoding}`).toContain(HIDDEN);
+				// what is left of the encoding decodes to the user and at most two of the secret's bytes
+				expect(out.replace(HIDDEN, "").length, `${user} ${encoding}`).toBeLessThan(`echo ${encoded} back`.length - 16);
+			}
+		}
+	});
+
+	it("hides whatever token follows Bearer or Basic, named or not, and leaves words", () => {
+		expect(scrub("you sent Bearer eyJhbGciOi.J9x2.abc and Basic dXNlcjpwYXNz", [])).toBe(
+			`you sent Bearer ${HIDDEN} and Basic ${HIDDEN}`,
+		);
+		expect(scrub("authorization: bearer abcDEFghiJKL", [])).toBe(`authorization: bearer ${HIDDEN}`);
+		const words = "Basic authentication is required; the bearer of this token, Bearer tokens.";
+		expect(scrub(words, [])).toBe(words);
+		// scrubbing again changes nothing
+		const once = scrub("Bearer abc123def456", ["abc123def456"]);
+		expect(scrub(once, ["abc123def456"])).toBe(once);
+	});
+
+	it("leaves no secret's characters showing, whatever text and secrets surround it", () => {
+		const piece = fc.stringMatching(/^[A-Za-z0-9_-]{8,16}$/);
+		fc.assert(
+			fc.property(
+				fc.array(piece, { minLength: 1, maxLength: 4 }),
+				fc.array(fc.nat(), { maxLength: 6 }),
+				(secrets, cuts) => {
+					// secrets spliced into one another, so some sit inside or across others
+					let text = secrets.join(" ");
+					for (const cut of cuts) {
+						const secret = secrets[cut % secrets.length] as string;
+						const at = cut % (text.length + 1);
+						text = `${text.slice(0, at)}${secret}${text.slice(at)}`;
+					}
+					const out = scrub(text, secrets);
+					for (const secret of secrets) expect(out).not.toContain(secret);
+				},
+			),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+});
+
+describe("redact", () => {
+	it("is scrub, with key-shaped words hidden too", () => {
+		expect(redact("Bearer abc.d3f9x and sk-1234567890abcdef", ["zzzz"])).toBe(`Bearer ${HIDDEN} and ${HIDDEN}`);
+		expect(redact("the key myownkey was refused", ["myownkey"])).toBe(`the key ${HIDDEN} was refused`);
+	});
+});

@@ -91,7 +91,6 @@ import {
 	remoteUrl,
 	requiredOf,
 	saidOf,
-	scrub,
 	secrets,
 	serverEnvOf,
 	serversWithEnv,
@@ -149,6 +148,7 @@ import {
 import { agentOfChat, canonical, Permissions, retireInvalidPermissions } from "../core/permissions.ts";
 import { REST_APIS, type RestApi, searchApiNamed } from "../core/rest.ts";
 import { retryOf } from "../core/retry-after.ts";
+import { scrub } from "../core/scrub.ts";
 import { DEFAULT_SEARCH } from "../core/search-names.ts";
 import { slackFile } from "../core/slack-rest.ts";
 import { context } from "../core/store.ts";
