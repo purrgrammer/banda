@@ -99,7 +99,7 @@ export class EarlierRuntimeFiles extends ComputerError {
 	readonly path: string;
 	constructor(path: string) {
 		super(
-			"failed",
+			"restart",
 			`An earlier version of banda kept the computer's files in ${path}. Restart banda to move them to its home.`,
 		);
 		this.path = path;
@@ -408,7 +408,7 @@ export async function create(
 	} catch (error) {
 		if (!missing(error)) throw error;
 		throw new ComputerError(
-			"failed",
+			"restart",
 			"The computer could not start: its image is missing from its runtime even after banda loaded it again from its own copy. Restart banda; if this keeps happening, reinstall banda.",
 			{ cause: error },
 		);

@@ -2,14 +2,15 @@
  * What the app is told about the box when it does not come up: Docker missing, stopped, out of reach or too old, each
  * with its code, set where docker failed; and that it is being built, the first run.
  */
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BoxState, openBox } from "../src/box/box.ts";
 import { DOCKER_MIN, dockerReady, engineTooOld } from "../src/box/container.ts";
-import { ComputerError } from "../src/box/problem.ts";
+import { ComputerError, problemOf } from "../src/box/problem.ts";
 
 describe("Docker's trouble, by its engine's socket", () => {
 	it("says the oldest engine the box runs on", () => {
@@ -25,16 +26,25 @@ describe("Docker's trouble, by its engine's socket", () => {
 describe("dockerReady, against a docker that answers so", () => {
 	const path = process.env.PATH;
 	const servers: Server[] = [];
+	const folders: string[] = [];
 	afterEach(async () => {
 		process.env.PATH = path;
 		for (const server of servers.splice(0)) await new Promise((done) => server.close(done));
+		for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 	});
+	/** A folder of this test's own for a socket, at a short path (a socket's path holds 104 bytes on a Mac). */
+	const folder = async () => {
+		const made = await mkdtemp("/tmp/banda-sock-");
+		folders.push(made);
+		return made;
+	};
 	/**
 	 * A `docker` on the path whose `version` prints `version` (failing, with words that say nothing, when it is empty)
 	 * and whose current context names `host`.
 	 */
 	async function fakeDocker(version: string, host: string) {
 		const bin = await mkdtemp(join(tmpdir(), "banda-fake-docker-"));
+		folders.push(bin);
 		const script = join(bin, "docker");
 		await writeFile(
 			script,
@@ -47,7 +57,7 @@ describe("dockerReady, against a docker that answers so", () => {
 	}
 	/** A socket that listens, at a short path; `mode` its file's permissions. */
 	async function listening(mode = 0o600) {
-		const socket = join(await mkdtemp("/tmp/banda-sock-"), "docker.sock");
+		const socket = join(await folder(), "docker.sock");
 		const server = createServer((connection) => connection.destroy());
 		servers.push(server);
 		await new Promise<void>((done) => server.listen(socket, done));
@@ -57,6 +67,7 @@ describe("dockerReady, against a docker that answers so", () => {
 
 	it("is missing", async () => {
 		process.env.PATH = await mkdtemp(join(tmpdir(), "banda-no-docker-"));
+		folders.push(process.env.PATH);
 		await expect(dockerReady()).rejects.toMatchObject({
 			problem: "docker-missing",
 			message: expect.stringMatching(/^Docker isn't installed/),
@@ -69,6 +80,17 @@ describe("dockerReady, against a docker that answers so", () => {
 			problem: "docker-stopped",
 			message: expect.stringMatching(/^Docker isn't running/),
 		});
+	});
+
+	it("is stopped: its socket is there, and nothing listens on it", async () => {
+		// a socket left by an engine that was killed, as Docker Desktop's is once it quits
+		const socket = join(await folder(), "docker.sock");
+		spawnSync(process.execPath, [
+			"-e",
+			`require("node:net").createServer().listen(${JSON.stringify(socket)}, () => process.kill(process.pid, "SIGKILL"))`,
+		]);
+		await fakeDocker("", `unix://${socket}`);
+		await expect(dockerReady()).rejects.toMatchObject({ problem: "docker-stopped" });
 	});
 
 	it("is out of this user's reach: its socket refuses them", async () => {
@@ -148,6 +170,15 @@ describe("starting the box, as the owner asks", () => {
 		);
 		return { box, tries };
 	}
+
+	it("calls a write the disk had no room for no-space, as the system said it, on the error or what it wraps", () => {
+		const full = Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" });
+		expect(problemOf(full)).toBe("no-space");
+		expect(problemOf(new Error("The computer could not bring its earlier files", { cause: full }))).toBe("no-space");
+		expect(problemOf(Object.assign(new Error("EACCES"), { code: "EACCES" }))).toBe("failed");
+		// a code the thrower set is the thrower's
+		expect(problemOf(new ComputerError("restart", "x", { cause: full }))).toBe("restart");
+	});
 
 	it("calls anything that carries no code failed", async () => {
 		const { box, tries } = controlled();

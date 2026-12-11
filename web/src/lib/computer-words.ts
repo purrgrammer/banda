@@ -26,6 +26,8 @@ const FIXES = {
 	"no-kvm": { detail: "Turn on virtualization and give your account KVM access.", start: true },
 	"bundle-missing": { detail: "Reinstall banda.", start: false },
 	"bundle-corrupt": { detail: "Reinstall banda.", start: false },
+	restart: { detail: "Restart banda.", start: false },
+	"no-space": { detail: "Free up some disk space.", start: true },
 	failed: { detail: "It could not start.", start: true },
 } as const satisfies Record<ComputerProblem, { readonly detail: string; readonly start: boolean }>;
 
@@ -74,12 +76,21 @@ export async function pressStart(start: () => Promise<ComputerView>): Promise<St
 }
 
 /**
- * What stays said of the last press once the computer's state is `state`: an outcome is about the computer as that
- * press left it, off, and goes once it is anything else, so an old one never comes back on a later "off".
+ * What stays said of the last press once the stream says the computer is `state`: an outcome is about the computer as
+ * that press left it, and goes once the stream says it is up or preparing; "starting" is the press's own, which the
+ * stream may still be carrying after the answer came.
  */
 export function outcomeAfter(
 	outcome: StartOutcome | undefined,
 	state: ComputerView["state"],
 ): StartOutcome | undefined {
-	return state === "offline" ? outcome : undefined;
+	return state === "offline" || state === "starting" ? outcome : undefined;
+}
+
+/**
+ * The computer to show: the stream's, except while it still says "starting", which is never newer than what the
+ * attempt a press waited for came to; then the computer as that attempt left it.
+ */
+export function shownComputer(stream: ComputerView, outcome: StartOutcome | undefined): ComputerView {
+	return outcome !== undefined && "view" in outcome && stream.state === "starting" ? outcome.view : stream;
 }

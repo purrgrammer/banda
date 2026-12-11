@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { COMPUTER_PROBLEMS } from "../../../src/box/problem.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
-import { computerWords, outcomeAfter, pressStart } from "./computer-words.ts";
+import { computerWords, outcomeAfter, pressStart, shownComputer } from "./computer-words.ts";
 import { Refused } from "./refusals.ts";
 
 const off = (problem: (typeof COMPUTER_PROBLEMS)[number]) => computerWords({ state: "offline", problem });
@@ -46,6 +46,8 @@ describe("the band's computer, in words", () => {
 			detail: "Reinstall banda.",
 		});
 		expect(off("bundle-corrupt")).toEqual(off("bundle-missing"));
+		expect(off("restart")).toEqual({ title: "The band's computer is off", state: "Off", detail: "Restart banda." });
+		expect(off("no-space")).toMatchObject({ detail: "Free up some disk space.", action: "Start it" });
 		expect(off("failed")).toMatchObject({ detail: "It could not start.", action: "Start it" });
 	});
 
@@ -55,7 +57,8 @@ describe("the band's computer, in words", () => {
 			expect(words?.title).toBe("The band's computer is off");
 			expect(words?.detail).toMatch(/^[A-Z][^:]{3,60}\.$/);
 			expect(words?.detail).not.toMatch(/Desktop|sign in/i);
-			expect(words?.action).toBe(problem.startsWith("bundle-") ? undefined : "Start it");
+			// only what the owner does outside banda first mends these: reinstalling it, or restarting it
+			expect(words?.action).toBe(problem.startsWith("bundle-") || problem === "restart" ? undefined : "Start it");
 		}
 	});
 
@@ -96,9 +99,21 @@ describe("pressing Start it", () => {
 		});
 	});
 
-	it("keeps what a press came to while the computer is off, and drops it at any other state", () => {
+	it("keeps what a press came to while the stream says off or still starting, and drops it once up or preparing", () => {
 		const outcome = { refused: "banda did not answer. Try again." };
 		expect(outcomeAfter(outcome, "offline")).toBe(outcome);
-		for (const state of ["starting", "building", "up"] as const) expect(outcomeAfter(outcome, state)).toBeUndefined();
+		expect(outcomeAfter(outcome, "starting")).toBe(outcome);
+		for (const state of ["building", "up"] as const) expect(outcomeAfter(outcome, state)).toBeUndefined();
+	});
+
+	it("shows the attempt's answer while the stream still says starting, and the stream once it says anything else", () => {
+		const { problem: _, ...rest } = view;
+		const starting: ComputerView = { ...rest, state: "starting" };
+		const up: ComputerView = { ...starting, state: "up" };
+		expect(shownComputer(starting, { view })).toBe(view);
+		expect(shownComputer(view, { view: up })).toBe(view);
+		expect(shownComputer(up, { view })).toBe(up);
+		expect(shownComputer(starting, undefined)).toBe(starting);
+		expect(shownComputer(starting, { refused: "x" })).toBe(starting);
 	});
 });

@@ -43,7 +43,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { ComputerView } from "@/lib/api";
 import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
-import { computerWords, outcomeAfter, pressStart, type StartOutcome } from "@/lib/computer-words";
+import { computerWords, outcomeAfter, pressStart, type StartOutcome, shownComputer } from "@/lib/computer-words";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView } from "../lib/api.ts";
@@ -1486,20 +1486,19 @@ export function Computer({
 	const { box, network } = computer;
 	const [pending, setPending] = useState(false);
 	const [outcome, setOutcome] = useState<StartOutcome | undefined>(undefined);
-	// what the last press came to holds while the computer is as it left it, off, and goes with any change
+	// what the last press came to holds while the stream says the computer is off, or still says starting
 	useEffect(() => {
 		setOutcome((last) => outcomeAfter(last, computer.state));
 	}, [computer.state]);
+	const view = shownComputer(computer, outcome);
 	// while the owner's press is under way, it is starting, whatever the last state said
-	const state = pending ? "starting" : computer.state;
+	const state = pending ? "starting" : view.state;
 	const coming = state === "starting" || state === "building";
-	const tried = outcome !== undefined && "view" in outcome && outcome.view.state === "offline";
-	const words = computerWords(
-		{ state, ...(computer.problem === undefined ? {} : { problem: computer.problem }) },
-		{ tried },
-	);
+	const tried = outcome !== undefined && "view" in outcome && view.state === "offline";
+	const words = computerWords({ state, ...(view.problem === undefined ? {} : { problem: view.problem }) }, { tried });
 	const refused = outcome !== undefined && "refused" in outcome ? outcome.refused : undefined;
-	const action = words?.action !== undefined && onStart !== undefined ? words.action : undefined;
+	// the button stays, disabled, while its press runs: the focus stays on it, and it says what it is doing
+	const action = onStart === undefined ? undefined : pending ? "Starting…" : words?.action;
 	return (
 		<Block title="The band's computer" note="Where the band works: its files, its commands, its browser.">
 			<Rows>
@@ -1521,31 +1520,38 @@ export function Computer({
 							/>
 						</span>
 					}
-					title={<span role="status">{words?.state ?? "Running"}</span>}
+					title={
+						// the state and its fix in one live region, so a screen reader says both when either changes
+						<span role="status">
+							{words?.state ?? "Running"}
+							{words?.detail === undefined ? null : <span className="block text-meta text-ink">{words.detail}</span>}
+						</span>
+					}
 					detail={
 						words === undefined ? (
 							"Ready to run commands and keep files."
-						) : (
+						) : state === "offline" ? (
 							<>
-								{words.detail === undefined ? null : <span className="block text-ink">{words.detail}</span>}
-								{state === "offline" ? (
-									<span className="block">The band answers, but can't browse, run commands or save files.</span>
-								) : null}
+								<span className="block">The band answers, but can't browse, run commands or save files.</span>
 								{refused !== undefined && action !== undefined ? (
 									<span className="block text-ink" role="alert">
 										{refused}
 									</span>
 								) : null}
 							</>
-						)
+						) : undefined
 					}
 					end={
 						action === undefined || onStart === undefined ? null : (
 							<Button
 								variant="outline"
 								size="xs"
-								disabled={pending}
+								// aria-disabled, not disabled: a focused button made disabled loses the focus to the page
+								aria-disabled={pending}
+								aria-busy={pending}
+								className="aria-disabled:pointer-events-none aria-disabled:opacity-40"
 								onClick={() => {
+									if (pending) return;
 									setOutcome(undefined);
 									setPending(true);
 									void pressStart(onStart).then((next) => {
@@ -1559,7 +1565,7 @@ export function Computer({
 						)
 					}
 				/>
-				<ComputerBrowser computer={{ ...computer, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
+				<ComputerBrowser computer={{ ...view, state }} running={runningBrowsers} onPrepare={onPrepareBrowser} />
 				<RowOf
 					lead={<span className="w-8 shrink-0" />}
 					title={box === "host" ? "On this computer, unguarded" : "In a sandbox of its own"}

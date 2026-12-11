@@ -35,6 +35,9 @@ export const DOCKER_MIN = 25;
 /** The most memory the box takes, swap included: its commands and browsers share it. */
 export const BOX_MEMORY = "4g";
 
+/** How long the engine's socket is given to answer or refuse. */
+export const SOCKET_WAIT_MS = 2_000;
+
 /** Docker missing: its command is not there to run. */
 const missing = () =>
 	new DockerError(
@@ -61,11 +64,20 @@ export async function dockerUnreachable(): Promise<DockerError | undefined> {
 	if (path === undefined || path === "") return undefined;
 	const code = await new Promise<unknown>((done) => {
 		const socket = connect(path);
+		// a socket or pipe that neither answers nor refuses says nothing, and never holds the start up
+		const waited = setTimeout(() => {
+			socket.destroy();
+			done(undefined);
+		}, SOCKET_WAIT_MS);
 		socket.once("connect", () => {
+			clearTimeout(waited);
 			socket.destroy();
 			done(undefined);
 		});
-		socket.once("error", (error) => done((error as NodeJS.ErrnoException).code));
+		socket.once("error", (error) => {
+			clearTimeout(waited);
+			done((error as NodeJS.ErrnoException).code);
+		});
 	});
 	if (code === "EACCES")
 		return new DockerError(

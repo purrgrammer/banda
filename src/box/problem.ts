@@ -11,6 +11,8 @@ export const COMPUTER_PROBLEMS = [
 	"no-kvm",
 	"bundle-missing",
 	"bundle-corrupt",
+	"restart",
+	"no-space",
 	"failed",
 ] as const;
 export type ComputerProblem = (typeof COMPUTER_PROBLEMS)[number];
@@ -24,6 +26,13 @@ export class ComputerError extends Error {
 	}
 }
 
-/** The code of what failed: its own, or `failed` for anything that carries none. */
-export const problemOf = (error: unknown): ComputerProblem =>
-	error instanceof ComputerError ? error.problem : "failed";
+/**
+ * The code of what failed: its own; `no-space` for a write the disk had no room for, as the system said where the
+ * write failed (`ENOSPC`, on the error or on what it wraps); or `failed` for anything else.
+ */
+export function problemOf(error: unknown): ComputerProblem {
+	if (error instanceof ComputerError) return error.problem;
+	for (let at: unknown = error; at instanceof Error; at = at.cause)
+		if ("code" in at && at.code === "ENOSPC") return "no-space";
+	return "failed";
+}

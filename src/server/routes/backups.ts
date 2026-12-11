@@ -153,7 +153,7 @@ export const backups: AreaModule = {
 					if (method !== "POST") return { status: 405, body: { error: "method not allowed" } };
 					if (box === "container")
 						throw new BadRequest(
-							"The band's computer's files are kept by Docker here, outside a backup, so a backup can't be restored from the app yet.",
+							"The files on the band's computer are kept by Docker here, outside a backup, so a backup can't be restored from the app yet.",
 							409,
 						);
 					if (listed.kind === "unreadable") throw new BadRequest("banda can't read that backup's manifest.", 409);
