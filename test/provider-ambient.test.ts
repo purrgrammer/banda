@@ -35,6 +35,8 @@ async function start() {
 	const area: Area = providersArea().start!({
 		home,
 		models,
+		// a store with no sign-in in trouble
+		harness: { snapshot: async () => undefined },
 		changed: () => {},
 		log: () => {},
 	} as unknown as Deps);

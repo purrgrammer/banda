@@ -31,6 +31,7 @@ import {
 } from "../../core/provider-accounts.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { answersOf, PROVIDER_FORMS } from "../../core/provider-forms.ts";
+import { expiredSince, SignInTrouble } from "../../core/sign-in-trouble.ts";
 import { context } from "../../core/store.ts";
 import { PRESETS, presetOf } from "../../core/tiers.ts";
 import { deviceId } from "../../home.ts";
@@ -124,6 +125,7 @@ async function view(
 	adding: Adding,
 ) {
 	const labels = await new FileCredentialStore(deps.home).labels();
+	const failing = (await deps.harness.snapshot(SignInTrouble, context))?.providers ?? {};
 	return (
 		await Promise.all(
 			builtIns(deps.models).flatMap(async (backend) => {
@@ -134,11 +136,13 @@ async function view(
 					accountsOf(deps.models, backend).map(async (id) => {
 						const { connected, ambient, source, signedIn } = await credentialOf(deps.models, id);
 						const attempt = pending.get(id);
+						const expired = expiredSince(failing[id]);
 						return {
 							id,
 							label: labels[id] ?? adding.get(id) ?? parseAccount(id).account ?? provider.name,
 							connected,
 							...(signedIn ? { signedIn } : {}),
+							...(expired === undefined ? {} : { expired }),
 							...(ambient ? { ambient } : {}),
 							...(source === undefined ? {} : { source }),
 							connecting: attempt !== undefined,
@@ -412,6 +416,16 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				}
 			};
 			return {
+				// the accounts whose sign-in expired, which light Settings in the menu
+				shell: async () => [
+					{
+						type: "providers",
+						expired: Object.entries((await deps.harness.snapshot(SignInTrouble, context))?.providers ?? {})
+							.filter(([, failing]) => expiredSince(failing) !== undefined)
+							.map(([id]) => id),
+					},
+				],
+				own: [SignInTrouble],
 				route: async (request) => {
 					if (request.path === "/providers" && request.method === "GET")
 						return { body: await view(deps, pending, failures, adding) };
