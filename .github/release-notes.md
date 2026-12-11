@@ -24,7 +24,16 @@ banda 0.2.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 
 **What it does not do yet.** The app has no Stop for a chat's run, other than the live browser's: a run stops when its work ends, or when the agent is archived. A coding agent's session has its own Stop. A run cut short by a crash goes on when banda opens again, and its chat may say "Stopped" where it was interrupted. All your agents share one computer, and nothing inside it keeps one agent's files or sign-ins from another's.
 
-**Mac.** Open the DMG and drag banda to Applications. This build is not signed with an Apple Developer ID and not notarized, so macOS refuses to open it the first time. Follow [Apple's instructions for opening an unidentified app](https://support.apple.com/en-us/102445) (System Settings, Privacy & Security, Open Anyway) if you choose to install it.
+<!-- until #129: banda is notarized, then macOS opens it as any app and this goes. -->
+**Opening banda the first time**
+
+banda isn't notarized by Apple yet, so macOS stops it once.
+
+1. Open the .dmg and drag banda to Applications.
+2. Open banda. When macOS says it can't check it, click Done.
+3. Open System Settings → Privacy & Security, scroll down and click Open Anyway. Enter your password, then click Open.
+
+After that, banda opens as usual. [Apple's guide](https://support.apple.com/en-us/102445)
 
 **Linux.** Install the package with `sudo apt install ./banda-*-linux-amd64.deb`. The computer needs hardware virtualization: your account must be able to read and write `/dev/kvm` (on most distributions, `sudo usermod -aG kvm $USER`, then sign in again). It runs under X11 and Wayland.
 
