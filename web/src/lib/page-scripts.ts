@@ -5,12 +5,6 @@
 import { type DefaultTreeAdapterMap, html, parse } from "parse5";
 import type { Elements, Handlers, PageScripts } from "./artifacts.ts";
 
-/** The elements this parser knows, for the app to read their handlers from its own (`elementHandlers`). */
-export const ELEMENTS: Elements = {
-	namespaces: [html.NS.HTML, html.NS.SVG, html.NS.MATHML],
-	names: Object.values(html.TAG_NAMES),
-};
-
 /** What a page never shows: a script, a style, its head. */
 const UNSHOWN = new Set(["script", "style", "head"]);
 /**
@@ -79,14 +73,17 @@ function scriptKind(attributes: Map<string, string>): "classic" | "module" | und
 /**
  * A page's scripts, read from its text as the frame parses it (parse5, scripting on, so what is inside `<noscript>`
  * is text that neither shows nor runs). A script is a `<script>` a browser would run, an attribute that is an event
- * handler of its element (`handlers`), or a `javascript:` URL where the browser follows one (`LINKS`, and an SVG
- * animation that sets one); in a frame the page makes of its own text too (`srcdoc`), which runs under the page's
- * policy, and in a template's content where the parser makes it a shadow root; each shows where the page shows.
+ * handler of its element (`handlers`, which the app reads from its own of the `elements` named), or a `javascript:`
+ * URL where the browser follows one (`LINKS`, and an SVG animation that sets one); in a frame the page makes of its
+ * own text too (`srcdoc`), which runs under the page's policy, and in a template's content where the parser makes it
+ * a shadow root; each shows where the page shows.
  */
-export function pageScripts(page: string, handlers: Handlers): PageScripts {
+export function pageScripts(page: string): { elements: Elements; scripts(handlers: Handlers): PageScripts } {
 	let own = false;
 	let outside = false;
 	let shown = false;
+	// each element with attributes named as a handler may be, and those: which are handlers, the app's elements tell
+	const named: [string, string[]][] = [];
 	// walked from a list, not by recursion: a page may be deeper than a stack
 	const left: [DefaultTreeAdapterMap["parentNode"] | DefaultTreeAdapterMap["childNode"], boolean][] = [
 		[parse(page), false],
@@ -113,14 +110,11 @@ export function pageScripts(page: string, handlers: Handlers): PageScripts {
 			else own = true;
 		}
 		if (!unshown && SHOWN.has(name)) shown = true;
-		const handles = handlers[at] ?? handlers[node.namespaceURI] ?? [];
+		const on = [...attributes.keys()].filter((attribute) => attribute.startsWith("on"));
+		if (on.length > 0) named.push([at, on]);
 		const animated = ["href", "xlink:href"].includes(attributes.get("attributeName") ?? "");
 		for (const [attribute, value] of attributes)
-			if (
-				handles.includes(attribute) ||
-				(LINKS[at]?.includes(attribute) && runs(value)) ||
-				(animated && sets(attribute, value).some(runs))
-			)
+			if ((LINKS[at]?.includes(attribute) && runs(value)) || (animated && sets(attribute, value).some(runs)))
 				own = true;
 		const framed = html5 && name === "iframe" ? attributes.get("srcdoc") : undefined;
 		if (framed !== undefined) left.push([parse(framed), unshown]);
@@ -130,5 +124,11 @@ export function pageScripts(page: string, handlers: Handlers): PageScripts {
 				: [];
 		for (const child of [...node.childNodes, ...root]) left.push([child, unshown || UNSHOWN.has(name)]);
 	}
-	return { needs: !own && !outside ? "none" : shown ? "parts" : "all", outside };
+	return {
+		elements: [...new Set(named.map(([at]) => at))],
+		scripts: (handlers) => {
+			const ran = own || named.some(([at, on]) => on.some((attribute) => handlers[at]?.includes(attribute)));
+			return { needs: !ran && !outside ? "none" : shown ? "parts" : "all", outside };
+		},
+	};
 }

@@ -26,7 +26,6 @@ import {
 	byWords,
 	type Elements,
 	elementHandlers,
-	type Handlers,
 	type PageScripts,
 	pageDocument,
 	pageNotice,
@@ -411,7 +410,6 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 
 /** How long the app waits for a page's scripts to be read before it says only what holds whatever they are. */
 const READING = 3000;
-let handlers: Handlers | undefined;
 
 /**
  * A page's scripts, read by a worker of its own (`page-scripts.worker.ts`), so the app never waits on a page however
@@ -429,12 +427,12 @@ function usePageScripts(text: string): PageScripts | "reading" | "unread" {
 			setRead({ text, scripts });
 		};
 		const timer = setTimeout(() => end("unread"), READING);
-		// the worker names the elements its parser knows, then answers what the page's scripts are
+		// the worker names the page's elements that may have handlers, then answers what the page's scripts are
 		worker.onmessage = ({ data }: MessageEvent<Elements | PageScripts>) => {
 			if ("needs" in data) return end(data);
-			handlers ??= elementHandlers(document, data);
-			worker.postMessage({ page: text, handlers });
+			worker.postMessage({ handlers: elementHandlers(document, data) });
 		};
+		worker.postMessage({ page: text });
 		worker.onerror = () => end("unread");
 		return () => {
 			clearTimeout(timer);

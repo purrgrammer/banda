@@ -78,29 +78,22 @@ export function pageDocument(html: string): string {
 export type Handlers = Readonly<Record<string, readonly string[]>>;
 
 /**
- * The elements the HTML parser knows by name, and the namespaces it makes them in: what the worker that parses a page
- * tells the app (`ELEMENTS`), which has no parser of its own.
+ * The elements of a page, each its namespace and name (`"<namespace> <name>"`), as the worker that parses it found
+ * them: the app, which has no parser of its own, reads their handlers.
  */
-export type Elements = { readonly namespaces: readonly string[]; readonly names: readonly string[] };
+export type Elements = readonly string[];
 
-/** The handlers of the elements the HTML parser knows by name, from `document`'s own elements. */
+/** The handlers of each of `elements`, from `document`'s own element of that namespace and name. */
 export function elementHandlers(
 	document: { createElementNS(namespace: string, name: string): object },
-	{ namespaces, names }: Elements,
+	elements: Elements,
 ): Handlers {
 	const table: Record<string, string[]> = {};
-	for (const namespace of namespaces) {
-		const of = (name: string) => {
-			const names: string[] = [];
-			for (const key in document.createElementNS(namespace, name)) if (key.startsWith("on")) names.push(key);
-			return names;
-		};
-		const any = of("x-any");
-		table[namespace] = any;
-		for (const name of names) {
-			const own = of(name);
-			if (own.join() !== any.join()) table[`${namespace} ${name}`] = own;
-		}
+	for (const at of elements) {
+		const space = at.indexOf(" ");
+		table[at] = [];
+		for (const key in document.createElementNS(at.slice(0, space), at.slice(space + 1)))
+			if (key.startsWith("on")) table[at].push(key);
 	}
 	return table;
 }

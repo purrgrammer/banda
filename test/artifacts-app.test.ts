@@ -16,7 +16,7 @@ import {
 	parseCsv,
 } from "../web/src/lib/artifacts.ts";
 import { view } from "../web/src/lib/chat.ts";
-import { ELEMENTS, pageScripts } from "../web/src/lib/page-scripts.ts";
+import { pageScripts } from "../web/src/lib/page-scripts.ts";
 
 const library: ArtifactView[] = [
 	{
@@ -336,13 +336,23 @@ describe("artifacts in the app", () => {
 describe("whether a page needs scripts", () => {
 	const HTML = "http://www.w3.org/1999/xhtml";
 	const SVG = "http://www.w3.org/2000/svg";
-	// the handlers a browser's elements take, as `elementHandlers` reads them, cut down
-	const handlers = {
-		[HTML]: ["onclick", "onmouseover"],
-		[`${HTML} body`]: ["onclick", "onmouseover", "onafterprint"],
-		[SVG]: ["onclick"],
+	const MATHML = "http://www.w3.org/1998/Math/MathML";
+	// a browser's elements, cut down to the handlers each takes
+	const document = {
+		createElementNS: (namespace: string, name: string) =>
+			Object.fromEntries(
+				[
+					"id",
+					...(namespace === HTML ? ["onclick", "onmouseover"] : ["onclick"]),
+					...(namespace === HTML && name === "body" ? ["onafterprint"] : []),
+					...(namespace === SVG && name === "animate" ? ["onbegin"] : []),
+				].map((key) => [key, null]),
+			),
 	};
-	const read = (page: string) => pageScripts(page, handlers);
+	const read = (page: string) => {
+		const { elements, scripts } = pageScripts(page);
+		return scripts(elementHandlers(document, elements));
+	};
 	const needs = (page: string) => read(page).needs;
 
 	it("a page with no script needs none, whatever it shows", () => {
@@ -363,6 +373,8 @@ describe("whether a page needs scripts", () => {
 			`<svg><a xlink:href="javascript:go()"><text>Go</text></a></svg>`,
 			`<svg><a href="javascript:go()"><text>Go</text></a></svg>`,
 			`<svg onclick="go()"></svg>`,
+			`<math onclick="go()"><mi>x</mi></math>`,
+			`<svg><animate attributeName="x" dur="1s" onbegin="go()"/></svg><p>Go</p>`,
 			// an SVG animation that sets a link to one
 			`<svg><a><set attributeName="href" to="javascript:go()"/><text>Go</text></a></svg>`,
 			`<svg><a><animate attributeName="xlink:href" values="#a;javascript:go()"/><text>Go</text></a></svg>`,
@@ -437,15 +449,16 @@ describe("whether a page needs scripts", () => {
 	});
 
 	it("an element's handlers are what the browser's own element of its name takes", () => {
-		const document = {
-			createElementNS: (namespace: string, name: string) =>
-				name === "body" && namespace === HTML ? { onclick: null, onload: null, id: "" } : { onclick: null, id: "" },
-		};
-		const table = elementHandlers(document, ELEMENTS);
-		expect(table[HTML]).toEqual(["onclick"]);
-		expect(table[SVG]).toEqual(["onclick"]);
-		expect(table[`${HTML} body`]).toEqual(["onclick", "onload"]);
-		expect(table[`${HTML} p`]).toBeUndefined();
+		// the elements the page has that may have handlers, each by its namespace and name
+		const { elements } = pageScripts(
+			`<body onload="go()"><p onclick="go()" title="x">Go</p><b>Go</b><svg><animate onbegin="go()"/></svg><math onclick="go()"></math></body>`,
+		);
+		expect([...elements].sort()).toEqual([`${MATHML} math`, `${HTML} body`, `${HTML} p`, `${SVG} animate`]);
+		const table = elementHandlers(document, elements);
+		expect(table[`${HTML} body`]).toEqual(["onclick", "onmouseover", "onafterprint"]);
+		expect(table[`${SVG} animate`]).toEqual(["onclick", "onbegin"]);
+		expect(table[`${MATHML} math`]).toEqual(["onclick"]);
+		expect(table[`${HTML} b`]).toBeUndefined();
 	});
 
 	it("the notice says Reload banda exactly when a reload would run the scripts", () => {
