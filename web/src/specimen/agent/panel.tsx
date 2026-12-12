@@ -52,6 +52,8 @@ import type { LibraryRow } from "../../lib/library.ts";
 import { runRows } from "../../lib/routine-runs.ts";
 import {
 	ATLAS,
+	CHECKING_ROUTINES,
+	CHECKING_WATCHES,
 	FACTS,
 	MARA,
 	OCTO,
@@ -348,6 +350,15 @@ export function PanelSections() {
 						<Panel name="Mara">
 							<Watching agent="Mara" watches={WATCHES} onFollow={async () => {}} />
 						</Panel>
+					</Specimen>
+					<Specimen label="Anthropic's renewal fails, not yet called expired: the due routine and waking her wait, banda checks again, nothing to press">
+						<AgentPanelOf
+							who={MARA}
+							tab="work"
+							routines={CHECKING_ROUTINES}
+							watches={CHECKING_WATCHES}
+							onSignIn={() => {}}
+						/>
 					</Specimen>
 					<Specimen label="Her Anthropic sign-in expired: the due routine waits for it, the watch looks on and waking her waits">
 						<AgentPanelOf

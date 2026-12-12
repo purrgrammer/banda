@@ -5,6 +5,7 @@
  * credential store, so the web, which reads routines and watches, reads none of it.
  */
 import type { NextTaskState, TaskId, Tx } from "@earendil-works/pi-durable";
+import { expiredSince, type SignInFailing as Failing } from "./sign-in-trouble.ts";
 
 const HOUR = 60 * 60_000;
 
@@ -33,6 +34,19 @@ export async function waitOut<S, R>(
 		? { status: "waiting", on: [check.id], policy: "any", checkpoint }
 		: { status: "sleeping", until: now + HOUR, checkpoint };
 }
+
+/**
+ * What waits for `provider`, whose renewal is `failing`, as the lists say it (`SignInWait` in ../server/api.ts): its
+ * name, and whether its sign-in is called expired.
+ */
+export const signInWait = (
+	provider: string,
+	failing: Pick<Failing, "since" | "last">,
+	name: (provider: string) => string = (id) => id,
+): { readonly provider: string; readonly expired?: true } => ({
+	provider: name(provider),
+	...(expiredSince(failing) === undefined ? {} : { expired: true as const }),
+});
 
 /** What the lists read to say what waits for a sign-in, from the store. */
 export type SignInWaits = {

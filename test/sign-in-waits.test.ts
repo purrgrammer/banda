@@ -37,13 +37,31 @@ const FAUX = FAUX_MODEL.provider;
 const WORK = `${FAUX}@work`;
 const EVERY_10M = "---\ndescription: Prices\nevery: 10m\n---\nLook at the prices.";
 
-/** Both providers' faux models, answering every request in words. */
-function models() {
+/** What a test holds back until it lets go: a run's answer, a check's renewal. */
+type Gate = { wait?: Promise<void>; release?: () => void };
+const hold = (gate: Gate) => {
+	gate.wait = new Promise<void>((resolve) => {
+		gate.release = resolve;
+	});
+	return () => letGo(gate);
+};
+const letGo = (gate: Gate) => {
+	gate.release?.();
+	delete gate.wait;
+	delete gate.release;
+};
+
+/** Both providers' faux models, answering every request in words, once `answers` lets them. */
+function models(answers: Gate) {
 	const all = createModels();
 	for (const provider of [FAUX, WORK]) {
 		const faux = fauxProvider({ provider, models: [{ id: FAUX_MODEL.modelId }] });
 		all.setProvider(faux.provider);
-		faux.setResponses(Array.from({ length: 200 }, () => ((_: ModelContext) => fauxAssistantMessage("ok")) as never));
+		const answer = async (_: ModelContext) => {
+			await answers.wait;
+			return fauxAssistantMessage("ok");
+		};
+		faux.setResponses(Array.from({ length: 200 }, () => answer as never));
 	}
 	return all;
 }
@@ -52,13 +70,20 @@ function setup(home: string) {
 	const gateway = new FakeGateway();
 	const clock = { now: START };
 	const refused = new Set<string>();
+	const answers: Gate = {};
+	const renewal: Gate = {};
 	const setTimer: SetTimer = (callback, delay, { background }) => {
 		const timer = setTimeout(callback, Math.max(0, Math.min(delay, 5)));
 		if (background) timer.unref();
 		return () => clearTimeout(timer);
 	};
-	// the check renews as the daemon's does: refused while the test says so
-	const signIns = defineSignInTrouble({ renew: async (provider) => !refused.has(provider) });
+	// the check renews as the daemon's does: refused while the test says so, and taking as long as it holds it
+	const signIns = defineSignInTrouble({
+		renew: async (provider) => {
+			await renewal.wait;
+			return !refused.has(provider);
+		},
+	});
 	const core = defineCore({
 		signInHeld: (tx, provider) => signIns.held(tx, provider),
 		blobs: blobStore(),
@@ -73,7 +98,7 @@ function setup(home: string) {
 		registry.install(core.extension);
 		registry.install(defineExtension({ name: "banda.sign-in", tasks: [signIns.SignInCheck] }));
 		const harness = await openStore(home, {
-			models: models(),
+			models: models(answers),
 			registry,
 			now: () => clock.now,
 			setTimer,
@@ -102,7 +127,7 @@ function setup(home: string) {
 		refused.delete(provider);
 		return signIns.told(harness, provider, { broken: false }, clock.now);
 	};
-	return { core, signIns, open, allow, clock, refused, breaks, signsIn };
+	return { core, signIns, open, allow, clock, refused, breaks, signsIn, answers, renewal };
 }
 
 const record = async (harness: Harness, name: string) => (await harness.snapshot(Routines, context))?.routines[name];
@@ -148,15 +173,14 @@ const chatEntries = async (harness: Harness) => {
 	return kinds;
 };
 
-/** Whether routine `name`'s task holds a due time for a sign-in: waiting on the check of the provider it names. */
+/** Whether routine `name`'s task holds a due time for `provider`'s sign-in: at that due time, waiting on its check. */
 const holding = async (harness: Harness, name: string, provider: string = FAUX) => {
 	const task = (await record(harness, name))?.task;
 	const state = task === undefined ? undefined : (await harness.getTask(task as TaskId, context))?.state;
 	const check = (await harness.snapshot(SignInTrouble, context))?.providers[provider]?.check;
 	return (
 		state?.status === "waiting" &&
-		(state.checkpoint as { phase: string; provider?: string }).phase === "held" &&
-		(state.checkpoint as { provider?: string }).provider === provider &&
+		(state.checkpoint as { phase: string }).phase === "fire" &&
 		check !== undefined &&
 		state.on.includes(check as TaskId)
 	);
@@ -198,17 +222,16 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			expect(await chatEntries(harness)).toEqual([]);
 			// its row says what it waits for, by the name the owner knows the provider by
 			const [view] = await routineViews(harness, noBox, s.clock.now, context, { name: () => "Faux" });
-			expect(view?.waits).toBe("Faux");
+			expect(view?.waits).toEqual({ provider: "Faux" });
 			// the renewal works at its next check: one run, for the first due time it waited for, covering them all
 			s.refused.delete(FAUX);
 			s.clock.now += 60 * MINUTE;
 			await until(async () => (await wakes(harness, "prices")).length > 0);
 			await idle(harness);
 			expect((await wakes(harness, "prices")).map((wake) => wake.due)).toEqual([START + 10 * MINUTE]);
-			// its wake says it runs late, why, and for how many due times: every ten minutes from 08:10 to 10:00
+			// its wake says it runs late, and for how many due times: every ten minutes from 08:10 to 10:00
 			const [late] = await wakes(harness, "prices");
 			expect(late?.text).toContain("08:10");
-			expect(late?.text).toContain("waited for the owner's sign-in with its model's provider to work again");
 			expect(late?.text).toMatch(/runs late, at 2026-11-02 10:00 \S+, once for all 12 due times since then: Prices\./);
 			expect((await harness.snapshot(SignInTrouble, context))?.providers[FAUX]).toBeUndefined();
 			const ran = await record(harness, "prices");
@@ -217,9 +240,12 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			expect(await chatEntries(harness)).not.toContain(TROUBLE);
 			const [after] = await routineViews(harness, noBox, s.clock.now, context, { name: () => "Faux" });
 			expect(after?.waits).toBeUndefined();
-			// and then on its schedule again
+			// and then on its schedule again, a run at its due time saying nothing of being late
 			s.clock.now += 10 * MINUTE;
 			await until(async () => (await wakes(harness, "prices")).length === 2);
+			const onTime = (await wakes(harness, "prices")).find((wake) => wake.due === s.clock.now);
+			expect(onTime?.text).toContain("was due at");
+			expect(onTime?.text).not.toContain("runs late");
 		} finally {
 			await harness.close(context);
 		}
@@ -260,6 +286,169 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 		}
 	}, 30_000);
 
+	it("the owner's Run now whose renewal works does the due time it held: nothing skipped, nothing told", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			await s.breaks(harness, FAUX);
+			s.clock.now += 30 * MINUTE;
+			await until(() => holding(harness, "prices"));
+			// the owner runs it now; its run goes on, and its renewal working clears the trouble as the store tells it
+			const answer = hold(s.answers);
+			expect(await s.core.runRoutine(harness, "prices", "click-1")).toBe("ran");
+			await s.signsIn(harness, FAUX);
+			// the due time it held wakes while that run still goes: the run is its run
+			await until(async () => (await record(harness, "prices"))?.fired === s.clock.now);
+			const during = await record(harness, "prices");
+			expect(during?.runs?.map((run) => run.skipped)).toEqual([undefined]);
+			expect(during?.runs?.[0]?.owner).toBe(true);
+			expect(during?.stalled).toBeUndefined();
+			expect(await chatEntries(harness)).not.toContain(TROUBLE);
+			answer();
+			await idle(harness);
+			expect(await wakes(harness, "prices")).toEqual([expect.objectContaining({ owner: true })]);
+			expect((await record(harness, "prices"))?.runs).toHaveLength(1);
+			expect(await chatEntries(harness)).not.toContain(TROUBLE);
+			// and its schedule goes on from there
+			s.clock.now += 10 * MINUTE;
+			await until(async () => (await wakes(harness, "prices")).length === 2);
+			await idle(harness);
+			expect(await chatEntries(harness)).not.toContain(TROUBLE);
+		} finally {
+			letGo(s.answers);
+			await harness.close(context);
+		}
+	}, 30_000);
+
+	it("two routines held for one provider wait on one check, which no hold replaces, and each runs once", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			await s.allow(harness, "news", EVERY_10M.replace("Prices", "News"));
+			await s.breaks(harness, FAUX);
+			const check = async () => (await harness.snapshot(SignInTrouble, context))?.providers[FAUX]?.check;
+			const first = await check();
+			// through three due times, each of the two holding again as the check's tries wake nobody
+			for (let i = 0; i < 3; i++) {
+				s.clock.now += 10 * MINUTE;
+				await until(async () => (await holding(harness, "prices")) && (await holding(harness, "news")));
+				await idle(harness);
+				expect(await check()).toBe(first);
+			}
+			await s.signsIn(harness, FAUX);
+			await until(async () => (await wakes(harness, "prices")).length > 0 && (await wakes(harness, "news")).length > 0);
+			await idle(harness);
+			expect(await wakes(harness, "prices")).toHaveLength(1);
+			expect(await wakes(harness, "news")).toHaveLength(1);
+		} finally {
+			await harness.close(context);
+		}
+	}, 30_000);
+
+	it("says which state the sign-in is in: checked again at first, called expired after a quarter of an hour", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			const waits = async () =>
+				(await routineViews(harness, noBox, s.clock.now, context, { name: () => "Faux" }))[0]?.waits;
+			// its renewal fails from 08:07, and again at each check, as the credential store tells it
+			s.clock.now = START + 7 * MINUTE;
+			await s.breaks(harness, FAUX);
+			expect(await waits()).toBeUndefined();
+			for (const minute of [8, 10]) {
+				s.clock.now = START + minute * MINUTE;
+				await s.breaks(harness, FAUX);
+			}
+			// due at 08:10, three minutes in: it waits, and banda is still checking
+			await until(() => holding(harness, "prices"));
+			expect(await waits()).toEqual({ provider: "Faux" });
+			s.clock.now = START + 12 * MINUTE;
+			await s.breaks(harness, FAUX);
+			expect(await waits()).toEqual({ provider: "Faux" });
+			// failing without a break for a quarter of an hour: the sign-in is called expired, and the row says so
+			s.clock.now = START + 22 * MINUTE;
+			await s.breaks(harness, FAUX);
+			await until(() => holding(harness, "prices"));
+			expect(await waits()).toEqual({ provider: "Faux", expired: true });
+		} finally {
+			await harness.close(context);
+		}
+	}, 30_000);
+
+	it("signed in again while its check still renews: the row stops saying it waits, and a reconcile runs it once, late", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			await s.breaks(harness, FAUX);
+			// another provider fails all along, which is nothing of this routine's
+			await s.breaks(harness, WORK);
+			s.clock.now += 20 * MINUTE;
+			await until(() => holding(harness, "prices"));
+			await idle(harness);
+			// its check comes due and its renewal takes its time
+			const renewed = hold(s.renewal);
+			const check = (await harness.snapshot(SignInTrouble, context))?.providers[FAUX]?.check as number;
+			s.clock.now += 12 * MINUTE;
+			await until(async () => (await harness.getTask(check as TaskId, context))?.state.status === "running");
+			// the owner signs in meanwhile: the provider fails no more, and the task still waits on the check that renews
+			await s.signsIn(harness, FAUX);
+			const task = (await record(harness, "prices"))?.task;
+			expect((await harness.getTask(task as TaskId, context))?.state.status).toBe("waiting");
+			const [view] = await routineViews(harness, noBox, s.clock.now, context, { name: () => "Faux" });
+			expect(view?.waits).toBeUndefined();
+			// any reconcile makes it again, since what it waits on holds it no more: it runs at once, saying it is late
+			await s.core.reconcile(harness);
+			await until(async () => (await wakes(harness, "prices")).length > 0);
+			const [wake] = await wakes(harness, "prices");
+			expect(wake?.due).toBe(START + 10 * MINUTE);
+			expect(wake?.text).toMatch(/runs late, at 2026-11-02 08:32 \S+, once for all 3 due times since then/);
+			renewed();
+			await idle(harness);
+			expect(await wakes(harness, "prices")).toHaveLength(1);
+		} finally {
+			letGo(s.renewal);
+			await harness.close(context);
+		}
+	}, 30_000);
+
+	it("a start while its check renews ends that check too, and it waits on the one the start made", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			await s.breaks(harness, FAUX);
+			s.clock.now += 20 * MINUTE;
+			await until(() => holding(harness, "prices"));
+			await idle(harness);
+			const check = async () => (await harness.snapshot(SignInTrouble, context))?.providers[FAUX]?.check as number;
+			const old = await check();
+			// its check comes due and renews, which takes its time: a start finds it so
+			const renewed = hold(s.renewal);
+			s.clock.now += 12 * MINUTE;
+			await until(async () => (await harness.getTask(old as TaskId, context))?.state.status === "running");
+			let started = false;
+			const start = s.signIns.reconcile(harness).then(() => {
+				started = true;
+			});
+			// its commit made the new check; it ends the one renewing as it ends one asleep, so it is not over before that is
+			await until(async () => (await check()) !== old);
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			expect(started).toBe(false);
+			renewed();
+			await start;
+			await until(async () => (await harness.getTask(old as TaskId, context))?.state.status === "terminal");
+			await until(() => holding(harness, "prices"));
+			expect(await wakes(harness, "prices")).toEqual([]);
+		} finally {
+			letGo(s.renewal);
+			await harness.close(context);
+		}
+	}, 30_000);
+
 	it("with its check gone while it waits, starts another and runs once the sign-in works, with no clock moving", async () => {
 		const s = setup(await tempHome());
 		const harness = await s.open();
@@ -270,7 +459,7 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			await until(() => holding(harness, "prices"));
 			const waits = async () =>
 				(await routineViews(harness, noBox, s.clock.now, context, { name: () => "Faux" }))[0]?.waits;
-			expect(await waits()).toBe("Faux");
+			expect(await waits()).toEqual({ provider: "Faux" });
 			// a crash loop ends the check, the trouble standing; the provider works again meanwhile
 			const gone = (await harness.snapshot(SignInTrouble, context))?.providers[FAUX]?.check as number;
 			s.refused.delete(FAUX);
@@ -309,8 +498,8 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			await idle(harness);
 			const ran = await wakes(harness, "prices");
 			expect(ran).toHaveLength(1);
-			// late, for the due times from 08:10 to 09:00, and saying why
-			expect(ran[0]?.text).toMatch(/waited for the owner's sign-in .* once for all 6 due times since then/);
+			// late, for the due times from 08:10 to 09:00
+			expect(ran[0]?.text).toMatch(/runs late, .* once for all 6 due times since then/);
 			expect((await harness.snapshot(SignInTrouble, context))?.providers[FAUX]).toBeUndefined();
 		} finally {
 			await harness.close(context);
@@ -352,6 +541,7 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			await s.breaks(harness, FAUX);
 			s.clock.now += 10 * MINUTE;
 			await until(() => holding(harness, "prices"));
+			s.clock.now += 50 * MINUTE;
 			// the owner thinks with the work account now: its tiers on the same model; the daemon reconciles on the change
 			await harness.commit(async (tx) => {
 				for (const tier of TIERS)
@@ -365,10 +555,25 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			const model = (await harness.snapshot(AgentDoc, wake?.run as ConversationId, context))?.model;
 			expect(model?.provider).toBe(WORK);
 			expect(await wakes(harness, "prices")).toHaveLength(1);
+			// late by its due time, whatever task fires it: the one made again says so as the one that waited would
+			expect(wake?.text).toMatch(/runs late, at 2026-11-02 09:00 \S+, once for all 6 due times since then/);
 			// and the provider it moved to failing holds it again, on that one
 			await s.breaks(harness, WORK);
 			s.clock.now += 10 * MINUTE;
 			await until(() => holding(harness, "prices", WORK));
+			// moved back to one that fails too, it waits on that one's check, not on the check of the one it left
+			await s.breaks(harness, FAUX);
+			await harness.commit(async (tx) => {
+				for (const tier of TIERS)
+					await setModels(tx, { override: { provider: FAUX, tier, modelId: FAUX_MODEL.modelId } });
+				await setModels(tx, { provider: FAUX });
+			}, context);
+			await s.core.reconcile(harness);
+			await until(() => holding(harness, "prices", FAUX));
+			await s.signsIn(harness, WORK);
+			await idle(harness);
+			expect(await holding(harness, "prices", FAUX)).toBe(true);
+			expect(await wakes(harness, "prices")).toHaveLength(1);
 		} finally {
 			await harness.close(context);
 		}

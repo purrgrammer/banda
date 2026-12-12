@@ -561,8 +561,9 @@ function Main() {
 				routines: routines.length,
 				watches: watches.length,
 			});
-			// what waits for a sign-in offers to sign in again once it is called expired: in Settings, as its menu dot does
-			const signIn = (shell.expiredSignIns ?? []).length > 0 ? () => go({ name: "settings" }) : undefined;
+			// what waits for a provider whose sign-in the daemon calls expired offers to sign in again: in Settings, as its
+			// menu dot does
+			const signIn = () => go({ name: "settings" });
 			// the agent's watches, and Follow, which takes a link: in Activity, or under Work's empty line when it is empty
 			const watching = (
 				<Watching

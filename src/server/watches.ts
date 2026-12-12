@@ -24,7 +24,7 @@ import { type OffRead, offWords } from "../core/object-access.ts";
 import { readingKey, refKey } from "../core/objects.ts";
 import { withAsk } from "../core/routines.ts";
 import { SignInTrouble } from "../core/sign-in-trouble.ts";
-import type { SignInWaits } from "../core/sign-in-waits.ts";
+import { type SignInWaits, signInWait } from "../core/sign-in-waits.ts";
 import { context } from "../core/store.ts";
 import {
 	ALLOWED_KEPT,
@@ -61,7 +61,7 @@ import {
 	withWakesADay,
 } from "../core/watches.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
-import type { WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
+import type { SignInWait, WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
 import { BadRequest } from "./http.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
@@ -240,11 +240,12 @@ export async function watches(
 	}
 	// the provider each agent's chat thinks with, by agent, when its sign-in fails to renew: waking that agent waits
 	const failing = (await harness.snapshot(SignInTrouble, ctx))?.providers ?? {};
-	const waiting = new Map<string, string>();
+	const waiting = new Map<string, SignInWait>();
 	if (signIns !== undefined && Object.keys(failing).length > 0)
 		for (const agent of new Set(ids.map((id) => watchAgent(records[id] as WatchRecord)))) {
 			const provider = await signIns.chat(agent);
-			if (provider !== undefined && failing[provider] !== undefined) waiting.set(agent, signIns.name(provider));
+			const fails = provider === undefined ? undefined : failing[provider];
+			if (provider !== undefined && fails !== undefined) waiting.set(agent, signInWait(provider, fails, signIns.name));
 		}
 	const views = ids.map((id): WatchView => {
 		const record = records[id] as WatchRecord;

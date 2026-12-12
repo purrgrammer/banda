@@ -30,6 +30,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
+import type { SignInWait } from "../../../src/server/api.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
@@ -290,23 +291,41 @@ export type RoutineRowView = {
 	readonly paused?: boolean | undefined;
 	/** A run of it ended it (it is paused): why, in the run's words. Resume brings it back. */
 	readonly ended?: string | undefined;
-	/** Its due run waits for the sign-in of this provider, which fails to renew: "Anthropic". */
-	readonly waits?: string | undefined;
+	/** Its due run waits for this provider, whose sign-in fails to renew, as the daemon says it. */
+	readonly waits?: SignInWait | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
 	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
 
-/** What waits for a provider's sign-in says (DESIGN.md "The app"): "Waits for your Anthropic sign-in". */
-export const signInWaits = (provider: string) => `Waits for your ${provider} sign-in`;
+/**
+ * What waits for a provider whose sign-in fails to renew says (DESIGN.md "The app"), after `what` waits ("Waits",
+ * "Still looking · waking Mara waits"). Until the daemon calls the sign-in expired, banda is still checking and the
+ * owner has nothing to do: "Waits for Anthropic · checking again soon". Once it does, it is theirs: "Waits for your
+ * Anthropic sign-in".
+ */
+export const signInWaits = (what: string, waits: SignInWait) =>
+	waits.expired === true
+		? `${what} for your ${waits.provider} sign-in`
+		: `${what} for ${waits.provider} · checking again soon`;
 
 /**
- * A line that says what waits for a sign-in, with the fix beside it once there is one to give (DESIGN.md "Copy"):
- * "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
+ * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
+ * (DESIGN.md "Copy"): "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
  */
-function SignInWait({ words, onSignIn }: { words: string; onSignIn?: (() => void) | undefined }) {
-	if (onSignIn === undefined) return <p className="break-words text-meta text-ink-2">{words}</p>;
+function SignInWaitLine({
+	what,
+	waits,
+	onSignIn,
+}: {
+	what: string;
+	waits: SignInWait;
+	onSignIn?: (() => void) | undefined;
+}) {
+	const words = signInWaits(what, waits);
+	if (waits.expired !== true || onSignIn === undefined)
+		return <p className="break-words text-meta text-ink-2">{words}</p>;
 	// the fix keeps its dot and the word before it: a line breaks before them, never between or in "sign-in"
 	const cut = words.lastIndexOf(" ") + 1;
 	return (
@@ -465,7 +484,7 @@ export function Routines({
 	onOpen?: (id: string) => void;
 	/** Open a routine's editor. */
 	onEdit?: (id: string) => void;
-	/** Sign in again to a provider a routine waits for, in Settings; none while it is not called expired. */
+	/** Sign in again to a provider a routine waits for, in Settings: offered by a row whose provider's sign-in expired. */
 	onSignIn?: (() => void) | undefined;
 }) {
 	return (
@@ -582,7 +601,7 @@ function RoutineRow({
 						<span className="truncate text-meta text-ink-2">{routine.last}</span>
 					)}
 				</button>
-				{waits === undefined ? null : <SignInWait words={signInWaits(waits)} onSignIn={onSignIn} />}
+				{waits === undefined ? null : <SignInWaitLine what="Waits" waits={waits} onSignIn={onSignIn} />}
 			</div>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
@@ -657,7 +676,7 @@ export function Watching({
 	onRemove?: (id: string) => void;
 	/** Open a watch. */
 	onOpen?: (id: string) => void;
-	/** Sign in again to a provider a watch's wake waits for, in Settings; none while it is not called expired. */
+	/** Sign in again to a provider a watch's wake waits for, in Settings: offered by a row whose provider's sign-in expired. */
 	onSignIn?: (() => void) | undefined;
 }) {
 	const [form, setForm] = useState<FollowForm>(opened);
@@ -874,7 +893,7 @@ function WatchRow({
 					)}
 				</button>
 				{waits === undefined ? null : (
-					<SignInWait words={`Still looking · waking ${agent} waits for your ${waits} sign-in`} onSignIn={onSignIn} />
+					<SignInWaitLine what={`Still looking · waking ${agent} waits`} waits={waits} onSignIn={onSignIn} />
 				)}
 			</div>
 			<DropdownMenu>

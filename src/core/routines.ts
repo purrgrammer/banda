@@ -473,12 +473,21 @@ export async function troubleIn(tx: Tx, chat: number, data: TroubleData): Promis
 }
 
 /**
- * A run that waited for its agent's provider's sign-in to work again: it runs at `at`, once for the `dues` due times
- * from the first it waited for.
+ * A run that starts late, whatever kept it (its agent's provider's sign-in failing to renew, the daemon stopped, the
+ * computer asleep): it runs at `at`, once for the `dues` due times from the one it is for.
  */
 export type Late = { readonly at: number; readonly dues: number };
 
-/** What the model reads when a routine wakes it; `owner`, when the owner ran it now; `late`, when it waited (`Late`). */
+/** How long after its due time a run is late: from then on its wake would name another minute than the due one. */
+const LATE_MS = 60_000;
+
+/** Whether a run for `due` that starts at `now` is late, and for how many due times it then stands (`Late`). */
+export function lateFor(routine: Pick<Routine, "when">, due: number, since: number, now: number): Late | undefined {
+	if (now - due < LATE_MS) return undefined;
+	return { at: now, dues: 1 + nextRuns(routine.when, due, since, Number.POSITIVE_INFINITY, now).length };
+}
+
+/** What the model reads when a routine wakes it; `owner`, when the owner ran it now; `late`, when it starts late (`Late`). */
 export function wakeText(routine: Routine, due: number, owner = false, late?: Late): string {
 	const zone = "every" in routine.when ? hostZone() : (routine.when.zone ?? hostZone());
 	const words = whenWords(routine.when);
@@ -489,8 +498,7 @@ export function wakeText(routine: Routine, due: number, owner = false, late?: La
 		? `The owner asked your routine "${routine.name}" to run now, at ${when} (it runs ${runs}): `
 		: late === undefined
 			? `Your routine "${routine.name}" was due at ${when} (${runs}): `
-			: `Your routine "${routine.name}" was due at ${when} (${runs}) and waited for the owner's sign-in with its ` +
-				`model's provider to work again, so it runs late, at ${time(late.at)}, ` +
+			: `Your routine "${routine.name}" was due at ${when} (${runs}) and runs late, at ${time(late.at)}, ` +
 				`${late.dues === 1 ? "for that due time" : `once for all ${late.dues} due times since then`}: `;
 	return (
 		why +
@@ -543,13 +551,10 @@ export type RoutinesOptions = {
 };
 
 /**
- * `held`: a due time whose run waits for the sign-in of `provider`, the one its agent thinks with, until that works again
- * (`waitOut`); then it fires as `fire` does, once for every due time that came meanwhile.
+ * `fire`: a due time. One whose agent's provider fails to renew its sign-in stays at it, its task waiting on that
+ * provider's check (`waitOut`) instead of sleeping: what it waits for is read from that, never kept here.
  */
-export type RoutineCheckpoint =
-	| { phase: "wait" }
-	| { phase: "fire"; due: number }
-	| { phase: "held"; due: number; provider: string };
+export type RoutineCheckpoint = { phase: "wait" } | { phase: "fire"; due: number };
 type RoutineEnd = { readonly ended: string };
 
 /**
@@ -596,7 +601,6 @@ export function defineRoutines(options: RoutinesOptions) {
 						: { status: "sleeping", until: far, checkpoint: { phase: "wait" } };
 				}, ctx),
 			fire: (task, runtime, ctx) => fire(task, runtime, ctx),
-			held: (task, runtime, ctx) => fire(task, runtime, ctx),
 		},
 		abort: (task, runtime, ctx) =>
 			runtime.commit(async (tx) => {
@@ -611,7 +615,7 @@ export function defineRoutines(options: RoutinesOptions) {
 	 * still going, its runs a day), then its one wake.
 	 */
 	async function fire(
-		task: RunningTask<{ name: string }, Extract<RoutineCheckpoint, { due: number }>, RoutineEnd>,
+		task: RunningTask<{ name: string }, Extract<RoutineCheckpoint, { phase: "fire" }>, RoutineEnd>,
 		runtime: TaskRuntime<{ name: string }, RoutineCheckpoint, RoutineEnd, object>,
 		ctx: Context,
 	): Promise<void> {
@@ -639,12 +643,14 @@ export function defineRoutines(options: RoutinesOptions) {
 			const failing = await options.signInFailing(tx, routineAgent(record));
 			if (failing !== undefined) {
 				ended = true;
-				const held = { phase: "held" as const, due, provider: failing.provider };
-				return waitOut(tx, failing, held, now, options.signInHeld);
+				return waitOut(tx, failing, { phase: "fire" as const, due }, now, options.signInHeld);
 			}
 			if (prior !== undefined && prior.state.status !== "terminal") {
-				// its last run still goes: this due time is skipped, and the owner told once, in the chat it runs in
-				if (record.turn !== undefined && record.stalled !== record.turn) {
+				// its last run still goes: this due time is skipped, and the owner told once, in the chat it runs in.
+				// A run that started since this due time is its run (the owner's Run now, while it waited): nothing is
+				// skipped, and nothing told
+				const covered = record.last !== undefined && record.last >= due;
+				if (!covered && record.turn !== undefined && record.stalled !== record.turn) {
 					record.stalled = record.turn;
 					await log(tx, { at: now, routine: name, what: "skipped a turn: its last run is still going" });
 					// told in its agent's chat, not the conversation the run goes on in
@@ -692,15 +698,8 @@ export function defineRoutines(options: RoutinesOptions) {
 			const next = { status: "running" as const, checkpoint: { phase: "wait" as const } };
 			// every due time up to now comes in this one: those missed while it could not fire are not fired again
 			record.fired = Math.max(due, now);
-			// a due time that waited for a sign-in says so, and how many due times this one run stands for
-			const late =
-				task.state.checkpoint.phase === "held"
-					? {
-							at: now,
-							dues: 1 + nextRuns(routine.when, due, record.since ?? now, Number.POSITIVE_INFINITY, now).length,
-						}
-					: undefined;
-			const text = wakeText(routine, due, false, late);
+			// a run that starts late says so, and how many due times it stands for
+			const text = wakeText(routine, due, false, lateFor(routine, due, record.since ?? now, now));
 			const agent = routineAgent(record);
 			const chat = await options.agentChat(tx, agent);
 			if (chat === undefined) {
@@ -728,22 +727,18 @@ export function defineRoutines(options: RoutinesOptions) {
 			// reads first: a transaction reads tables only until its first write
 			const { routines } = await tx.doc(Routines);
 			const live = new Map<string, boolean>();
-			// a task holding a due time for a sign-in that no longer holds it (its agent thinks with another provider now):
-			// made again, so the due time fires or waits on what holds it now. One waiting on a check that is not the
-			// provider's now needs nothing: that check ends (`held` in ./sign-in-trouble.ts) and wakes it
+			// a task waiting on a check that is not its agent's provider's now (the agent thinks with another provider, or
+			// that one works again while its old check still renews): made again, so the due time fires or waits on what
+			// holds it now
 			const unheld = new Set<string>();
 			for (const [name, record] of Object.entries(routines))
 				if (record.task !== undefined) {
 					const found = await tx.task(record.task as TaskId);
 					live.set(name, found !== undefined && found.state.status !== "terminal");
 					if (found === undefined || found.state.status === "terminal") continue;
-					const state = found.state;
-					if (state.status !== "waiting" && state.status !== "sleeping") continue;
-					const held = state.checkpoint as RoutineCheckpoint;
-					if (held.phase !== "held") continue;
+					if (found.state.status !== "waiting") continue;
 					const failing = await options.signInFailing(tx, routineAgent(record));
-					if (failing === undefined || failing.provider !== held.provider || state.status !== "waiting")
-						unheld.add(name);
+					if (failing === undefined || !found.state.on.includes(failing.check as TaskId)) unheld.add(name);
 				}
 			// an accepted routine file the store knows no routine for gets its record here: none runs unnamed
 			const names = Object.keys((await tx.doc(Accepted)).files)

@@ -32,7 +32,6 @@ import {
 	onlyFound,
 	parseRoutine,
 	type Routine,
-	type RoutineCheckpoint,
 	type RoutineRecord,
 	type RoutineRef,
 	RoutineRefused,
@@ -49,7 +48,7 @@ import {
 } from "../core/routines.ts";
 import { isZone, nextRuns, parseSchedule, scheduleField, scheduleText, whenWords } from "../core/schedule.ts";
 import { SignInTrouble } from "../core/sign-in-trouble.ts";
-import type { SignInWaits } from "../core/sign-in-waits.ts";
+import { type SignInWaits, signInWait } from "../core/sign-in-waits.ts";
 import { context } from "../core/store.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
 import type {
@@ -251,14 +250,11 @@ export async function routines(
 			const runs = scheduled ? nextRuns(routine.when, after, since, 3) : [];
 			const week = scheduled ? nextRuns(routine.when, after, since, WEEK_SHOWN, now + 7 * DAY) : [];
 			const turn = record.turn === undefined ? undefined : await harness.getTask(record.turn as TaskId, ctx);
-			// a due time its task holds for a sign-in that still fails: the run waits for it
+			// a due time whose task waits on the check of a provider that still fails: the run waits for that provider
 			const task = record.task === undefined ? undefined : await harness.getTask(record.task as TaskId, ctx);
-			const held =
-				task?.state.status === "terminal" ? undefined : (task?.state.checkpoint as RoutineCheckpoint | undefined);
-			const waits =
-				scheduled && held?.phase === "held" && failing[held.provider] !== undefined
-					? (signIns?.name(held.provider) ?? held.provider)
-					: undefined;
+			const on = task?.state.status === "waiting" ? task.state.on : [];
+			const held = Object.entries(failing).find(([, each]) => on.includes(each.check as TaskId));
+			const waits = scheduled && held !== undefined ? signInWait(held[0], held[1], signIns?.name) : undefined;
 			const last = lastRun(record.last ?? record.wakes?.at(-1), record.failed);
 			const view = {
 				id,
