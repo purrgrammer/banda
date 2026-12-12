@@ -474,17 +474,19 @@ export async function troubleIn(tx: Tx, chat: number, data: TroubleData): Promis
 
 /**
  * A run that starts late, whatever kept it (its agent's provider's sign-in failing to renew, the daemon stopped, the
- * computer asleep): it runs at `at`, once for the `dues` due times from the one it is for.
+ * computer asleep): it runs at `at`, once for the `dues` due times from the one it is for, counted up to `DUES_COUNTED`.
  */
 export type Late = { readonly at: number; readonly dues: number };
 
 /** How long after its due time a run is late: from then on its wake would name another minute than the due one. */
 const LATE_MS = 60_000;
+/** How many due times a late run counts at most: past that it says only "or more", so a long gap costs no more to word. */
+export const DUES_COUNTED = 100;
 
 /** Whether a run for `due` that starts at `now` is late, and for how many due times it then stands (`Late`). */
 export function lateFor(routine: Pick<Routine, "when">, due: number, since: number, now: number): Late | undefined {
 	if (now - due < LATE_MS) return undefined;
-	return { at: now, dues: 1 + nextRuns(routine.when, due, since, Number.POSITIVE_INFINITY, now).length };
+	return { at: now, dues: 1 + nextRuns(routine.when, due, since, DUES_COUNTED - 1, now).length };
 }
 
 /** What the model reads when a routine wakes it; `owner`, when the owner ran it now; `late`, when it starts late (`Late`). */
@@ -499,7 +501,7 @@ export function wakeText(routine: Routine, due: number, owner = false, late?: La
 		: late === undefined
 			? `Your routine "${routine.name}" was due at ${when} (${runs}): `
 			: `Your routine "${routine.name}" was due at ${when} (${runs}) and runs late, at ${time(late.at)}, ` +
-				`${late.dues === 1 ? "for that due time" : `once for all ${late.dues} due times since then`}: `;
+				`${late.dues === 1 ? "for that due time" : `once for all ${late.dues}${late.dues === DUES_COUNTED ? " or more" : ""} due times since then`}: `;
 	return (
 		why +
 		`${routine.description}. ${owner ? "" : "Nobody is waiting on this run, and "}` +

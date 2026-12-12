@@ -26,6 +26,7 @@ import { defineCore, Routes } from "../src/core/turn.ts";
 import { Watches } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import { routines as routineViews } from "../src/server/routines.ts";
+import { watches as watchViews } from "../src/server/watches.ts";
 import { Faults } from "./fault/faults.ts";
 import { NOW, watchScenario, world } from "./fault/watch-scenario.ts";
 import { blobStore, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
@@ -292,7 +293,8 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 		try {
 			await s.allow(harness, "prices", EVERY_10M);
 			await s.breaks(harness, FAUX);
-			s.clock.now += 30 * MINUTE;
+			// at the very minute it was due, so the run started since that due time started at it
+			s.clock.now += 10 * MINUTE;
 			await until(() => holding(harness, "prices"));
 			// the owner runs it now; its run goes on, and its renewal working clears the trouble as the store tells it
 			const answer = hold(s.answers);
@@ -506,6 +508,27 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 		}
 	}, 30_000);
 
+	it("late for an agent that is not active, skips once for all the due times it missed, not once for each", async () => {
+		const s = setup(await tempHome());
+		const harness = await s.open();
+		try {
+			await s.allow(harness, "prices", EVERY_10M);
+			await harness.commit(async (tx) => {
+				const prices = (await tx.doc(Routines)).routines.prices;
+				if (prices !== undefined) prices.agent = "gone";
+			}, context);
+			// the computer slept through twelve due times
+			s.clock.now += 120 * MINUTE;
+			await until(async () => (await record(harness, "prices"))?.fired === s.clock.now);
+			await idle(harness);
+			const skipped = await record(harness, "prices");
+			expect(skipped?.runs?.map((run) => [run.due, run.skipped])).toEqual([[START + 10 * MINUTE, "inactive"]]);
+			expect(skipped?.fired).toBe(s.clock.now);
+		} finally {
+			await harness.close(context);
+		}
+	}, 30_000);
+
 	it("waits only for its own provider's sign-in: each provider's trouble is its own", async () => {
 		const s = setup(await tempHome());
 		const harness = await s.open();
@@ -610,6 +633,29 @@ describe("a watch whose agent's chat cannot renew its sign-in", () => {
 		expect(summary.wakes).toHaveLength(1);
 		expect([...(summary.wakes[0]?.changes ?? [])].sort()).toEqual(["ana approved", "checks finished", "lint failed"]);
 		expect(summary.wakes[0]?.at).toBe(NOW + 4 * 60 * MINUTE);
+	}, 60_000);
+
+	it("its row says it waits only when its own agent's provider fails, not another's", async () => {
+		const rows: (object | undefined)[] = [];
+		await watchScenario(await tempHome(), new Faults(), {
+			tasks: false,
+			clicks: [undefined],
+			at: (step) => NOW + step * 60 * MINUTE,
+			world: () => world(0),
+			act: async (_, { harness }) => {
+				const row = async () => {
+					const views = await watchViews(harness, noBox, context, { chat: async () => FAUX, name: () => "Faux" });
+					return views.find((view) => view.id === "banda-142")?.waits;
+				};
+				await harness.commit(async (tx) => {
+					(await tx.doc(SignInTrouble)).providers[WORK] = { since: NOW, last: NOW, expires: 0, check: 0 };
+				}, context);
+				rows.push(await row());
+				await trouble(harness, true);
+				rows.push(await row());
+			},
+		});
+		expect(rows).toEqual([undefined, { provider: "Faux" }]);
 	}, 60_000);
 
 	it("an object that ends while it waits: it goes on looking, then wakes once with the ending, and ends", async () => {
