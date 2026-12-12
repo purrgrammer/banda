@@ -3,7 +3,7 @@
  * (`test/home-upgrade.test.ts` says when one is due): `node test/fixtures/homes/make.ts [name]`, the name by default
  * the version in package.json. A real daemon, on pi-ai's faux provider and the host box, takes two chats from the CLI;
  * then a permission, a device, routines and watches (two of each in effect, two of each removed) are stored through the
- * build's own definitions. All of it is invented: the repository
+ * build's own definitions; the lead's watch was told, once, that its connection cannot read its kind. All of it is invented: the repository
  * is public. A fixture is made once and never again: it refuses a name that exists.
  */
 import { execFile } from "node:child_process";
@@ -13,14 +13,16 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
-import { createRegistry } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, type JsonObject } from "@earendil-works/pi-durable";
 import { Accepted, LEAD, shaOf, unaccept } from "../../../src/core/agents.ts";
 import { Connected, type EarlierServer } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
+import { routeKey } from "../../../src/core/gateway.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
 import { identify, Routines, routinePath } from "../../../src/core/routines.ts";
 import { context, openStore } from "../../../src/core/store.ts";
-import { identifyWatch, Watches, watchPath } from "../../../src/core/watches.ts";
+import { Routes } from "../../../src/core/turn.ts";
+import { identifyWatch, TROUBLE, Watches, type WatchTroubleData, watchPath } from "../../../src/core/watches.ts";
 import { startDaemon } from "../../../src/daemon.ts";
 import { hostBox } from "../host-box.ts";
 import { echoModels } from "../models.ts";
@@ -44,6 +46,11 @@ export type Expected = {
 	};
 	/** The agents accepted, by id, sorted: kept by the 0.1.0-alpha.8 fixtures, made by that release's own make. */
 	readonly agents?: readonly string[];
+	/**
+	 * The watch told that its connection cannot read its kind, when, and the line its chat (the main one) drew: from
+	 * format 11.
+	 */
+	readonly unreadable?: { readonly watch: string; readonly at: number; readonly why: string };
 	/** Each group's name and members: kept by the 0.1.0-alpha.8 fixtures. */
 	readonly groups?: readonly { readonly name: string; readonly members: readonly string[] }[];
 	/**
@@ -102,6 +109,7 @@ async function make(): Promise<void> {
 			routines: {},
 			watches: {},
 		};
+		let unreadable: Expected["unreadable"];
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -154,6 +162,34 @@ async function make(): Promise<void> {
 				};
 				connections.public.tides = [];
 			}, context);
+			// the lead's own watch, told once that its connection cannot read its kind: the line in the main chat, and
+			// when on its record
+			unreadable = await store.commit(async (tx) => {
+				const chat = (await tx.doc(Routes)).routes[routeKey({ gateway: "cli", peer: "owner" })]?.chat;
+				if (chat === undefined) throw new Error("the main chat is not routed");
+				const following = await tx.doc(Watches);
+				const watch = identifyWatch(following.watches, watchPath({ agent: LEAD, name: "tide-fix" }));
+				const record = following.watches[watch];
+				if (record === undefined) throw new Error("the lead's watch has no record");
+				const at = 1_700_000_300_000;
+				const why =
+					"GitHub, as you connected it, can't read a pull request. Stop this watch, or follow an issue instead.";
+				const data: WatchTroubleData = {
+					watch,
+					name: "tide-fix",
+					service: "GitHub",
+					why,
+					since: at,
+					at,
+					unreadable: true,
+				};
+				record.unreadable = at;
+				await tx.appendEntry(chat as unknown as ConversationId, {
+					kind: TROUBLE,
+					data: data as unknown as JsonObject,
+				});
+				return { watch, at, why };
+			}, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
 			const routineRecords = (await store.snapshot(Routines, context))?.routines ?? {};
@@ -174,7 +210,7 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices, routines, watches, connected, gone };
+		const expected: Expected = { said, permissions, devices, routines, watches, connected, gone, unreadable };
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {

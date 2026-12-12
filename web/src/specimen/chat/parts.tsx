@@ -77,6 +77,7 @@ import {
 	REPOSITORY,
 	SANCHO,
 	sampleFace,
+	UNREADABLE,
 	VOICE,
 } from "../fixtures.ts";
 import { FrameContext, Group, HeaderStage, Section } from "../stage.tsx";
@@ -896,20 +897,27 @@ export function Parts() {
 						<WatchProposal
 							watch={{
 								agent: "Mara",
-								title: "acme/banda · Release run 20",
+								title: "acme/banda #150",
 								kind: "new",
+								until: "merged",
+								account: "@bandarra",
+								ask: "Tell me when it merges.",
+							}}
+							onAllow={() => Promise.reject(new Refused("it could not be read: GitHub did not answer", 502))}
+							onDecline={() => Promise.resolve()}
+						/>
+						{/* a change to follow what its connection cannot read: no one can allow it, so the card says why once,
+						    in place of what it does, and offers only Don't */}
+						<WatchProposal
+							watch={{
+								agent: "Mara",
+								title: "acme/banda · Release run 20",
+								kind: "changed",
 								until: "it ends",
 								account: "@bandarra",
 								ask: "Tell me if the run fails, and why.",
+								unreadable: UNREADABLE.refused,
 							}}
-							onAllow={() =>
-								Promise.reject(
-									new Refused(
-										'it could not be read: GitHub here has no "actions get" tool, so a workflow run cannot be followed through it',
-										502,
-									),
-								)
-							}
 							onDecline={() => Promise.resolve()}
 						/>
 						<WatchProposal

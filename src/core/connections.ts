@@ -750,7 +750,14 @@ export async function acceptedConnection(
 	tx: Tx,
 	name: string,
 ): Promise<(Connection & { version: string }) | undefined> {
-	const doc = await tx.doc(Connected);
+	return connectionIn(await tx.doc(Connected), name);
+}
+
+/** Connection `name` in effect, as `doc` (`Connected`, from a commit or a snapshot) holds it; none when it is not. */
+export function connectionIn(
+	doc: Pick<ConnectedValue, "added" | "servers" | "reads">,
+	name: string,
+): (Connection & { version: string }) | undefined {
 	const shipped = shippedDefinition(name);
 	if (shipped !== undefined)
 		return doc.added[name] === undefined ? undefined : withOwnerReads(shipped, doc.reads[name]);
@@ -760,8 +767,12 @@ export async function acceptedConnection(
 
 /** The names of the connections in effect, sorted: the shipped ones added in this home and the servers the owner added. Reads only. */
 export async function acceptedNames(tx: Tx): Promise<string[]> {
+	return namesIn(await tx.doc(Connected));
+}
+
+/** `acceptedNames`, as `doc` (`Connected`, from a commit or a snapshot) holds them. */
+export function namesIn(doc: Pick<ConnectedValue, "added" | "servers">): string[] {
 	const shipped = shippedDefinitions();
-	const doc = await tx.doc(Connected);
 	const added = Object.keys(doc.added).filter((name) => shipped.has(name));
 	return [...added, ...Object.keys(doc.servers)].sort();
 }
@@ -1299,3 +1310,10 @@ export async function prunePending(home: string, now: number): Promise<void> {
 			await rm(join(pendingDir(home), file), { force: true });
 	}
 }
+
+/** A connection whose server listed no tools, in the owner's words: the listing failed, or came back with none. */
+export const notListed = (service: string): string => `${service} didn't list its tools.`;
+
+/** Why a look found nothing to read with: `service` listed no tools, which banda asks for again on its own. */
+export const listedNoTools = (service: string): string =>
+	`${notListed(service)} banda asks it again on its own; try again in a few minutes.`;

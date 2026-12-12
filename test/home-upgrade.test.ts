@@ -123,6 +123,9 @@ describe("a home an earlier build left", () => {
 			expect({ routines: marked(routines), watches: marked(watches) }).toEqual(
 				expected.gone ?? { routines: {}, watches: {} },
 			);
+			// the watch told that its connection cannot read its kind is still told, so no look draws the line again
+			if (expected.unreadable !== undefined)
+				expect(watches[expected.unreadable.watch]?.unreadable).toBe(expected.unreadable.at);
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it.
 				// The 0.1.0-alpha.8 fixtures also say what is added, signed in and switched: the connections they had on are
@@ -154,6 +157,11 @@ describe("a home an earlier build left", () => {
 				expect(chat, `the chat of ${JSON.stringify(origin)}`).toBeDefined();
 				const page = await (await store.conversation(chat as never, context))!.entries({}, 1000, undefined, context);
 				const transcript = JSON.stringify(page.items);
+				// the line that told it stays in its chat, marked as what it is
+				if (thread === "" && expected.unreadable !== undefined) {
+					expect(transcript).toContain(JSON.stringify(expected.unreadable.why).slice(1, -1));
+					expect(transcript).toContain('"unreadable":true');
+				}
 				for (const said of expected.said.filter((said) => said.thread === thread)) {
 					expect(transcript).toContain(said.text);
 					expect(transcript).toContain(said.reply);

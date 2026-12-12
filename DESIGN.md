@@ -203,13 +203,7 @@ one that gives them one more thing to manage stays out.
   ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
   model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
-  that failed says so as any reply does. The same failure one after another, in an agent's chat or a group, reads as
-  one: the newest in full and, above it, "2 earlier failures", which opens the rest in place, as does a link to one of
-  them. The same is what the owner reads: the same day, the same words, whose it is (the routine, the watch, a group's
-  member) and the same routine's line leading to it; a different failure ends the run, so a fold never hides another
-  fix or a day's line, as does anything that is not a failure (the owner's words, an answer, a card, a routine's line
-  whose run said something). A notice that says nothing of what it is about but its words never folds, and a failure
-  alone shows as it is. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
+  that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
   failed, a message that was not delivered, or an agent that did not answer, ends in one tap, "Try again", which sends
   the owner's "Try again." in their own words: what they asked stays where it was, and the agent answers it.
@@ -982,7 +976,18 @@ or not the model remembers it.
   from the whole ("all checks green again", so it wakes once), which changes wake and which only tell, each said in
   words from the reading's fields, what ends it, and when it is busy. The daemon makes the reads with the account's
   credentials, in the daemon: no box, no model. Any link the connection recognises as that kind can be followed; a
-  kind without the declaration cannot, and the card says so.
+  kind without the declaration cannot, and the card says so. Nor can a kind the connection cannot read here: one rule
+  says whether it can, each read the kind requires listed by its server now and said by its definition to only read,
+  the rule a look's own reads are made by. Every door that makes a watch's object or changes it asks it first (the
+  `watch` tool, the owner's follow, allowing a file, new or changed) and refuses in words naming the kinds that can be,
+  so the owner is never asked to allow what reads nothing; a change waiting that no one can allow says so, once,
+  before any answer, on its card and on its row, and offers only the answer that holds. One that stands anyway
+  (written before, or its server came to list less) is a known state, not a failure to reach the service: its row
+  says who, what and the fix, judged by its file in effect and by the listing now, never by what a look left; its
+  chat draws one line when it begins, which its record remembers, and it looks on at the quiet cadence, so a listing
+  that gains the tools ends it. The owner's Check now on it lists its connection again first, since a server can come
+  to offer a tool with no new version: once for each click, one listing at a time for each connection, and a listing
+  that fails says the connection's problem. Nothing else relists for it.
 - **One reading per object, a cursor per watch.** The daemon keeps one reading per (connection, account, object)
   while any watch holds it, with the few before it, and the same reading draws the object's card, so a followed
   object's card is always current, and five watches on one object ask the service once: a look takes the reading
