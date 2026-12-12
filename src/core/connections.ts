@@ -152,6 +152,9 @@ export function readsFor(rules: readonly ReadRule[] | undefined, args: unknown):
 	return rules.some((rule) => (args as { [arg: string]: unknown })[rule.arg] === rule.value);
 }
 
+/** Why the owner's record of a command a shipped name stands in front of is not added again: on its row, and to an add of its command. */
+export const COMMAND_BEHIND = "To use it again, forget it, then add its command as a new server.";
+
 /** Why an address is not one banda reaches: said wherever one is given. */
 export const ADDRESS_REFUSED = "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.";
 
@@ -860,7 +863,7 @@ export function earlierServers(
 						...(hostOf(server.url) === undefined ? {} : { where: hostOf(server.url) as string }),
 						...refusedOrUrl(server.url, today),
 					}
-				: { refused: "To use it again, forget it, then add its command as a new server." }),
+				: { refused: COMMAND_BEHIND }),
 			service: server.service,
 			...heldUnder(connected, name),
 			behind,

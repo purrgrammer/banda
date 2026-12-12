@@ -577,6 +577,32 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(existsSync(env)).toBe(false);
 	});
 
+	it("refuses the same command again while its record is behind a shipped name; forgotten, its values go", async () => {
+		const without = await tempHome();
+		for (const file of await readdir(SHIPPED))
+			if (file !== "slack.json") await cp(join(SHIPPED, file), join(without, file));
+		const home = await oldHome();
+		const command = {
+			mcpServers: { slack: { command: process.execPath, args: [STDIO], env: { TOKEN: "local-token-1234" } } },
+		};
+		const before = await serve(home, { shipped: without });
+		expect((await before.call<{ name: string }>("/capabilities/mcp", command)).name).toBe("slack");
+		await before.daemon.close();
+		open.length = 0;
+		const env = join(home, "auth", "servers", "slack", "env.json");
+		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
+		// the record is no connection: the add is refused in the row's own words, and nothing changes
+		await expect(call("/capabilities/mcp", command)).rejects.toMatchObject({
+			status: 409,
+			message: expect.stringContaining("To use it again, forget it, then add its command as a new server."),
+		});
+		expect(existsSync(env)).toBe(true);
+		// forgotten, its environment's values go with it; then the command is a new server under a name of its own
+		await call("/capabilities/earlier/slack/forget", {});
+		expect(existsSync(env)).toBe(false);
+		expect((await call<{ name: string }>("/capabilities/mcp", command)).name).toBe("slack-2");
+	});
+
 	it("reads what the view shows in one commit beside the view's own: no commit of its own per read", async () => {
 		const { call } = await serve(await oldHome());
 		await call("/capabilities");

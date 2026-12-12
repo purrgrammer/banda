@@ -57,6 +57,7 @@ import {
 	accountLabel,
 	accountNamed,
 	accountsOn,
+	COMMAND_BEHIND,
 	Connected,
 	type Connection,
 	type Credentials,
@@ -3109,11 +3110,19 @@ export function openCapabilities(options: CapabilityOptions) {
 		const hidden = names.filter((variable) => !config.shown.includes(variable));
 		const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 		const existing = await harness.commit(async (tx) => {
-			for (const [each, server] of Object.entries((await tx.doc(Connected)).servers))
+			const doc = await tx.doc(Connected);
+			for (const [each, server] of Object.entries(doc.servers))
 				if ("local" in server && server.local.command === config.command && same(server.local.args, config.args))
-					return { name: each, env: [...server.local.env], shown: { ...server.local.shown } };
+					return {
+						name: each,
+						env: [...server.local.env],
+						shown: { ...server.local.shown },
+						// a record a shipped name stands in front of is no connection: its row says what to do
+						behind: definitions.has(each) && !Object.hasOwn(doc.added, each),
+					};
 			return undefined;
 		}, ctx);
+		if (existing?.behind) throw new BadRequest(COMMAND_BEHIND, 409);
 		if (existing !== undefined) {
 			const kept = (await serverEnvOf(home, existing.name)) ?? {};
 			if (
