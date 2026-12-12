@@ -24,6 +24,7 @@ import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../
 import {
 	boxNote,
 	byWords,
+	type Elements,
 	elementHandlers,
 	type Handlers,
 	type PageScripts,
@@ -428,10 +429,13 @@ function usePageScripts(text: string): PageScripts | "reading" | "unread" {
 			setRead({ text, scripts });
 		};
 		const timer = setTimeout(() => end("unread"), READING);
-		worker.onmessage = ({ data }: MessageEvent<PageScripts>) => end(data);
+		// the worker names the elements its parser knows, then answers what the page's scripts are
+		worker.onmessage = ({ data }: MessageEvent<Elements | PageScripts>) => {
+			if ("needs" in data) return end(data);
+			handlers ??= elementHandlers(document, data);
+			worker.postMessage({ page: text, handlers });
+		};
 		worker.onerror = () => end("unread");
-		handlers ??= elementHandlers(document);
-		worker.postMessage({ page: text, handlers });
 		return () => {
 			clearTimeout(timer);
 			worker.terminate();

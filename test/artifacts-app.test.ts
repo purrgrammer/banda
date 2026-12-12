@@ -13,10 +13,10 @@ import {
 	pageDocument,
 	pageNotice,
 	pagePath,
-	pageScripts,
 	parseCsv,
 } from "../web/src/lib/artifacts.ts";
 import { view } from "../web/src/lib/chat.ts";
+import { ELEMENTS, pageScripts } from "../web/src/lib/page-scripts.ts";
 
 const library: ArtifactView[] = [
 	{
@@ -366,6 +366,11 @@ describe("whether a page needs scripts", () => {
 			// an SVG animation that sets a link to one
 			`<svg><a><set attributeName="href" to="javascript:go()"/><text>Go</text></a></svg>`,
 			`<svg><a><animate attributeName="xlink:href" values="#a;javascript:go()"/><text>Go</text></a></svg>`,
+			`<svg><a><animate attributeName="href" from="javascript:go()" to="#a"/><text>Go</text></a></svg>`,
+			`<svg><a><animate attributeName="href" by="javascript:go()"/><text>Go</text></a></svg>`,
+			// a template the parser makes its parent's shadow root shows and runs as the page does
+			`<div><template shadowrootmode="open"><p onclick="go()">Go</p></template></div>`,
+			`<div><template shadowrootmode="CLOSED"><script>go()</script><p>Go</p></template></div>`,
 		];
 		for (const page of scripted) expect(needs(page), page).toBe("parts");
 	});
@@ -384,6 +389,9 @@ describe("whether a page needs scripts", () => {
 			// what is inside noscript is text once scripts are on, and a template's content runs nothing
 			`<p>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
 			`<p>Book</p><template><script>go()</script><p onclick="go()"></p></template>`,
+			`<div><template shadowrootmode="none"><script>go()</script></template><p>Book</p></div>`,
+			// one value of an animation's values is a URL, not the list
+			`<svg><a><animate attributeName="href" to="#a;javascript:go()"/><text>Book</text></a></svg>`,
 		];
 		for (const page of unscripted) expect(needs(page), page).toBe("none");
 	});
@@ -433,7 +441,7 @@ describe("whether a page needs scripts", () => {
 			createElementNS: (namespace: string, name: string) =>
 				name === "body" && namespace === HTML ? { onclick: null, onload: null, id: "" } : { onclick: null, id: "" },
 		};
-		const table = elementHandlers(document);
+		const table = elementHandlers(document, ELEMENTS);
 		expect(table[HTML]).toEqual(["onclick"]);
 		expect(table[SVG]).toEqual(["onclick"]);
 		expect(table[`${HTML} body`]).toEqual(["onclick", "onload"]);
@@ -505,6 +513,11 @@ describe("whether a page needs scripts", () => {
 			),
 		).toBe("all");
 		expect(needs(`<p onclick="x()"></p><noscript>Turn on scripts</noscript>`)).toBe("all");
+		// a shadow root the parser makes of a template shows as the page does; a plain template's content does not
+		expect(needs(`<div><template shadowrootmode="open"><p>Chart</p></template></div><script>draw()</script>`)).toBe(
+			"parts",
+		);
+		expect(needs(`<template><p>Chart</p></template><script>draw()</script>`)).toBe("all");
 		// an image, a drawing or a video shows without them
 		for (const shown of ["<img>", "<svg></svg>", "<video></video>"])
 			expect(needs(`${shown}<script></script>`), shown).toBe("parts");
