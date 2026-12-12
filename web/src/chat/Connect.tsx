@@ -134,6 +134,7 @@ export function ConnectDialog({
 	scopesChanged = false,
 	scopesReadonly = false,
 	account,
+	removes,
 	onSignIn,
 	onPermissions,
 	onUse,
@@ -160,6 +161,11 @@ export function ConnectDialog({
 	scopesReadonly?: boolean | undefined;
 	/** The account signing in again to change its access, as the owner reads it. */
 	account?: string | undefined;
+	/**
+	 * What signing in removes, in banda's words, said beside the button that does it: what this name held before (an
+	 * earlier version's server, or one the owner added) goes when the connection is added, before the sign-in.
+	 */
+	removes?: string | undefined;
 	/** Start signing in: Sign in, Save and sign in, Try again, Add account. */
 	onSignIn?: (() => void) | undefined;
 	/** Back to the access to grant; none for a connection without choices. */
@@ -179,6 +185,9 @@ export function ConnectDialog({
 	const [name, setName] = useState("");
 	const [key, setKey] = useState("");
 	const keyProblem = useId();
+	// what the button that adds removes is said above it, and read with it
+	const removesId = useId();
+	const removesIt = removes === undefined ? {} : { "aria-describedby": removesId };
 	const close = () => onOpenChange(false);
 	const copy = (code: string) => {
 		void navigator.clipboard?.writeText(code).then(
@@ -343,13 +352,14 @@ export function ConnectDialog({
 						</span>
 					</>
 				) : null}
+				<ConnectRemoves id={removesId} step={step.kind} removes={removes} />
 				<DialogFooter>
 					{step.kind === "permissions" ? (
 						<>
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button disabled={busy || scopesReadonly} onClick={onSignIn}>
+							<Button disabled={busy || scopesReadonly} onClick={onSignIn} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								{scopesChanged ? "Save and sign in" : "Sign in"}
 							</Button>
@@ -359,7 +369,7 @@ export function ConnectDialog({
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button disabled={busy} onClick={onSignIn}>
+							<Button disabled={busy} onClick={onSignIn} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								Sign in
 							</Button>
@@ -385,7 +395,7 @@ export function ConnectDialog({
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button type="submit" form="connect-key" disabled={busy || key.trim() === ""}>
+							<Button type="submit" form="connect-key" disabled={busy || key.trim() === ""} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								Connect
 							</Button>
@@ -397,7 +407,7 @@ export function ConnectDialog({
 							<Button variant="ghost" onClick={close}>
 								Not now
 							</Button>
-							<Button disabled={busy} onClick={again}>
+							<Button disabled={busy} onClick={again} {...removesIt}>
 								Try again
 							</Button>
 						</>
@@ -429,6 +439,25 @@ export function ConnectDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** What the step's button removes, said just above it: only on a step whose button adds the connection. */
+export function ConnectRemoves({
+	id,
+	step,
+	removes,
+}: {
+	id?: string;
+	step: ConnectStep["kind"];
+	removes?: string | undefined;
+}) {
+	if (removes === undefined || !(step === "permissions" || step === "connect" || step === "key" || step === "failed"))
+		return null;
+	return (
+		<p id={id} data-connect-removes className="break-words text-meta text-ink">
+			{removes}
+		</p>
 	);
 }
 

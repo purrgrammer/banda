@@ -61,6 +61,14 @@ const PAGES = {
 	"mixed.html": `<h1>Plan</h1><script src="https://cdn.example/chart.js"></script><script>parent.postMessage('ran', '*')</script>`,
 	// a frame the page makes of its own text
 	"framing.html": `<h1>Plan</h1><iframe srcdoc="<script>parent.parent.postMessage('framed', '*')</script>"></iframe>`,
+	// a handler alone, which only the browser's own elements tell
+	"handler.html": `<p onclick="parent.postMessage('ran', '*')">Press</p>`,
+	// an element's handler that only its own element takes: an SVG animation's
+	"animate.html": `<h1>Plan</h1><svg><animate attributeName="x" dur="1s" onbegin="parent.postMessage('ran', '*')"/></svg>`,
+	// a handler on an element whose name the parser takes and the app cannot make (no local name after the colon)
+	"unnamed.html": `<style>@keyframes k { to { opacity: 1 } }</style><h1>Plan</h1><a: style="animation: k 1ms" onanimationstart="parent.postMessage('ran', '*')">Go</a:>`,
+	// a template the parser makes its parent's shadow root, whose script runs as the page's own
+	"shadow.html": `<div><template shadowrootmode="open"><p>Plan</p><script>parent.postMessage('ran', '*')</script></template></div>`,
 	// nothing a browser runs, though it reads like it
 	"reads.html": `<meta name="description" content="JavaScript: The Definitive Guide"><p title="javascript: the good parts" once>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
 	// deeper than its parser reads in time (the time grows with the square of the depth)
@@ -146,6 +154,8 @@ let dist = "";
 let home = "";
 let daemon: Daemon | undefined;
 let token = "";
+/** The modules of the app's own entry chunk, as the build bundled them. */
+const entry: string[] = [];
 const ids = new Map<Name, string>();
 
 beforeAll(async () => {
@@ -156,12 +166,15 @@ beforeAll(async () => {
 	const environment = process.env.NODE_ENV;
 	process.env.NODE_ENV = "production";
 	try {
-		await build({
+		const built = await build({
 			configFile: fileURLToPath(new URL("../web/vite.config.ts", import.meta.url)),
 			build: { outDir: dist, emptyOutDir: true },
 			cacheDir: await viteCacheDir(),
 			logLevel: "error",
 		});
+		for (const output of [built].flat())
+			if ("output" in output)
+				for (const chunk of output.output) if (chunk.type === "chunk" && chunk.isEntry) entry.push(...chunk.moduleIds);
 	} finally {
 		process.env.NODE_ENV = environment;
 	}
@@ -367,6 +380,11 @@ async function workerless(page: Page) {
 	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
 	await show(page, "parts.html");
 	await inline(page, PARTS);
+	for (const name of ["handler.html", "animate.html", "shadow.html", "unnamed.html"] as const) {
+		await show(page, name);
+		await inline(page, PARTS);
+		expect(await page.run("window.said.includes('ran')"), name).toBe(false);
+	}
 }
 
 /**
@@ -445,6 +463,9 @@ it.skipIf(!hasChrome())(
 			// a frame the page makes of its own text runs under the page's policy
 			await show(page, "framing.html");
 			await page.until("window.said.includes('framed')");
+			// an element the app cannot make runs its handler where the page is served
+			await show(page, "unnamed.html");
+			await page.until("window.said.includes('ran')");
 			await unserved(page);
 			// a plain reload ends it, as the notice said
 			await page.input("Network.setBypassServiceWorker", { bypass: false });
@@ -454,10 +475,16 @@ it.skipIf(!hasChrome())(
 			await page.until("window.said.includes('ran')");
 			await unregistered(page);
 			await workerless(page);
+			expect(page.errors()).toEqual([]);
 		});
 	},
 	120_000,
 );
+
+it.skipIf(!hasChrome())("the app carries no HTML parser: only the worker that reads a page's scripts does", () => {
+	expect(entry.some((id) => id.includes("/web/src/main.tsx"))).toBe(true);
+	expect(entry.filter((id) => id.includes("/node_modules/parse5/"))).toEqual([]);
+});
 
 it.skipIf(!hasChrome())(
 	"served with no header and the app for any path: the same, and the app never runs inside a frame",
