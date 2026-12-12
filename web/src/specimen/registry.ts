@@ -196,6 +196,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "object-in-chat", title: "An object in the chat", group: "chat", status: "app", sources: [OBJECT, FEED] },
 	{ id: "done", title: "Done, folded", group: "chat", status: "app", sources: ["web/src/chat/Done.tsx", APPROVAL] },
 	{
+		id: "failure-runs",
+		title: "Failures in a row",
+		group: "chat",
+		status: "app",
+		sources: ["web/src/chat/FailureRun.tsx", "web/src/lib/failure-runs.ts", FEED],
+	},
+	{
 		id: "long-text",
 		title: "Long text, folded",
 		group: "chat",
