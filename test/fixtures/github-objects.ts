@@ -49,8 +49,14 @@ export function githubObjectDefinition(url: string, auth: "none" | "key" | "oaut
 		"\t",
 	)}\n`;
 }
-export async function startGithubObjects({ auth = "oauth" }: { auth?: "none" | "key" | "oauth" } = {}) {
-	const fake = await startFakeMcp({ auth, scopes: ["repo"] });
+export async function startGithubObjects({
+	auth = "oauth",
+	...server
+}: { auth?: "none" | "key" | "oauth" } & Pick<
+	NonNullable<Parameters<typeof startFakeMcp>[0]>,
+	"refreshes" | "expiresIn"
+> = {}) {
+	const fake = await startFakeMcp({ auth, scopes: ["repo"], ...server });
 	fake.tools = await githubObjectTools();
 	const response = (tool: string, args: Record<string, unknown>) => {
 		if (tool === "pull_request_read") {

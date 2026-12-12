@@ -60,6 +60,11 @@ export type ObjectShown =
 			readonly name: string;
 			readonly at: number;
 			readonly old: boolean;
+			/**
+			 * Its account must sign in again, as Connections draws it now (`AccountView.stale`): the card is the last reading
+			 * from before, kept until then, with nothing to read again.
+			 */
+			readonly stale?: true;
 			readonly card: ObjectCard;
 			readonly subject?: ObjectShown;
 			/**
@@ -127,6 +132,9 @@ export function openObjects({
 			if (!accepted.some((c) => c.name === shipped.name)) accepted.push({ ...shipped, accepted: false });
 		return accepted;
 	}
+	/** Whether `account` of connection `name` must sign in again now: the fact Connections draws, never a kept copy. */
+	const staleNow = async (name: string, account: string, ctx: Context) =>
+		account === "" ? undefined : capabilities.staleOf?.(name, account, ctx);
 	async function reading(
 		chat: number,
 		ref: ObjectRef,
@@ -189,6 +197,14 @@ export function openObjects({
 					failed = "The service returned an incomplete reading.";
 				}
 			}
+			// a card kept from before its account went stale stays, the last there is: a failure never replaces it
+			if (
+				card === undefined &&
+				kept?.card !== undefined &&
+				kept.source === access.source &&
+				(await staleNow(ref.connection, account, ctx)) !== undefined
+			)
+				return kept;
 			const found: Reading = {
 				connection: ref.connection,
 				account,
@@ -277,9 +293,9 @@ export function openObjects({
 		};
 		if ((await harness.commit((tx) => objectAccess(tx, chat, ref, account), ctx))?.stamp !== stamp)
 			return { shown: "link" };
+		// read from the account now, not from what the reading kept: true the moment the owner signs in again
+		const stale = await staleNow(connection.name, account, ctx);
 		if (found.card === undefined) {
-			// read from the account now, not from what the reading kept: true the moment the owner signs in again
-			const stale = account === "" ? undefined : await capabilities.staleOf?.(connection.name, account, ctx);
 			if (stale !== undefined)
 				return {
 					shown: "failed",
@@ -322,6 +338,7 @@ export function openObjects({
 			shown: "card",
 			...base,
 			old: now() - found.at > OLD,
+			...(stale === undefined ? {} : { stale: true as const }),
 			card: found.card,
 			...(subject === undefined ? {} : { subject }),
 			...(follow === undefined ? {} : { follow }),

@@ -127,6 +127,7 @@ import {
 	exchange,
 	GrantRefused,
 	type OAuthClient,
+	OAuthRefused,
 	type OAuthServer,
 	pollDevice,
 	refresh,
@@ -477,15 +478,45 @@ export function openCapabilities(options: CapabilityOptions) {
 		});
 	}
 
+	/**
+	 * The sign-in `expected` is over: the service refused its credentials with nothing left to renew them, or refused
+	 * its refresh token for good. Its refresh token is dropped and its access token run out, by the write a refresh
+	 * keeps its tokens with, so the account is stale by the rule every place reads (`staleAt`) and nothing is asked with
+	 * what is dead again. The file's shape does not change. Answers the tokens that stand instead, when a refresh or a
+	 * sign-in landed meanwhile.
+	 */
+	async function runOut(
+		connection: Connection,
+		account: string,
+		expected: CredentialSnapshot,
+		ctx: Context,
+	): Promise<CredentialSnapshot | undefined> {
+		const { credentials } = expected;
+		if (!("oauth" in credentials)) return undefined;
+		const { refresh: _over, ...tokens } = credentials.oauth.tokens;
+		const at = now();
+		const kept = await keepRefreshed(
+			connection.name,
+			account,
+			expected,
+			{
+				...credentials,
+				oauth: { ...credentials.oauth, tokens: { ...tokens, expires: Math.min(tokens.expires ?? at, at) } },
+			},
+			ctx,
+		);
+		if (!expiredAt(kept.credentials, now())) return kept;
+		options.changed?.();
+		return undefined;
+	}
+
 	/** Refreshes in flight, by connection and account: calls at the same moment share one, rather than racing. */
 	const refreshes = new Map<string, Promise<CredentialSnapshot>>();
 
 	/**
 	 * New tokens for `expected`, kept: one refresh for every call that finds the same version expiring or refused at
-	 * once. A refresh token the provider refused for good (`GrantRefused`) is dropped from what is kept, by the write a
-	 * refresh keeps its tokens with, and the access token it could not renew is run out: the account is then stale by the
-	 * rule every place reads (`staleAt`), and nothing asks with the dead token again. Any other failure (the token
-	 * endpoint not reached) is thrown as it is: a failure to reach, never a sign-in to renew.
+	 * once. A refresh token the provider refused for good (`GrantRefused`) ends the sign-in (`runOut`). Any other
+	 * failure is thrown as it is: the endpoint refusing otherwise (`OAuthRefused`), or not reached at all.
 	 */
 	function refreshOnce(
 		connection: Connection,
@@ -517,21 +548,9 @@ export function openCapabilities(options: CapabilityOptions) {
 				);
 			} catch (error) {
 				if (!(error instanceof GrantRefused)) throw error;
-				const { refresh: _refused, ...tokens } = credentials.oauth.tokens;
-				const at = now();
-				const kept = await keepRefreshed(
-					connection.name,
-					account,
-					expected,
-					{
-						...credentials,
-						oauth: { ...credentials.oauth, tokens: { ...tokens, expires: Math.min(tokens.expires ?? at, at) } },
-					},
-					ctx,
-				);
 				// another call's refresh landed meanwhile: the token this one sent was spent, and those tokens stand
-				if ("oauth" in kept.credentials && kept.credentials.oauth.tokens.refresh !== undefined) return kept;
-				options.changed?.();
+				const landed = await runOut(connection, account, expected, ctx);
+				if (landed !== undefined) return landed;
 				throw new Unauthorized("the sign-in ran out: the owner signs in again");
 			}
 			fault("credential:refreshed");
@@ -669,10 +688,19 @@ export function openCapabilities(options: CapabilityOptions) {
 				// refused after its time ran out, with nothing to renew it: say so, rather than that the server took nothing
 				if (expiredAt(credentials, now()))
 					throw new Unauthorized("its sign-in expired, and the server gave no refresh token to renew it");
+				// the service refused the credentials and nothing renews them: the sign-in is over, whatever its time says
+				await runOut(connection, key, expected, ctx);
 				throw error;
 			}
-			await refreshOnce(connection, key, expected, ctx);
+			try {
+				await refreshOnce(connection, key, expected, ctx);
+			} catch (refused) {
+				// the endpoint answered, and would not renew it (for good or not, it does not say): the sign-in ran out
+				if (refused instanceof OAuthRefused) throw new Unauthorized("the sign-in ran out: the owner signs in again");
+				throw refused;
+			}
 			await beforeRetry?.();
+			// tried once with what was renewed: refused again, it is a failure of the service, never another refresh
 			return connect();
 		}
 	}
@@ -893,11 +921,8 @@ export function openCapabilities(options: CapabilityOptions) {
 					`<result>\n${(await problemOf(error, used)).replaceAll("</result", "<\\/result")}\n</result>`,
 				true,
 			);
-		// refused because its account must sign in again: the sentence the call is refused with before it is made
-		const stale =
-			error instanceof Unauthorized && account !== undefined
-				? await staleOf(tool.connection.name, account.key)
-				: undefined;
+		// its account must sign in again, as the call found out: the sentence a call is refused with before it is made
+		const stale = account === undefined ? undefined : await staleOf(tool.connection.name, account.key);
 		if (stale !== undefined) return text(`${tool.name} did not run: ${staleAsk(stale.service, stale.auth)}.`, true);
 		return text(
 			error instanceof Unauthorized
@@ -3274,6 +3299,9 @@ export function openCapabilities(options: CapabilityOptions) {
 		}, ctx);
 		if (found === undefined) return { failed: "it is not connected" };
 		if (!found.usable) return { failed: `${found.connection.service} is not connected as that account` };
+		// its account must sign in again: said from the account, before anything is sent with what is dead
+		const over = account === undefined ? undefined : await staleOf(name, account, ctx);
+		if (over !== undefined) return { failed: staleWords(over.service, over.auth), signIn: true };
 		fault("object:read");
 		// Retain the credentials actually used until this response is scrubbed, even after rotation/sign-out.
 		const usedSecrets = new Set(await secrets(home));
@@ -3318,9 +3346,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				...(await secrets(home)),
 			]);
 			say(`${found.connection.service} ${tool}: ${why.slice(0, 300)}`);
-			// refused because its account must sign in again: the owner's to do, as Connections says, not the service failing
-			const stale =
-				error instanceof Unauthorized && account !== undefined ? await staleOf(name, account, ctx) : undefined;
+			// its account must sign in again: the owner's to do, as Connections says, not the service failing
+			const stale = account === undefined ? undefined : await staleOf(name, account, ctx);
 			if (stale !== undefined) return { failed: staleWords(stale.service, stale.auth), signIn: true };
 			return {
 				failed:

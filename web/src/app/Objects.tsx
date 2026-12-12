@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { EmailCard as EmailObject } from "../../../src/core/objects.ts";
-import { staleFix } from "../../../src/core/stale.ts";
+import { staleFix, staleWords } from "../../../src/core/stale.ts";
 import type { ObjectAsk, ObjectShown } from "../../../src/server/objects.ts";
 import { Tile } from "../chat/Cards.tsx";
 import { ObjectLoading, ObjectUnavailable } from "../chat/Loading.tsx";
@@ -33,7 +33,15 @@ import { Named } from "../chat/Watch.tsx";
 import { Markdown, MarkdownArtifacts, MarkdownLinks } from "../components/Markdown.tsx";
 import { api, gmailAttachment, objectAttachment } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
-import { followSays, msUntilOld, readAsks, readingOld } from "../lib/object-reading.ts";
+import {
+	followSays,
+	msUntilOld,
+	offersRetry,
+	readAsks,
+	readingOld,
+	readsAgain,
+	staleShown,
+} from "../lib/object-reading.ts";
 import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
 import { type Shell, useShellPart, useShellPick } from "../lib/shell.ts";
@@ -290,10 +298,7 @@ function ReadObjects({
 	// kept reading again (from the daemon's store, not the service), so a card shown before never goes stale
 	const moved = useShellPick(watchesMoved);
 	// and one whose account must sign in again is read again when the connections change: it clears as the owner signs in
-	const followable =
-		shown?.some(
-			(one) => (one.shown === "card" && one.follow !== undefined) || (one.shown === "failed" && one.stale === true),
-		) === true;
+	const followable = readsAgain(shown);
 	const seenMoved = useRef(moved);
 	useEffect(() => {
 		if (seenMoved.current === moved) return;
@@ -387,7 +392,7 @@ function ReadObjects({
 							busy={busy !== undefined}
 							onRefresh={() => void refresh([index])}
 						/>
-						{one.shown === "card" || (one.shown === "failed" && (one.off === true || one.stale === true)) ? null : (
+						{!offersRetry(one) ? null : (
 							<Button
 								variant="ghost"
 								size="sm"
@@ -466,26 +471,50 @@ export function ObjectReading({
  * could not work, so it is not offered.
  */
 function StaleObject({ shown }: { shown: Extract<ObjectShown, { shown: "failed" }> }) {
+	const stale = useStale(shown);
+	return (
+		<>
+			<ObjectUnavailable what={`Couldn't read ${shown.name}`} why={shown.why} fix={stale.fix} onFix={stale.onFix} />
+			{stale.signing}
+		</>
+	);
+}
+
+/**
+ * Under a card kept from before its account went stale: the card stays, dated as an old reading is, and this says why
+ * it is no newer, with the act that ends it.
+ */
+function StaleCard({ shown }: { shown: Extract<ObjectShown, { shown: "card" }> }) {
+	const stale = useStale(shown);
+	return (
+		<div className="flex items-center justify-between gap-2 px-1 text-meta text-ink-2" data-stale="">
+			{stale.words}
+			<Button variant="outline" size="xs" onClick={stale.onFix}>
+				{stale.fix}
+			</Button>
+			{stale.signing}
+		</div>
+	);
+}
+
+/** A stale account's sentence and act, as Connections has them: the act opens that account's sign-in; a key is given on its page. */
+function useStale(shown: { readonly connection: string; readonly service: string; readonly accountKey?: string }) {
 	const view = useShellPart("capabilities")?.connections.find((each) => each.name === shown.connection);
 	const auth = view?.accepted?.connection?.auth ?? "oauth";
 	const account = view?.accounts?.find((each) => each.account === shown.accountKey);
 	const [signing, setSigning] = useState(false);
-	return (
-		<>
-			<ObjectUnavailable
-				what={`Couldn't read ${shown.name}`}
-				why={shown.why}
-				fix={staleFix(auth)}
-				onFix={() => {
-					if (auth === "oauth" && account !== undefined) setSigning(true);
-					else location.hash = hrefOf({ name: "connections", connection: shown.connection });
-				}}
-			/>
-			{signing && account !== undefined ? (
+	return {
+		words: staleWords(shown.service, auth),
+		fix: staleFix(auth),
+		onFix: () => {
+			if (auth === "oauth" && account !== undefined) setSigning(true);
+			else location.hash = hrefOf({ name: "connections", connection: shown.connection });
+		},
+		signing:
+			signing && account !== undefined ? (
 				<ConnectFlow connection={shown.connection} account={account} onClose={() => setSigning(false)} />
-			) : null}
-		</>
-	);
+			) : null,
+	};
 }
 
 type GmailAttachmentMeta = {
@@ -747,7 +776,9 @@ function ReadingCard({
 	onRefresh: (() => void) | undefined;
 	busy: boolean | undefined;
 }) {
-	const old = useOldReading(shown);
+	// a card kept from before its account went stale is dated as an old reading is, and offers no reading again
+	const stale = staleShown(shown);
+	const old = useOldReading(shown) || stale;
 	const { card } = shown;
 	// Follow, when the kind can be followed and this agent does not yet; who follows it, when someone does
 	const followedBy = shown.follow?.by ?? [];
@@ -763,7 +794,13 @@ function ReadingCard({
 					says: followSays(card, agent.name),
 				};
 	const actions = hideActions ? null : (
-		<ObjectMenu name={shown.name} details={readingDetails(shown)} onRefresh={onRefresh} follow={follow} busy={busy} />
+		<ObjectMenu
+			name={shown.name}
+			details={readingDetails(shown)}
+			onRefresh={stale ? undefined : onRefresh}
+			follow={follow}
+			busy={busy}
+		/>
 	);
 	const following =
 		followedBy.length === 0 ? null : (
@@ -843,6 +880,7 @@ function ReadingCard({
 					{asOf === undefined ? null : <span className="text-meta text-ink-2">as of {asOf}</span>}
 				</NotificationCard>
 			)}
+			{stale ? <StaleCard shown={shown} /> : null}
 		</>
 	);
 }

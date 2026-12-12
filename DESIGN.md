@@ -556,11 +556,16 @@ Settings, never as a screen of its own.
   account's scopes; one that names none asks for none, so the server's default grant is never narrowed. Each refresh
   token the server rotates in replaces the one spent, which is never sent again. One that ran out with nothing to renew
   it says so and signs in again when the owner asks, never on
-  its own. A refresh token the server refuses for good (`invalid_grant`) is dropped from what is kept and its access
-  token run out, so the account has nothing to renew it; a token endpoint that cannot be reached changes nothing, and is
-  a failure to reach. That an account must sign in again is one fact, read from its credentials each time it is asked
-  and kept nowhere else: Connections, the chat's refusal, a watch's row and an object's card say it in one sentence
-  ("GitHub needs a new sign-in") with one act ("Sign in again"), and stop the moment the owner signs in.
+  its own. A sign-in is over when the service refuses its credentials with nothing left to renew them (at once when it
+  has no refresh token, as GitHub's), or the token endpoint refuses its refresh token for good (`invalid_grant` on the
+  400 the protocol carries it on): its refresh token is dropped from what is kept and its access token run out, in the
+  file's own shape, and nothing is sent with what is dead again. A token endpoint that cannot be reached changes
+  nothing, and is a failure to reach; one that answers another refusal says the sign-in ran out; a service that refuses
+  what was just renewed is failing, and is asked once a call. That an account must sign in again is one fact, read from
+  its credentials each time it is asked and kept nowhere else: Connections, the chat's refusal, a watch's row and an
+  object's card say it in one sentence ("GitHub needs a new sign-in", "… a new key") with one act ("Sign in again",
+  "Give a new key"), and stop the moment the owner signs in. A card read before then stays, dated as an old reading,
+  with the sentence and the act beneath it.
   The owner signs in another at any time; signing out forgets the
   credentials and switches the account off for every agent. Credentials never reach the
   box, a prompt, an entry, the store or a log; what a server echoes of one is hidden.

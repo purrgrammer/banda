@@ -8,15 +8,20 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
 import type { ConversationId } from "@earendil-works/pi-durable";
 import { afterEach, expect, it } from "vitest";
 import { LEAD } from "../src/core/agent-id.ts";
 import { staleAsk, staleWords } from "../src/core/stale.ts";
 import { context } from "../src/core/store.ts";
 import { Watches } from "../src/core/watches.ts";
+import { startDaemon } from "../src/daemon.ts";
+import { readDaemonFile } from "../src/home.ts";
+import type { CapabilitiesView, WatchView } from "../src/server/api.ts";
 import { createWatch, watches } from "../src/server/watches.ts";
 import { connectionDefinition, signInAsOwner } from "./fixtures/connected.ts";
 import { closeAll, fakes, open } from "./fixtures/connections-world.ts";
+import { hostBox } from "./fixtures/host-box.ts";
 import { startFakeMcp } from "./fixtures/mcp-server.ts";
 import { tempHome } from "./helpers.ts";
 
@@ -38,13 +43,12 @@ const OBJECTS = {
 const SIGN_IN = staleWords("Example", "oauth");
 const ASK = `example__get did not run: ${staleAsk("Example", "oauth")}.`;
 
-const definition = (url: string) =>
+const definition = (url: string, auth: "oauth" | "key" = "oauth") =>
 	connectionDefinition({
 		url,
 		service: "Example",
-		auth: "oauth",
-		scopes: ["repo"],
-		account: "get_me.login",
+		auth,
+		...(auth === "oauth" ? { scopes: ["repo"], account: "get_me.login" } : {}),
 		reads: ["get"],
 		objects: OBJECTS,
 	});
@@ -78,19 +82,39 @@ async function chat(s: World) {
 	return { ...result, lines };
 }
 
-/** The refresh token kept for the one account, in this test's own home. */
-function keptRefresh(home: string): string | undefined {
+/** The tokens kept for the one account, in this test's own home. */
+function keptTokens(home: string): { access: string; refresh?: string; expires?: number; scopes?: string[] } {
 	const dir = join(home, "auth", "connections", "example");
 	const [account] = readdirSync(dir);
 	return (
 		JSON.parse(readFileSync(join(dir, account as string, "credentials.json"), "utf8")) as {
-			oauth: { tokens: { refresh?: string } };
+			oauth: { tokens: { access: string; refresh?: string } };
 		}
-	).oauth.tokens.refresh;
+	).oauth.tokens;
+}
+const keptRefresh = (home: string) => keptTokens(home).refresh;
+
+/** Another watch of the lead's, on another item, ended as the world ends one. */
+async function createEnded(s: World): Promise<string> {
+	const { id } = await createWatch(
+		s.harness,
+		s.workspace,
+		async () => {},
+		(harness, id, ctx) => s.core.lookWatch(harness, id, ctx),
+		{ agent: LEAD, object: "https://example.com/acme/x/items/2" },
+		Date.now(),
+	);
+	await s.harness.commit(async (tx) => {
+		const record = (await tx.doc(Watches)).watches[id];
+		if (record !== undefined) record.done = { at: Date.now(), why: "closed" };
+	}, context);
+	expect((await s.harness.snapshot(Watches, context))?.watches[id]).toMatchObject({ key: expect.any(String) });
+	return id;
 }
 
-async function setup(options: Parameters<typeof startFakeMcp>[0] = {}, home?: string) {
-	const fake = await startFakeMcp({ auth: "oauth", scopes: ["repo"], ...options });
+async function setup(options: Parameters<typeof startFakeMcp>[0] = {}) {
+	const auth = options.auth === "key" ? "key" : "oauth";
+	const fake = await startFakeMcp({ auth, scopes: ["repo"], ...options });
 	fakes.push(fake);
 	fake.tools = [
 		{
@@ -105,16 +129,20 @@ async function setup(options: Parameters<typeof startFakeMcp>[0] = {}, home?: st
 	];
 	fake.toolsAt = (_at, tools) => [...tools];
 	fake.onCall = async () => ({ text: JSON.stringify({ title: "An item", state: "open" }) });
-	const at = home ?? (await tempHome());
+	const at = await tempHome();
 	const shipped = join(at, "shipped");
 	await mkdir(shipped, { recursive: true });
-	await writeFile(join(shipped, "example.json"), definition(fake.url));
-	const s = await open(fake, shipped, false, undefined, true, at);
+	await writeFile(join(shipped, "example.json"), definition(fake.url, auth));
+	/** How often the app was told that what Connections shows changed. */
+	const told = { times: 0 };
+	const s = await open(fake, shipped, false, undefined, { watchReads: true, at, changed: () => told.times++ });
 	await s.capabilities.addShipped("example");
 	fake.user = "alice";
-	expect(await signInAsOwner(s.capabilities, "example")).toMatchObject({ ok: true });
+	if (auth === "key") await s.capabilities.setKey("example", "fake-key-0123456789", context, LEAD);
+	else expect(await signInAsOwner(s.capabilities, "example")).toMatchObject({ ok: true });
 	// the lead's chat is there once it has answered; its first read goes through
-	expect((await chat(s)).error).toBe(false);
+	const first = await chat(s);
+	expect(first.error).toBe(false);
 	const { id } = await createWatch(
 		s.harness,
 		s.workspace,
@@ -125,17 +153,21 @@ async function setup(options: Parameters<typeof startFakeMcp>[0] = {}, home?: st
 	);
 	const look = () => s.core.lookWatch(s.harness, id, context);
 	const record = async () => (await s.harness.snapshot(Watches, context))?.watches[id];
-	return { s, fake, id, look, record, shipped };
+	return { s, fake, id, look, record, shipped, told };
 }
 
 it("a sign-in revoked at the service: the look that finds out says to sign in again, and so do Connections and the chat, until the owner does", async () => {
-	const { s, fake, id, look, record } = await setup();
+	const { s, fake, id, look, record, told } = await setup();
 	expect(await places(s, id)).toEqual({ connections: [false], row: undefined, stored: undefined });
+	const ended = await createEnded(s);
 	// the owner revoked banda's access at the service: its token and its refresh are refused
 	fake.tokens.clear();
 	fake.revokeRefresh();
 	const next = (await record())?.next ?? 0;
+	const before = told.times;
 	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
+	// the app is told, so Connections draws it though a look moves none of its docs
+	expect(told.times).toBe(before + 1);
 	// the refresh token the service refused for good is gone from what is kept, and is never sent again
 	expect(keptRefresh(s.home)).toBeUndefined();
 	expect(fake.refreshed).toHaveLength(1);
@@ -148,11 +180,17 @@ it("a sign-in revoked at the service: the look that finds out says to sign in ag
 	expect((await record())?.next).toBeGreaterThan(next);
 	const calls = fake.calls.length;
 	expect(await chat(s)).toMatchObject({ text: ASK, error: true, lines: 0 });
-	// however often it looks, no run of failures and no line in its chat
+	// however often it looks, no run of failures and no line in its chat; and nothing more is sent to the service, not
+	// a request with the dead access token nor one to its token endpoint
+	const requests = fake.authorizations.length;
+	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
 	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
 	expect((await record())?.failed).toBeUndefined();
 	expect(fake.refreshed).toHaveLength(1);
+	expect(fake.authorizations.length).toBe(requests);
 	expect(fake.calls.length).toBe(calls);
+	// a watch that ended says how it ended, whatever its account needs now
+	expect((await places(s, ended)).row).toBeUndefined();
 	// signed in again: clear at once, in all three, with no look and no "Check now"
 	expect(await signInAsOwner(s.capabilities, "example")).toMatchObject({ ok: true });
 	expect(await places(s, id)).toEqual({ connections: [false], row: undefined, stored: undefined });
@@ -198,12 +236,88 @@ it("a token endpoint that fails without refusing the grant is a failure to reach
 	expect((await places(s, id)).row).toBeUndefined();
 });
 
-it("a service that refuses a sign-in banda cannot tell is over is a failure, not a sign-in to renew", async () => {
-	// no refresh token, and its access token's time is not past: by what banda holds, the account need not sign in again
-	const { s, fake, id, look } = await setup({ refreshes: "never" });
+it("a sign-in with no time and nothing to renew it (GitHub's), refused by the service: all three say to sign in again, and clear at once", async () => {
+	// as GitHub's OAuth Apps give them: no refresh token, no `expires_in`; only the service's refusal says it is over
+	const { s, fake, id, look } = await setup({ refreshes: "never", expiresIn: null });
+	expect(keptTokens(s.home)).toEqual({ access: expect.any(String), scopes: expect.anything() });
 	fake.tokens.clear();
+	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
+	expect(await places(s, id)).toEqual({
+		connections: [true],
+		row: expect.objectContaining({ why: SIGN_IN, stale: true }),
+		stored: undefined,
+	});
+	// the look that found out asked once; none after it asks at all
+	const requests = fake.authorizations.length;
+	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
+	expect(await chat(s)).toMatchObject({ text: ASK, error: true, lines: 0 });
+	expect(fake.authorizations.length).toBe(requests);
+	expect(await signInAsOwner(s.capabilities, "example")).toMatchObject({ ok: true });
+	expect(await places(s, id)).toEqual({ connections: [false], row: undefined, stored: undefined });
+	expect(await chat(s)).toMatchObject({ error: false });
+});
+
+it("the same sign-in, when the chat's call is the one refused: the chat says it, and the row with no look", async () => {
+	const { s, fake, id } = await setup({ refreshes: "never", expiresIn: null });
+	fake.tokens.clear();
+	expect(await chat(s)).toMatchObject({ text: ASK, error: true });
+	expect(await places(s, id)).toEqual({
+		connections: [true],
+		row: expect.objectContaining({ why: SIGN_IN, stale: true }),
+		stored: undefined,
+	});
+});
+
+it("a service that refuses a sign-in it has just renewed is failing: one refresh a call, never a sign-in to renew", async () => {
+	const { s, fake, id, look } = await setup();
+	// whatever the token endpoint gives from now, the service takes none of it
+	fake.tokens.clear();
+	fake.tokens.add = () => fake.tokens;
+	const requests = fake.authorizations.length;
 	expect(await look()).toEqual({ outcome: "failed", why: "Example didn't answer." });
+	expect(fake.refreshed).toHaveLength(1);
+	expect(fake.authorizations.length).toBe(requests + 2);
+	expect(keptTokens(s.home).refresh).toBeDefined();
 	expect(await places(s, id)).toMatchObject({ connections: [false], stored: { why: "Example didn't answer." } });
+	const said = await chat(s);
+	expect(said.text).toContain("Example is not signed in: the server did not take the credentials");
+	expect(fake.refreshed).toHaveLength(2);
+});
+
+it.each([
+	// answered, and refused otherwise than for good: the sign-in ran out, as before, and its refresh token is kept
+	{ answer: { status: 400, error: "invalid_client" }, says: "Example is not signed in: the sign-in ran out" },
+	// `invalid_grant` anywhere but on the 400 the protocol carries it on refuses nothing: the endpoint is failing
+	{ answer: { status: 500, error: "invalid_grant" }, says: "Example could not be reached" },
+])(
+	"a token endpoint answering $answer.status $answer.error drops nothing, and none of the three says to sign in again",
+	async ({ answer, says }) => {
+		const { s, fake, id, look } = await setup();
+		fake.tokens.clear();
+		fake.refreshAnswer = answer;
+		expect(await look()).toEqual({ outcome: "failed", why: "Example didn't answer." });
+		expect((await chat(s)).text).toContain(says);
+		expect(keptTokens(s.home).refresh).toBeDefined();
+		expect(await places(s, id)).toMatchObject({ connections: [false], stored: { why: "Example didn't answer." } });
+	},
+);
+
+it("a connection given a key says a new key, to the owner and to the agent", async () => {
+	const { s, fake, id, shipped } = await setup({ auth: "key" });
+	// its address moved: the key was given for the old one
+	await s.close();
+	await writeFile(join(shipped, "example.json"), definition(`${fake.url}/v2`, "key"));
+	const after = await open(fake, shipped, false, undefined, { watchReads: true, at: s.home });
+	expect(await after.core.lookWatch(after.harness, id, context)).toEqual({
+		outcome: "failed",
+		why: "Example needs a new key",
+	});
+	expect((await places(after, id)).row).toMatchObject({ why: "Example needs a new key", stale: true });
+	expect((await chat(after)).text).toBe(
+		"example__get did not run: Example needs a new key: ask the owner to give a new key in Connections.",
+	);
+	// and an account the store does not know is no account to sign in again
+	expect(await after.capabilities.staleOf("example", "nobody")).toBeUndefined();
 });
 
 it("after an upgrade moves its connection, all three say to sign in again, calling nothing, and clear at once when the owner does", async () => {
@@ -211,7 +325,7 @@ it("after an upgrade moves its connection, all three say to sign in again, calli
 	// a new banda ships the connection at another address: each account's sign-in was given for the old one
 	await s.close();
 	await writeFile(join(shipped, "example.json"), definition(`${fake.url}/v2`));
-	const after = await open(fake, shipped, false, undefined, true, s.home);
+	const after = await open(fake, shipped, false, undefined, { watchReads: true, at: s.home });
 	expect((await after.capabilities.view()).connections.find((each) => each.name === "example")?.state).toBe("sign-in");
 	const look = () => after.core.lookWatch(after.harness, id, context);
 	const calls = fake.calls.length;
@@ -228,4 +342,74 @@ it("after an upgrade moves its connection, all three say to sign in again, calli
 	expect(fake.calls.length).toBe(calls);
 	expect((await look()).outcome).not.toBe("failed");
 	expect(fake.calls.length).toBe(calls + 1);
+});
+
+it("in the app: Check now finds the revoke and the row and Connections are pushed saying it; the owner signs in and the row is pushed clear, with no look", async () => {
+	const { s, fake, id, shipped } = await setup();
+	await s.close();
+	await writeFile(join(s.home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
+	const models = createModels();
+	const faux = fauxProvider();
+	models.setProvider(faux.provider);
+	faux.setResponses(Array.from({ length: 20 }, () => () => fauxAssistantMessage("done")));
+	const daemon = await startDaemon({ home: s.home, port: 0, models, box: hostBox(s.home), shipped, log: () => {} });
+	const stream = new AbortController();
+	try {
+		const base = `http://127.0.0.1:${daemon.port}`;
+		const headers = {
+			authorization: `Bearer ${(await readDaemonFile(s.home))?.token}`,
+			"content-type": "application/json",
+		};
+		const post = async (path: string, body: object) =>
+			(await fetch(`${base}/api${path}`, { method: "POST", headers, body: JSON.stringify(body) })).json();
+		// the shell stream, as the app reads it
+		const events = await fetch(`${base}/api/events`, { headers, signal: stream.signal });
+		const reader = events.body?.getReader();
+		let streamed = "";
+		const seen: { type: string; [field: string]: unknown }[] = [];
+		/** The first event of `type` pushed so far, or within ten seconds, that `is`. */
+		const pushed = async (type: string, is: (event: { [field: string]: unknown }) => boolean) => {
+			const until = Date.now() + 10_000;
+			while (Date.now() < until) {
+				const frames = streamed.split("\n\n");
+				streamed = frames.pop() ?? "";
+				for (const frame of frames) if (frame.startsWith("data: ")) seen.push(JSON.parse(frame.slice(6)));
+				const found = seen.find((event) => event.type === type && is(event));
+				if (found !== undefined) return found;
+				const read = await reader?.read();
+				if (read === undefined || read.done) break;
+				streamed += new TextDecoder().decode(read.value);
+			}
+			throw new Error(`no ${type} was pushed`);
+		};
+		const rowOf = (event: { [field: string]: unknown }) =>
+			(event.watches as WatchView[]).find((each) => each.id === id);
+		const stale = (event: { [field: string]: unknown }) =>
+			(event.capabilities as CapabilitiesView).connections.find((each) => each.name === "example")?.accounts?.[0]
+				?.stale === true;
+		await pushed("watches", (event) => rowOf(event) !== undefined && rowOf(event)?.failed === undefined);
+		seen.length = 0;
+		fake.tokens.clear();
+		fake.revokeRefresh();
+		const looked = (await post(`/watches/${id}/check`, { key: crypto.randomUUID() })) as { watches: WatchView[] };
+		// the answer to Check now, and the push, carry the row joined with its account
+		expect(looked.watches.find((each) => each.id === id)?.failed).toMatchObject({ why: SIGN_IN, stale: true });
+		expect(rowOf(await pushed("watches", (event) => rowOf(event)?.failed !== undefined))?.failed).toMatchObject({
+			why: SIGN_IN,
+			stale: true,
+		});
+		// and Connections is pushed too, though a look moves none of its docs
+		await pushed("capabilities", stale);
+		seen.length = 0;
+		const calls = fake.calls.length;
+		// the owner signs in again, as their browser would
+		const { url } = (await post("/capabilities/connections/example/signin", { agent: LEAD })) as { url: string };
+		const page = await fetch(url, { redirect: "manual" });
+		await fetch(page.headers.get("location") ?? "", { redirect: "manual" });
+		await pushed("watches", (event) => rowOf(event) !== undefined && rowOf(event)?.failed === undefined);
+		expect(fake.calls.length).toBe(calls);
+	} finally {
+		stream.abort();
+		await daemon.close();
+	}
 });

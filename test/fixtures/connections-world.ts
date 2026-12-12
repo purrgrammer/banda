@@ -69,10 +69,15 @@ export async function open(
 	shipped?: string,
 	discovery = false,
 	fetcher?: typeof fetch,
-	/** Whether a watch looks with the connections' reads, as the daemon's do. */
-	watchReads = false,
-	/** A home a test opens again (after an upgrade, say); a new temporary one unless given. */
-	at?: string,
+	/**
+	 * `watchReads`: whether a watch looks with the connections' reads, as the daemon's do. `at`: a home a test opens
+	 * again (after an upgrade, say); a new temporary one unless given. `changed`: told when what Connections shows changed.
+	 */
+	{
+		watchReads = false,
+		at,
+		changed,
+	}: { readonly watchReads?: boolean; readonly at?: string; readonly changed?: () => void } = {},
 ) {
 	const home = at ?? (await tempHome());
 	const model = scripted();
@@ -86,6 +91,7 @@ export async function open(
 		...(shipped === undefined ? {} : { shipped }),
 		...(fetcher === undefined ? {} : { fetch: fetcher }),
 		watchReads,
+		...(changed === undefined ? {} : { changed }),
 	});
 	opened.push(s);
 	const say = async (text: string) => {

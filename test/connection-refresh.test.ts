@@ -163,7 +163,11 @@ describe("a sign-in asks for a refresh token as its server allows", () => {
 			expect(result.error).toBe(!renews);
 			expect(fake.refreshed).toHaveLength(renews ? 1 : 0);
 			if (renews) expect(fake.calls).toEqual([{ tool: "list_events", args: { day: "mon" } }]);
-			else expect(result.text).toContain("Calendar is not signed in");
+			else {
+				// refused with nothing to renew it: the account must sign in again, as Connections now shows it
+				expect(result.text).toBe(SIGN_IN_AGAIN);
+				expect(await shownAccount(s)).toMatchObject({ stale: true });
+			}
 		});
 
 	it("a file that names scopes asks for offline_access beside them, and its account still fits it", async () => {

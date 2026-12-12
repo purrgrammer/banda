@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { FLOOR_WORDS } from "../../../src/core/floor.ts";
-import { staleWords } from "../../../src/core/stale.ts";
+import { staleFix, staleWords } from "../../../src/core/stale.ts";
 import {
 	type Classed,
 	type From,
@@ -447,6 +447,8 @@ export function ConnectionDetailsView({
 		canAdd: onAddAccount !== undefined,
 	};
 	const offer = accountsOffer(view.accounts?.length ?? 0, offers);
+	/** How its accounts are given: a stale one's act is worded by it ("Sign in again", "Give a new key"). */
+	const auth = view.accepted?.connection?.auth ?? "oauth";
 	const settingOf = (tool: Settable): Setting => (review ? (chosen[tool.title] ?? tool.setting) : tool.setting);
 	const onTools = (settings: { readonly [tool: string]: Setting }, group?: boolean) =>
 		review ? onChoose?.({ ...chosen, ...settings }) : onSetTools?.(settings, group);
@@ -512,7 +514,7 @@ export function ConnectionDetailsView({
 								<span className="flex min-w-0 flex-col">
 									<span className="flex items-center gap-1.5 text-ui text-ink">
 										{account.label}
-										{account.stale ? <Badge variant="secondary">Sign in again</Badge> : null}
+										{account.stale ? <Badge variant="secondary">{staleFix(auth)}</Badge> : null}
 									</span>
 									<span className="text-meta text-ink-2">
 										{accessWords(account, access, view.accepted?.connection)}
@@ -526,7 +528,7 @@ export function ConnectionDetailsView({
 									{/* a sign-in that lapsed is the row's one visible action; the rest is its menu */}
 									{onChangeAccess === undefined || !accountRow(account.stale === true, offers).signInAgain ? null : (
 										<Button variant="outline" size="xs" disabled={accountsBusy} onClick={() => onChangeAccess(account)}>
-											Sign in again
+											{staleFix(auth)}
 										</Button>
 									)}
 									{!accountRow(account.stale === true, offers).menu ? null : (

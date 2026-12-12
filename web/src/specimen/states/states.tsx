@@ -128,6 +128,34 @@ export function States() {
 						/>
 					</div>
 					<div className="w-[24rem] max-w-full">
+						{/* a card read before its account went stale: kept, dated, with the sentence and the act beneath */}
+						<ObjectReading
+							chat={0}
+							shown={{
+								shown: "card",
+								key: "github:issue:purrgrammer/banda#35",
+								connection: "github",
+								service: "GitHub",
+								account: "@bandarra",
+								accountKey: "bandarra",
+								name: "purrgrammer/banda #35",
+								at: Date.UTC(2026, 10, 13, 9, 10),
+								old: false,
+								stale: true,
+								card: {
+									card: "issue",
+									repo: "purrgrammer/banda",
+									number: 35,
+									title: "Keep objects as data",
+									state: "open",
+									author: "bandarra",
+									labels: [],
+									comments: 2,
+								},
+							}}
+						/>
+					</div>
+					<div className="w-[24rem] max-w-full">
 						{/* its account must sign in again: Connections' sentence and its act, never "Try again" */}
 						<ObjectReading
 							chat={0}

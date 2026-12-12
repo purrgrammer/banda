@@ -6,7 +6,17 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ObjectShown } from "../../../src/server/objects.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
-import { FRESH_MS, followSays, msUntilOld, readAsks, readingOld, speakerOf } from "./object-reading.ts";
+import {
+	FRESH_MS,
+	followSays,
+	msUntilOld,
+	offersRetry,
+	readAsks,
+	readingOld,
+	readsAgain,
+	speakerOf,
+	staleShown,
+} from "./object-reading.ts";
 import { searchFacts } from "./slack-text.ts";
 
 const reading = fc.record({ at: fc.integer({ min: 0, max: 10 * FRESH_MS }), old: fc.boolean() });
@@ -102,5 +112,39 @@ describe("a group message's objects", () => {
 			),
 			{ numRuns: pbtRuns(100) },
 		);
+	});
+});
+
+describe("what is shown of an account that must sign in again", () => {
+	const base = {
+		key: "github:issue:acme/banda#7",
+		connection: "github",
+		service: "GitHub",
+		name: "acme/banda #7",
+		at: 0,
+	};
+	const card = { ...base, shown: "card" as const, old: false, card: { card: "repository" } as never };
+	const failed = { ...base, shown: "failed" as const, why: "GitHub didn't answer." };
+	const stale = [
+		{ ...card, stale: true as const },
+		{ ...failed, stale: true as const },
+	];
+	it("is a card kept from before or a read that could not be made, and nothing else", () => {
+		for (const one of stale) expect(staleShown(one)).toBe(true);
+		for (const one of [card, failed, { shown: "link" as const }, { shown: "connect" as const, connection: "github" }])
+			expect(staleShown(one)).toBe(false);
+	});
+	it("is read again when the connections change, as a followed card is, so it clears as the owner signs in", () => {
+		for (const one of stale) expect(readsAgain([failed, one])).toBe(true);
+		expect(readsAgain([{ ...card, follow: { ends: [], by: [] } }])).toBe(true);
+		expect(readsAgain([card, failed])).toBe(false);
+		expect(readsAgain(undefined)).toBe(false);
+	});
+	it("offers no reading again beneath it: only a failed read and a connection to make do", () => {
+		for (const one of stale) expect(offersRetry(one)).toBe(false);
+		expect(offersRetry({ ...failed, off: true })).toBe(false);
+		expect(offersRetry(card)).toBe(false);
+		expect(offersRetry(failed)).toBe(true);
+		expect(offersRetry({ shown: "connect", connection: "github" })).toBe(true);
 	});
 });

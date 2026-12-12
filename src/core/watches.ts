@@ -1460,10 +1460,6 @@ export function defineWatches(options: WatchesOptions) {
 					total !== undefined,
 				);
 				if ("failed" in tailed) {
-					if (signIn) {
-						failed = tailed.failed;
-						break;
-					}
 					if ("until" in tailed && tailed.until !== undefined) retry = Math.max(retry ?? 0, tailed.until);
 					if (read.optional) {
 						unanswered.push(as);

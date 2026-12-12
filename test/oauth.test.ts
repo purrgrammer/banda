@@ -11,6 +11,8 @@ import {
 	DEFAULT_SLACK_CLIENT_ID,
 	discover,
 	exchange,
+	GrantRefused,
+	OAuthRefused,
 	refresh,
 } from "../src/core/oauth.ts";
 import { fakeSlack } from "./fixtures/slack.ts";
@@ -143,7 +145,16 @@ it("says Slack's refusal, which comes as 200 with ok false, in words with its co
 	await expect(exchange(started.pending, "wrong-code", 1, slack.fetch)).rejects.toThrow(
 		"slack.com refused the sign-in (invalid_code)",
 	);
-	await expect(
-		refresh(CLIENTS.slack.server, CLIENTS.slack.client(), { access: "x", refresh: "stale" }, SLACK_API, 1, slack.fetch),
-	).rejects.toThrow("(invalid_refresh_token)");
+	const refused = refresh(
+		CLIENTS.slack.server,
+		CLIENTS.slack.client(),
+		{ access: "x", refresh: "stale" },
+		SLACK_API,
+		1,
+		slack.fetch,
+	);
+	await expect(refused).rejects.toThrow("(invalid_refresh_token)");
+	// Slack answered, with a refusal (its 200 `ok: false`): typed as one, though not as the RFC's refused grant
+	await expect(refused).rejects.toBeInstanceOf(OAuthRefused);
+	await expect(refused).rejects.not.toBeInstanceOf(GrantRefused);
 });

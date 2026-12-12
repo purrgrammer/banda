@@ -77,6 +77,8 @@ export type FakeMcp = {
 	readonly tokens: Set<string>;
 	/** Pause a refresh while the owner revokes a tool. */
 	onRefresh?: () => Promise<void>;
+	/** What the token endpoint answers a refresh with instead of tokens: a status and an OAuth `error`. */
+	refreshAnswer?: { readonly status: number; readonly error: string };
 	/** Hold back a refusal of the MCP endpoint (401) until it resolves: a request that was sent before a refresh. */
 	onUnauthorized?: () => Promise<void>;
 	/** Answer tool calls as an event stream rather than JSON. */
@@ -145,8 +147,8 @@ export async function startFakeMcp({
 	refreshes?: "always" | "offline" | "never";
 	/** Whether a refresh gives a new refresh token and retires the one used; else the one used goes on working. */
 	rotate?: boolean;
-	/** The access token's `expires_in`, in seconds. */
-	expiresIn?: number;
+	/** The access token's `expires_in`, in seconds; null to say none, as a token that never runs out (GitHub's OAuth Apps). */
+	expiresIn?: number | null;
 	/** The `scope` its 401 challenge names (RFC 6750 §3); none when undefined. */
 	challengeScope?: string;
 	/** Whether it serves its resource metadata (RFC 9728) at all. */
@@ -223,7 +225,7 @@ export async function startFakeMcp({
 			access_token: access,
 			...(refresh === undefined ? {} : { refresh_token: refresh }),
 			token_type: "Bearer",
-			expires_in: expiresIn,
+			...(expiresIn === null ? {} : { expires_in: expiresIn }),
 			...(scope === "" ? {} : { scope: given.join(",") }),
 		};
 	};
@@ -423,6 +425,8 @@ export async function startFakeMcp({
 				if (form.get("grant_type") === "refresh_token") {
 					await state.onRefresh?.();
 					refreshed.push({ client: form.get("client_id") ?? "", secret: form.has("client_secret") });
+					if (state.refreshAnswer !== undefined)
+						return json(res, state.refreshAnswer.status, { error: state.refreshAnswer.error });
 					const used = form.get("refresh_token") ?? "";
 					const was = refreshes.get(used);
 					if (was === undefined) return json(res, 400, { error: "invalid_grant" });

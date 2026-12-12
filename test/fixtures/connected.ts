@@ -49,7 +49,10 @@ export async function openConnected({
 	port = 9,
 	registry = createRegistry(),
 	watchReads = false,
+	changed,
 }: {
+	/** Told when what Connections shows changed, as the daemon tells its shell streams. */
+	changed?: () => void;
 	/** Whether a watch looks with the connections' reads, as the daemon's do. */
 	watchReads?: boolean;
 	/** How long a local server stays up with no call, when a test says. */
@@ -125,6 +128,7 @@ export async function openConnected({
 		...(retryDelays === undefined ? {} : { retryDelays }),
 		...(idleMs === undefined ? {} : { idleMs }),
 		agentChanged: core.agentChanged,
+		...(changed === undefined ? {} : { changed }),
 	});
 	opened?.(capabilities);
 	// as the daemon does on start: what was in effect is installed before anything resumes

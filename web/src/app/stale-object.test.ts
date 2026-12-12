@@ -43,6 +43,39 @@ describe("a card whose account must sign in again", () => {
 		expect(html).toContain(`>${staleFix("oauth")}</button>`);
 		expect(staleFix("oauth")).toBe("Sign in again");
 	});
+	it("keeps the card it has from before, dated as an old reading, with the sentence and the act beneath it", () => {
+		const card = {
+			shown: "card" as const,
+			key: failed.key,
+			connection: "github",
+			service: "GitHub",
+			account: "@alice",
+			accountKey: "alice",
+			name: failed.name,
+			at: Date.now(),
+			old: false,
+			card: {
+				card: "issue" as const,
+				repo: "acme/banda",
+				number: 7,
+				title: "Keep objects as data",
+				state: "open" as const,
+				author: "alice",
+				labels: [],
+				comments: 2,
+			},
+		};
+		const kept = drawn({ ...card, stale: true });
+		expect(kept).toContain("Keep objects as data");
+		expect(kept).toContain("GitHub needs a new sign-in");
+		expect(kept).toContain(">Sign in again</button>");
+		// a reading an hour old says when it is from; this one says so at once
+		expect(kept).toMatch(/as of|As of/);
+		const fresh = drawn(card);
+		expect(fresh).toContain("Keep objects as data");
+		expect(fresh).not.toContain("needs a new sign-in");
+		expect(fresh).not.toMatch(/as of|As of/);
+	});
 	it("a read that merely failed offers no sign-in", () => {
 		const html = drawn(failed);
 		expect(html).toContain("GitHub as @alice: GitHub didn&#x27;t answer.");
