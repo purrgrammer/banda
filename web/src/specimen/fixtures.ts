@@ -445,6 +445,8 @@ export const SERVICES: readonly Service[] = [
 		problem: "The server did not answer",
 	},
 	{ id: "calendar", name: "Google Calendar", does: "Your days and invites", accounts: [] },
+	// a search provider, connected with a key of the owner's
+	{ id: "brave", name: "Brave Search", does: "Search the web with your own key", accounts: [] },
 ];
 
 /** A provider's ways to sign in, as the app words them. */
@@ -693,6 +695,7 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 		{ id: "github", service: "GitHub", logins: ACCOUNTS.map((one) => one.login), agents: ["Mara", "Octo"] },
 		{ id: "fetch", service: "Fetch", logins: [], agents: ["Mara"] },
 		{ id: "gmail", service: "Gmail", logins: ["you@example.com"], agents: [], stale: true },
+		{ id: "brave", service: "Brave Search", logins: [], agents: [] },
 	],
 	archived: [],
 	theme: "system",
