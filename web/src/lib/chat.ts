@@ -411,6 +411,9 @@ export function workingLine(
 	return live.thinking ? THINKING : "Working…";
 }
 
+/** The local day a time falls on: what the feed's day lines, and what folds under one, go by. */
+export const day = (at: number) => new Date(at).toDateString();
+
 /** The working line's words while the model thinks and no tool runs: its faces think too. */
 export const THINKING = "Thinking…";
 
