@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { AssistantMessage, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { checkModelOf, keyCheckOf } from "../src/core/key-check.ts";
+import { askOnce, checkModelOf, keyCheckOf } from "../src/core/key-check.ts";
 import { keyCheckWords } from "../src/core/key-check-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
@@ -52,8 +52,12 @@ function echoing(status: number, key: string): Response {
 			headers: { ...headers, "content-type": "text/html" },
 		});
 	if (status === 407) return new Response(`Proxy Authentication Required ${said}`, { status, headers });
-	const type = { 500: "api_error", 429: "rate_limit_error", 403: "permission_error" }[status] ?? "api_error";
-	return new Response(JSON.stringify({ type: "error", error: { type, message: `refused ${said}` } }), {
+	const type =
+		{ 500: "api_error", 429: "rate_limit_error", 403: "permission_error", 401: "authentication_error" }[status] ??
+		"api_error";
+	// a 401 worded as a connection lost would be ("network"), which only its status tells from one
+	const words = status === 401 ? "invalid x-api-key (network policy)" : "refused";
+	return new Response(JSON.stringify({ type: "error", error: { type, message: `${words} ${said}` } }), {
 		status,
 		headers: { ...headers, "content-type": "application/json" },
 	});
@@ -147,12 +151,21 @@ async function start(home: string, models?: (credentials: CredentialStore) => Mu
 		});
 		return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 	};
+	/** Sign account `id` out, as Settings does; when it answered, in ms from `since`. */
+	const remove = async (id: string, since: number) => {
+		const response = await fetch(`http://127.0.0.1:${daemon.port}/api/providers/${encodeURIComponent(id)}`, {
+			method: "DELETE",
+			headers: { authorization: `Bearer ${token}` },
+		});
+		await response.json();
+		return { status: response.status, at: Date.now() - since };
+	};
 	/** The key auth/ keeps for `id`, if any. */
 	const stored = async (id: string) => {
 		const file = await readFile(join(home, "auth", "providers.json"), "utf8").catch(() => "{}");
 		return (JSON.parse(file) as { credentials?: Record<string, { key?: string }> }).credentials?.[id]?.key;
 	};
-	return { daemon, call, stored, logs, ...anthropic };
+	return { daemon, call, remove, stored, logs, ...anthropic };
 }
 
 describe("a provider's key, checked as it is saved", () => {
@@ -251,6 +264,12 @@ describe("how a key's check ended", () => {
 		expect(keyCheckOf(asked(failed("429 rate_limit_error"), [{ status: 429 }]))).toBe("unreachable");
 		expect(keyCheckOf(asked(failed("403 permission_error"), [{ status: 403 }]))).toBe("declined");
 		expect(keyCheckOf(asked(failed('401 {"message":"invalid x-api-key"}'), [{ status: 401 }]))).toBe("refused");
+		// HTTP's own meaning first: a 401 is the key refused, however its words read (mutant: words before the status)
+		expect(keyCheckOf(asked(failed("401 invalid x-api-key (network policy)"), [{ status: 401 }]))).toBe("refused");
+		// a 407 is a proxy refusing banda: the provider never saw the key (mutant: 407 read by its words)
+		expect(keyCheckOf(asked(failed("407 Proxy Authentication Required"), [{ status: 407 }]))).toBe("unreachable");
+		// a connection lost after the provider answered judged no key (mutant: "connection lost" read as declined)
+		expect(keyCheckOf(asked(failed("terminated"), [{ status: 200 }]))).toBe("unreachable");
 		// an answer that never came in time reached nobody, whatever its headers said
 		expect(
 			keyCheckOf(asked({ ...failed(""), stopReason: "aborted" } as AssistantMessage, [{ status: 200 }], true)),
@@ -289,7 +308,7 @@ describe("what a key's check says of each answer", () => {
 		const said: Record<string, unknown> = {};
 		const bodies: string[] = [];
 		try {
-			for (const status of [502, 500, 407, 429, 403]) {
+			for (const status of [502, 500, 407, 429, 403, 401]) {
 				const key = ANSWERING(status);
 				const answer = await s.call("/providers/anthropic", { type: "api_key", key });
 				bodies.push(JSON.stringify(answer));
@@ -301,13 +320,15 @@ describe("what a key's check says of each answer", () => {
 		expect(said).toEqual({
 			502: { checked: "unreachable", saved: true },
 			500: { checked: "unreachable", saved: true },
-			// pi-ai's retryable verdict does not cover a proxy's 407: read as any refusal that is no key's
-			407: { checked: "declined", saved: true },
+			// a proxy refused banda: the provider never saw the key
+			407: { checked: "unreachable", saved: true },
 			429: { checked: "unreachable", saved: true },
 			403: { checked: "declined", saved: true },
+			// a 401 is the key refused, though its words read as a connection lost: never stored
+			401: { error: "Anthropic refused this key. Copy it whole, or make a new one.", saved: false },
 		});
 		const files = await storeFiles(home);
-		for (const status of [502, 500, 407, 429, 403])
+		for (const status of [502, 500, 407, 429, 403, 401])
 			for (const form of echoed(ANSWERING(status)).split(" ")) {
 				expect(s.logs.filter((line) => line.includes(form))).toEqual([]);
 				expect(bodies.filter((body) => body.includes(form))).toEqual([]);
@@ -352,6 +373,97 @@ describe("two Saves at once", () => {
 	});
 });
 
+describe("a Save, a sign-in and a sign-out take turns", () => {
+	const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	const since = (start: number) => (answer: { status: number; body: Record<string, unknown> }) => ({
+		...answer,
+		at: Date.now() - start,
+	});
+
+	it("a sign-out during a Save's check comes after it, so the key is gone (mutant: sign-out out of turn)", async () => {
+		const s = await start(await tempHome());
+		try {
+			const start0 = Date.now();
+			const save = s.call("/providers/anthropic", { type: "api_key", key: SLOW("out", 500) }).then(since(start0));
+			await wait(100);
+			const out = await s.remove("anthropic", start0);
+			const saved = await save;
+			expect(saved.body).toEqual({ checked: "answered" });
+			expect(out.at).toBeGreaterThanOrEqual(saved.at);
+			expect(await s.stored("anthropic")).toBeUndefined();
+			// an added account: its Save is stored, then signed out, never answered with nothing stored
+			await s.call("/providers/anthropic", { type: "api_key", key: GOOD });
+			const start1 = Date.now();
+			const add = s
+				.call("/providers/anthropic/accounts", { label: "Work", type: "api_key", key: SLOW("work", 500) })
+				.then(since(start1));
+			await wait(100);
+			const gone = await s.remove("anthropic@work", start1);
+			const added = await add;
+			expect(added.body).toEqual({ id: "anthropic@work", checked: "answered" });
+			expect(gone.at).toBeGreaterThanOrEqual(added.at);
+			expect(await s.stored("anthropic@work")).toBeUndefined();
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("a sign-in during a Save's check waits for it, and gets an account of its own (mutant: sign-in out of turn)", async () => {
+		const home = await tempHome();
+		const signingIn = (credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			const login = made.login.bind(made);
+			made.login = (async (id: string, type: string, callbacks: Parameters<typeof made.login>[2], ...rest: never[]) => {
+				if (type !== "oauth") return login(id, type as never, callbacks, ...rest);
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				// the owner never finishes: the attempt waits until it is ended
+				await new Promise((_, reject) =>
+					callbacks.signal?.addEventListener("abort", () => reject(callbacks.signal?.reason), { once: true }),
+				);
+			}) as typeof made.login;
+			return made;
+		};
+		const s = await start(home, signingIn);
+		try {
+			const keyed = s.call("/providers/anthropic/accounts", {
+				label: "Keyed",
+				type: "api_key",
+				key: SLOW("keyed", 400),
+			});
+			await wait(100);
+			const signed = s.call("/providers/anthropic/accounts", { label: "Signed", type: "oauth" });
+			expect(await keyed).toEqual({ status: 200, body: { id: "anthropic", checked: "answered" } });
+			expect(await signed).toEqual({
+				status: 200,
+				body: { id: "anthropic@signed", url: "https://example.invalid/authorize" },
+			});
+			expect(s.logs.filter((line) => line.includes("a newer sign-in replaced this one"))).toEqual([]);
+			const file = JSON.parse(await readFile(join(home, "auth", "providers.json"), "utf8"));
+			expect(file.accounts?.anthropic?.label).toBe("Keyed");
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("one key Saved on an account and Added to another at once is stored once (mutant: a turn per account)", async () => {
+		const s = await start(await tempHome());
+		const twice = SLOW("both", 300);
+		try {
+			await s.call("/providers/anthropic", { type: "api_key", key: GOOD });
+			await s.call("/providers/anthropic/accounts", { label: "X", type: "api_key", key: SLOW("x", 10) });
+			const x = s.call(`/providers/${encodeURIComponent("anthropic@x")}`, { type: "api_key", key: twice });
+			await wait(50);
+			const y = s.call("/providers/anthropic/accounts", { label: "Y", type: "api_key", key: twice });
+			expect(await Promise.all([x, y])).toEqual([
+				{ status: 200, body: { checked: "answered" } },
+				{ status: 409, body: { error: "that key is connected already, as X" } },
+			]);
+		} finally {
+			await s.daemon.close();
+		}
+	});
+});
+
 describe("Check and the model it asks", () => {
 	it("asks a preset's Quick model, else the cheapest by pi-ai's prices", () => {
 		const models = builtinModels({});
@@ -362,9 +474,24 @@ describe("Check and the model it asks", () => {
 			const price = ({ cost }: { cost: { input: number; output: number } }) => cost.input + cost.output;
 			const picked = checkModelOf(models, id);
 			expect(picked).toBeDefined();
-			expect(price(picked!)).toBe(Math.min(...models.getModels(id).map(price)));
+			expect(price(picked!)).toBe(
+				Math.min(
+					...models
+						.getModels(id)
+						.map(price)
+						.filter((each) => each > 0),
+				),
+			);
 			expect(price(picked!)).toBeLessThan(price(models.getModels(id)[0]!));
 		}
+		// a price of 0 is pi-ai not knowing it, never the cheapest (mutant: weighing unknown prices)
+		expect(checkModelOf(models, "opencode")?.id).toBe("gpt-5-nano");
+		// input and output added, not input alone (mutant: input only)
+		expect(checkModelOf(models, "vercel-ai-gateway")?.id).toBe("mistral/mistral-nemo");
+		// the first of equal price (mutant: the last)
+		expect(checkModelOf(models, "radius")?.id).toBe("claude-haiku-5-5");
+		// no model with a price: the first
+		expect(checkModelOf(models, "nvidia")?.id).toBe(models.getModels("nvidia")[0]?.id);
 	});
 
 	it("checks no key from the environment, a sign-in or a cloud's form (mutant: the Check route's guard)", async () => {
@@ -431,5 +558,58 @@ describe("Check and the model it asks", () => {
 		}
 		expect(s.logs.some((line) => line.includes("key check: the gateway echoed"))).toBe(true);
 		expect(s.logs.filter((line) => line.includes(plain))).toEqual([]);
+	});
+
+	/** Models whose request throws, echoing the key it was sent, after `before` ran. */
+	const echoingThrow =
+		(before: () => Promise<void> = async () => {}) =>
+		(credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			made.completeSimple = (async (_model: unknown, _context: unknown, options?: { apiKey?: string }) => {
+				await before();
+				throw new Error(`the gateway echoed ${options?.apiKey}`);
+			}) as typeof made.completeSimple;
+			return made;
+		};
+
+	it("a Save whose check throws logs the key it is giving scrubbed (mutant: the sent key left out)", async () => {
+		const sent = "hunter3.sent";
+		const s = await start(await tempHome(), echoingThrow());
+		try {
+			expect(await s.call("/providers/anthropic", { type: "api_key", key: sent })).toEqual({
+				status: 200,
+				body: { checked: "unreachable" },
+			});
+		} finally {
+			await s.daemon.close();
+		}
+		expect(s.logs.some((line) => line.includes("key check: the gateway echoed"))).toBe(true);
+		expect(s.logs.filter((line) => line.includes(sent))).toEqual([]);
+	});
+
+	it("words that could not be scrubbed are not logged (mutant: the fallback logs them raw)", async () => {
+		const sent = "hunter4.sent";
+		const home = await tempHome();
+		await mkdir(join(home, "auth"), { recursive: true });
+		// the keys held can't be read, so nothing can be scrubbed of them
+		const s = await start(
+			home,
+			echoingThrow(() => writeFile(join(home, "auth", "providers.json"), "{ not json")),
+		);
+		try {
+			await s.call("/providers/anthropic", { type: "api_key", key: sent });
+		} finally {
+			await s.daemon.close();
+		}
+		expect(s.logs).toContain("anthropic key check: (its words could not be scrubbed, so they are not logged)");
+		expect(s.logs.filter((line) => line.includes(sent))).toEqual([]);
+	});
+
+	it("a request that ignores its deadline still ends at it (mutant: no race against the deadline)", async () => {
+		const models = builtinModels({});
+		const never = { completeSimple: () => new Promise<never>(() => {}) } as unknown as Parameters<typeof askOnce>[0];
+		await expect(askOnce(never, models.getModel("anthropic", "claude-haiku-5-5")!, { ms: 50 })).rejects.toThrow(
+			"no answer in",
+		);
 	});
 });

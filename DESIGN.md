@@ -509,8 +509,10 @@ error), never guessed from its text. A check is one short request the owner asks
 that it may cost. A key for one of pi-ai's providers is checked as it is saved, by that same request with the key in it and before
 anything is stored: a key the provider refuses is never saved, and the one saved before it stays; one it took is saved
 and said to have answered, or to have refused the request, naming no cause banda cannot tell; one banda could not
-reach the provider to ask about is saved unchecked, with Check beside it. That it refused the key is read as every
-model failure is; that banda reached it, from the request itself, never from the error's text. A provider or model the band, an agent's file or a chat still runs on is not removed until the owner
+reach the provider to ask about is saved unchecked, with Check beside it. What the request's status means in HTTP
+comes first: a 401 refused the key, and a proxy's 407 never reached the provider; the rest is read as every model
+failure is. That banda reached it is read from the request itself, never from the error's text. Saves, sign-ins and
+sign-outs of one provider take turns, in the order pressed. A provider or model the band, an agent's file or a chat still runs on is not removed until the owner
 moves them. "This computer" is the computer banda runs on, also on a phone.
 
 **The face is never the trust.** Personality makes an agent pleasant; it does not make it safe. Trust lives in the

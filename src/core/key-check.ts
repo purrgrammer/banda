@@ -16,7 +16,8 @@ export const CHECK_MS = 30_000;
 
 /**
  * The model a check of account `id` asks: its preset's Quick model, else the cheapest by pi-ai's own prices (input and
- * output per token, added), never a large model the owner pays for by chance of a list's order.
+ * output per token, added; the first of equal price), never a large model the owner pays for by chance of a list's
+ * order. A price of 0 is pi-ai not knowing it, so only models with a price are weighed; with none, the first.
  */
 export function checkModelOf(
 	models: Pick<MutableModels, "getModel" | "getModels">,
@@ -26,12 +27,15 @@ export function checkModelOf(
 	const preset = quick === undefined ? undefined : models.getModel(id, quick);
 	if (preset !== undefined) return preset;
 	const price = (model: Model<Api>) => model.cost.input + model.cost.output;
-	return models
-		.getModels(id)
-		.reduce<Model<Api> | undefined>(
-			(cheapest, model) => (cheapest === undefined || price(model) < price(cheapest) ? model : cheapest),
-			undefined,
-		);
+	const listed = models.getModels(id);
+	return (
+		listed
+			.filter((model) => price(model) > 0)
+			.reduce<Model<Api> | undefined>(
+				(cheapest, model) => (cheapest === undefined || price(model) < price(cheapest) ? model : cheapest),
+				undefined,
+			) ?? listed[0]
+	);
 }
 
 /** What one check showed: the answer, every request it made as it went (`observingFetch`), and whether time ran out. */
@@ -50,12 +54,19 @@ export type Asked = {
 export async function askOnce(
 	models: Pick<MutableModels, "completeSimple">,
 	model: Model<Api>,
-	options: { readonly apiKey?: string; readonly fetch?: typeof fetch } = {},
+	options: { readonly apiKey?: string; readonly fetch?: typeof fetch; readonly ms?: number } = {},
 ): Promise<Asked> {
 	const started = Date.now();
 	const seen: Observed[] = [];
-	const deadline = AbortSignal.timeout(CHECK_MS);
-	const answer = await models.completeSimple(
+	const deadline = AbortSignal.timeout(options.ms ?? CHECK_MS);
+	// a request that ignores its signal still ends at the deadline, so whatever waits on the check never waits forever
+	let stop = () => {};
+	const late = new Promise<never>((_, reject) => {
+		const give = () => reject(new Error(`no answer in ${Math.round((options.ms ?? CHECK_MS) / 1000)} s`));
+		deadline.addEventListener("abort", give, { once: true });
+		stop = () => deadline.removeEventListener("abort", give);
+	});
+	const asking = models.completeSimple(
 		model,
 		{
 			systemPrompt: "Answer with the one word OK.",
@@ -70,20 +81,26 @@ export async function askOnce(
 			...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
 		},
 	);
+	// a request that settles after the deadline gave up on it is nobody's to hear
+	void asking.catch(() => undefined);
+	const answer = await Promise.race([asking, late]).finally(stop);
 	return { answer, seen, timedOut: deadline.aborted, started };
 }
 
 /**
- * How a key's check ended, read by the one classification banda reads every model failure by (`modelFailure`): a key
- * the provider refused; a provider busy or a connection lost, which judged no key, as not reached, like a request that
- * got no answer or ran out of time (`seen`: "Connection error." is said of a network gone as of a server busy). Only
- * what else the provider answered took the key and refused the request.
+ * How a key's check ended. First by what HTTP itself says of the one request (`seen`): no response, or none in time,
+ * reached nobody; a 401 is the credentials refused; a 407 is a proxy refusing banda, so the provider never saw the key.
+ * The rest is read by the one classification banda reads every model failure by (`modelFailure`): a key the provider
+ * refused; a provider busy or a connection lost, which judged no key, as not reached ("Connection error." is said of a
+ * network gone as of a server busy). Only what else the provider answered took the key and refused the request.
  */
 export function keyCheckOf({ answer, seen, timedOut }: Asked): KeyCheck {
 	if (answer.stopReason !== "error" && answer.stopReason !== "aborted") return "answered";
+	const status = [...seen].reverse().find((request) => request.status !== undefined)?.status;
+	if (timedOut || status === undefined || status === 407) return "unreachable";
+	if (status === 401) return "refused";
 	const { failed, fix } = modelFailure(answer.errorMessage);
-	if (!timedOut && fix === "key") return "refused";
-	if (timedOut || !seen.some((request) => request.status !== undefined)) return "unreachable";
+	if (fix === "key") return "refused";
 	if (failed === MODEL_WORDS.busy || failed === MODEL_WORDS.dropped) return "unreachable";
 	return "declined";
 }
