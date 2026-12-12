@@ -20,6 +20,7 @@ import {
 	type SubmissionRecord,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import type { SignInOutage } from "../server/api.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
 import { SignInTrouble } from "./sign-in-trouble.ts";
@@ -62,7 +63,10 @@ export const noCredentialExtension = defineExtension({
 export const hadNoCredential = (message: AssistantMessage): boolean =>
 	message.diagnostics?.some((diagnostic) => diagnostic.type === NO_CREDENTIAL) === true;
 
-/** The diagnostic a failed answer carries when its provider's sign-in was failing to renew as it failed. */
+/**
+ * The diagnostic a failed answer carries when its provider's sign-in was failing to renew as it failed; its `details`
+ * say which outage (`SignInOutage`): the provider and since when its renewal had failed without a break.
+ */
 export const SIGN_IN_FAILING = "banda.sign-in-failing";
 
 /**
@@ -77,8 +81,13 @@ export const signInFailingExtension = defineExtension({
 		hook(GenerationTask, {
 			afterResponse: async (message, api, ctx) => {
 				if (message.stopReason !== "error") return;
-				if ((await api.snapshot(SignInTrouble, ctx))?.providers[message.provider] === undefined) return;
-				message.diagnostics = [...(message.diagnostics ?? []), { type: SIGN_IN_FAILING, timestamp: message.timestamp }];
+				const failing = (await api.snapshot(SignInTrouble, ctx))?.providers[message.provider];
+				if (failing === undefined) return;
+				const details: SignInOutage = { provider: message.provider, since: failing.since };
+				message.diagnostics = [
+					...(message.diagnostics ?? []),
+					{ type: SIGN_IN_FAILING, timestamp: message.timestamp, details },
+				];
 			},
 		}),
 	],
@@ -87,6 +96,14 @@ export const signInFailingExtension = defineExtension({
 /** Whether `message` failed while its provider's sign-in was failing to renew, as recorded when it failed. */
 export const signInFailed = (message: AssistantMessage): boolean =>
 	message.diagnostics?.some((diagnostic) => diagnostic.type === SIGN_IN_FAILING) === true;
+
+/** Which outage `message` failed in, as recorded when it failed; undefined when it failed otherwise. */
+export function signInOutage(message: AssistantMessage): SignInOutage | undefined {
+	const details = message.diagnostics?.find((diagnostic) => diagnostic.type === SIGN_IN_FAILING)?.details;
+	return typeof details?.provider === "string" && typeof details.since === "number"
+		? { provider: details.provider, since: details.since }
+		: undefined;
+}
 
 /** A failed answer as banda says it: what its provider said, and what was recorded beside it as it failed. */
 export const answerFailure = (message: AssistantMessage): Failure =>

@@ -347,7 +347,7 @@ function Main() {
 	}, [rows]);
 	const [notify, setNotify] = useNotify();
 	useAskNotifications(rows, notify === "on", openRow);
-	useSignInNotifications(shell.loaded ? shell.rows : undefined, notify === "on", openSettings);
+	useSignInNotifications(shell.rows, notify === "on", openSettings);
 
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {

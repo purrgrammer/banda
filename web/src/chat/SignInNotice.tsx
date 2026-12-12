@@ -4,11 +4,15 @@
  * never unread; it goes by itself once a renewal works, since it is drawn from the daemon's view alone.
  */
 import { CircleAlertIcon } from "lucide-react";
+import type { SignInOutage } from "../../../src/server/api.ts";
 import { Line } from "./Line.tsx";
 import { cantAnswer } from "./Panel.tsx";
 
-/** The provider the chat thinks with, while the daemon calls its sign-in expired, and the way to sign in again. */
-export type SignIn = { readonly provider: string; readonly onSignIn: () => void };
+/**
+ * The provider the chat thinks with, by its name, while the daemon calls its sign-in expired; which outage that is; and
+ * the way to sign in again.
+ */
+export type SignIn = { readonly provider: string; readonly outage: SignInOutage; readonly onSignIn: () => void };
 
 export function SignInNotice({ agent, signIn }: { agent: string; signIn: SignIn | undefined }) {
 	return (

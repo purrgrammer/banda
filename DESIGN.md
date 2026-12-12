@@ -166,8 +166,8 @@ one that gives them one more thing to manage stays out.
   Anthropic sign-in · Sign in again", "Still looking · waking Mara waits for your Anthropic sign-in · Sign in again".
   Then too the chat of each agent that thinks with it says so in one line above the composer ("Mara can't answer: your
   Anthropic sign-in expired · Sign in again"), never a message, so never unread, gone once it works; a reply that failed
-  at it says the same, known from the store as it failed and never from the provider's words; and the device notifies
-  once for the provider and that outage, however many chats and runs it holds.
+  in that same outage says the same, known from the store as it failed and never from the provider's words; and each
+  device notifies once for that outage, however many chats and runs it holds, a reload or a relaunch included.
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and

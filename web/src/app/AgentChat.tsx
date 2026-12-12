@@ -8,6 +8,7 @@ import { SquareIcon } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Conversation, ConversationContent, useConversation } from "@/components/ai-elements/conversation";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import type { SignInWait } from "../../../src/server/api.ts";
 import { Composer } from "../chat/Composer.tsx";
 import { ComputerNotice } from "../chat/ComputerNotice.tsx";
 import { Starters } from "../chat/FirstRun.tsx";
@@ -73,6 +74,15 @@ async function send(
 	return posted;
 }
 
+/**
+ * What the chat says of the provider it thinks with: only once the daemon calls its sign-in expired, never while it is
+ * still checking; the chat says so until a renewal works.
+ */
+export const signInOf = (waits: SignInWait | undefined, onSignIn: (() => void) | undefined): SignIn | undefined =>
+	waits?.expired === true && waits.outage !== undefined && onSignIn !== undefined
+		? { provider: waits.provider, outage: waits.outage, onSignIn }
+		: undefined;
+
 export function AgentChat({
 	agent,
 	who,
@@ -107,9 +117,7 @@ export function AgentChat({
 	const shell = useShell();
 	const agents = shell.agents;
 	const glad = useGlad(who.id);
-	// the provider the chat thinks with, once the daemon calls its sign-in expired: the chat says so until it works
-	const waits = row?.waits;
-	const signIn = waits?.expired === true && onSignIn !== undefined ? { provider: waits.provider, onSignIn } : undefined;
+	const signIn = signInOf(row?.waits, onSignIn);
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], row === undefined ? [] : [row.chat]);
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
 	const accepted = agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent;

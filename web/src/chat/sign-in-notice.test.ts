@@ -7,9 +7,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MODEL_REMEDY, MODEL_WORDS } from "../../../src/core/model-words.ts";
-import type { ChatRow, Item } from "../../../src/server/api.ts";
+import type { Item } from "../../../src/server/api.ts";
+import { signInOf } from "../app/AgentChat.tsx";
 import { FeedView } from "../app/Feed.tsx";
-import { signInNotices } from "../app/notify.ts";
 import { view } from "../lib/chat.ts";
 import { SignInNotice } from "./SignInNotice.tsx";
 
@@ -23,17 +23,18 @@ const MARA = { id: "mara", name: "Mara", face: { definition: {}, color: "#000" }
 const IDLE = { busy: false, running: [], thinking: false };
 const SENTENCE = "Mara can't answer: your Anthropic sign-in expired";
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
-const EXPIRED = { provider: "Anthropic", onSignIn: () => {} };
+const OUTAGE = { provider: "anthropic", since: 1000 };
+const EXPIRED = { provider: "Anthropic", outage: OUTAGE, onSignIn: () => {} };
 
 const asked: Item = { id: 1, role: "user", text: "What's on tomorrow?", at: 1 } as Item;
-/** A reply that failed, at its provider's sign-in or not, in the daemon's words. */
-const failed = (id: number, signIn: boolean): Item =>
+/** A reply that failed, in a sign-in outage or not, in the daemon's words. */
+const failed = (id: number, signIn: typeof OUTAGE | undefined): Item =>
 	({
 		id,
 		role: "assistant",
 		text: "",
-		error: signIn ? `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` : MODEL_WORDS.busy,
-		...(signIn ? { signIn: true } : {}),
+		error: signIn !== undefined ? `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` : MODEL_WORDS.busy,
+		...(signIn === undefined ? {} : { signIn }),
 		at: id,
 	}) as Item;
 const feed = (items: readonly Item[], signIn?: typeof EXPIRED) =>
@@ -57,47 +58,47 @@ describe("a sign-in that expired, in the chat", () => {
 		expect(text(renderToStaticMarkup(createElement(SignInNotice, { agent: "Mara", signIn: undefined })))).toBe("");
 	});
 
-	it("a reply that failed at it says the same, Sign in again in place of Try again", () => {
-		const shown = feed([asked, failed(2, true)], EXPIRED);
+	it("is said only once the daemon calls it expired, never while it is still checking", () => {
+		const onSignIn = () => {};
+		expect(signInOf({ provider: "Anthropic", expired: true, outage: OUTAGE }, onSignIn)).toEqual({
+			provider: "Anthropic",
+			outage: OUTAGE,
+			onSignIn,
+		});
+		expect(signInOf({ provider: "Anthropic" }, onSignIn)).toBeUndefined();
+		expect(signInOf(undefined, onSignIn)).toBeUndefined();
+		expect(signInOf({ provider: "Anthropic", expired: true, outage: OUTAGE }, undefined)).toBeUndefined();
+	});
+
+	it("a reply that failed in that same outage says the same, Sign in again in place of Try again", () => {
+		const shown = feed([asked, failed(2, OUTAGE)], EXPIRED);
 		expect(shown).toContain(`${SENTENCE}·Sign in again`);
 		expect(shown).not.toContain("Try again");
 		expect(shown).not.toContain("Couldn't get a reply");
 	});
 
 	it("while banda is still checking, or once it renews, the reply reads as any failure, with Try again", () => {
-		const shown = feed([asked, failed(2, true)]);
+		const shown = feed([asked, failed(2, OUTAGE)]);
 		expect(shown).toContain(`Couldn't get a reply: ${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}·Try again`);
 		expect(shown).not.toContain("can't answer");
 	});
 
+	it("a reply that failed in a past outage, or at another provider, reads as any failure in today's", () => {
+		for (const then of [
+			{ provider: "anthropic", since: 1 },
+			{ provider: "openai", since: OUTAGE.since },
+		]) {
+			const shown = feed([asked, failed(2, then)], EXPIRED);
+			expect(shown, JSON.stringify(then)).toContain(`Couldn't get a reply: ${MODEL_WORDS.signIn}`);
+			expect(shown, JSON.stringify(then)).toContain("Try again");
+			expect(shown, JSON.stringify(then)).not.toContain("can't answer");
+			expect(shown, JSON.stringify(then)).not.toContain("·Sign in again");
+		}
+	});
+
 	it("a reply that failed for another reason is not said to be the sign-in, though the sign-in expired since", () => {
-		const shown = feed([asked, failed(2, false)], EXPIRED);
+		const shown = feed([asked, failed(2, undefined)], EXPIRED);
 		expect(shown).toContain(`Couldn't get a reply: ${MODEL_WORDS.busy}·Try again`);
 		expect(shown).not.toContain("can't answer");
-	});
-});
-
-describe("the notification for a sign-in that expired", () => {
-	const row = (waits?: ChatRow["waits"]) => ({ ...(waits === undefined ? {} : { waits }) });
-	const anthropic = row({ provider: "Anthropic", expired: true });
-
-	it("is one per provider and outage, however many chats think with it, and none on the first look", () => {
-		// the first look only learns: what was expired already is not news
-		const first = signInNotices(undefined, [anthropic]);
-		expect(first.notify).toEqual([]);
-		// a provider still checked says nothing; called expired, it is said once, for two chats alike
-		const checking = signInNotices(new Set(), [row({ provider: "Anthropic" }), row()]);
-		expect(checking.notify).toEqual([]);
-		const expired = signInNotices(checking.expired, [anthropic, anthropic, row()]);
-		expect(expired.notify).toEqual(["Anthropic"]);
-		// pushed again, it is the same outage: nothing more
-		const again = signInNotices(expired.expired, [anthropic, anthropic]);
-		expect(again.notify).toEqual([]);
-		// another provider is its own; renewed, then expired again, is another outage
-		const other = signInNotices(again.expired, [anthropic, row({ provider: "OpenAI", expired: true })]);
-		expect(other.notify).toEqual(["OpenAI"]);
-		const renewed = signInNotices(other.expired, [row()]);
-		expect(renewed.notify).toEqual([]);
-		expect(signInNotices(renewed.expired, [anthropic]).notify).toEqual(["Anthropic"]);
 	});
 });

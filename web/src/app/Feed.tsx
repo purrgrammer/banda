@@ -40,6 +40,7 @@ import { ProposalCard } from "../chat/Proposal.tsx";
 import { RoutineProposal } from "../chat/Routine.tsx";
 import type { Who } from "../chat/Row.tsx";
 import { routineScope } from "../chat/routine-card.ts";
+import type { SignIn } from "../chat/SignInNotice.tsx";
 import { SkillFeedItem } from "../chat/Skill.tsx";
 import { WatchLine, WatchProposal } from "../chat/Watch.tsx";
 import { WorkingLine } from "../chat/WorkingLine.tsx";
@@ -535,10 +536,11 @@ export function FeedView({
 	/** The entry the chat was opened at (a search result, a link): a run that folds it away opens. */
 	at?: number | undefined;
 	/**
-	 * The provider the chat thinks with, while the daemon calls its sign-in expired: a reply that failed at it says so as
-	 * the chat's foot does, the newest with Sign in again in place of Try again.
+	 * The provider the chat thinks with, while the daemon calls its sign-in expired: a reply that failed in that same
+	 * outage says so as the chat's foot does, the newest with Sign in again in place of Try again. One that failed in
+	 * another outage, or at another provider, reads as any failure.
 	 */
-	signIn?: { readonly provider: string; readonly onSignIn: () => void } | undefined;
+	signIn?: SignIn | undefined;
 }) {
 	const nodes: ReactNode[] = [];
 	const shell = useShell();
@@ -583,7 +585,12 @@ export function FeedView({
 		const inspect = entry === undefined || onActivity === undefined ? undefined : () => onActivity(entry);
 		const words =
 			segment.kind === "notice" && segment.key.endsWith(":unanswered") ? `${who.name} didn't answer` : undefined;
-		if (segment.kind === "notice" && segment.signIn === true && signIn !== undefined)
+		if (
+			segment.kind === "notice" &&
+			signIn !== undefined &&
+			segment.signIn?.provider === signIn.outage.provider &&
+			segment.signIn.since === signIn.outage.since
+		)
 			return (
 				<Line
 					key={segment.key}

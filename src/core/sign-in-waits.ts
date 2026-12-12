@@ -5,6 +5,7 @@
  * credential store, so the web, which reads routines and watches, reads none of it.
  */
 import type { NextTaskState, TaskId, Tx } from "@earendil-works/pi-durable";
+import type { SignInWait } from "../server/api.ts";
 import { expiredSince, type SignInFailing as Failing } from "./sign-in-trouble.ts";
 
 const HOUR = 60 * 60_000;
@@ -43,10 +44,13 @@ export const signInWait = (
 	provider: string,
 	failing: Pick<Failing, "since" | "last">,
 	name: (provider: string) => string = (id) => id,
-): { readonly provider: string; readonly expired?: true } => ({
-	provider: name(provider),
-	...(expiredSince(failing) === undefined ? {} : { expired: true as const }),
-});
+): SignInWait => {
+	const since = expiredSince(failing);
+	return {
+		provider: name(provider),
+		...(since === undefined ? {} : { expired: true as const, outage: { provider, since } }),
+	};
+};
 
 /** What the lists read to say what waits for a sign-in, from the store. */
 export type SignInWaits = {

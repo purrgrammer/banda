@@ -2,7 +2,7 @@
 import { useContext } from "react";
 import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
 import { staleWords } from "../../../../src/core/stale.ts";
-import type { Item } from "../../../../src/server/api.ts";
+import type { Item, SignInOutage } from "../../../../src/server/api.ts";
 import { InlinePage } from "../../app/ArtifactPage.tsx";
 import { FeedView } from "../../app/Feed.tsx";
 import { ObjectReading } from "../../app/Objects.tsx";
@@ -31,6 +31,8 @@ import { Group, Section, StageContext } from "../stage.tsx";
 
 const SIGN_IN_AT = Date.UTC(2026, 11, 11, 9, 0);
 /** The owner's message, and the reply that failed at its provider's sign-in, as the daemon reads them. */
+/** The outage it failed in: the provider's renewal had failed for twenty minutes. */
+const SIGN_IN_OUTAGE: SignInOutage = { provider: "anthropic", since: SIGN_IN_AT - 20 * 60_000 };
 const SIGN_IN_FAILED = [
 	{ id: 1, role: "user", text: "What's on my calendar tomorrow?", at: SIGN_IN_AT },
 	{
@@ -38,7 +40,7 @@ const SIGN_IN_FAILED = [
 		role: "assistant",
 		text: "",
 		error: "the sign-in to the model provider expired. Sign in again in Settings.",
-		signIn: true,
+		signIn: SIGN_IN_OUTAGE,
 		at: SIGN_IN_AT + 2000,
 	},
 ] as Item[];
@@ -129,7 +131,7 @@ export function States() {
 			>
 				{(
 					[
-						["Expired", { provider: "Anthropic", onSignIn: () => {} }],
+						["Expired", { provider: "Anthropic", outage: SIGN_IN_OUTAGE, onSignIn: () => {} }],
 						["Still checking", undefined],
 					] as const
 				).map(([label, signIn]) => (

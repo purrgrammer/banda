@@ -28,6 +28,7 @@ import {
 	SIGN_IN_FAILING,
 	sentence,
 	settledFailure,
+	signInOutage,
 	submittedFailure,
 } from "../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
@@ -103,6 +104,14 @@ describe("a model's failure in banda's words", () => {
 			`${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`,
 		);
 		expect(answerWords(answer("socket hang up"))).toBe(MODEL_WORDS.dropped);
+		// one recorded before it said which outage still says the sign-in, and names none
+		expect(signInOutage(answer("socket hang up", [SIGN_IN_FAILING]))).toBeUndefined();
+		expect(
+			signInOutage({
+				...answer("x"),
+				diagnostics: [{ type: SIGN_IN_FAILING, timestamp: 0, details: { provider: "anthropic", since: 5 } }],
+			}),
+		).toEqual({ provider: "anthropic", since: 5 });
 		// no credential at all when it failed says that, recorded the same way
 		expect(answerWords(answer("x", [NO_CREDENTIAL, SIGN_IN_FAILING]))).toBe(`${MODEL_WORDS.none} ${MODEL_REMEDY.none}`);
 	});
@@ -487,7 +496,11 @@ describe("a model's failure through the daemon", () => {
 				const page = await d.api<{ items: Item[] }>(`/chats/${chat}/items`);
 				return page.items.find((item) => item.role === "assistant" && item.error !== undefined);
 			});
-			expect(failed).toMatchObject({ signIn: true, error: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` });
+			// which outage it failed in: the provider, and since when its renewal failed, as the store had it then
+			expect(failed).toMatchObject({
+				signIn: { provider: "faux", since: expect.any(Number) },
+				error: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`,
+			});
 			// the chat thinks with that provider: its row says so, still checked (expired comes a quarter hour on)
 			const row = (await d.api<ChatRow[]>("/chats")).find((each) => each.chat === chat);
 			expect(row?.waits).toEqual({ provider: d.models().getProvider("faux")?.name });

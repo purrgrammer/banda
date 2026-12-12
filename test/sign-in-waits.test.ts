@@ -374,7 +374,11 @@ describe("a routine whose agent's provider cannot renew its sign-in", () => {
 			s.clock.now = START + 22 * MINUTE;
 			await s.breaks(harness, FAUX);
 			await until(() => holding(harness, "prices"));
-			expect(await waits()).toEqual({ provider: "Faux", expired: true });
+			expect(await waits()).toEqual({
+				provider: "Faux",
+				expired: true,
+				outage: { provider: FAUX, since: START + 7 * MINUTE },
+			});
 		} finally {
 			await harness.close(context);
 		}

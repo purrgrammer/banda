@@ -1,7 +1,7 @@
 /**
  * The local notifications (DESIGN.md "The app"): on the desktop, when an agent starts waiting on the owner while banda
  * is not in front, the device says so; a routine's message only badges; and a provider whose sign-in the daemon calls
- * expired is said once for that outage. Needs no vendor: the browser's own notifications, allowed per device, and the
+ * expired is said once for that outage, on each device. Needs no vendor: the browser's own notifications, allowed per device, and the
  * owner's choice kept on this device.
  */
 import { useEffect, useRef, useState } from "react";
@@ -61,46 +61,65 @@ export function useAskNotifications(rows: readonly BandRow[], on: boolean, open:
 	}, [rows, on, open]);
 }
 
-/**
- * Notify once for each provider whose sign-in the daemon newly calls expired (a chat that thinks with it says so,
- * `ChatRow.waits`), while the page is hidden or not focused: one per provider and outage, however many chats think with
- * it. The daemon calls it expired only once its checks kept failing a quarter of an hour, so a blip says nothing. Rows
- * undefined until the shell has spoken: the first look only learns what is expired already.
- */
-export function useSignInNotifications(
-	rows: readonly Pick<ChatRow, "waits">[] | undefined,
-	on: boolean,
-	open: () => void,
-) {
-	const seen = useRef<ReadonlySet<string> | undefined>(undefined);
+/** The sign-in outages this device already said, newest last: a reload, or the desktop app relaunching, says none again. */
+const SAID = "banda.sign-ins-said";
+/** How many it keeps: an outage is told by when it began, so one that ended never comes back. */
+const SAID_MAX = 8;
+/** Where they are kept while the page has no storage, so one is still said once. */
+let kept: readonly string[] = [];
+
+function saidOutages(): readonly string[] {
+	try {
+		const raw = localStorage.getItem(SAID);
+		const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed.filter((key) => typeof key === "string") : [];
+	} catch {
+		return kept;
+	}
+}
+
+function keepSaid(said: readonly string[]) {
+	kept = said;
+	try {
+		localStorage.setItem(SAID, JSON.stringify(said));
+	} catch {}
+}
+
+/** Notify for each sign-in outage this device has not said yet (`noticeSignIns`), as the rows change. */
+export function useSignInNotifications(rows: readonly Pick<ChatRow, "waits">[], on: boolean, open: () => void) {
 	useEffect(() => {
-		if (rows === undefined) return;
-		const { expired, notify } = signInNotices(seen.current, rows);
-		seen.current = expired;
-		if (!on || (document.visibilityState === "visible" && document.hasFocus())) return;
-		for (const provider of notify) {
-			const notice = new Notification(`Your ${provider} sign-in expired`, {
-				body: MODEL_REMEDY.signIn,
-				tag: `sign-in:${provider}`,
-			});
-			notice.onclick = () => {
-				window.focus();
-				open();
-				notice.close();
-			};
-		}
+		noticeSignIns(rows, on, open);
 	}, [rows, on, open]);
 }
 
 /**
- * The providers whose sign-in the daemon calls expired in `rows`, by the name the owner knows them, and those of them
- * to notify: the ones not expired when the rows were last seen (`before`), so one per provider and outage, never one per
- * chat. Nothing on the first look (`before` undefined): what is expired already was said before, or is said in the app.
+ * Notify once for each outage of a provider's sign-in the daemon calls expired (a chat that thinks with it says so,
+ * `ChatRow.waits`), however many chats think with it: an outage is its provider and since when it failed, so another
+ * outage of the same provider is said again, and one this device said is not, after a reload too. The daemon calls it
+ * expired only once its checks kept failing a quarter of an hour, so a blip says nothing. Said, not notified, while
+ * banda is in front: the chat's foot says it then.
  */
-export function signInNotices(
-	before: ReadonlySet<string> | undefined,
-	rows: readonly Pick<ChatRow, "waits">[],
-): { readonly expired: ReadonlySet<string>; readonly notify: readonly string[] } {
-	const expired = new Set(rows.flatMap(({ waits }) => (waits?.expired === true ? [waits.provider] : [])));
-	return { expired, notify: before === undefined ? [] : [...expired].filter((provider) => !before.has(provider)) };
+export function noticeSignIns(rows: readonly Pick<ChatRow, "waits">[], on: boolean, open: () => void): void {
+	const outages = new Map(
+		rows.flatMap(({ waits }) =>
+			waits?.outage === undefined ? [] : [[`${waits.outage.provider}@${waits.outage.since}`, waits.provider] as const],
+		),
+	);
+	if (outages.size === 0) return;
+	const said = saidOutages();
+	const fresh = [...outages].filter(([key]) => !said.includes(key));
+	if (fresh.length === 0) return;
+	keepSaid([...said, ...fresh.map(([key]) => key)].slice(-SAID_MAX));
+	if (!on || (document.visibilityState === "visible" && document.hasFocus())) return;
+	for (const [, provider] of fresh) {
+		const notice = new Notification(`Your ${provider} sign-in expired`, {
+			body: MODEL_REMEDY.signIn,
+			tag: `sign-in:${provider}`,
+		});
+		notice.onclick = () => {
+			window.focus();
+			open();
+			notice.close();
+		};
+	}
 }

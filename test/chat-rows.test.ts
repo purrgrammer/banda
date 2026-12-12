@@ -192,7 +192,12 @@ describe("chat rows", () => {
 			expect((await waits()).get(mara)).toEqual({ provider: "Anthropic" });
 			expect((await waits()).get(otto)).toBeUndefined();
 			await fail(0, CONFIRMED_MS);
-			expect((await waits()).get(mara)).toEqual({ provider: "Anthropic", expired: true });
+			// which outage: the provider by its id, and since when it failed
+			expect((await waits()).get(mara)).toEqual({
+				provider: "Anthropic",
+				expired: true,
+				outage: { provider: "anthropic", since: 0 },
+			});
 			// a stream that cannot name it says nothing of it
 			expect((await chats(harness)).find((row) => row.chat === mara)?.waits).toBeUndefined();
 			// a renewal that works clears the mark, and with it the row's

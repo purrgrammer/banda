@@ -48,7 +48,7 @@ import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { GREETING, INBOUND, isInputKind } from "../core/inputs.ts";
-import { answerWords, modelWords, NO_MODEL, signInFailed } from "../core/model-failure.ts";
+import { answerWords, modelWords, NO_MODEL, signInOutage } from "../core/model-failure.ts";
 import { failureWords } from "../core/model-words.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
@@ -476,6 +476,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 				: message.stopReason === "aborted"
 					? "interrupted"
 					: undefined;
+		const outage = message.stopReason === "error" ? signInOutage(message) : undefined;
 		const calls = message.content.flatMap((block): ToolCall[] =>
 			block.type === "toolCall" ? [{ id: block.id, name: block.name, args: block.arguments }] : [],
 		);
@@ -488,7 +489,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			at: message.timestamp,
 			...(thought === undefined ? {} : { thinkingMs: thought }),
 			...(error === undefined ? {} : { error }),
-			...(message.stopReason === "error" && signInFailed(message) ? { signIn: true as const } : {}),
+			...(outage === undefined ? {} : { signIn: outage }),
 			...(calls.length === 0 ? {} : { calls }),
 			model: `${message.provider}/${message.model}`,
 			usage: turnUsage(message.usage),
