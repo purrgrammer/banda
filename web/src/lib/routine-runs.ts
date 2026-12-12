@@ -42,13 +42,9 @@ export function runWords(run: RoutineRunView, agent: string): Pick<RunRowView, "
 		case "quiet":
 			return { words: "Said nothing", tone: "quiet" };
 		case "failed":
-			// in the feed's words, without the daemon's reason code ("model_error: "): a provider's raw error reads as
-			// what it means
+			// in the daemon's words, which it reads from the run (`ranWords`)
 			return {
-				words:
-					run.why === undefined
-						? "Failed"
-						: `Failed: ${run.why.replace(/^[a-z]+(?:_[a-z]+)+: /, "").replace(/\.$/, "")}`,
+				words: run.why === undefined ? "Failed" : `Failed: ${run.why.replace(/\.$/, "")}`,
 				tone: "trouble",
 			};
 		case "stopped":

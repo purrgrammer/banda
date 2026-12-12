@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type TaskId } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
@@ -17,7 +18,7 @@ import { LEAD } from "../src/core/agent-id.ts";
 import { Accepted, agentPath, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { Companion } from "../src/core/companion.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { GREETING, GREETING_TEXT, Greeting } from "../src/core/greeting.ts";
+import { GREETING, GREETING_TEXT, Greeting, greetingOf } from "../src/core/greeting.ts";
 import { HARNESS_ENDED } from "../src/core/harness.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
@@ -51,7 +52,8 @@ async function setup(
 	});
 	const registry = createRegistry();
 	registry.install(core.extension);
-	const harness = await openStore(await tempHome(), { models, registry });
+	const home = await tempHome();
+	const harness = await openStore(home, { models, registry });
 	harness.resume();
 	const area = greetingArea({ ...(fault === undefined ? {} : { fault }) }).start?.({
 		harness,
@@ -90,7 +92,7 @@ async function setup(
 		if (doc?.turn === undefined) throw new Error("no greeting turn");
 		return harness.waitForTask(doc.turn as TaskId<TurnResult>, context);
 	};
-	return { core, gateway, harness, call, greetings, settled, greetingTurns };
+	return { core, gateway, harness, call, greetings, settled, greetingTurns, home };
 }
 
 describe("the lead's greeting", () => {
@@ -153,6 +155,59 @@ describe("the lead's greeting", () => {
 			expect(s.gateway.sent.map(({ out }) => out.text)).toEqual(["hello"]);
 		} finally {
 			await s.harness.close(context);
+		}
+	});
+
+	it("says how its own run failed, never a later run's, and breaks off when the store keeps no word of it", async () => {
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		const said = ["401 invalid x-api-key", "OAuth refresh failed: invalid_grant"];
+		faux.setResponses(
+			said.map((errorMessage) => () => fauxAssistantMessage("", { stopReason: "error", errorMessage })),
+		);
+		const s = await setup(models);
+		const failed = async () =>
+			until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			// a later run in the lead's chat fails another way: the greeting still says its own
+			const chat = (await s.core.directChat(s.harness, LEAD))!;
+			const woke = await s.harness.commit(
+				(tx) =>
+					s.core.followUp(tx, chat, {
+						key: "harness:1",
+						text: "Session 1 ended.",
+						entry: { kind: HARNESS_ENDED, data: { task: 1, harness: "codex", state: "done", at: 1 } },
+					}),
+				context,
+			);
+			expect(await s.harness.waitForTask(woke as TaskId<TurnResult>, context)).toMatchObject({
+				state: { outcome: { result: { failed: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` } } },
+			});
+			expect(await failed()).toMatchObject({ why: MODEL_WORDS.key, fix: "key" });
+		} finally {
+			await s.harness.close(context);
+		}
+		// the store loses the greeting's submission: its Turn's sentence is never read for it
+		const db = new DatabaseSync(join(s.home, "durable.db"));
+		expect(
+			db.prepare("UPDATE submissions SET request_id = 'gone' WHERE request_id LIKE '%greeting:1'").run().changes,
+		).toBe(1);
+		db.close();
+		const again = await openStore(s.home, { models, registry: createRegistry() });
+		try {
+			expect(await greetingOf(again)).toEqual({
+				state: "failed",
+				why: "its turn broke off before it answered",
+				provider: FAUX_MODEL.provider,
+			});
+		} finally {
+			await again.close(context);
 		}
 	});
 

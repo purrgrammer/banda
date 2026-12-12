@@ -58,6 +58,7 @@ import {
 	type Proposal,
 	type ProposalEdits,
 } from "../core/proposals.ts";
+import { ranWords } from "../core/ran-failure.ts";
 import { RELEASED } from "../core/release.ts";
 import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
@@ -278,6 +279,17 @@ export function chatRunEntry(entry: EntryRecord): RunEntry | undefined {
 	const item = itemOf(entry);
 	if (item === undefined) return undefined;
 	return { starts: startsRun(item), calls: item.role === "assistant" ? (item.calls ?? []).map((call) => call.id) : [] };
+}
+
+/**
+ * `entry` as the app reads it: a routine's trouble that a run failed says how in banda's words, read from the Turn that
+ * wrote it (`ranWords`), never the words it kept, which a release before this one wrote as the provider said them.
+ */
+async function told(harness: Harness, entry: EntryRecord, ctx: Context): Promise<EntryRecord> {
+	const data = entry.data as unknown as TroubleData | undefined;
+	if (entry.kind !== TROUBLE || data?.trouble !== "failed") return entry;
+	const why = await harness.commit((tx) => ranWords(tx, entry.byTaskId), ctx);
+	return { ...entry, data: { ...data, why } as unknown as NonNullable<EntryRecord["data"]> };
 }
 
 export function itemOf(entry: EntryRecord): Item | undefined {
@@ -531,7 +543,11 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			const tier = tiers[row.chat];
 			const wait = now.waits.find((open) => (open.displayChat ?? open.chat) === row.chat);
 			const conversation = await harness.conversation(row.chat as ConversationId, ctx);
-			const newest = (await conversation?.entries({ order: "descending" }, 200, undefined, ctx))?.items ?? [];
+			const newest = await Promise.all(
+				((await conversation?.entries({ order: "descending" }, 200, undefined, ctx))?.items ?? []).map((entry) =>
+					told(harness, entry, ctx),
+				),
+			);
 			// each reader stops at what answers it, most often among the newest few: an entry is read once, when first asked
 			const read = new Map<number, Item | undefined>();
 			const itemAt = (index: number) => {
@@ -787,7 +803,7 @@ export async function item(
 	const chat = await harness.conversation(id as ConversationId, ctx);
 	const page = await chat?.entries({ minEntryId: entry as EntryId, maxEntryId: entry as EntryId }, 1, undefined, ctx);
 	const found = page?.items[0];
-	return found === undefined ? undefined : itemOf(found);
+	return found === undefined ? undefined : itemOf(await told(harness, found, ctx));
 }
 
 export async function image(
@@ -1112,7 +1128,7 @@ export async function items(
 	let greeting = first === undefined || isInputKind(first.kind) ? false : await greetingBefore(chat, first, ctx);
 	for (const entry of read) {
 		if (isInputKind(entry.kind)) greeting = entry.kind === GREETING;
-		const item = itemOf(entry);
+		const item = itemOf(await told(harness, entry, ctx));
 		if (item === undefined) continue;
 		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
 		found.push(item);

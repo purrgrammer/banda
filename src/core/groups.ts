@@ -215,6 +215,13 @@ export const Groups = defineDoc<{
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
+/** The task that runs a member's turn in a room. */
+export const GROUP_TURN = "banda.group-turn";
+
+/** The request id a member's turn submits its input under in its execution, and its `nudge`th nudge's (0: the input). */
+export const groupRequest = ({ room, agent, through }: Pick<TurnInput, "room" | "agent" | "through">, nudge = 0) =>
+	`group:${room}:${agent}:${through}${nudge === 0 ? "" : `:nudge:${nudge}`}`;
+
 type TurnInput = {
 	readonly room: number;
 	readonly agent: string;
@@ -529,7 +536,7 @@ export function defineGroups(options: GroupOptions) {
 	}
 
 	const GroupTurn = defineTask<TurnInput, TurnState, null>({
-		name: "banda.group-turn",
+		name: GROUP_TURN,
 		version: 1,
 		initial: () => ({ phase: "run", attempts: 0 }),
 		phases: {
@@ -606,7 +613,7 @@ export function defineGroups(options: GroupOptions) {
 
 				const execution = await runtime.conversation(task.input.execution as ConversationId, ctx);
 				if (execution === undefined) throw new Error(`group execution ${task.input.execution} is gone`);
-				const requestId = `group:${task.input.room}:${task.input.agent}:${task.input.through}`;
+				const requestId = groupRequest(task.input);
 				let settled = await (
 					await execution.submit(
 						{
@@ -641,7 +648,7 @@ export function defineGroups(options: GroupOptions) {
 							{
 								type: "input",
 								content: GROUP_NUDGED,
-								requestId: `${requestId}:nudge:${nudges + 1}`,
+								requestId: groupRequest(task.input, nudges + 1),
 								whenBusy: "followUp",
 								entry: { kind: GROUP_NUDGE, data: {} },
 							},

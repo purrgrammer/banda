@@ -114,6 +114,8 @@ describe("a model's failure in banda's words", () => {
 		// the store keeps nothing of it: nothing is said for it
 		expect(settledFailure(undefined, [input])).toBeUndefined();
 		expect(settledFailure(done, [answer(fauxAssistantMessage("hello")), input])).toBeUndefined();
+		// an answer after a request that failed and was asked again: the run answered
+		expect(settledFailure(done, [answer(fauxAssistantMessage("hello")), answer(refused), input])).toBeUndefined();
 	});
 
 	it("is one noun, never asks to try again, and ends on one full stop", () => {

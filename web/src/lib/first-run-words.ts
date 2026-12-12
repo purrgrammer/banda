@@ -19,11 +19,12 @@ const credentialOf = (account: Account, provider: string | undefined) =>
 				: "key";
 
 /**
- * What stays after a failed greeting, as the credential came; nothing, when there is none to keep, or when the failure
- * was that there was none (`fix`): one connected since is not what that greeting ran with.
+ * What stays after a failed greeting, as the credential came; nothing, when there is none to keep, when the failure
+ * was that there was none (`fix`: one connected since is not what that greeting ran with), or when the credential was
+ * never the trouble: the model was (`fix` "model").
  */
 export function keptWords(account: Account, provider: string | undefined, fix?: Fix): string | undefined {
-	if (fix === "none") return undefined;
+	if (fix === "none" || fix === "model") return undefined;
 	if (account?.connected !== true && !(provider !== undefined && isCustomProvider(provider))) return undefined;
 	switch (credentialOf(account, provider)) {
 		case "server":

@@ -37,6 +37,9 @@ describe("a failed greeting in first run's words", () => {
 		// a credential connected since is not what that greeting ran with: it is not said to be kept
 		expect(keptWords(byKey, "anthropic", "none")).toBeUndefined();
 		expect(keptWords({ connected: true, ambient: true }, "anthropic", "none")).toBeUndefined();
+		// a model banda did not have: the credential was never the trouble
+		expect(keptWords({ connected: true, ambient: true }, "anthropic", "model")).toBeUndefined();
+		expect(keptWords(byKey, "anthropic", "model")).toBeUndefined();
 		expect(keptWords({ connected: true, ambient: true }, "anthropic", "key")).toBe(
 			"The credential from your environment is kept.",
 		);

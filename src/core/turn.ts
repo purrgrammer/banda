@@ -86,8 +86,8 @@ import {
 	routeKey,
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
-import { GREETING, INBOUND, type InputKind, inputKind, internalRequest } from "./inputs.ts";
-import { answerWords, failedAnswer, runFailureWords } from "./model-failure.ts";
+import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
+import { failedAnswer, runFailureWords } from "./model-failure.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -148,7 +148,7 @@ export const bounded = (_value: unknown, _ops: unknown, info: { deltasSinceBase:
  * answering one answered.
  */
 /** The task that watches one input of a chat until its answer. */
-const TURN = "banda.turn";
+export const TURN = "banda.turn";
 /**
  * The input that goes on with a task whose run left the owner unanswered (`unanswered.ts`): the daemon's words, asking
  * for an answer. It belongs to the task it nudges.
@@ -527,8 +527,8 @@ const yesNo = (text: string): Answer | undefined =>
 const defaultRetryDelay = (attempt: number) => Math.min(1000 * 2 ** (attempt - 1), 600_000);
 
 /** The request id an input is submitted under: one per message, so a redelivery finds it. */
-const requestIdOf = ({ origin, message, internal }: Pick<Input, "origin" | "message" | "internal">): string =>
-	internal === undefined ? messageKey(origin.gateway, message.id) : internalRequest(internal.kind, message.id);
+export const requestIdOf = ({ origin, message, internal }: Pick<Input, "origin" | "message" | "internal">): string =>
+	internal === undefined ? messageKey(origin.gateway, message.id) : `${internal.kind}:${message.id}`;
 
 /** Submit an input (or find it, by its request id). */
 async function submit(
@@ -1250,8 +1250,8 @@ export function defineCore(options: CoreOptions) {
 				if (settled?.status === "done" && settled.type === "input") {
 					const message = (await runtime.entry(AssistantEntry, settled.answer, ctx))?.model?.[0];
 					const stop = message?.role === "assistant" ? message.stopReason : undefined;
-					if (message?.role === "assistant" && stop === "error") result = { failed: answerWords(message) };
-					else if (message?.role === "assistant" && cutOff(message)) result = { failed: CUT_OFF };
+					// an answer that errored settles unanswered: a done one only stopped, ran out of room or was cut off
+					if (message?.role === "assistant" && cutOff(message)) result = { failed: CUT_OFF };
 					else if (stop !== "aborted") {
 						result = { ended: "answered" };
 						answer = Number(settled.answer);
