@@ -131,6 +131,13 @@ for (const [width, height, scheme] of [
 					expect(await page.run(`(${record}).innerText`)).toContain("Run the digest.");
 					expect(await page.run(`(${record}).innerText`)).toContain("Ended its turn");
 					await shoot("5-run");
+					// "Open Daily digest" opens that routine's own detail, its title focused, at either width
+					await page.click(button("Open Daily digest"));
+					await page.until(
+						`document.activeElement?.tagName === "H2" && document.activeElement.textContent.trim() === "Daily digest"`,
+					);
+					expect(await page.run(`Boolean(${visible("h3", `el.id === "routine-runs"`)})`)).toBe(true);
+					await shoot("6-routine");
 					expect(page.errors()).toEqual([]);
 				});
 			} finally {

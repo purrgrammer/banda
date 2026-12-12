@@ -61,6 +61,8 @@ const undelivered = (id: number): Item[] => [
 	} as Item,
 ];
 const wake = (id: number, routine = "brief"): Item => ({ id, role: "wake", text: "Brief", routine, at: id }) as Item;
+/** A line from an alpha.1–12 home, drawn for a run that worked in the chat itself. */
+const worked = (id: number): Item => ({ ...wake(id), worked: true }) as Item;
 
 const fold = (items: readonly Item[], live = IDLE, context: ViewContext = {}) => {
 	const segments = view(items, [], live, context);
@@ -116,6 +118,11 @@ describe("failures one after another", () => {
 			"5",
 			"open:harness:9",
 			"[6,7:error]|[8,9:error](1)",
+		]);
+		// its line on an earlier page, not read yet: last, still answerable
+		expect(shape(fold(items.slice(5), IDLE, { harness: { chat: 3, sessions: [session] } }))).toEqual([
+			"[6,7:error]|[8,9:error](1)",
+			"open:harness:9",
 		]);
 		// its line not read (an earlier page): last, still answerable
 		const { line: _, ...unread } = session;
@@ -229,6 +236,28 @@ describe("failures one after another", () => {
 			}),
 			{ numRuns: pbtRuns(200) },
 		);
+	});
+});
+
+describe("a home from alpha.1–12", () => {
+	it("says a run that failed as a routine's trouble once, so the same failures still fold", () => {
+		expect(shape(fold([owner(1), worked(2), failed(3), trouble(4, "brief")]))).toEqual(["1", "2", "4"]);
+		expect(shape(fold([worked(1), failed(2), trouble(3, "brief"), worked(4), failed(5), trouble(6, "brief")]))).toEqual(
+			["[1,3]|[4,6](1)"],
+		);
+	});
+
+	it("hides a quiet run's line up to the owner's words, and what followed them stays", () => {
+		expect(shape(fold([worked(1), owner(2), answer(3)]))).toEqual(["2", "3:m3"]);
+	});
+
+	it("keeps a live coding session under a quiet run's line, and so the line", () => {
+		const session = { task: 9, chat: 10, shownIn: 3, line: 2, state: "waiting" } as HarnessSessionView;
+		expect(shape(fold([owner(1), worked(2)], IDLE, { harness: { chat: 3, sessions: [session] } }))).toEqual([
+			"1",
+			"2",
+			"open:harness:9",
+		]);
 	});
 });
 

@@ -722,8 +722,9 @@ const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 /**
  * A home from alpha.1–12 holds a line for each run its routines made in the chat itself, quiet or not; 0.2.0 hid a
  * quiet one, and so does this: a line whose run worked here (`worked`) and, up to the owner's next words, a routine's
- * end or the next line, shows nothing but its browsing draws neither its line nor that (the working line stays). Every
- * other line the daemon drew because its run spoke (`runLine`), and is drawn.
+ * end or the next line, shows nothing but its browsing draws neither its line nor that (the working line stays); one
+ * that failed as a routine's trouble says so once, so the reply's own failure line goes. Every other line the daemon
+ * drew because its run spoke (`runLine`), and is drawn.
  */
 function oldQuietRuns(segments: readonly Segment[]): Segment[] {
 	const hidden = new Set<Segment>();
@@ -732,8 +733,12 @@ function oldQuietRuns(segments: readonly Segment[]): Segment[] {
 		const next = segments.slice(index + 1);
 		const end = next.findIndex((each) => RUN_ENDS.has(each.kind));
 		const run = end < 0 ? next : next.slice(0, end);
-		if (run.every((each) => QUIET.has(each.kind)))
+		if (run.every((each) => QUIET.has(each.kind))) {
 			for (const each of [segment, ...run]) if (each.kind !== "working") hidden.add(each);
+		}
+		// a run that failed as a routine's trouble says so once: the reply's own failure goes
+		else if (run.some((each) => each.kind === "notice" && each.routine !== undefined))
+			for (const each of run) if (each.kind === "notice" && each.key.endsWith(":error")) hidden.add(each);
 	});
 	return segments.filter((segment) => !hidden.has(segment));
 }
