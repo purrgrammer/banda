@@ -569,6 +569,18 @@ export async function tierModel(tx: Tx, tier: Tier, fallback: ModelRef): Promise
 	return { ...modelFor(tier, await tx.doc(Companion), fallback) };
 }
 
+/** The tier `agent` starts a chat on when none is picked: its file's, else the companion's, else the default. */
+const agentTier = async (tx: Tx, agent: Pick<Agent, "tier">): Promise<Tier> =>
+	agent.tier ?? (await tx.doc(Companion)).tier ?? DEFAULT_TIER;
+
+/**
+ * The model a run of `agent` started now thinks with, as `startAs` gives a chat no tier was picked for (a routine's
+ * run): the model its file names, else its tier's. Reads only.
+ */
+export async function runModel(tx: Tx, agent: Pick<Agent, "model" | "tier">, fallback: ModelRef): Promise<ModelRef> {
+	return { ...(agent.model ?? (await tierModel(tx, await agentTier(tx, agent), fallback))) };
+}
+
 /**
  * Start `chat` as `agent`: its model (else `tier`'s, else the companion's tier's; `model` is the configured one, which
  * a provider without presets runs on every tier), its tools and its instructions, fixed for the chat's life so its
@@ -600,7 +612,7 @@ export async function startAs(
 ): Promise<void> {
 	const state = await tx.doc(AgentDoc, chat);
 	if (cwd !== undefined) state.cwd = cwd;
-	const chosen = tier ?? agent.tier ?? (await tx.doc(Companion)).tier ?? DEFAULT_TIER;
+	const chosen = tier ?? (await agentTier(tx, agent));
 	state.model = { ...(agent.model ?? (await tierModel(tx, chosen, model))) };
 	(await tx.doc(ChatTier)).chats[Number(chat)] = {
 		tier: chosen,

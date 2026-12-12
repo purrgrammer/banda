@@ -5,6 +5,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import {
+	AgentDoc,
 	AssistantEntry,
 	CompactionEntry,
 	type ConversationHandle,
@@ -42,6 +43,7 @@ import {
 	isArchived,
 	LEAD,
 	refreshAs,
+	runModel,
 	startAs,
 } from "./agents.ts";
 import { retire } from "./archive.ts";
@@ -105,6 +107,8 @@ import {
 	type WakeData,
 } from "./routines.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
+import { failingFor } from "./sign-in-trouble.ts";
+import type { SignInHeld } from "./sign-in-waits.ts";
 import { skillTokens } from "./skill-tokens.ts";
 import { acceptedSkills, ownerSkillEntry, type Skill } from "./skills.ts";
 import { context } from "./store.ts";
@@ -312,6 +316,8 @@ export type CoreOptions = {
 	readonly gateway: (name: string) => Gateway | undefined;
 	/** The model of new chats whose agent names none. */
 	readonly model: () => ModelRef;
+	/** What keeps alive the check a routine or a watch held for a provider's sign-in waits on (`held` in ./sign-in-trouble.ts). */
+	readonly signInHeld?: SignInHeld;
 	/** Every tool there is, which the lead gets; unset, the lead gets whatever is installed as it runs. */
 	readonly tools?: () => readonly string[];
 	/** Delay before send attempt `attempt + 1` after a transient failure. */
@@ -1751,12 +1757,26 @@ export function defineCore(options: CoreOptions) {
 	const routines = defineRoutines({
 		startRun,
 		agentChat,
+		// the provider a run thinks with as `startRun` starts it: the agent's model, else its tier's
+		signInFailing: async (tx, name) => {
+			const agent = await acceptedAgent(tx, name);
+			if (agent === undefined) return undefined;
+			const { provider } = await runModel(tx, agent, options.model());
+			const failing = await failingFor(tx, provider);
+			return failing === undefined ? undefined : { provider, check: failing.check };
+		},
+		...(options.signInHeld === undefined ? {} : { signInHeld: options.signInHeld }),
 
 		...(options.workspace === undefined ? {} : { workspace: options.workspace }),
 	});
 	const watches = defineWatches({
 		followUp,
 		agentChat,
+		signInFails: async (tx, chat) => {
+			const provider = (await tx.doc(AgentDoc, chat as ConversationId)).model?.provider;
+			return (await failingFor(tx, provider)) === undefined ? undefined : provider;
+		},
+		...(options.signInHeld === undefined ? {} : { signInHeld: options.signInHeld }),
 		...(options.workspace === undefined ? {} : { workspace: options.workspace }),
 		...(options.read === undefined ? {} : { read: options.read }),
 		...(options.fault === undefined ? {} : { fault: options.fault }),

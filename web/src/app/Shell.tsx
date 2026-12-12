@@ -561,6 +561,9 @@ function Main() {
 				routines: routines.length,
 				watches: watches.length,
 			});
+			// what waits for a provider whose sign-in the daemon calls expired offers to sign in again: in Settings, as its
+			// menu dot does
+			const signIn = () => go({ name: "settings" });
 			// the agent's watches, and Follow, which takes a link: in Activity, or under Work's empty line when it is empty
 			const watching = (
 				<Watching
@@ -578,6 +581,7 @@ function Main() {
 					onPause={(id, paused) => void watchActions.pause(id, paused)}
 					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
 					onRemove={(id) => void watchActions.remove(id)}
+					onSignIn={signIn}
 				/>
 			);
 			const agentPanel = (
@@ -621,6 +625,7 @@ function Main() {
 												onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
 												onRunNow={(id) => void runRoutineNow(id)}
 												onPause={(id, paused) => void pauseRoutine(id, paused)}
+												onSignIn={signIn}
 											/>
 											{watching}
 										</>

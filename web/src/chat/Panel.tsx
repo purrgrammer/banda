@@ -30,6 +30,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
+import type { SignInWait } from "../../../src/server/api.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
@@ -290,11 +291,62 @@ export type RoutineRowView = {
 	readonly paused?: boolean | undefined;
 	/** A run of it ended it (it is paused): why, in the run's words. Resume brings it back. */
 	readonly ended?: string | undefined;
+	/** Its due run waits for this provider, whose sign-in fails to renew, as the daemon says it. */
+	readonly waits?: SignInWait | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
 	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
+
+/**
+ * What waits for a provider whose sign-in fails to renew says (DESIGN.md "The app"), after `what` waits ("Waits",
+ * "Still looking · waking Mara waits"). Until the daemon calls the sign-in expired, banda is still checking and the
+ * owner has nothing to do: "Waits for Anthropic · checking again soon". Once it does, it is theirs: "Waits for your
+ * Anthropic sign-in".
+ */
+export const signInWaits = (what: string, waits: SignInWait) =>
+	waits.expired === true
+		? `${what} for your ${waits.provider} sign-in`
+		: `${what} for ${waits.provider} · checking again soon`;
+
+/**
+ * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
+ * (DESIGN.md "Copy"): "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
+ */
+function SignInWaitLine({
+	what,
+	waits,
+	onSignIn,
+}: {
+	what: string;
+	waits: SignInWait;
+	onSignIn?: (() => void) | undefined;
+}) {
+	const words = signInWaits(what, waits);
+	if (waits.expired !== true || onSignIn === undefined)
+		return <p className="break-words text-meta text-ink-2">{words}</p>;
+	// the fix keeps its dot and the word before it: a line breaks before them, never between or in "sign-in"
+	const cut = words.lastIndexOf(" ") + 1;
+	return (
+		<p className="break-words text-meta text-ink-2">
+			{words.slice(0, cut)}
+			<span className="whitespace-nowrap">
+				{words.slice(cut)}
+				<span aria-hidden="true" className="text-ink-3">
+					{" · "}
+				</span>
+				<button
+					type="button"
+					onClick={onSignIn}
+					className="font-medium text-ink underline decoration-line underline-offset-[3px] hover:decoration-ink"
+				>
+					Sign in again
+				</button>
+			</span>
+		</p>
+	);
+}
 
 const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it", move: "Move it" } as const;
 
@@ -413,6 +465,7 @@ export function Routines({
 	onAdd,
 	onOpen,
 	onEdit,
+	onSignIn,
 }: {
 	routines: readonly RoutineRowView[];
 	agent: string;
@@ -431,6 +484,8 @@ export function Routines({
 	onOpen?: (id: string) => void;
 	/** Open a routine's editor. */
 	onEdit?: (id: string) => void;
+	/** Sign in again to a provider a routine waits for, in Settings: offered by a row whose provider's sign-in expired. */
+	onSignIn?: (() => void) | undefined;
 }) {
 	return (
 		<PanelSection>
@@ -473,6 +528,7 @@ export function Routines({
 							{...(onPause === undefined || allPaused
 								? {}
 								: { onPause: () => onPause(routine.id, routine.paused !== true) })}
+							onSignIn={onSignIn}
 						/>
 					))}
 				</ul>
@@ -488,6 +544,7 @@ function RoutineRow({
 	onPause,
 	onOpen,
 	onEdit = onOpen,
+	onSignIn,
 }: {
 	routine: RoutineRowView;
 	paused: boolean;
@@ -495,7 +552,9 @@ function RoutineRow({
 	onPause?: () => void;
 	onOpen?: () => void;
 	onEdit?: (() => void) | undefined;
+	onSignIn?: (() => void) | undefined;
 }) {
+	const waits = routine.waits !== undefined && routine.ended === undefined && !paused ? routine.waits : undefined;
 	if (routine.waiting !== undefined)
 		return (
 			<li className="flex flex-col gap-2 rounded-field px-2 py-2">
@@ -517,30 +576,33 @@ function RoutineRow({
 		);
 	return (
 		<li className="group/routine relative flex items-start gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={onOpen === undefined}
-				aria-label={onEdit === onOpen ? `${routine.name}: edit` : routine.name}
-				className="flex min-w-0 flex-1 flex-col text-left"
-			>
-				<span className={cn("truncate text-ui font-medium", paused ? "text-ink-2" : "text-ink")}>{routine.name}</span>
-				<span className="truncate text-meta text-ink-2">
-					{routine.when}
-					{routine.ended !== undefined
-						? " · Ended"
-						: paused
-							? " · Paused"
-							: routine.next === undefined
-								? null
-								: ` · Next ${routine.next}`}
-				</span>
-				{routine.ended !== undefined ? (
-					<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
-				) : routine.last === undefined ? null : (
-					<span className="truncate text-meta text-ink-2">{routine.last}</span>
-				)}
-			</button>
+			<div className="flex min-w-0 flex-1 flex-col">
+				<button
+					type="button"
+					onClick={onOpen}
+					disabled={onOpen === undefined}
+					aria-label={onEdit === onOpen ? `${routine.name}: edit` : routine.name}
+					className="flex min-w-0 flex-col text-left"
+				>
+					<span className={cn("truncate text-ui font-medium", paused ? "text-ink-2" : "text-ink")}>{routine.name}</span>
+					<span className="truncate text-meta text-ink-2">
+						{routine.when}
+						{routine.ended !== undefined
+							? " · Ended"
+							: paused
+								? " · Paused"
+								: routine.waits !== undefined || routine.next === undefined
+									? null
+									: ` · Next ${routine.next}`}
+					</span>
+					{routine.ended !== undefined ? (
+						<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
+					) : routine.last === undefined ? null : (
+						<span className="truncate text-meta text-ink-2">{routine.last}</span>
+					)}
+				</button>
+				{waits === undefined ? null : <SignInWaitLine what="Waits" waits={waits} onSignIn={onSignIn} />}
+			</div>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${routine.name}: more`}>
@@ -595,6 +657,7 @@ export function Watching({
 	onPause,
 	onRemove,
 	onOpen,
+	onSignIn,
 }: {
 	watches: readonly WatchRowView[];
 	agent: string;
@@ -613,6 +676,8 @@ export function Watching({
 	onRemove?: (id: string) => void;
 	/** Open a watch. */
 	onOpen?: (id: string) => void;
+	/** Sign in again to a provider a watch's wake waits for, in Settings: offered by a row whose provider's sign-in expired. */
+	onSignIn?: (() => void) | undefined;
 }) {
 	const [form, setForm] = useState<FollowForm>(opened);
 	const follow = (link: string) => {
@@ -695,6 +760,7 @@ export function Watching({
 							{...(onPause === undefined || allPaused
 								? {}
 								: { onPause: () => onPause(watch.id, watch.paused !== true) })}
+							onSignIn={onSignIn}
 						/>
 					))}
 				</ul>
@@ -712,6 +778,7 @@ function WatchRow({
 	onPause,
 	onRemove,
 	onOpen,
+	onSignIn,
 }: {
 	watch: WatchRowView;
 	agent: string;
@@ -721,6 +788,7 @@ function WatchRow({
 	onPause?: () => void;
 	onRemove?: () => void;
 	onOpen?: () => void;
+	onSignIn?: (() => void) | undefined;
 }) {
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
@@ -808,44 +876,53 @@ function WatchRow({
 						? "Followed twice"
 						: null;
 	const failing = watch.failing === true && watch.done !== true;
+	// it goes on looking; what waits is waking its agent, said whole, beneath the row's button with its fix
+	const waits = failing || quiet ? undefined : watch.waits;
 	const subline = failing
 		? watch.saw
-		: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
+		: waits !== undefined
+			? undefined
+			: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
 	return (
 		<li className="group/watch relative flex items-center gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={onOpen === undefined}
-				aria-label={`${watch.name}: open`}
-				className="flex min-w-0 flex-1 flex-col text-left"
-			>
-				<span
-					className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
+			<div className="flex min-w-0 flex-1 flex-col">
+				<button
+					type="button"
+					onClick={onOpen}
+					disabled={onOpen === undefined}
+					aria-label={`${watch.name}: open`}
+					className="flex min-w-0 flex-col text-left"
 				>
-					<span className="min-w-0 truncate">{title}</span>
-					{watch.service === undefined || watch.object !== undefined ? null : (
-						<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
-					)}
-				</span>
-				{subline === undefined || subline === "" ? null : (
 					<span
-						className={cn(
-							"text-meta",
-							watch.stopped === true
-								? "break-words text-ink-2"
-								: watch.unreadable !== undefined
-									? // who, what and the fix, whole: cut off, the row would name no fix
-										"break-words text-danger"
-									: failing
-										? "truncate text-danger"
-										: "truncate text-ink-2",
-						)}
+						className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
 					>
-						{subline}
+						<span className="min-w-0 truncate">{title}</span>
+						{watch.service === undefined || watch.object !== undefined ? null : (
+							<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
+						)}
 					</span>
+					{subline === undefined || subline === "" ? null : (
+						<span
+							className={cn(
+								"text-meta",
+								watch.stopped === true
+									? "break-words text-ink-2"
+									: watch.unreadable !== undefined
+										? // who, what and the fix, whole: cut off, the row would name no fix
+											"break-words text-danger"
+										: failing
+											? "truncate text-danger"
+											: "truncate text-ink-2",
+							)}
+						>
+							{subline}
+						</span>
+					)}
+				</button>
+				{waits === undefined ? null : (
+					<SignInWaitLine what={`Still looking · waking ${agent} waits`} waits={waits} onSignIn={onSignIn} />
 				)}
-			</button>
+			</div>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${watch.name}: more`}>

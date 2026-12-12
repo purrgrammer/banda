@@ -152,6 +152,18 @@ one that gives them one more thing to manage stays out.
   quarter of an hour (a failure after a time nobody checked, the lid shut or the daemon stopped, starts the count again),
   so a blip of the network says nothing; once confirmed it stays, a sleep included, and is cleared only by evidence: a
   renewal that works, a newer sign-in read (renewed in another process), signing in again, or signing out.
+  While a provider's renewal fails, unattended work that thinks with it waits: a routine's due run waits on the
+  provider's check and a watch goes on looking while waking its agent waits, burning no run, counting no failure and
+  writing nothing to a chat. What waits is derived from the provider the agent thinks with now, never a pause of its
+  own: another provider failing holds nothing, and an agent moved to another provider goes on with it. The owner's Run
+  now and Check now are tried anyway, and a renewal that works clears it. Held work never wakes itself: while anything
+  waits for a provider, its check is alive, and a start checks it at once. Once it works, a routine runs once for
+  every due time that came meanwhile, its wake saying it runs late and for how many (as any run that starts late
+  does), and a watch wakes once with all it saw; a due time that a run the owner started meanwhile still covers is
+  done by that run, with no notice. The lists say so in the daemon's two states. Until the sign-in is called expired
+  banda is still checking and there is nothing to press: "Waits for Anthropic · checking again soon", "Still looking ·
+  waking Mara waits for Anthropic · checking again soon". Once it is, it is the owner's, with the fix: "Waits for your
+  Anthropic sign-in · Sign in again", "Still looking · waking Mara waits for your Anthropic sign-in · Sign in again".
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and
