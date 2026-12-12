@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { failureWords } from "../lib/attempt.ts";
 import { Refused } from "../lib/refusals.ts";
-import { type Act, type Acted, ActProblem, answer, answering, oneAtATime } from "./Act.tsx";
+import { type Act, type Acted, ActProblem, answer, answering, oneAtATime, type Said, saidOf } from "./Act.tsx";
 
 const going = async (what: string, run: () => unknown) => {
 	const seen: Acted[] = [];
@@ -93,5 +93,63 @@ describe("one answer at a time, on the card that gave it", () => {
 		const going: Act = { id: "p1", busy: "follow it", run: () => {} };
 		expect(answering(going, "follow it")).toMatchObject({ "aria-disabled": true, "aria-busy": true });
 		expect(answering(going, "decline it")).toMatchObject({ "aria-disabled": true, "aria-busy": undefined });
+	});
+});
+
+describe("a problem line is said of how things stood (useActOn's rule)", () => {
+	const REFUSED = "Couldn't pause it. That watch is gone";
+	/** Each render's line, given the problem held and what is shown, one render after another. */
+	const lines = (renders: readonly (readonly [problem: string | undefined, about: string])[]) => {
+		let was: Said = { about: renders[0]?.[1] ?? "" };
+		return renders.map(([problem, about]) => {
+			was = saidOf(was, problem, about);
+			return was.gone === true ? undefined : was.problem;
+		});
+	};
+
+	it("shows while what it was said of stands, and is gone once that moves on", () => {
+		expect(
+			lines([
+				[undefined, "active"],
+				[REFUSED, "active"],
+				[REFUSED, "active"],
+				[REFUSED, "paused"],
+			]),
+		).toEqual([undefined, REFUSED, REFUSED, undefined]);
+	});
+
+	it("stays gone when the state comes round again: paused and resumed from somewhere else", () => {
+		expect(
+			lines([
+				[REFUSED, "active"],
+				[REFUSED, "paused"],
+				[REFUSED, "active"],
+				[REFUSED, "active"],
+			]),
+		).toEqual([REFUSED, undefined, undefined, undefined]);
+	});
+
+	it("is of what is shown as it first renders, whatever was shown when the answer was given", () => {
+		// Check now: the failed look moves the watch, and then the line comes, said of the watch as that look left it
+		expect(
+			lines([
+				[undefined, "looked 09:00"],
+				[undefined, "failed 09:10"],
+				["Couldn't check it. GitHub refused to read it.", "failed 09:10"],
+				["Couldn't check it. GitHub refused to read it.", "looked 09:20"],
+			]),
+		).toEqual([undefined, undefined, "Couldn't check it. GitHub refused to read it.", undefined]);
+	});
+
+	it("shows the next refusal, the same words included", () => {
+		expect(
+			lines([
+				[REFUSED, "active"],
+				[REFUSED, "paused"],
+				// the next answer clears the line as it goes, then is refused again
+				[undefined, "paused"],
+				[REFUSED, "paused"],
+			]),
+		).toEqual([REFUSED, undefined, undefined, REFUSED]);
 	});
 });

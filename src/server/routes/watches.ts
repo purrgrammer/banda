@@ -18,6 +18,7 @@ import {
 	createWatch,
 	decline,
 	finishEdits,
+	forOwner,
 	pause,
 	remove,
 	requested,
@@ -51,10 +52,18 @@ export const watches: AreaModule = {
 			own: [Watches, Followed],
 			shell: async () => [{ type: "watches", watches: await views(deps.harness, deps.workspace) }],
 			route: (request) =>
-				serve(request).catch(async (error: unknown) => {
-					// a refusal's detail is what the box said: the log keeps it, scrubbed; the owner has banda's words
-					if (error instanceof BadRequest && error.detail !== undefined)
-						deps.log(`watches: ${error.message}: ${scrub(error.detail, await secrets(deps.home))}`);
+				serve(request).catch(async (thrown: unknown) => {
+					const error = await forOwner(deps.harness, deps.workspace, thrown);
+					// a refusal's detail is what the box said: the log keeps it, scrubbed; the owner has banda's words. The
+					// secrets it is scrubbed of may not be readable: then it is left out, and the refusal is still the answer
+					const { detail } = error instanceof BadRequest ? error : {};
+					if (detail !== undefined) {
+						const said = await secrets(deps.home).then(
+							(known) => scrub(detail, known),
+							() => "what the box said is left out, as its secrets could not be read to scrub it",
+						);
+						deps.log(`watches: ${(error as BadRequest).message}: ${said}`);
+					}
 					throw error;
 				}),
 		};

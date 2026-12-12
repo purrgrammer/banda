@@ -36,3 +36,13 @@ export function problemOf(error: unknown): ComputerProblem {
 		if ("code" in at && at.code === "ENOSPC") return "no-space";
 	return "failed";
 }
+
+/**
+ * A computer that is not up, as one sentence: the words the app says it with wherever it speaks of it, and a refusal's
+ * when what was asked needed it.
+ */
+export const COMPUTER_NOT_UP = {
+	starting: "The band's computer is starting…",
+	building: "Preparing the band's computer…",
+	offline: "The band's computer is off",
+} as const;

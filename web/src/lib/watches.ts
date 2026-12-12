@@ -45,12 +45,30 @@ export type WatchRowView = {
 	readonly shared?: boolean | undefined;
 	/** The change waiting would make it follow another object or account: what it follows now, and what it would. */
 	readonly retarget?: { readonly from: string; readonly to: string } | undefined;
-	/** The change waiting, by its sha ("" for a removal): a refusal is of the change it answered. */
+	/** The change waiting, by its sha ("" for a removal). */
 	readonly sha?: string | undefined;
+	/** How it stands (`standing`): what a refusal on its row is said of. */
+	readonly stands?: string | undefined;
 	/** Allow the change waiting; a promise that rejects is the daemon's refusal, said on the row. */
 	readonly onAllow?: (() => Promise<unknown>) | undefined;
 	readonly onDecline?: (() => Promise<unknown>) | undefined;
 };
+
+/**
+ * How a watch stands, as the daemon last said it, in one string: the version in effect and the change waiting, whether
+ * it is paused or done, and its last look, read or not. A refusal on its row or in its detail is said of this, and
+ * goes once it moves (`useActOn`).
+ */
+export const standing = (watch: WatchView): string =>
+	JSON.stringify([
+		watch.accepted?.sha,
+		watch.change?.kind,
+		watch.change !== undefined && "sha" in watch.change ? watch.change.sha : undefined,
+		watch.paused,
+		watch.done?.at,
+		watch.looked,
+		watch.failed?.at,
+	]);
 
 /** A time near `now`, lowercase where a sentence goes on: "today 09:00", "Fri 09:00". */
 export const near = (at: number, now: number) =>
@@ -140,6 +158,7 @@ export function watchRows(
 			return [
 				{
 					id: watch.id,
+					stands: standing(watch),
 					// a change to what it follows is named by what it follows now; the row says what it would
 					name: retarget === undefined ? watchTitle(watch) : retarget.from.name,
 					...(retarget === undefined ? {} : { retarget: { from: said(retarget.from), to: said(retarget.to) } }),

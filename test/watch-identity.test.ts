@@ -23,6 +23,7 @@ import {
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
+import { ComputerError } from "../src/box/problem.ts";
 import { Accepted, ChatAgent, shaOf } from "../src/core/agents.ts";
 import { accountKey, Connected } from "../src/core/connections.ts";
 import { agentMainThread, OWNER } from "../src/core/gateway.ts";
@@ -30,6 +31,8 @@ import { Readings } from "../src/core/objects.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore } from "../src/core/turn.ts";
 import {
+	FolderRefused,
+	type FolderTrouble,
 	Followed,
 	identityName,
 	type Looked,
@@ -43,7 +46,7 @@ import {
 } from "../src/core/watches.ts";
 import type { Workspace } from "../src/server/agents.ts";
 import type { WatchView } from "../src/server/api.ts";
-import type { BadRequest } from "../src/server/http.ts";
+import { BadRequest } from "../src/server/http.ts";
 import { control } from "../src/server/routines.ts";
 import {
 	accept,
@@ -51,6 +54,7 @@ import {
 	checkNow,
 	createWatch,
 	decline,
+	forOwner,
 	pause,
 	remove,
 	requested,
@@ -797,7 +801,7 @@ describe("something at a watch's file that cannot be read as one", () => {
 	});
 });
 
-describe("a watch's folder that is a link, or cannot be looked at", () => {
+describe("a watch's folder that is a link, or cannot be read", () => {
 	const kinds: [string, (workspace: string) => Promise<() => Promise<void>>][] = [
 		[
 			"a link",
@@ -827,7 +831,7 @@ describe("a watch's folder that is a link, or cannot be looked at", () => {
 			const [a] = CHANNELS;
 			const refused = await watchAs("curro", { object: `slack/${a}`, account: WORK, ask });
 			expect(refused.isError).toBe(true);
-			expect(refused.output[0]?.text).toMatch(/agents\/curro\/watches (is not a folder|cannot be looked at)/);
+			expect(refused.output[0]?.text).toMatch(/agents\/curro\/watches (is not a folder|cannot be read)/);
 			await expect(
 				createWatch(
 					harness,
@@ -840,7 +844,7 @@ describe("a watch's folder that is a link, or cannot be looked at", () => {
 				),
 			).rejects.toMatchObject({
 				status: 409,
-				message: expect.stringMatching(/agents\/curro\/watches (is not a folder|cannot be looked at)/),
+				trouble: { folder: "agents/curro/watches", ...(_ === "a link" ? { link: true } : {}) },
 			});
 			// no file, record, task, reading or cursor was kept
 			const files = (await harness.snapshot(Accepted, context))?.files ?? {};
@@ -856,41 +860,111 @@ describe("a watch's folder that is a link, or cannot be looked at", () => {
 		}
 	});
 
-	it("the owner's follow says banda's words, never what the box said: that is the refusal's detail, for the log", async () => {
+	it("the owner is told the folder as they know it, never its path or what the box said: that is the detail, for the log", async () => {
 		const { harness, workspace, box, close } = await setUp(await tempHome());
 		const [a] = CHANNELS;
-		const follow = () =>
-			createWatch(
-				harness,
-				workspace,
-				reconcile,
-				baseline,
-				{ agent: "curro", object: `slack/${a}`, account: WORK },
-				NOW,
-				context,
-			);
-		// its folder cannot be looked at, then it is a folder that cannot be listed
+		const follow = (agent = "curro") =>
+			createWatch(harness, workspace, reconcile, baseline, { agent, object: `slack/${a}`, account: WORK }, NOW, context)
+				.catch((error: unknown) => forOwner(harness, workspace, error, context))
+				.then((answer) => answer as BadRequest);
+		// its folder cannot be read, then it is a folder that cannot be listed
 		const folder = join(box.workspace, "agents/curro/watches");
 		await mkdir(folder, { recursive: true });
 		await chmod(join(box.workspace, "agents/curro"), 0o000);
 		try {
-			const looked = await follow().catch((error: unknown) => error);
-			expect(looked).toMatchObject({
+			const unread = await follow();
+			expect(unread).toBeInstanceOf(BadRequest);
+			expect(unread).toMatchObject({
 				status: 409,
-				message: "agents/curro/watches cannot be looked at: fix it in the workspace",
+				message: "Curro's watches folder cannot be read: fix it in the workspace",
 			});
-			expect((looked as BadRequest).detail).toMatch(/EACCES|permission/i);
+			expect(unread.detail).toMatch(/EACCES|permission/i);
 			await chmod(join(box.workspace, "agents/curro"), 0o755);
 			await chmod(folder, 0o000);
-			const listed = await follow().catch((error: unknown) => error);
-			expect(listed).toMatchObject({
+			const unlisted = await follow();
+			expect(unlisted).toMatchObject({
 				status: 409,
-				message: "agents/curro/watches cannot be read: fix it in the workspace",
+				message: "Curro's watches folder cannot be read: fix it in the workspace",
 			});
-			expect((listed as BadRequest).detail).toMatch(/EACCES|permission/i);
+			expect(unlisted.detail).toMatch(/EACCES|permission/i);
+			// a link, and each folder on the way, by whose it is
+			await chmod(folder, 0o755);
+			await rm(folder, { recursive: true });
+			await symlink(join(box.workspace, "elsewhere"), folder);
+			await mkdir(join(box.workspace, "watches"), { recursive: true });
+			await chmod(join(box.workspace, "watches"), 0o000);
+			// the shared folder is read first; unreadable, it is the one named
+			expect((await follow()).message).toBe("The shared watches folder cannot be read: fix it in the workspace");
+			await chmod(join(box.workspace, "watches"), 0o755);
+			const say = async (trouble: FolderTrouble) =>
+				((await forOwner(harness, workspace, new FolderRefused(trouble), context)) as BadRequest).message;
+			expect(await say({ folder: "agents/curro/watches", link: true })).toBe(
+				"Curro's watches folder is a link or a file, not a folder: fix it in the workspace",
+			);
+			expect(await say({ folder: "agents/curro" })).toBe("Curro's folder cannot be read: fix it in the workspace");
+			expect(await say({ folder: "agents" })).toBe("The agents folder cannot be read: fix it in the workspace");
 		} finally {
 			await chmod(join(box.workspace, "agents/curro"), 0o755);
-			await chmod(folder, 0o755);
+			await chmod(folder, 0o755).catch(() => {});
+			await chmod(join(box.workspace, "watches"), 0o755).catch(() => {});
+			await close();
+		}
+	});
+
+	it("says the band's computer is off, or starting, when that is why nothing there can be read", async () => {
+		const home = await tempHome();
+		const { harness, close } = await setUp(home);
+		// a computer that does not come up: every read of it fails, whatever it is asked
+		const off = openBox(
+			{
+				...hostBox(home),
+				ensure: async () => {
+					throw new ComputerError("docker-stopped", "Cannot connect to the Docker daemon (raw)");
+				},
+			},
+			() => {},
+		);
+		const workspace: Workspace = {
+			env: () => off.env(),
+			root: off.workspace,
+			computer: () => off.state().state,
+			tools: () => [],
+			known: () => true,
+		};
+		try {
+			const path = watchPath({ agent: "curro", name: "pr" });
+			await harness.commit(async (tx) => {
+				(await tx.doc(Accepted)).files[path] = { sha: shaOf("x"), text: "x", at: NOW };
+				(await tx.doc(Watches)).watches.w1 = { path, agent: "curro", since: NOW, sha: shaOf("x") };
+			}, context);
+			const stop = () =>
+				remove(harness, workspace, reconcile, "w1", NOW, context)
+					.catch((error: unknown) => forOwner(harness, workspace, error, context))
+					.then((answer) => answer as BadRequest);
+			const refused = await stop();
+			expect(refused).toBeInstanceOf(BadRequest);
+			expect(refused).toMatchObject({ status: 503, message: "The band's computer is off" });
+			expect(refused.detail).toBeDefined();
+			expect(refused.message).not.toContain("Docker");
+			// the cause is the computer's state, as the box holds it, never the failure's words
+			const starting = await forOwner(
+				harness,
+				{ ...workspace, computer: () => "starting" },
+				new FolderRefused({ folder: "agents", detail: "Connection closed" }),
+				context,
+			);
+			expect(starting).toMatchObject({ status: 503, message: "The band's computer is starting…" });
+			// a link is the folder's own trouble, whatever the computer does; and it is still the owner's watch
+			const link = await forOwner(
+				harness,
+				workspace,
+				new FolderRefused({ folder: "agents/curro/watches", link: true }),
+				context,
+			);
+			expect(link).toMatchObject({ status: 409, message: expect.stringMatching(/^Curro's watches folder is a link/) });
+			expect((await harness.snapshot(Watches, context))?.watches.w1?.gone).toBeUndefined();
+		} finally {
+			await off.close();
 			await close();
 		}
 	});

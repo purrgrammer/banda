@@ -49,6 +49,8 @@ vi.mock("../lib/transport.ts", () => ({
 import { type Acted, oneAtATime } from "../chat/Act.tsx";
 import { FOLLOW, ObjectMenu } from "../chat/Object.tsx";
 import { Watching } from "../chat/Panel.tsx";
+import type { WatchView } from "../lib/api.ts";
+import { standing, watchRows } from "../lib/watches.ts";
 import { followFrom } from "./Objects.tsx";
 import { WatchControls, watchDetailAnswers, watchRowAnswers } from "./watches.tsx";
 
@@ -165,7 +167,7 @@ describe("a watch's detail", () => {
 		const draw = (acted: Acted) =>
 			renderToStaticMarkup(
 				createElement(WatchControls, {
-					version: "s1",
+					stands: "s1",
 					agent: "Mara",
 					title: "PR",
 					paused: false,
@@ -220,6 +222,36 @@ describe("Check now whose look could not read", () => {
 		);
 		expect(pressed.split(REFUSED).length - 1).toBe(1);
 		expect(described(pressed).words).toBe(`Couldn't check it. ${REFUSED}`);
+	});
+});
+
+describe("how a watch stands, which a refusal is said of", () => {
+	const watch = {
+		id: "w1",
+		name: "pr",
+		path: "agents/mara/watches/pr.md",
+		state: "active",
+		agent: "mara",
+		accepted: { sha: "a".repeat(64), watch: { object: PR, wakesADay: 24, ask: "Tell me." } },
+		looked: 1,
+	} as const satisfies WatchView;
+
+	it("moves with a pause, a look that read, one that could not, a new version, a change waiting and its end", () => {
+		const stood = standing(watch);
+		expect(standing({ ...watch, next: 9, saw: ["ana approved"], woke: 3 } as WatchView)).toBe(stood);
+		for (const moved of [
+			{ paused: "owner" },
+			{ looked: 2 },
+			{ failed: { at: 2, why: "GitHub refused to read it.", since: 2 } },
+			{ accepted: { ...watch.accepted, sha: "b".repeat(64) } },
+			{ change: { kind: "removed" } },
+			{ done: { at: 2, why: "merged" } },
+		] as Partial<WatchView>[])
+			expect(standing({ ...watch, ...moved })).not.toBe(stood);
+	});
+
+	it("is on each row, so the row's line goes by the same rule as the detail's", () => {
+		expect(watchRows([watch], "mara", 10)[0]?.stands).toBe(standing(watch));
 	});
 });
 

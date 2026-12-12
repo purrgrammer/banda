@@ -33,7 +33,7 @@ import { cn } from "@/lib/cn";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
-import { type Acted, ActProblem, answering, Going, useAct } from "./Act.tsx";
+import { type Acted, ActProblem, answering, Going, useActOn } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Face, FaceStack, type FaceState } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
@@ -608,7 +608,7 @@ export function Watching({
 	/** Follow a link for the agent; rejects with why the daemon refused, which the form says. */
 	onFollow?: (link: string) => Promise<unknown>;
 	/**
-	 * Look now; this, Pause and Remove reject with the daemon's refusal, which the row says beneath it (`useAct`),
+	 * Look now; this, Pause and Remove reject with the daemon's refusal, which the row says beneath it (`useActOn`),
 	 * focus back on its menu's button.
 	 */
 	onCheck?: (id: string) => Promise<unknown>;
@@ -690,8 +690,7 @@ export function Watching({
 				<ul className="-mx-2 flex flex-col">
 					{watches.map((watch) => (
 						<WatchRow
-							// a refusal is of the change it answered: another written since is drawn afresh
-							key={`${watch.id}\n${watch.sha ?? ""}`}
+							key={watch.id}
 							watch={watch}
 							agent={agent}
 							{...(inline === undefined ? {} : { inline })}
@@ -735,7 +734,8 @@ function WatchRow({
 }) {
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
-	const answers = useAct();
+	// a refusal is of how the watch stood: the change it answered, its pause, its last look
+	const answers = useActOn(watch.stands ?? "");
 	const act = acted === undefined ? answers : { ...answers, ...acted };
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {

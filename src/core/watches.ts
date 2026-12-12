@@ -105,6 +105,8 @@ export const watchFolder = (ref: Pick<WatchRef, "agent">): string =>
 /** The folders a watch at `ref` is in, outermost first: each must be a folder, never a link. */
 export const watchFolders = (ref: Pick<WatchRef, "agent">): string[] =>
 	ref.agent === undefined ? ["watches"] : ["agents", `agents/${ref.agent}`, watchFolder(ref)];
+/** The agent whose folder `folder` (one of `watchFolders`) is or is in, by id; none for the shared one and the agents'. */
+export const folderAgent = (folder: string): string | undefined => /^agents\/([^/]+)/.exec(folder)?.[1];
 /** The file of a watch at `ref`, relative to the workspace. */
 export const watchPath = (ref: WatchRef): string => `${watchFolder(ref)}/${ref.name}.md`;
 /** Where the workspace file `path` puts a watch; undefined when it holds none. */
@@ -694,6 +696,28 @@ export class WatchRefused extends Error {
 	}
 }
 
+/**
+ * A folder a watch is kept in that cannot be used: it could not be read (`detail`: what the box said, for the log
+ * alone), or it is a link or a file (`link`).
+ */
+export type FolderTrouble = { readonly folder: string; readonly detail?: string; readonly link?: true };
+
+/** The trouble in the agent's words, who knows the workspace by its paths. */
+const troubleWords = ({ folder, link }: FolderTrouble): string =>
+	link === true ? `${folder} is not a folder (a link, or a file)` : `${folder} cannot be read`;
+
+/**
+ * A watch refused for its folder. The cause is `trouble`, never read back out of the words: these are the agent's,
+ * and the owner's are made from it where the owner is answered.
+ */
+export class FolderRefused extends WatchRefused {
+	readonly trouble: FolderTrouble;
+	constructor(trouble: FolderTrouble, fix = "") {
+		super(`Not written: ${troubleWords(trouble)}${fix}.`, 409, trouble.detail);
+		this.trouble = trouble;
+	}
+}
+
 /** The object a watch follows, resolved among the accepted connections: its ref, kind and connection. */
 export async function followed(
 	tx: Tx,
@@ -1056,16 +1080,15 @@ export async function folderState(
 	root: string,
 	ref: Pick<WatchRef, "agent">,
 	ctx: Context,
-): Promise<"ok" | "missing" | { readonly trouble: string; readonly detail?: string; readonly link?: true }> {
+): Promise<"ok" | "missing" | FolderTrouble> {
 	for (const folder of watchFolders(ref)) {
 		const info = await env.fileInfo(`${root}/${folder}`, ctx);
 		if (!info.ok) {
 			if (info.error.code === "not_found") return "missing";
-			// banda's words for the owner; what the box said is the log's
-			return { trouble: `${folder} cannot be looked at`, detail: info.error.message };
+			// what the box said is the log's
+			return { folder, detail: info.error.message };
 		}
-		if (info.value.kind !== "directory")
-			return { trouble: `${folder} is not a folder (a link, or a file)`, link: true };
+		if (info.value.kind !== "directory") return { folder, link: true };
 	}
 	return "ok";
 }
@@ -1088,11 +1111,11 @@ export async function boxWatchTexts(
 		// a folder that is a link is read as nothing; one that cannot be looked at is refused, never taken for empty
 		const state = await folderState(env, root, ref, ctx);
 		if (state === "missing" || (typeof state === "object" && state.link === true)) continue;
-		if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}.`, 400, state.detail);
+		if (typeof state === "object") throw new FolderRefused(state);
 		const listed = await env.listDir(`${root}/${folder}`, ctx);
 		if (!listed.ok) {
 			if (listed.error.code === "not_found") continue;
-			throw new WatchRefused(`Not written: ${folder} cannot be read.`, 400, listed.error.message);
+			throw new FolderRefused({ folder, detail: listed.error.message });
 		}
 		for (const entry of listed.value) {
 			const name = /^(.+)\.md$/.exec(entry.name)?.[1];
@@ -2033,7 +2056,7 @@ export function defineWatches(options: WatchesOptions) {
 		const vetted = await harness.commit(async (tx) => {
 			const record = (await tx.doc(Watches)).watches[name];
 			const watch = await acceptedWatch(tx, name);
-			if (watch === undefined || record === undefined) throw new WatchRefused(`there is no watch named ${name}`, 404);
+			if (watch === undefined || record === undefined) throw new WatchRefused("that watch is gone", 404);
 			if (record.checked?.includes(key)) return "already" as const;
 			const agent = watchAgent(record);
 			if (await isArchived(tx, agent))
@@ -2127,7 +2150,7 @@ export function defineWatches(options: WatchesOptions) {
 			const { path } = chosen;
 			const at = watchRef({ path });
 			const state = at.agent === undefined ? folders.shared : folders.own;
-			if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}; the owner can fix it.`);
+			if (typeof state === "object") throw new FolderRefused(state, "; the owner can fix it");
 			const text = watchText({
 				object,
 				...(picked.id === undefined ? {} : { account: picked.id }),

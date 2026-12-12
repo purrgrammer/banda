@@ -20,7 +20,7 @@ import { PanelBar, type WatchRowView } from "../chat/Panel.tsx";
 import { Field } from "../chat/RoutineEditor.tsx";
 import { NotRead } from "../lib/refusals.ts";
 import { showWatching } from "../lib/shell.ts";
-import { near, watchRows as rows, sawWords, untilWords, wakesADay, watchTitle } from "../lib/watches.ts";
+import { near, watchRows as rows, sawWords, standing, untilWords, wakesADay, watchTitle } from "../lib/watches.ts";
 import { ObjectPreviews } from "./Objects.tsx";
 import { hrefOf } from "./where.ts";
 
@@ -287,7 +287,7 @@ export function WatchDetail({
 				{edit.step !== "closed" ? null : (
 					// gone while the editor is open, and with it a refusal; never remounted otherwise, so the focus stays
 					<WatchControls
-						version={sha ?? ""}
+						stands={standing(watch)}
 						agent={agent.name}
 						title={title}
 						paused={paused}
@@ -325,10 +325,10 @@ export function WatchControls({
 	answers,
 	acted,
 	onEdit,
-	version,
+	stands,
 }: {
-	/** The version of its file shown: a refusal is of it and of how it stood (paused, done), and goes once either changes. */
-	version: string;
+	/** How the watch stands (`standing`): a refusal is said of it, and goes once it moves. */
+	stands: string;
 	/** The agent's name, whose watch it is. */
 	agent: string;
 	title: string;
@@ -345,7 +345,7 @@ export function WatchControls({
 	/** Open the editor; none when it cannot be edited. */
 	onEdit?: (() => void) | undefined;
 }) {
-	const own = useActOn(`${version}\n${paused}\n${done}`);
+	const own = useActOn(stands);
 	const act = acted === undefined ? own : { ...own, ...acted };
 	const check = "check it";
 	const pause = paused ? "resume it" : "pause it";
