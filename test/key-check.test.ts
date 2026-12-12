@@ -266,6 +266,10 @@ describe("how a key's check ended", () => {
 		expect(keyCheckOf(asked(failed('401 {"message":"invalid x-api-key"}'), [{ status: 401 }]))).toBe("refused");
 		// HTTP's own meaning first: a 401 is the key refused, however its words read (mutant: words before the status)
 		expect(keyCheckOf(asked(failed("401 invalid x-api-key (network policy)"), [{ status: 401 }]))).toBe("refused");
+		// a refusal worded as the key's under another status is the key refused, as Gemini's 400 is (mutant: key words ignored)
+		expect(keyCheckOf(asked(failed("400 API key not valid. Please pass a valid API key."), [{ status: 400 }]))).toBe(
+			"refused",
+		);
 		// a 407 is a proxy refusing banda: the provider never saw the key (mutant: 407 read by its words)
 		expect(keyCheckOf(asked(failed("407 Proxy Authentication Required"), [{ status: 407 }]))).toBe("unreachable");
 		// a connection lost after the provider answered judged no key (mutant: "connection lost" read as declined)
@@ -327,6 +331,9 @@ describe("what a key's check says of each answer", () => {
 			// a 401 is the key refused, though its words read as a connection lost: never stored
 			401: { error: "Anthropic refused this key. Copy it whole, or make a new one.", saved: false },
 		});
+		// one request each, never retried, however busy the provider says it is (mutant: retries)
+		for (const status of [502, 500, 407, 429, 403, 401])
+			expect(s.sent.filter((request) => request.key === ANSWERING(status))).toHaveLength(1);
 		const files = await storeFiles(home);
 		for (const status of [502, 500, 407, 429, 403, 401])
 			for (const form of echoed(ANSWERING(status)).split(" ")) {
