@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { HARNESS_ELSEWHERE } from "../src/core/harness.ts";
 import type { Fault } from "./fault/faults.ts";
 import { PAST, pool, runWorker, unlanded } from "./fault/kill.ts";
 import { tempHome } from "./helpers.ts";
 
 type Summary = {
 	state: string;
+	outcome?: string;
 	woke: string[];
 	prompts: number;
 	loaded: number;
@@ -17,7 +19,7 @@ type Summary = {
 let n = 0;
 const run = async (
 	schedules: readonly (readonly Fault[])[],
-	mode?: "continue" | "note" | "v2" | "v2stop" | "v2stophang",
+	mode?: "continue" | "note" | "v2" | "v2stop" | "v2stophang" | "copied",
 ) => {
 	// a mark no other run shares, so a command that outlived its process is this run's
 	const mark = `banda-harness-fault-${process.pid}-${n++}`;
@@ -143,6 +145,32 @@ describe("a harness session under faults", () => {
 				}),
 			);
 		}, 600_000);
+	it("sweep, a session another home opened (a copied store): never sent to its harness, ended with its line, nobody woken", async () => {
+		const clean = await run([], "copied");
+		const faults: Fault[] = [];
+		for (let hit = 1; hit <= clean.commits; hit++)
+			faults.push({ point: "commit:before", hit, kind: "kill" }, { point: "commit:after", hit, kind: "kill" });
+		faults.push({ point: "harness:spawn", hit: 1, kind: "kill" });
+		await pool(
+			2,
+			[[], ...faults.map((fault) => [fault])].map((schedule) => async () => {
+				const killed = schedule.length === 0 ? clean : await run([schedule], "copied");
+				try {
+					expect({
+						state: killed.state,
+						outcome: killed.outcome,
+						woke: killed.woke,
+						prompts: killed.prompts,
+						orphans: killed.orphans,
+						parked: killed.parked,
+					}).toEqual({ state: "failed", outcome: HARNESS_ELSEWHERE, woke: [], prompts: 0, orphans: 0, parked: [] });
+				} catch (error) {
+					throw new Error(`${JSON.stringify(schedule)}: ${(error as Error).message}`);
+				}
+			}),
+		);
+	});
+
 	it("sweep, a queued note: committed once, sent at most once, cancelled on restart", async () => {
 		const clean = await run([], "note");
 		check(clean);
