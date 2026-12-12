@@ -39,6 +39,8 @@ it("reads a scope challenge on a 401 or a 403, its scopes as the challenge's own
 	expect(challengedScopes(403, header)).toEqual(["repo", "read:org"]);
 	expect(challengedScopes(400, header)).toBeUndefined();
 	expect(challengedScopes(403, 'Bearer error="invalid_token", scope="repo"')).toBeUndefined();
+	// another scheme's challenge is not Bearer's
+	expect(challengedScopes(403, 'DPoP error="insufficient_scope", scope="repo"')).toBeUndefined();
 });
 
 it("reads a header of any length in one pass", () => {

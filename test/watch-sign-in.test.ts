@@ -291,6 +291,22 @@ it("a service that says a sign-in it has just renewed is bad ends it: one refres
 	expect(fake.authorizations.length).toBe(requests + 2);
 });
 
+it("a renewed sign-in whose retry gets a 401 that says nothing of the token stands, with its refresh token", async () => {
+	const { s, fake, id, look } = await setup();
+	fake.tokens.clear();
+	// the refresh goes through; the retry with what it gave meets a proxy's page
+	fake.onRefresh = async () => {
+		fake.refusing = {};
+	};
+	expect(await look()).toEqual({ outcome: "failed", why: "Example didn't answer." });
+	expect(fake.refreshed).toHaveLength(1);
+	expect(keptRefresh(s.home)).toBeDefined();
+	expect((await places(s, id)).connections).toEqual([false]);
+	delete fake.onRefresh;
+	delete fake.refusing;
+	expect((await look()).outcome).not.toBe("failed");
+});
+
 it.each([
 	// answered, and refused otherwise than for good: the sign-in ran out, as before, and its refresh token is kept
 	{ answer: { status: 400, error: "invalid_client" }, says: "Example is not signed in: the sign-in ran out" },
