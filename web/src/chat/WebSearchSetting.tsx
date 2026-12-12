@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/cn";
 import { DEFAULT_SEARCH } from "../../../src/core/search-names.ts";
 import type { WebSearchView } from "../lib/api.ts";
+import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Block, Rows } from "./Settings.tsx";
 import { searchSetting, shownChoice } from "./web-search-setting.ts";
 
@@ -93,6 +94,7 @@ export function WebSearchSetting({
 				)}
 				{setting.connect.map((provider) => (
 					<div key={provider.id} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
+						<ConnectionIcon connection={provider.id} />
 						<span className="min-w-0 flex-1 text-ui text-ink-2">
 							To search with a key of your own, connect {provider.name}.
 						</span>
