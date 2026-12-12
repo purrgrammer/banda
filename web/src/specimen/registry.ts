@@ -466,6 +466,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/Catalogue.tsx", SETTINGS],
 	},
+	{
+		id: "earlier-servers",
+		title: "Servers not carried over",
+		group: "connections",
+		status: "app",
+		sources: ["web/src/chat/EarlierServers.tsx", "web/src/chat/McpConnection.tsx"],
+	},
 	{ id: "connect", title: "Connecting", group: "connections", status: "app", sources: [CONNECT] },
 	{
 		id: "connection-details",

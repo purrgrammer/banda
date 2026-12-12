@@ -17,14 +17,18 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { ACCOUNT_LABEL_MAX } from "../../../src/core/choices.ts";
+import type { EarlierServer } from "../../../src/core/connections.ts";
 import type { LocalMcpInput, RemoteMcpConfig } from "../../../src/core/mcp-config.ts";
 import type { Setting } from "../../../src/core/tool-kinds.ts";
 import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src/server/api.ts";
+import { problemWords } from "../chat/Act.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
+import { chosenAtFirst, earlierChoice, metUntouched } from "../chat/EarlierServers.tsx";
 import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
+	addAgain,
 	addMcp,
 	labelAccount,
 	refreshConnection,
@@ -60,6 +64,8 @@ export type McpSetupState = {
 	readonly back?: McpPhase | undefined;
 	/** Which way the form opens, by address or by command: the address unless said. */
 	readonly kind?: McpServerKind | undefined;
+	/** A server an earlier version had, added again: the form opens filled in with its address and name. */
+	readonly again?: EarlierServer | undefined;
 };
 
 export type McpSetupActions = {
@@ -110,16 +116,25 @@ const reachable = (phase: McpPhase, view: ConnectionView | undefined, account: s
 
 export function McpSetup({
 	connection,
+	again,
+	earlierAgents,
 	onCreated,
 	agent,
 	onClose,
 }: {
 	connection?: string;
+	/** A server an earlier version had, to add again: nothing is sent until the owner confirms the form. */
+	again?: EarlierServer;
+	/** The agents the earlier sign-in of a server added again was on for, from the route once it is added. */
+	earlierAgents?: readonly string[];
 	agent?: { readonly id: string; readonly name: string };
-	onCreated?: (name: string) => void;
+	/** Added, under `name`; `earlierAgents`, the agents to choose for its sign-in, when it was added again. */
+	onCreated?: (name: string, earlierAgents?: readonly string[]) => void;
 	onClose: () => void;
 }) {
 	const shell = useShell();
+	// what was added again, as the form opened: its row goes once it is added, and the review still starts from it
+	const [earlier] = useState(again);
 	const [name, setName] = useState(connection);
 	const [phase, setPhase] = useState<McpPhase>(connection ? "review" : "setup");
 	// the phases this visit went through, so Back goes to the one before when it still applies
@@ -142,6 +157,10 @@ export function McpSetup({
 	const held = accounts.find((each) => each.account === account);
 	const active = anonymous ? (view?.agents ?? []) : (held?.agents ?? []);
 	const agents = shell.companion === undefined ? [] : chatAgents(shell.agents, shell.companion);
+	// whether this setup met its connection with no account and on for no agent, as one just added is: only then do
+	// the agents of an earlier sign-in count, so a link naming agents chooses nothing on a connection in use
+	const [untouched, setUntouched] = useState<boolean>();
+	if (metUntouched(untouched, view) !== untouched) setUntouched(metUntouched(untouched, view));
 	useEffect(() => {
 		alive.current = true;
 		return () => {
@@ -187,13 +206,18 @@ export function McpSetup({
 	}, [view, phase, before, account]);
 	const initialized = useRef("");
 	useEffect(() => {
+		// once the agents the page shows are known: an earlier sign-in's are chosen among them only
+		if (shell.companion === undefined) return;
 		const key = `${name}/${account}/${view?.accepted?.version}`;
 		if (initialized.current === key) return;
 		initialized.current = key;
-		setSelected([...new Set([...active, ...(agent === undefined ? [] : [agent.id])])]);
+		const shown = agents.map((each) => each.id);
+		setSelected(
+			chosenAtFirst(active, agent?.id, earlierChoice(untouched === true, shown, earlier?.agents, earlierAgents)),
+		);
 		setChosen({});
 		setLabel("");
-	}, [name, account, view, active, agent]);
+	}, [name, account, view, active, agent, earlier, earlierAgents, untouched, agents, shell.companion]);
 	const update = (next: CapabilitiesView) => {
 		showCapabilities(next);
 		return next.connections.find((each) => each.name === name);
@@ -272,11 +296,20 @@ export function McpSetup({
 		},
 		addServer: (config) =>
 			void run(async () => {
-				const result = await addMcp(config);
+				// added again under the name it had, by the address the owner confirmed
+				const result =
+					earlier === undefined
+						? await addMcp(config)
+						: "url" in config
+							? await addAgain(earlier.name, config).catch((failed: unknown) => {
+									throw new Error(problemWords(`add ${earlier.service ?? earlier.name} again`, failed));
+								})
+							: undefined;
+				if (result === undefined) return;
 				showCapabilities(result.capabilities);
 				if (!alive.current) return;
 				setName(result.name);
-				onCreated?.(result.name);
+				onCreated?.(result.name, earlier?.agents);
 				const added = result.capabilities.connections.find((each) => each.name === result.name);
 				go(added?.state === "connected" ? "review" : "auth");
 			}),
@@ -361,7 +394,21 @@ export function McpSetup({
 	};
 	return (
 		<McpSetupView
-			state={{ phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back }}
+			state={{
+				phase,
+				view,
+				agents,
+				busy,
+				error,
+				credential,
+				account,
+				label,
+				selected,
+				chosen,
+				link,
+				back,
+				again: earlier,
+			}}
 			actions={actions}
 		/>
 	);
@@ -369,7 +416,8 @@ export function McpSetup({
 
 /** The setup as the owner sees it, from its state alone: no daemon, no network, nothing kept. */
 export function McpSetupView({ state, actions }: { state: McpSetupState; actions: McpSetupActions }) {
-	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, kind } = state;
+	const { phase, view, agents, busy, error, credential, account, label, selected, chosen, link, back, kind, again } =
+		state;
 	const id = useId();
 	const heading = useRef<HTMLHeadingElement>(null);
 	const summary = view?.accepted?.connection;
@@ -401,7 +449,9 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 			<header className="flex flex-col gap-2">
 				<h1 ref={heading} tabIndex={-1} className="break-words text-heading font-semibold outline-none">
 					{phase === "setup"
-						? "Add an MCP server"
+						? again !== undefined
+							? `Add ${again.service ?? again.name} again`
+							: "Add an MCP server"
 						: phase === "auth"
 							? expired
 								? `Sign in to ${service} again`
@@ -424,7 +474,21 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 				</p>
 			) : null}
 			{phase === "setup" ? (
-				<McpServerForm busy={busy} onSubmit={actions.addServer} {...(kind === undefined ? {} : { kind })} />
+				<McpServerForm
+					busy={busy}
+					onSubmit={actions.addServer}
+					{...(kind === undefined ? {} : { kind })}
+					{...(again?.url === undefined
+						? {}
+						: {
+								again: {
+									url: again.url,
+									service: again.service ?? again.name,
+									signedIn: again.signedIn === true,
+									key: again.key === true,
+								},
+							})}
+				/>
 			) : !view ? (
 				<p role="status" className="text-ui text-ink-2">
 					Loading connection…

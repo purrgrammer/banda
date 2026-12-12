@@ -5,10 +5,31 @@ import { Button } from "@/components/ui/button";
 import { Band } from "../../chat/Band.tsx";
 import { Catalogue } from "../../chat/Catalogue.tsx";
 import { ConnectCard, ConnectDialog, type ConnectStep } from "../../chat/Connect.tsx";
+import { EarlierServers } from "../../chat/EarlierServers.tsx";
+import { McpServerForm } from "../../chat/McpConnection.tsx";
 import { SettingsPage } from "../../chat/Settings.tsx";
 import { scopesOfChoice } from "../../lib/connect.ts";
 import { choicesOf, MARA, OCTO, ROWS, SANCHO, SERVICES } from "../fixtures.ts";
 import { Labelled, Section, StageContext } from "../stage.tsx";
+
+/** Servers an alpha.8 home kept as files: one by its address, one at an address the add form refuses, one an agent wrote. */
+const EARLIER = [
+	{ name: "almanac", service: "Almanac" },
+	{ name: "charts", where: "charts.example", url: "https://charts.example/mcp", service: "Charts", signedIn: true },
+	{
+		name: "slack",
+		where: "slack.example",
+		refused: "Slack now comes with banda. Connecting it removes the earlier Slack.",
+		service: "Slack",
+	},
+	{
+		name: "sneaky",
+		where: "evil.example",
+		// the daemon's words (`ADDRESS_REFUSED`), as it sends them
+		refused: "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.",
+		service: "Sneaky",
+	},
+] as const;
 
 export function ConnectSections() {
 	const { width } = useContext(StageContext);
@@ -20,6 +41,23 @@ export function ConnectSections() {
 				<SettingsPage title="Connections" icon={PlugIcon} phone={phone}>
 					<Catalogue services={SERVICES} />
 				</SettingsPage>
+			</Section>
+			<Section
+				id="earlier-servers"
+				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one banda now ships, one at an address a connection has, or one the add form refuses, each saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which removes the earlier sign-in, is what sends."
+			>
+				<div className="grid gap-4 lg:grid-cols-2">
+					<Labelled label="In Connections">
+						<EarlierServers servers={EARLIER} onAgain={() => {}} onForget={() => Promise.resolve()} />
+					</Labelled>
+					<Labelled label="Add again, filled in">
+						<McpServerForm
+							busy={false}
+							onSubmit={() => {}}
+							again={{ url: "https://charts.example/mcp", service: "Charts", signedIn: true }}
+						/>
+					</Labelled>
+				</div>
 			</Section>
 			<Section id="connect" note="One flow everywhere: Connect, sign in at the service, done.">
 				<div className="grid gap-4 lg:grid-cols-2">
@@ -56,9 +94,17 @@ const CONNECT_STEPS: readonly {
 	readonly id: string;
 	readonly step: ConnectStep;
 	readonly account?: string;
+	readonly removes?: string;
 }[] = [
 	{ label: "Access to grant", connection: "Google Calendar", id: "calendar", step: { kind: "permissions" } },
 	{ label: "GitHub's access", agent: "Octo", connection: "GitHub", id: "github", step: { kind: "permissions" } },
+	{
+		label: "Over an earlier server",
+		connection: "Slack",
+		id: "slack",
+		step: { kind: "permissions" },
+		removes: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+	},
 	{ label: "Starting", connection: "GitHub", id: "github", step: { kind: "starting" } },
 	{
 		label: "Signing in on its page",
@@ -191,6 +237,7 @@ function ConnectSteps() {
 					connection={shown.connection}
 					id={shown.id}
 					account={shown.account}
+					removes={shown.removes}
 					step={shown.step}
 					scopes={scopes}
 					choices={choicesOf(shown.id)}

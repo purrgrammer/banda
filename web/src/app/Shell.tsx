@@ -17,6 +17,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
+import { AgainRefused, againOf, EarlierServers, tileEnds } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -26,6 +27,7 @@ import { SkillCatalogue } from "../chat/Skill.tsx";
 import {
 	actOnFact,
 	chooseSearch,
+	forgetEarlier,
 	prepareBrowser,
 	readMemory,
 	runsOnDevice,
@@ -918,6 +920,8 @@ function Main() {
 			const service =
 				capabilities?.connections.find((each) => each.name === where.connection)?.accepted?.connection?.service ??
 				capabilities?.shipped?.find((each) => each.name === where.connection)?.connection.service;
+			// a server an earlier version had, added again: the form opens filled in with it, and sends nothing on its own
+			const again = againOf(capabilities?.earlier, where);
 			// adding keeps the setup, its route and its phases, through to the review; a connection there is one that is added
 			if (where.add)
 				return (
@@ -928,11 +932,34 @@ function Main() {
 						phone={phone}
 						onBack={() => go({ name: "connections" })}
 					>
-						<McpSetup
-							{...(where.connection === undefined ? {} : { connection: where.connection })}
-							onCreated={(connection) => go({ name: "connections", connection, add: true })}
-							onClose={() => go({ name: "connections" })}
-						/>
+						{/* adding one again opens its form filled in: drawn once what fills it is loaded */}
+						{where.again !== undefined && capabilities === undefined ? (
+							<p role="status" className="text-ui text-ink-2">
+								Loading…
+							</p>
+						) : (
+							<>
+								{/* a link to one only to forget, or forgotten or added since */}
+								{where.again === undefined || where.connection !== undefined ? null : (
+									<AgainRefused servers={capabilities?.earlier ?? []} name={where.again} />
+								)}
+								<McpSetup
+									{...(where.connection === undefined ? {} : { connection: where.connection })}
+									{...(again === undefined ? {} : { again })}
+									{...(where.agents === undefined ? {} : { earlierAgents: where.agents })}
+									onCreated={(connection, before) =>
+										go({
+											name: "connections",
+											connection,
+											add: true,
+											// added again: the route says so, and keeps the agents its earlier sign-in had
+											...(before?.length ? { again: connection, agents: before } : {}),
+										})
+									}
+									onClose={() => go({ name: "connections" })}
+								/>
+							</>
+						)}
 					</SettingsPage>
 				);
 			if (where.connection)
@@ -969,6 +996,7 @@ function Main() {
 					url: view?.accepted?.connection?.url ?? shipped?.connection.url,
 					// what banda says the service is for, else where an added server is
 					does: shipped?.about ?? view?.accepted?.connection?.where ?? "",
+					ends: tileEnds(capabilities?.earlier, name, shipped?.ends),
 					choices: shipped?.access !== undefined,
 					accounts: freshAccounts(view).map((account) => account.label),
 					// a search provider keeps one key and no agent's switch: its tile shows the key and its details
@@ -988,6 +1016,11 @@ function Main() {
 						</Button>
 						<AddHarnessButton />
 					</span>
+					<EarlierServers
+						servers={capabilities?.earlier ?? []}
+						onAgain={(server) => go({ name: "connections", add: true, again: server.name })}
+						onForget={(server) => forgetEarlier(server.name).then(showCapabilities)}
+					/>
 					<Catalogue
 						extra={(shell.harnesses?.harnesses ?? [])
 							.filter(({ name }) => shell.harnesses?.accounts[name] !== undefined)

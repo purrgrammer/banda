@@ -505,11 +505,13 @@ a switch, a fact in the store: nothing is written to the workspace, and the defi
 banda ships, so nothing is ever updated: a new release takes effect at its first start, asking nothing, since the
 owner updated banda themselves. Its version is the hash of what was read, and what binds to a connection binds to
 that. A server the owner adds by its address is a record in the store, every tool asking first until they say it
-reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or
-over one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the
-owner gives by its command is a record too (below). A connection is first class in the UI (a logo and a name on every
-card, event and draft of its) and secondary in the hierarchy: it lives inside agents' settings and the app's
-Settings, never as a screen of its own.
+reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or over
+one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the owner
+gives by its command is a record too (below). A shipped definition stands in front of a record under its name: the
+record stays, shown as earlier, until the owner forgets it or adds it again under another name, and connecting the
+shipped one ends it, said where its button is; a server an earlier version kept as a file is shown as earlier too. A
+connection is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the
+hierarchy: it lives inside agents' settings and the app's Settings, never as a screen of its own.
 - **Servers run by their command.** The owner gives one as every MCP client takes it (`command`, `args`, `env`), and
   the daemon runs it on its computer with the owner's access: code outside the box, reaching the network without the
   proxy, able to read and change whatever the owner can, banda's home included. Its tools still ask first and its
