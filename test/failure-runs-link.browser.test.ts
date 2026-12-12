@@ -103,10 +103,21 @@ it.skipIf(!hasChrome())(
 			await page(`#/a/sancho?at=${folded}`, async (page) => {
 				await page.until(`${reached(folded)}.marked`, 30_000);
 				expect(await page.run(reached(folded))).toEqual({ shown: true, marked: true, open: "true" });
-				// it was a run: the newest stood alone, the one reached behind "1 earlier failure"
-				expect(await page.run(`document.querySelector("[data-failure-run] > button").textContent`)).toBe(
-					"1 earlier failure",
+				// the turn goes on failing while the page is open, and each try joins the run where it stands. Once it is
+				// over (the newest failure offers Try again, as it does only then), the run counts every one stored
+				// but the newest
+				await page.until(
+					`[...document.querySelectorAll("[data-failure-run] button")].some((b) => b.textContent === "Try again")`,
+					60_000,
 				);
+				const { items } = await owner<{ items: Item[] }>(`/chats/${posted.chat}/items?through=999999`);
+				const earlier = items.filter((item) => item.error !== undefined).length - 1;
+				expect(earlier).toBeGreaterThanOrEqual(1);
+				await page.until(
+					`document.querySelector("[data-failure-run] > button").textContent === "${earlier} earlier failure${earlier === 1 ? "" : "s"}"`,
+				);
+				// still open, the failure it was opened at in sight (its mark fades by then)
+				expect(await page.run(reached(folded))).toMatchObject({ shown: true, open: "true" });
 			});
 		});
 	},
