@@ -60,7 +60,7 @@ import { AddHarnessButton, HarnessConnectionTile } from "./HarnessConnections.ts
 import { BrowserDialog } from "./LiveBrowser.tsx";
 import { McpSetup } from "./McpSetup.tsx";
 import { NewSheet } from "./NewSheet.tsx";
-import { useAskNotifications, useNotify } from "./notify.ts";
+import { useAskNotifications, useNotify, useSignInNotifications } from "./notify.ts";
 import { FollowedObject } from "./Objects.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { ownerEdits } from "./owner-edits.ts";
@@ -111,6 +111,9 @@ const go = (where: Where) => {
 };
 
 const openRow = (row: { to: Where }) => go(row.to);
+
+/** Settings, where a provider's sign-in that expired is said and signed in to again. */
+const openSettings = () => go({ name: "settings" });
 
 function useMedia(query: string): boolean {
 	const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -344,6 +347,7 @@ function Main() {
 	}, [rows]);
 	const [notify, setNotify] = useNotify();
 	useAskNotifications(rows, notify === "on", openRow);
+	useSignInNotifications(shell.loaded ? shell.rows : undefined, notify === "on", openSettings);
 
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {
@@ -472,6 +476,7 @@ function Main() {
 					panelOpen={panel}
 					onBack={() => go({ name: "home" })}
 					onPanel={() => (phone ? setSheet(true) : setPanel((open) => !open))}
+					onSignIn={openSettings}
 					onRoutine={(id) => {
 						// a routine it keeps opens on its own detail; a watch, or one gone, on the agent's Work list
 						const kept = shell.control?.routines.some(

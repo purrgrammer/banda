@@ -15,6 +15,7 @@ import {
 	type Usage,
 } from "@earendil-works/pi-ai";
 import {
+	AgentDoc,
 	CompactionEntry,
 	type ConversationId,
 	type ConversationView,
@@ -47,7 +48,7 @@ import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { GREETING, INBOUND, isInputKind } from "../core/inputs.ts";
-import { answerWords, modelWords, NO_MODEL } from "../core/model-failure.ts";
+import { answerWords, modelWords, NO_MODEL, signInFailed } from "../core/model-failure.ts";
 import { failureWords } from "../core/model-words.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
@@ -78,6 +79,8 @@ import {
 } from "../core/routines.ts";
 import { type RunEntry, startsRun } from "../core/runs.ts";
 import { localTime } from "../core/schedule.ts";
+import { SignInTrouble } from "../core/sign-in-trouble.ts";
+import { signInWait } from "../core/sign-in-waits.ts";
 import { openWaits, status } from "../core/status.ts";
 import { context } from "../core/store.ts";
 import { thinkingMs, thinkingTimes } from "../core/timing.ts";
@@ -485,6 +488,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			at: message.timestamp,
 			...(thought === undefined ? {} : { thinkingMs: thought }),
 			...(error === undefined ? {} : { error }),
+			...(message.stopReason === "error" && signInFailed(message) ? { signIn: true as const } : {}),
 			...(calls.length === 0 ? {} : { calls }),
 			model: `${message.provider}/${message.model}`,
 			usage: turnUsage(message.usage),
@@ -522,8 +526,15 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	return undefined;
 }
 
-/** Every routed chat, most recently addressed first. */
-export async function chats(harness: Harness, ctx: Context = context): Promise<ChatRow[]> {
+/**
+ * Every routed chat, most recently addressed first. `name` says a provider as the owner knows it ("Anthropic"): with it,
+ * a chat whose provider's sign-in fails to renew says so (`ChatRow.waits`), derived from `SignInTrouble` alone.
+ */
+export async function chats(
+	harness: Harness,
+	ctx: Context = context,
+	name?: (provider: string) => string,
+): Promise<ChatRow[]> {
 	// the newest admission is the newest message, whichever route it came by
 	const homes = (await harness.snapshot(Routes, ctx))?.chats ?? {};
 	const latest = new Map(Object.entries(homes).map(([id, home]) => [Number(id), home.lastAdmit ?? 0]));
@@ -538,6 +549,14 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 	);
 	// a routine's run's task shows in the chat the run speaks in, as its approvals do
 	const parked = new Set(now.parked.map((task) => task.displayChat ?? task.chat));
+	const signIns = name === undefined ? {} : ((await harness.snapshot(SignInTrouble, ctx))?.providers ?? {});
+	/** What chat `chat` waits for: the provider it thinks with, while that one's renewal fails. */
+	const waitsIn = async (chat: number) => {
+		if (name === undefined || Object.keys(signIns).length === 0) return undefined;
+		const provider = (await harness.snapshot(AgentDoc, chat as ConversationId, ctx))?.model?.provider;
+		const failing = provider === undefined ? undefined : signIns[provider];
+		return provider === undefined || failing === undefined ? undefined : signInWait(provider, failing, name);
+	};
 	const rows = await Promise.all(
 		now.chats.map(async (row) => {
 			const at = await lastSaid(harness, row.chat, ctx);
@@ -565,6 +584,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 				}
 			};
 			const last = lastWords(items(), wait === undefined ? undefined : { call: wait.call, words: askWords(wait.ask) });
+			const waits = await waitsIn(row.chat);
 			const face = parked.has(row.chat)
 				? ("failed" as const)
 				: rowState(marks(), reads[row.chat] ?? 0, (routine) => failing.has(routine));
@@ -579,6 +599,7 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 				...(wait === undefined ? {} : askOf(wait.ask)),
 				...(face === undefined ? {} : { look: face }),
 				...(tier === undefined ? {} : { tier: tier.tier, ...(tier.custom === true ? { custom: true as const } : {}) }),
+				...(waits === undefined ? {} : { waits }),
 				title: await title(harness, row.chat, ctx),
 				...(at === undefined ? {} : { at }),
 			};
@@ -860,6 +881,8 @@ export type ShellSources = {
 	readonly areas?: readonly Area[];
 	/** The API the stream's client speaks (`x-banda-api`), whose form the areas' events take; this build's when absent. */
 	readonly api?: number;
+	/** A provider as the owner knows it, so a chat says what it waits for (`chats`). */
+	readonly name?: (provider: string) => string;
 };
 
 export type ShellChange = "all" | "computer" | "browsers";
@@ -874,7 +897,7 @@ type RuntimeShellPart = Exclude<ShellChange, "all">;
  */
 export async function shell(
 	harness: Harness,
-	{ agents, control, memory, computer, capabilities, browsers, areas = [], api = API }: ShellSources,
+	{ agents, control, memory, computer, capabilities, browsers, areas = [], api = API, name }: ShellSources,
 	subscribe: (listener: (change: ShellChange) => void) => () => void,
 	write: (event: ShellEvent) => void,
 	signal: AbortSignal,
@@ -939,7 +962,7 @@ export async function shell(
 	/** The whole shell, each part written when it changed. */
 	const push = async () => {
 		try {
-			const rows = await chats(harness, ctx);
+			const rows = await chats(harness, ctx, name);
 			if (JSON.stringify(rows) !== listed) {
 				listed = JSON.stringify(rows);
 				write({ type: "chats", rows });

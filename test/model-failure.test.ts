@@ -25,6 +25,7 @@ import {
 	NO_MODEL,
 	runFailure,
 	runFailureWords,
+	SIGN_IN_FAILING,
 	sentence,
 	settledFailure,
 	submittedFailure,
@@ -33,7 +34,7 @@ import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
-import type { GreetingView, LiveEvent } from "../src/server/api.ts";
+import type { ChatRow, GreetingView, Item, LiveEvent } from "../src/server/api.ts";
 import { infer } from "../src/server/inference.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { FAUX_MODEL, tempHome, until } from "./helpers.ts";
@@ -88,6 +89,22 @@ describe("a model's failure in banda's words", () => {
 		});
 		expect(runFailure("no_model")).toEqual({ failed: MODEL_WORDS.noModel, fix: "model" });
 		expect(runFailure("model_error", { detail: "529 overloaded" })).toEqual({ failed: MODEL_WORDS.busy });
+	});
+
+	it("says an answer failed at its sign-in when that was recorded as it failed, whatever the provider's words", () => {
+		const answer = (errorMessage: string, types: string[] = []) =>
+			({
+				role: "assistant",
+				stopReason: "error",
+				errorMessage,
+				diagnostics: types.map((type) => ({ type, timestamp: 0 })),
+			}) as unknown as AssistantMessage;
+		expect(answerWords(answer("socket hang up", [SIGN_IN_FAILING]))).toBe(
+			`${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`,
+		);
+		expect(answerWords(answer("socket hang up"))).toBe(MODEL_WORDS.dropped);
+		// no credential at all when it failed says that, recorded the same way
+		expect(answerWords(answer("x", [NO_CREDENTIAL, SIGN_IN_FAILING]))).toBe(`${MODEL_WORDS.none} ${MODEL_REMEDY.none}`);
 	});
 
 	it("reads how an input failed from how the store says it settled and the answer it failed on, never from a sentence", async () => {
@@ -450,6 +467,30 @@ describe("a model's failure through the daemon", () => {
 			});
 			expect(lines.join("\n")).toContain("[a credential, hidden]");
 			expect(d.log.join("\n")).not.toContain("sk-faux-refresh");
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("marks a reply that failed at a sign-in that stops renewing, from the store, and its chat says what it waits for", async () => {
+		const d = await daemon(() => hello, { oauth: true });
+		try {
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			await new FileCredentialStore(d.home).modify("faux", async () => ({
+				type: "oauth",
+				access: "sk-faux-access",
+				refresh: "sk-faux-refresh",
+				expires: 1,
+			}));
+			const { chat } = await d.say("hi");
+			const failed = await until(async () => {
+				const page = await d.api<{ items: Item[] }>(`/chats/${chat}/items`);
+				return page.items.find((item) => item.role === "assistant" && item.error !== undefined);
+			});
+			expect(failed).toMatchObject({ signIn: true, error: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` });
+			// the chat thinks with that provider: its row says so, still checked (expired comes a quarter hour on)
+			const row = (await d.api<ChatRow[]>("/chats")).find((each) => each.chat === chat);
+			expect(row?.waits).toEqual({ provider: d.models().getProvider("faux")?.name });
 		} finally {
 			await d.close();
 		}

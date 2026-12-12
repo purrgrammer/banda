@@ -115,6 +115,8 @@ type CoreSegment =
 			readonly routine?: string;
 			readonly watch?: string;
 			readonly at?: number;
+			/** A reply that failed while its provider's sign-in was failing to renew, as recorded when it failed. */
+			readonly signIn?: true;
 	  }
 	| {
 			readonly kind: "skill";
@@ -492,7 +494,12 @@ export function view(
 				segments.push(
 					item.error === "interrupted"
 						? { kind: "notice", key: `${item.id}:stopped`, text: "Stopped" }
-						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${item.error}` },
+						: {
+								kind: "notice",
+								key: `${item.id}:error`,
+								text: `Couldn't get a reply: ${item.error}`,
+								...(item.signIn === true ? { signIn: true as const } : {}),
+							},
 				);
 			for (const [index, made] of (item.calls ?? []).entries()) {
 				const key = `${item.id}:${made.id}`;

@@ -58,7 +58,7 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
-import { heard, noCredentialExtension } from "./core/model-failure.ts";
+import { heard, noCredentialExtension, signInFailingExtension } from "./core/model-failure.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -367,6 +367,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		registry.install(core.groupExtension);
 		registry.install(compactionExtension);
 		registry.install(noCredentialExtension);
+		registry.install(signInFailingExtension);
 		registry.install(avatarInstructionsExtension);
 		registry.install(skillsExtension);
 		// what the proxy holds opens a release in the commit that stores it; only those releases send it
@@ -876,7 +877,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							models,
 							seen,
 							changed,
-							chats: () => chats(open),
+							chats: () => chats(open, context, signInWaits.name),
 							companion: async () => companion(open),
 							control: async () => room(Date.now()),
 							signIns: signInWaits,
@@ -961,7 +962,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 						}
 						return room(now);
 					},
-					chats: () => chats(open),
+					chats: () => chats(open, context, signInWaits.name),
 					read: (chat, through) => readChat(open, chat, through),
 					items: (chat, query) => items(open, chat, query),
 					context: (chat) => chatContext(open, chat, models),
@@ -1018,6 +1019,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 								...(agentBrowsers === undefined ? {} : { browsers: () => agentBrowsers.views() }),
 								computer,
 								areas,
+								name: signInWaits.name,
 							},
 							(listener) => {
 								listeners.add(listener);

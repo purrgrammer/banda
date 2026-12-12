@@ -35,6 +35,7 @@ import { FailureRun } from "../chat/FailureRun.tsx";
 import { Bubble, DaySeparator, MessageActions, Run, UnreadDivider } from "../chat/Feed.tsx";
 import { openAskWords } from "../chat/floats.ts";
 import { Line } from "../chat/Line.tsx";
+import { cantAnswer } from "../chat/Panel.tsx";
 import { ProposalCard } from "../chat/Proposal.tsx";
 import { RoutineProposal } from "../chat/Routine.tsx";
 import type { Who } from "../chat/Row.tsx";
@@ -507,6 +508,7 @@ export function FeedView({
 	outgoing = [],
 	onRetry,
 	at: openedAt,
+	signIn,
 }: {
 	chat: number;
 	/** The agent whose chat it is. */
@@ -532,6 +534,11 @@ export function FeedView({
 	onRetry?: (pending: { id: string; text: string; files: readonly File[]; state: "sending" | "failed" }) => void;
 	/** The entry the chat was opened at (a search result, a link): a run that folds it away opens. */
 	at?: number | undefined;
+	/**
+	 * The provider the chat thinks with, while the daemon calls its sign-in expired: a reply that failed at it says so as
+	 * the chat's foot does, the newest with Sign in again in place of Try again.
+	 */
+	signIn?: { readonly provider: string; readonly onSignIn: () => void } | undefined;
 }) {
 	const nodes: ReactNode[] = [];
 	const shell = useShell();
@@ -576,6 +583,17 @@ export function FeedView({
 		const inspect = entry === undefined || onActivity === undefined ? undefined : () => onActivity(entry);
 		const words =
 			segment.kind === "notice" && segment.key.endsWith(":unanswered") ? `${who.name} didn't answer` : undefined;
+		if (segment.kind === "notice" && segment.signIn === true && signIn !== undefined)
+			return (
+				<Line
+					key={segment.key}
+					icon={CircleAlertIcon}
+					tone="danger"
+					action={segment.key === failed ? { label: "Sign in again", onClick: signIn.onSignIn } : undefined}
+				>
+					{cantAnswer(who.name, signIn.provider)}
+				</Line>
+			);
 		if (segment.key === failed && onTryAgain !== undefined && segment.kind === "notice")
 			return (
 				<Line

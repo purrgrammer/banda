@@ -201,6 +201,8 @@ export type Item =
 			readonly thinkingMs?: number;
 			/** Why the answer ended early: the provider's error, or `interrupted`; any text before it stands. */
 			readonly error?: string;
+			/** It failed while its provider's sign-in was failing to renew, as recorded when it failed. */
+			readonly signIn?: true;
 			/** The tools it called, in order; each result is a `tool` item of its own. */
 			readonly calls?: readonly ToolCall[];
 			/** The model that answered, `provider/modelId`. */
@@ -413,6 +415,11 @@ export type ChatRow = {
 	 */
 	readonly tier?: import("../core/tiers.ts").Tier;
 	readonly custom?: true;
+	/**
+	 * The provider it thinks with fails to renew its sign-in (`SignInWait`): once that is called expired, it can't answer
+	 * until the owner signs in again, and the chat says so at its foot. Cleared when a renewal works.
+	 */
+	readonly waits?: SignInWait;
 };
 
 /**

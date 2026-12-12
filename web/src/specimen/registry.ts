@@ -673,6 +673,13 @@ export const SECTIONS: readonly Entry[] = [
 		sources: ["web/src/chat/ComputerNotice.tsx", "web/src/lib/computer-notice.ts", "web/src/lib/computer-words.ts"],
 	},
 	{
+		id: "sign-in-notice",
+		title: "A sign-in that expired, in the chat",
+		group: "states",
+		status: "app",
+		sources: ["web/src/chat/SignInNotice.tsx", "web/src/app/AgentChat.tsx", FEED],
+	},
+	{
 		id: "states",
 		title: "Empty and loading",
 		group: "states",

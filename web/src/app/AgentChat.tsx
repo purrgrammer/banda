@@ -17,6 +17,7 @@ import { Header } from "../chat/Header.tsx";
 import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import type { Who } from "../chat/Row.tsx";
+import { type SignIn, SignInNotice } from "../chat/SignInNotice.tsx";
 import { Mentionable } from "../components/MentionChip.tsx";
 import { type ChatRow, type Item, type Posted, postMessage, readChat, startComputer, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
@@ -83,6 +84,7 @@ export function AgentChat({
 	onBack,
 	onPanel,
 	onRoutine,
+	onSignIn,
 }: {
 	agent: string;
 	/** Open at this entry, as a search result does. */
@@ -98,11 +100,16 @@ export function AgentChat({
 	onPanel: () => void;
 	/** A routine's line was tapped: open the panel on the agent's routines. */
 	onRoutine?: ((name: string) => void) | undefined;
+	/** Sign in again to the provider the chat thinks with, in Settings: offered once the daemon calls it expired. */
+	onSignIn?: (() => void) | undefined;
 }) {
 	const [activity, setActivity] = useState<{ anchor?: number }>();
 	const shell = useShell();
 	const agents = shell.agents;
 	const glad = useGlad(who.id);
+	// the provider the chat thinks with, once the daemon calls its sign-in expired: the chat says so until it works
+	const waits = row?.waits;
+	const signIn = waits?.expired === true && onSignIn !== undefined ? { provider: waits.provider, onSignIn } : undefined;
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], row === undefined ? [] : [row.chat]);
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
 	const accepted = agents.find(({ accepted }) => accepted?.agent?.id === agent)?.accepted?.agent;
@@ -168,6 +175,7 @@ export function AgentChat({
 					at={at}
 					onMissing={onMissing}
 					onRoutine={onRoutine}
+					signIn={signIn}
 					activity={activity}
 					onActivity={(entry) => setActivity({ anchor: entry })}
 					onWorkActivity={() => setActivity({})}
@@ -192,8 +200,10 @@ function Timeline({
 	onWorkActivity,
 	onCloseActivity,
 	onMissing,
+	signIn,
 }: {
 	chat: number;
+	signIn: SignIn | undefined;
 	/** What the chat shows while nothing in it draws: the agent's description and the starters. */
 	empty: ReactNode;
 	activity: { anchor?: number } | undefined;
@@ -358,6 +368,7 @@ function Timeline({
 						}}
 						onRoutine={onRoutine}
 						runLines
+						signIn={signIn}
 						onActivity={onActivity}
 						onWorkingLine={(line) => {
 							openedFrom.current = line;
@@ -381,6 +392,7 @@ function Timeline({
 			<FollowingFoot
 				agent={agent}
 				who={who}
+				signIn={signIn}
 				mentionables={mentionables}
 				onSend={async (text, files) => {
 					const id: string = crypto.randomUUID();
@@ -474,16 +486,19 @@ function Foot({
 	who,
 	mentionables,
 	onSend,
+	signIn,
 }: {
 	agent: string;
 	who: Who;
 	mentionables: readonly Who[];
 	onSend: (text: string, files: readonly File[]) => Promise<void>;
+	signIn?: SignIn | undefined;
 }) {
 	const { list } = useSkills();
 	const { computer, offline } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<SignInNotice agent={who.name} signIn={signIn} />
 			<ComputerNotice computer={computer} reachable={!offline} onStart={startComputer} />
 			<Composer
 				skills={list.flatMap(({ accepted }) =>
