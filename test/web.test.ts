@@ -1380,6 +1380,8 @@ describe("web", () => {
 				// a page is the service worker's to answer: where none does, the origin's answer runs and loads nothing
 				["/page/a1b2/1", inert, INERT_POLICY, undefined],
 				["/page/a1b2/1", inert, INERT_POLICY, "iframe"],
+				// and only a page: a path that begins like one is the app's
+				["/pages", file, HOSTED_SERVED_POLICY, "document"],
 				// and nothing of the origin's runs in a frame: its bytes, under the policy the daemon's empty answer has
 				["/", [...inert, "vary"], INERT_POLICY, "iframe"],
 				["/", [...inert, "vary"], INERT_POLICY, "frame"],

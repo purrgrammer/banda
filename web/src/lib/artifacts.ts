@@ -1,8 +1,9 @@
 /**
  * Artifacts as the app shows them (DESIGN.md "The app"): a table's rows from its CSV, a page as the document its
  * sandboxed frame shows, a version in words. Pure, so it is unit-tested beside the server's tests; it imports types
- * alone.
+ * and the HTML parser alone.
  */
+import { type DefaultTreeAdapterMap, html, parse } from "parse5";
 import type { ArtifactVersionView, ArtifactView } from "../../../src/server/api.ts";
 
 /** A CSV's rows (RFC 4180: quoted fields, doubled quotes, CRLF or LF), each a list of cells. */
@@ -71,22 +72,42 @@ export function pageDocument(html: string): string {
 }
 
 /**
- * A node of a page as `DOMParser` parsed it, which runs and loads nothing: what `pageScripts` reads of it. An element
- * has, as the browser made it, a property for each event handler it takes (`"onclick" in element`).
+ * The event handlers each element takes, as the browser made them (`"onclick" in element`): by `namespace name`
+ * where an element takes others than its namespace's, and by `namespace` for any element of it (a custom one too).
+ * A worker has no elements to ask, so the app reads them (`elementHandlers`) and hands them over.
  */
-export type PageNode = {
-	readonly nodeType: number;
-	readonly nodeName: string;
-	readonly nodeValue: string | null;
-	readonly attributes?: ArrayLike<{ readonly name: string; readonly value: string }>;
-	readonly childNodes: ArrayLike<PageNode>;
-};
+export type Handlers = Readonly<Record<string, readonly string[]>>;
 
-/** What a page never shows: a script, a style, a template, its head. */
-const UNSHOWN = new Set(["SCRIPT", "STYLE", "TEMPLATE", "HEAD"]);
-const SHOWN = new Set(["IMG", "SVG", "VIDEO"]);
-/** The attributes a browser follows as a URL, where a `javascript:` one runs. */
-const LINKS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+/** The handlers of the elements the HTML parser knows by name, from `document`'s own elements. */
+export function elementHandlers(document: { createElementNS(namespace: string, name: string): object }): Handlers {
+	const table: Record<string, string[]> = {};
+	for (const namespace of [html.NS.HTML, html.NS.SVG, html.NS.MATHML]) {
+		const of = (name: string) => {
+			const names: string[] = [];
+			for (const key in document.createElementNS(namespace, name)) if (key.startsWith("on")) names.push(key);
+			return names;
+		};
+		const any = of("x-any");
+		table[namespace] = any;
+		for (const name of Object.values(html.TAG_NAMES)) {
+			const own = of(name);
+			if (own.join() !== any.join()) table[`${namespace} ${name}`] = own;
+		}
+	}
+	return table;
+}
+
+/** What a page never shows: a script, a style, its head. A template's content is a fragment of its own, never walked. */
+const UNSHOWN = new Set(["script", "style", "head"]);
+const SHOWN = new Set(["img", "svg", "video"]);
+/** The attributes a browser follows as a URL on each element, where a `javascript:` one runs. */
+const LINKS: Record<string, readonly string[]> = {
+	[`${html.NS.HTML} a`]: ["href"],
+	[`${html.NS.HTML} area`]: ["href"],
+	[`${html.NS.HTML} iframe`]: ["src"],
+	[`${html.NS.HTML} frame`]: ["src"],
+	[`${html.NS.SVG} a`]: ["href", "xlink:href"],
+};
 /** Whether a URL runs script, as the URL parser reads it (the space before it and the tabs and newlines in it dropped). */
 const runs = (url: string) => URL.canParse(url) && new URL(url).protocol === "javascript:";
 
@@ -113,11 +134,10 @@ const RUN = new Set([
 
 /**
  * Whether a browser runs a `<script>`, as HTML's "prepare the script element" decides it: by its `type`, by its
- * `language` when it has no type, and never a `nomodule` one. Any other type is data (JSON-LD, an import map, a
- * template), which runs nothing.
+ * `language` when it has no type, and never a `nomodule` one; `"module"` for a module. Any other type is data
+ * (JSON-LD, an import map, a template), which runs nothing.
  */
-function runsScript(node: PageNode): boolean {
-	const attributes = new Map(Array.from(node.attributes ?? [], ({ name, value }) => [name.toLowerCase(), value]));
+function scriptKind(attributes: Map<string, string>): "classic" | "module" | undefined {
 	const type = attributes.get("type");
 	const language = attributes.get("language");
 	// an empty type, or no type and no language, is JavaScript; a type is compared without the ASCII space around it
@@ -130,46 +150,68 @@ function runsScript(node: PageNode): boolean {
 				? `text/${language}`
 				: "text/javascript";
 	const kind = named.toLowerCase();
-	return RUN.has(kind) && !(kind !== "module" && attributes.has("nomodule"));
+	if (kind === "module") return "module";
+	return RUN.has(kind) && !attributes.has("nomodule") ? "classic" : undefined;
 }
 
 /**
  * What a page needs of scripts, where they cannot run: `needs` is "none"; "parts", when it shows something without
- * them (text, an image, a drawing, a video); "all", when nothing is left. `outside` says that one of them is code from
- * outside the page, which a page never loads (`PAGE_POLICY`), wherever it shows.
+ * them (text, an image, a drawing, a video); "all", when nothing is left. `outside` says that one of them is, or may
+ * be, code from outside the page, which a page never loads (`PAGE_POLICY`), wherever it shows: a file, or a module,
+ * whose imports only running it tells.
  */
 export type PageScripts = { readonly needs: "none" | "parts" | "all"; readonly outside: boolean };
 
 /**
- * A page's scripts, read from its parsed document (`documentElement`). A script is a `<script>` a browser would run,
- * an attribute that is an event handler of its element, or a `javascript:` URL where the browser follows one; in a
- * frame the page makes of its own text too (`srcdoc`, read by `parse`), which runs under the page's policy. What is
- * inside `<noscript>` is text wherever scripts are on, so it neither shows nor runs.
+ * A page's scripts, read from its text as the frame parses it (parse5, scripting on, so what is inside `<noscript>`
+ * is text that neither shows nor runs). A script is a `<script>` a browser would run, an attribute that is an event
+ * handler of its element (`handlers`), or a `javascript:` URL where the browser follows one (`LINKS`, and an SVG
+ * animation that sets one); in a frame the page makes of its own text too (`srcdoc`), which runs under the page's
+ * policy, and shows where the page shows.
  */
-export function pageScripts(root: PageNode, parse?: (html: string) => PageNode): PageScripts {
+export function pageScripts(page: string, handlers: Handlers): PageScripts {
 	let own = false;
 	let outside = false;
 	let shown = false;
-	const walk = (node: PageNode, unshown: boolean) => {
-		if (node.nodeType === 3 && !unshown && node.nodeValue?.trim()) shown = true;
-		if (node.nodeType !== 1) return;
-		const name = node.nodeName.toUpperCase();
-		if (name === "NOSCRIPT") return;
-		const attributes = new Map(Array.from(node.attributes ?? [], ({ name, value }) => [name.toLowerCase(), value]));
-		if (name === "SCRIPT" && runsScript(node)) {
-			// an SVG's script (its name is not upper case) names its file as a link does
-			const file = node.nodeName === name ? ["src"] : ["href", "xlink:href"];
-			if (file.some((from) => attributes.has(from))) outside = true;
+	// walked from a list, not by recursion: a page may be deeper than a stack
+	const left: [DefaultTreeAdapterMap["parentNode"] | DefaultTreeAdapterMap["childNode"], boolean][] = [
+		[parse(page), false],
+	];
+	for (let next = left.pop(); next !== undefined; next = left.pop()) {
+		const [node, unshown] = next;
+		if (node.nodeName === "#text" && !unshown && "value" in node && node.value.trim()) shown = true;
+		if (!("tagName" in node)) {
+			if ("childNodes" in node) for (const child of node.childNodes) left.push([child, unshown]);
+			continue;
+		}
+		const name = node.tagName;
+		const at = `${node.namespaceURI} ${name}`;
+		const html5 = node.namespaceURI === html.NS.HTML;
+		if (name === "noscript" && html5) continue;
+		const attributes = new Map(
+			node.attrs.map((one) => [one.prefix ? `${one.prefix}:${one.name}` : one.name, one.value]),
+		);
+		const kind = name === "script" ? scriptKind(attributes) : undefined;
+		if (kind !== undefined) {
+			// an SVG's script names its file as a link does
+			const file = html5 ? ["src"] : ["href", "xlink:href"];
+			if (kind === "module" || file.some((from) => attributes.has(from))) outside = true;
 			else own = true;
 		}
 		if (!unshown && SHOWN.has(name)) shown = true;
+		const handles = handlers[at] ?? handlers[node.namespaceURI] ?? [];
+		const animated = ["href", "xlink:href"].includes(attributes.get("attributeName") ?? "");
 		for (const [attribute, value] of attributes)
-			if ((attribute.startsWith("on") && attribute in node) || (LINKS.has(attribute) && runs(value))) own = true;
-		const framed = name === "IFRAME" ? attributes.get("srcdoc") : undefined;
-		if (framed !== undefined && parse !== undefined) walk(parse(framed), true);
-		for (const child of Array.from(node.childNodes)) walk(child, unshown || UNSHOWN.has(name));
-	};
-	walk(root, false);
+			if (
+				handles.includes(attribute) ||
+				(LINKS[at]?.includes(attribute) && runs(value)) ||
+				(animated && (attribute === "to" || attribute === "values") && value.split(";").some(runs))
+			)
+				own = true;
+		const framed = html5 && name === "iframe" ? attributes.get("srcdoc") : undefined;
+		if (framed !== undefined) left.push([parse(framed), unshown]);
+		for (const child of node.childNodes) left.push([child, unshown || UNSHOWN.has(name)]);
+	}
 	return { needs: !own && !outside ? "none" : shown ? "parts" : "all", outside };
 }
 
@@ -183,6 +225,9 @@ export function pageNotice({ needs, outside }: PageScripts, reload: boolean): st
 	const page = needs === "all" ? "This page uses scripts" : "Parts of this page need scripts";
 	return reload && !outside ? `${page}. Reload banda to run them.` : `${page}, which banda can't run here.`;
 }
+
+/** What the app says of a page it could not read in time: only what holds whatever the page is. */
+export const UNREAD_NOTICE = "If this page uses scripts, banda can't run them here.";
 
 /** Who made a version, in the app's words: the companion by its name, or "you". */
 export const byWords = (version: Pick<ArtifactVersionView, "by">, name: string) =>

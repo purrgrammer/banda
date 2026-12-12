@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import type { ArtifactView, Item } from "../src/server/api.ts";
 import { APP_POLICY, FRAME_POLICY, SERVED_POLICY } from "../src/server/policy.ts";
 import {
+	elementHandlers,
 	PAGE_POLICY,
-	type PageNode,
 	pageDocument,
 	pageNotice,
 	pagePath,
@@ -334,99 +334,110 @@ describe("artifacts in the app", () => {
 });
 
 describe("whether a page needs scripts", () => {
-	const text = (value: string): PageNode => ({ nodeType: 3, nodeName: "#text", nodeValue: value, childNodes: [] });
-	// an element as a browser makes it: its event handlers are properties of it, whatever its attributes say
-	const element = (name: string, attributes: Record<string, string>, ...children: PageNode[]): PageNode =>
-		({
-			nodeType: 1,
-			nodeName: name,
-			nodeValue: null,
-			attributes: Object.entries(attributes).map(([key, value]) => ({ name: key, value })),
-			childNodes: children,
-			onclick: null,
-			onmouseover: null,
-			onload: null,
-		}) as PageNode;
-	const needs = (root: PageNode) => pageScripts(root).needs;
-	const page = (head: PageNode[], body: PageNode[]) =>
-		element("HTML", {}, element("HEAD", {}, ...head), element("BODY", {}, ...body));
+	const HTML = "http://www.w3.org/1999/xhtml";
+	const SVG = "http://www.w3.org/2000/svg";
+	// the handlers a browser's elements take, as `elementHandlers` reads them, cut down
+	const handlers = {
+		[HTML]: ["onclick", "onmouseover"],
+		[`${HTML} body`]: ["onclick", "onmouseover", "onafterprint"],
+		[SVG]: ["onclick"],
+	};
+	const read = (page: string) => pageScripts(page, handlers);
+	const needs = (page: string) => read(page).needs;
 
 	it("a page with no script needs none, whatever it shows", () => {
-		expect(needs(page([], [element("P", {}, text("Hello"))]))).toBe("none");
-		expect(needs(page([], []))).toBe("none");
-		expect(needs(page([], [element("A", { href: "https://example.com/javascript:" }, text("x"))]))).toBe("none");
+		for (const page of ["<p>Hello</p>", "", `<a href="https://example.com/javascript:">x</a>`])
+			expect(needs(page), page).toBe("none");
 	});
 
-	it("a script, an on… attribute or a javascript: URL is a script, wherever it is", () => {
+	it("a script, a handler or a javascript: URL the browser follows is a script, wherever it is", () => {
 		const scripted = [
-			page([element("SCRIPT", {}, text("draw()"))], [element("P", {}, text("Chart"))]),
-			page([], [element("P", {}, text("Chart")), element("SCRIPT", { type: "module" })]),
-			page([], [element("BUTTON", { onclick: "go()" }, text("Go"))]),
-			page([], [element("P", { ONMOUSEOVER: "go()" }, text("Go"))]),
-			page([], [element("A", { href: " \u0001JaVaScRiPt:go()" }, text("Go"))]),
-			page([], [element("A", { href: "java\tscript:go()" }, text("Go"))]),
-			page(
-				[],
-				[element("svg", {}, element("a", { "xlink:href": "javascript:go()" }), element("text", {}, text("Go")))],
-			),
+			"<script>draw()</script><p>Chart</p>",
+			`<button onclick="go()">Go</button>`,
+			`<p ONMOUSEOVER="go()">Go</p>`,
+			`<body onafterprint="go()">Go</body>`,
+			`<a href=" \u0001JaVaScRiPt:go()">Go</a>`,
+			`<a href="java\tscript:go()">Go</a>`,
+			`<map><area href="javascript:go()"></map><p>Go</p>`,
+			`<p>Go</p><iframe src="javascript:go()"></iframe>`,
+			`<svg><a xlink:href="javascript:go()"><text>Go</text></a></svg>`,
+			`<svg><a href="javascript:go()"><text>Go</text></a></svg>`,
+			`<svg onclick="go()"></svg>`,
+			// an SVG animation that sets a link to one
+			`<svg><a><set attributeName="href" to="javascript:go()"/><text>Go</text></a></svg>`,
+			`<svg><a><animate attributeName="xlink:href" values="#a;javascript:go()"/><text>Go</text></a></svg>`,
 		];
-		for (const one of scripted) expect(needs(one)).toBe("parts");
+		for (const page of scripted) expect(needs(page), page).toBe("parts");
 	});
 
 	it("an attribute is a script only where the browser reads it as one", () => {
 		const unscripted = [
-			// a javascript: URL where the browser follows none
-			page([], [element("P", { title: "javascript: the good parts" }, text("Book"))]),
-			page([element("META", { name: "description", content: "JavaScript: The Definitive Guide" })], [text("Book")]),
+			`<p title="javascript: the good parts">Book</p>`,
+			`<meta name="description" content="JavaScript: The Definitive Guide"><p>Book</p>`,
 			// a name that begins like a handler's and is none of the element's
-			page([], [element("P", { once: "", onfoo: "go()" }, text("Book"))]),
-			// what is inside noscript is text once scripts are on
-			page([], [text("Book"), element("NOSCRIPT", {}, element("P", { onclick: "go()" }, text("Turn on scripts")))]),
+			`<p once onfoo="go()" onafterprint="go()">Book</p>`,
+			// a form's javascript: URL never runs (the page's form-action 'none'), nor a link on what is no link
+			`<form action="javascript:go()"><button formaction="javascript:go()">Book</button></form>`,
+			`<math><mtext href="javascript:go()">Book</mtext></math>`,
+			`<p href="javascript:go()" src="javascript:go()">Book</p><img src="javascript:go()">`,
+			`<svg><a><set attributeName="fill" to="javascript:go()"/><text>Book</text></a></svg>`,
+			// what is inside noscript is text once scripts are on, and a template's content runs nothing
+			`<p>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
+			`<p>Book</p><template><script>go()</script><p onclick="go()"></p></template>`,
 		];
-		for (const one of unscripted) expect(needs(one)).toBe("none");
-		for (const link of ["href", "src", "action", "formaction", "xlink:href"])
-			expect(needs(page([], [element("A", { [link]: "javascript:go()" }, text("Go"))])), link).toBe("parts");
+		for (const page of unscripted) expect(needs(page), page).toBe("none");
 	});
 
-	it("a frame the page makes of its own text is read too, when there is a parser for it", () => {
-		const framing = page([], [text("Chart"), element("IFRAME", { srcdoc: "<script>draw()</script>" })]);
-		const parse = (html: string) => {
-			expect(html).toBe("<script>draw()</script>");
-			return page([element("SCRIPT", {}, text("draw()"))], [text("not this page's to show")]);
-		};
-		expect(pageScripts(framing, parse)).toEqual({ needs: "parts", outside: false });
-		expect(pageScripts(framing)).toEqual({ needs: "none", outside: false });
-		const empty = page([], [element("IFRAME", { srcdoc: "<p>x</p>" })]);
-		expect(pageScripts(empty, () => page([], [text("x")]))).toEqual({ needs: "none", outside: false });
+	it("a frame the page makes of its own text is read too, and shows where the page shows", () => {
+		expect(read(`<h1>Chart</h1><iframe srcdoc="<script>draw()</script>"></iframe>`)).toEqual({
+			needs: "parts",
+			outside: false,
+		});
+		expect(read(`<iframe srcdoc="<p>Chart</p><script>draw()</script>"></iframe>`)).toEqual({
+			needs: "parts",
+			outside: false,
+		});
+		expect(read(`<iframe srcdoc="<p>Chart</p>"></iframe>`)).toEqual({ needs: "none", outside: false });
 	});
 
 	it("a script from outside the page is one, and is said to be: a page never loads it", () => {
-		const outside = (...scripts: PageNode[]) => pageScripts(page([], [text("Chart"), ...scripts]));
-		expect(outside(element("SCRIPT", { src: "https://cdn.example/chart.js" }))).toEqual({
+		const outside = (scripts: string) => read(`<p>Chart</p>${scripts}`);
+		expect(outside(`<script src="https://cdn.example/chart.js"></script>`)).toEqual({ needs: "parts", outside: true });
+		expect(outside(`<script src="data:text/javascript,1">ignored</script>`)).toEqual({ needs: "parts", outside: true });
+		expect(outside(`<script src="https://cdn.example/chart.js"></script><script>draw()</script>`)).toEqual({
 			needs: "parts",
 			outside: true,
 		});
-		expect(outside(element("SCRIPT", { src: "data:text/javascript,1" }, text("ignored")))).toEqual({
-			needs: "parts",
-			outside: true,
-		});
-		expect(
-			outside(element("SCRIPT", { src: "https://cdn.example/chart.js" }), element("SCRIPT", {}, text("draw()"))),
-		).toEqual({ needs: "parts", outside: true });
 		// an SVG's script names its file as a link does; an HTML one does not
-		expect(outside(element("svg", {}, element("script", { href: "chart.js" })))).toEqual({
+		expect(outside(`<svg><script href="chart.js"></script></svg>`)).toEqual({ needs: "parts", outside: true });
+		expect(outside(`<script href="chart.js">draw()</script>`)).toEqual({ needs: "parts", outside: false });
+		// a module may import what is outside, which only running it tells
+		expect(outside(`<script type="module">import "https://cdn.example/chart.js";</script>`)).toEqual({
 			needs: "parts",
 			outside: true,
-		});
-		expect(outside(element("SCRIPT", { href: "chart.js" }, text("draw()")))).toEqual({
-			needs: "parts",
-			outside: false,
 		});
 		// what a browser does not run is not outside code either
-		expect(outside(element("SCRIPT", { type: "application/json", src: "data.json" }))).toEqual({
+		expect(outside(`<script type="application/json" src="data.json"></script>`)).toEqual({
 			needs: "none",
 			outside: false,
 		});
+	});
+
+	it("a page's text is read as the frame parses it, with scripts on", () => {
+		// what noscript holds in the head is its text, not a paragraph the body shows
+		expect(needs("<head><script>draw()</script><noscript><p>Turn on scripts</p></noscript></head>")).toBe("all");
+	});
+
+	it("an element's handlers are what the browser's own element of its name takes", () => {
+		const document = {
+			createElementNS: (namespace: string, name: string) =>
+				name === "body" && namespace === HTML ? { onclick: null, onload: null, id: "" } : { onclick: null, id: "" },
+		};
+		const table = elementHandlers(document);
+		expect(table[HTML]).toEqual(["onclick"]);
+		expect(table[SVG]).toEqual(["onclick"]);
+		expect(table[`${HTML} body`]).toEqual(["onclick", "onload"]);
+		expect(table[`${HTML} p`]).toBeUndefined();
 	});
 
 	it("the notice says Reload banda exactly when a reload would run the scripts", () => {
@@ -451,7 +462,11 @@ describe("whether a page needs scripts", () => {
 
 	it("a script is one a browser runs: by its type, its language when it has none, and never a nomodule one", () => {
 		const typed = (attributes: Record<string, string>) =>
-			needs(page([], [element("P", {}, text("Recipe")), element("SCRIPT", attributes, text("{}"))]));
+			needs(
+				`<p>Recipe</p><script ${Object.entries(attributes)
+					.map(([key, value]) => `${key}="${value}"`)
+					.join(" ")}>{}</script>`,
+			);
 		const run: Record<string, string>[] = [
 			{},
 			{ type: "" },
@@ -478,28 +493,20 @@ describe("whether a page needs scripts", () => {
 		];
 		for (const one of data) expect(typed(one), JSON.stringify(one)).toBe("none");
 		// what a browser does not run does not show either
-		expect(
-			needs(
-				page([], [element("SCRIPT", { type: "application/ld+json" }, text("{}")), element("P", { onclick: "x()" })]),
-			),
-		).toBe("all");
+		expect(needs(`<script type="application/ld+json">{}</script><p onclick="x()"></p>`)).toBe("all");
 	});
 
 	it("a page that shows nothing once its scripts are gone needs them all", () => {
-		expect(needs(page([], [element("DIV", { id: "chart" }), element("SCRIPT", {}, text("draw('a long text')"))]))).toBe(
-			"all",
-		);
+		expect(needs(`<div id="chart"></div><script>draw('a long text')</script>`)).toBe("all");
 		// its title, its styles and what shows only without scripts are not what it shows
 		expect(
 			needs(
-				page(
-					[element("TITLE", {}, text("Chart")), element("STYLE", {}, text("p{}"))],
-					[element("NOSCRIPT", {}, text("Turn on scripts")), element("CANVAS", { onclick: "x()" }), text("  \n ")],
-				),
+				`<title>Chart</title><style>p{}</style><noscript>Turn on scripts</noscript><canvas onclick="x()"></canvas>  \n `,
 			),
 		).toBe("all");
+		expect(needs(`<p onclick="x()"></p><noscript>Turn on scripts</noscript>`)).toBe("all");
 		// an image, a drawing or a video shows without them
-		for (const shown of ["IMG", "svg", "VIDEO"])
-			expect(needs(page([], [element(shown, {}), element("SCRIPT", {})]))).toBe("parts");
+		for (const shown of ["<img>", "<svg></svg>", "<video></video>"])
+			expect(needs(`${shown}<script></script>`), shown).toBe("parts");
 	});
 });

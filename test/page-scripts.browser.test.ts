@@ -63,6 +63,8 @@ const PAGES = {
 	"framing.html": `<h1>Plan</h1><iframe srcdoc="<script>parent.parent.postMessage('framed', '*')</script>"></iframe>`,
 	// nothing a browser runs, though it reads like it
 	"reads.html": `<meta name="description" content="JavaScript: The Definitive Guide"><p title="javascript: the good parts" once>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
+	// deeper than its parser reads in time (the time grows with the square of the depth)
+	"deep.html": `${"<div>".repeat(200_000)}Deep<script>parent.postMessage('ran', '*')</script>`,
 };
 type Name = keyof typeof PAGES;
 
@@ -70,6 +72,7 @@ const FULL = "This page uses scripts, which banda can't run here.";
 const PARTS = "Parts of this page need scripts, which banda can't run here.";
 const FULL_RELOAD = "This page uses scripts. Reload banda to run them.";
 const PARTS_RELOAD = "Parts of this page need scripts. Reload banda to run them.";
+const UNREAD = "If this page uses scripts, banda can't run them here.";
 
 /** A model that publishes the file a message names (`publish <path>`). */
 function publishing() {
@@ -398,6 +401,34 @@ async function unserved(page: Page) {
 	expect(await page.run(`${frame}.hasAttribute('src')`)).toBe(false);
 	expect(await page.run(`${frame}.getAttribute('sandbox')`)).toBe("allow-scripts");
 	expect(await page.run(`${frame}.contentDocument === null`)).toBe(true);
+	await deep(page);
+}
+
+/**
+ * A page too deep to read in time: the app's thread never waits on reading it, the page shows at once, and the notice
+ * that comes when reading gives up holds whatever the page is.
+ */
+async function deep(page: Page) {
+	await page.run(`(() => {
+		window.said = [];
+		window.longest = 0;
+		let last = performance.now();
+		window.ticking = setInterval(() => { const now = performance.now(); window.longest = Math.max(window.longest, now - last); last = now; }, 5);
+		window.started = last;
+		return true;
+	})()`);
+	await show(page, "deep.html");
+	await page.until(`${frame}?.hasAttribute('srcdoc')`);
+	const framed = await page.run<number>("performance.now() - window.started");
+	expect(await page.run("document.body.innerText.includes('scripts')")).toBe(false);
+	await page.until(`document.body.innerText.includes(${JSON.stringify(UNREAD)})`);
+	const noticed = await page.run<number>("performance.now() - window.started");
+	const longest = await page.run<number>("(() => { clearInterval(window.ticking); return window.longest; })()");
+	expect(longest).toBeLessThan(200);
+	// the page shows before its reading ends, not after
+	expect(framed).toBeLessThan(noticed);
+	expect(await page.run(`${frame}.hasAttribute('srcdoc')`)).toBe(true);
+	expect(await page.run("window.said")).toEqual([]);
 }
 
 it.skipIf(!hasChrome())(

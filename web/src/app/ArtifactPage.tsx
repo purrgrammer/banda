@@ -5,7 +5,7 @@
  * the daemon's; anything else downloads. Any older version opens read only, with Restore.
  */
 import { ChevronLeftIcon, DownloadIcon, FileTextIcon, HistoryIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WebPreview, WebPreviewBody, WebPreviewNavigation, WebPreviewUrl } from "@/components/ai-elements/web-preview";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,11 +24,14 @@ import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../
 import {
 	boxNote,
 	byWords,
+	elementHandlers,
+	type Handlers,
+	type PageScripts,
 	pageDocument,
 	pageNotice,
 	pagePath,
-	pageScripts,
 	parseCsv,
+	UNREAD_NOTICE,
 	versionNote,
 } from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
@@ -405,20 +408,48 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 	);
 }
 
+/** How long the app waits for a page's scripts to be read before it says only what holds whatever they are. */
+const READING = 3000;
+let handlers: Handlers | undefined;
+
 /**
- * A page in a sandboxed `srcdoc`, where its scripts cannot run: it says so over a page that needs them (read by
- * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them, in `pageNotice`'s
- * words. `reload` says that a reload would have a worker serve the page.
+ * A page's scripts, read by a worker of its own (`page-scripts.worker.ts`), so the app never waits on a page however
+ * deep it is: "reading" until it answers, "unread" when it cannot (no worker, an error, or `READING` gone by).
+ */
+function usePageScripts(text: string): PageScripts | "reading" | "unread" {
+	const [read, setRead] = useState<{ text: string; scripts: PageScripts | "unread" }>();
+	useEffect(() => {
+		// a server's render (the specimen's test) has no worker, and nothing to run a page in
+		if (typeof Worker === "undefined") return;
+		const worker = new Worker(new URL("../lib/page-scripts.worker.ts", import.meta.url), { type: "module" });
+		const end = (scripts: PageScripts | "unread") => {
+			clearTimeout(timer);
+			worker.terminate();
+			setRead({ text, scripts });
+		};
+		const timer = setTimeout(() => end("unread"), READING);
+		worker.onmessage = ({ data }: MessageEvent<PageScripts>) => end(data);
+		worker.onerror = () => end("unread");
+		handlers ??= elementHandlers(document);
+		worker.postMessage({ page: text, handlers });
+		return () => {
+			clearTimeout(timer);
+			worker.terminate();
+		};
+	}, [text]);
+	return read?.text === text ? read.scripts : "reading";
+}
+
+/**
+ * A page in a sandboxed `srcdoc`, where its scripts cannot run, shown at once: it says so over a page that needs them,
+ * and in place of one that shows nothing without them, in `pageNotice`'s words, once its scripts are read; over any
+ * page whose scripts could not be read, in words that hold whatever they are (`UNREAD_NOTICE`). `reload` says that a
+ * reload would have a worker serve the page.
  */
 export function InlinePage({ title, text, reload = false }: { title: string; text: string; reload?: boolean }) {
-	// a server's render (the specimen's test) has no parser, and nothing to run a page in
-	const scripts = useMemo(() => {
-		if (typeof DOMParser === "undefined") return { needs: "none", outside: false } as const;
-		const parse = (html: string) => new DOMParser().parseFromString(html, "text/html").documentElement;
-		return pageScripts(parse(text), parse);
-	}, [text]);
-	const notice = pageNotice(scripts, reload);
-	if (scripts.needs === "all")
+	const scripts = usePageScripts(text);
+	const notice = scripts === "reading" ? undefined : scripts === "unread" ? UNREAD_NOTICE : pageNotice(scripts, reload);
+	if (typeof scripts === "object" && scripts.needs === "all")
 		return (
 			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">{notice}</p>
 		);
