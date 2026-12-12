@@ -172,6 +172,37 @@ export const ROUTINES: readonly RoutineRowView[] = [
 ];
 
 /**
+ * Mara's routines and watches while her Anthropic sign-in fails to renew, once it is called expired: the due run
+ * waits, the watch looks on.
+ */
+export const SIGN_IN_ROUTINES: readonly RoutineRowView[] = [
+	{
+		id: "pr-watch",
+		name: "PR watch",
+		when: "Every weekday at 8:00",
+		waits: { provider: "Anthropic", expired: true },
+		last: "Last ran yesterday 08:00",
+	},
+	{ id: "deps", name: "Stale dependencies", when: "On the 1st of each month", next: "1 Dec", paused: true },
+];
+export const SIGN_IN_WATCHES: readonly WatchRowView[] = [
+	{
+		id: "banda-142",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: "Saw today 09:10: ana approved, lint failed",
+		waits: { provider: "Anthropic", expired: true },
+	},
+];
+/** The same in its first quarter of an hour, before the sign-in is called expired: banda still checks, nothing to press. */
+const checking = <Row extends { readonly waits?: unknown }>(rows: readonly Row[]): readonly Row[] =>
+	rows.map((row) => (row.waits === undefined ? row : { ...row, waits: { provider: "Anthropic" } }));
+export const CHECKING_ROUTINES: readonly RoutineRowView[] = checking(SIGN_IN_ROUTINES);
+export const CHECKING_WATCHES: readonly WatchRowView[] = checking(SIGN_IN_WATCHES);
+
+/**
  * What the daemon says of a watch on a workflow run where GitHub lists no Actions tools: of a change no one can allow
  * (`refused`), and of one that stands (`why`).
  */
