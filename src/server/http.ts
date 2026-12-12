@@ -987,6 +987,9 @@ export function handler(
 				await routes.browserInput(chat, ownerInput(await json(req)));
 				return reply(res, 200, {});
 			}
+			// a computer with no browser has no tab to take over or type into
+			if (rest !== undefined && req.method === "POST")
+				return reply(res, 409, { error: "Browsing is not available on this computer." });
 		}
 		// a site an agent's browser is signed in to
 		const signingOut = /^\/browsers\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\/sites\/([^/]+)$/.exec(path);

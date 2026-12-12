@@ -7,7 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { failureWords } from "../lib/attempt.ts";
-import { Refused } from "../lib/refusals.ts";
+import { Refused, Unsent } from "../lib/refusals.ts";
 import { type Act, type Acted, ActProblem, answer, answering, oneAtATime } from "./Act.tsx";
 
 const going = async (what: string, run: () => unknown) => {
@@ -26,6 +26,31 @@ describe("a refusal in the owner's words", () => {
 			"Slack file storage is unavailable.",
 		);
 		expect(failureWords(new Refused("there is no watch named w1", 404))).toBe("There is no watch named w1.");
+	});
+
+	it("ends with a period only after a letter or a digit, and otherwise as the daemon wrote it", () => {
+		const said = (words: string) => failureWords(new Refused(words, 400));
+		expect(said("busy ")).toBe("Busy.");
+		expect(said("no.\n")).toBe("No.");
+		expect(said("version 2")).toBe("Version 2.");
+		for (const as of [
+			"it said “fix me.”",
+			'it said "fix me."',
+			"the disk is (nearly full.)",
+			"give one of these:",
+			"give the server's address, starting with https://",
+			"已满。",
+			"هل هو ممتلئ؟",
+			"满了？",
+			"is it full?",
+			"it is full!",
+			"it is full…",
+		])
+			expect(said(as)).toBe(as.replace(/^./, (c) => c.toUpperCase()));
+	});
+
+	it("is the page's own words, as written, when it sent nothing", () => {
+		expect(failureWords(new Unsent("The browser view is closing"))).toBe("The browser view is closing");
 	});
 
 	it("is the generic fault for an answer without words, whatever its status", () => {

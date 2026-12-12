@@ -1,7 +1,8 @@
 /**
  * A change that does not happen, in the app itself against a real daemon, through the control the owner presses: the
- * enlarged browser's Take over, which a daemon whose computer has no browser refuses, and a group's rename and
- * removal once the daemon has gone. Each says so in a line where it was pressed, and what was typed is kept.
+ * enlarged browser's Take over, which a daemon whose computer has no browser refuses; a group's rename, which the
+ * daemon refuses once the group is archived; and a removal the daemon never answers. Each says so in a line where it
+ * was pressed, in the daemon's words when it gave some, and what was typed is kept.
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -41,12 +42,8 @@ const standing = (page: Page, scope: string, control: string) =>
 		};
 	})()`);
 
-/** What banda says of a daemon that did not answer, or that something between answered for. */
-const GONE =
-	"(banda on this computer hit a problem\\. Try again in a moment\\.|banda on this computer didn't answer\\. Check it's still running\\.)";
-
 it.skipIf(!hasChrome())(
-	"says a take-over the daemon refuses and a group's changes that fail, where each was pressed",
+	"says a take-over and a rename the daemon refuses, and a removal it never answers, where each was pressed",
 	async () => {
 		const home = await tempHome();
 		await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
@@ -85,13 +82,13 @@ it.skipIf(!hasChrome())(
 				await page.until(`Boolean(document.querySelector("[role=dialog] [role=alert]"))`, 10_000);
 				const window = await standing(page, `document.querySelector("[role=dialog]")`, takeOver);
 				expect(window).toMatchObject({ focus: true, described: true });
-				expect(window.lines).toEqual(["Couldn't take over. Not found."]);
+				expect(window.lines).toEqual(["Couldn't take over. Browsing is not available on this computer."]);
 				// (a take-over that may have reached the daemon keeps the window until the page is given back, which this
 				// daemon cannot do either: the page is loaded again instead)
 				await page.reload();
 				await page.until(`Boolean(${named("Trip: open its panel")})`, 90_000);
 
-				// the group's panel, the new name typed; then the daemon goes
+				// the group's panel, the new name typed; then the group is archived elsewhere, so the daemon refuses it
 				await page.click(named("Trip: open its panel"));
 				await page.until(`Boolean(${named("Trip: rename")})`);
 				await page.click(named("Trip: rename"));
@@ -99,16 +96,28 @@ it.skipIf(!hasChrome())(
 				await page.until(`Boolean(${name})`);
 				await page.run(`(${name}).focus(), (${name}).select()`);
 				await page.input("Input.insertText", { text: "Lisbon" });
-				await close();
+				await owner(`/groups/${room}/archive`, { archived: true });
 
-				// renamed with Enter: the form stays, the name as typed, and says why under it
+				// renamed with Enter: the form stays, the name as typed, and says why under it in the daemon's words
 				await enter(page, name);
 				await page.until(`Boolean(document.querySelector("[data-act-problem]"))`, 20_000);
 				const renamed = await standing(page, "document", named("Save"));
-				expect(renamed.lines).toHaveLength(1);
-				expect(renamed.lines[0]).toMatch(new RegExp(`^Couldn't rename Trip\\. ${GONE}$`));
+				expect(renamed.lines).toEqual([
+					"Couldn't rename Trip. This group is archived: restore it from Settings first.",
+				]);
 				expect(renamed.described).toBe(true);
 				expect(await page.run(`(${name}).value`)).toBe("Lisbon");
+
+				// restored, then the daemon goes and the page has no way to it: what is pressed now gets no answer
+				await owner(`/groups/${room}/archive`, { archived: false });
+				await close();
+				await page.input("Network.enable", {});
+				await page.input("Network.emulateNetworkConditions", {
+					offline: true,
+					latency: 0,
+					downloadThroughput: -1,
+					uploadThroughput: -1,
+				});
 
 				// a member removed: its confirm, then the line under the members, the focus on Remove
 				await enter(page, named("Remove"));
@@ -119,8 +128,9 @@ it.skipIf(!hasChrome())(
 				await page.until(`Boolean((${members}).querySelector("[data-act-problem]"))`, 20_000);
 				const removed = await standing(page, members, named("Remove"));
 				expect(removed).toMatchObject({ focus: true, described: true });
-				expect(removed.lines).toHaveLength(1);
-				expect(removed.lines[0]).toMatch(new RegExp(`^Couldn't remove \\S+\\. ${GONE}$`));
+				expect(removed.lines).toEqual([
+					"Couldn't remove Sancho. banda on this computer didn't answer. Check it's still running.",
+				]);
 			});
 		} finally {
 			if (port === undefined) delete process.env.BANDA_PORT;

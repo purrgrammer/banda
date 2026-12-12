@@ -303,32 +303,43 @@ describe("signing out", () => {
 		});
 	});
 
-	it("of a provider is not offered by any row while one goes: a confirmed sign-out is never turned away", async () => {
-		let answered = () => {};
+	it("of two providers at once runs both, and each row says its own refusal under itself", async () => {
+		const going: { id: string; refuse: (why: string) => void }[] = [];
 		const draw = mount(() =>
 			createElement(ModelProviders, {
 				current: "anthropic",
 				providers,
-				onSignOut: () =>
-					new Promise<void>((done) => {
-						answered = done;
+				onSignOut: (id: string) =>
+					new Promise<void>((_, refuse) => {
+						going.push({ id, refuse: (why) => refuse(new Refused(why, 409)) });
 					}),
 			}),
 		);
-		/** Each row's Sign out in its menu: whether it takes a press. */
-		const offered = () =>
-			hooks.made
-				.filter(({ props }) => saying("Sign out")(props) && typeof props.onSelect === "function")
-				.map(({ props }) => props.disabled !== true);
 		draw();
-		expect(offered()).toEqual([true, true]);
 		pressing(confirming("Sign out", "Sign out of Anthropic?"), "onConfirm")();
+		const first = draw();
+		// one going leaves the other row as it was: its Sign out offered, its menu taking a press
+		expect(controlIn(first, /aria-label="More for OpenAI"/)).not.toMatch(/aria-(disabled|busy)=/);
+		pressing(confirming("Sign out", "Sign out of OpenAI?"), "onConfirm")();
 		draw();
-		expect(offered()).toEqual([false, false]);
-		answered();
+		expect(going.map(({ id }) => id)).toEqual(["anthropic", "openai"]);
+		for (const { props } of hooks.made.filter(({ props }) => saying("Sign out")(props) && "onSelect" in props))
+			expect(props.disabled).toBeUndefined();
+		going[0]?.refuse("the key is still in use by a routine");
+		going[1]?.refuse("the store is busy");
 		await settle();
-		draw();
-		expect(offered()).toEqual([true, true]);
+		const refused = draw();
+		const lines = [...refused.matchAll(/<p id="([^"]+)" role="alert"[^>]*>([^<]*)<\/p>/g)];
+		expect(lines.map((line) => line[2])).toEqual([
+			"Couldn&#x27;t sign out of Anthropic. The key is still in use by a routine.",
+			"Couldn&#x27;t sign out of OpenAI. The store is busy.",
+		]);
+		// each line under its own row, and describing its own row's menu
+		expect(refused.indexOf(">OpenAI<")).toBeGreaterThan(refused.indexOf(lines[0]?.[0] ?? "?"));
+		expect(refused.indexOf(">OpenAI<")).toBeLessThan(refused.indexOf(lines[1]?.[0] ?? "?"));
+		expect(controlIn(refused, /aria-label="More for Anthropic"/)).toContain(`aria-describedby="${lines[0]?.[1]}"`);
+		expect(controlIn(refused, /aria-label="More for OpenAI"/)).toContain(`aria-describedby="${lines[1]?.[1]}"`);
+		expect(toasts.said).toEqual([]);
 	});
 
 	it("of a connection's account is refused under its accounts", async () => {

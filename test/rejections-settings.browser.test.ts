@@ -1,8 +1,8 @@
 /**
  * Refusals in Settings, in a real page (the specimen's "Settings, refused", whose daemon takes a moment, then refuses):
  * what was pressed keeps the focus and is described by the one line under its own row; a switch stays as the daemon
- * has it; another row pressed while one goes changes nothing; and an account whose row goes after all hands the focus
- * to the list of those left.
+ * has it; two rows pressed at once both go, each refused under itself; and an account whose row goes after all hands the
+ * focus to the list of those left.
  */
 import { expect, it } from "vitest";
 import { webServer } from "./helpers.ts";
@@ -87,92 +87,39 @@ it.skipIf(!hasChrome())(
 						lines: ["Couldn't pause all routines. Another change is being saved; try again in a moment."],
 					});
 
-					// a provider: signing out of Anthropic, then Remove on another row while it goes
+					// two providers: signing out of Anthropic, then of OpenAI while it goes: each row signs out on its own,
+					// neither waits on the other, and each refusal is said under its own row
 					const providers = block("Providers");
 					await signOutFrom(page, "More for Anthropic");
 					await page.until(`(${named("More for Anthropic")}).getAttribute("aria-busy") === "true"`);
-					// Remove pressed while it goes, in one step of the page's so the sign-out cannot end between: it changes nothing
+					await signOutFrom(page, "More for OpenAI");
 					expect(
-						await page.run(`(() => {
-							const going = () => ({
-								anthropic: (${named("More for Anthropic")}).getAttribute("aria-busy"),
-								remove: (${named("Remove OpenAI · Work")}).getAttribute("aria-busy"),
-							});
-							const before = going();
-							(${named("Remove OpenAI · Work")}).click();
-							return new Promise((done) => requestAnimationFrame(() => done({ before, after: going() })));
-						})()`),
-					).toEqual({ before: { anthropic: "true", remove: null }, after: { anthropic: "true", remove: null } });
-					await page.until(`Boolean((${providers}).querySelector("[role=alert]"))`, 10_000);
-					// one line, in Anthropic's row, describing its button and no other
+						await page.run(`({
+							anthropic: (${named("More for Anthropic")}).getAttribute("aria-busy"),
+							openai: (${named("More for OpenAI")}).getAttribute("aria-busy"),
+						})`),
+					).toEqual({ anthropic: "true", openai: "true" });
+					await page.until(`(${providers}).querySelectorAll("[role=alert]").length === 2`, 10_000);
+					// a line in each row, describing that row's button and no other
+					const words = "Another change is being saved; try again in a moment.";
 					expect(
 						await page.run(`(() => {
 							const lines = [...(${providers}).querySelectorAll("[role=alert]")];
-							const row = lines[0]?.parentElement?.parentElement;
+							const of = (menu) => {
+								const line = lines.find((each) => each.parentElement?.parentElement?.contains(menu));
+								return { line: line?.textContent, describedBy: menu.getAttribute("aria-describedby") === line?.id };
+							};
 							return {
-								lines: lines.map((line) => line.textContent),
-								row: row?.contains(${named("More for Anthropic")}),
-								anthropic: (${named("More for Anthropic")}).getAttribute("aria-describedby") === lines[0]?.id,
+								anthropic: of(${named("More for Anthropic")}),
+								openai: of(${named("More for OpenAI")}),
 								remove: (${named("Remove OpenAI · Work")}).getAttribute("aria-describedby"),
-								openai: (${named("More for OpenAI")}).getAttribute("aria-describedby"),
 							};
 						})()`),
 					).toEqual({
-						lines: ["Couldn't sign out of Anthropic. Another change is being saved; try again in a moment."],
-						row: true,
-						anthropic: true,
+						anthropic: { line: `Couldn't sign out of Anthropic. ${words}`, describedBy: true },
+						openai: { line: `Couldn't sign out of OpenAI. ${words}`, describedBy: true },
 						remove: null,
-						openai: null,
 					});
-
-					// a sign-out confirmed is never dropped: while Anthropic's goes again, OpenAI's menu opens and its Sign out
-					// takes no press (in one step of the page's, so the sign-out cannot end between), so no confirm opens
-					await signOutFrom(page, "More for Anthropic");
-					await page.until(`(${named("More for Anthropic")}).getAttribute("aria-busy") === "true"`);
-					await enter(page, named("More for OpenAI"));
-					await page.until(`Boolean(${named("Sign out", "[role=menuitem]")})`);
-					expect(
-						await page.run(`(() => {
-							const item = ${named("Sign out", "[role=menuitem]")};
-							const before = {
-								going: (${named("More for Anthropic")}).getAttribute("aria-busy"),
-								signOut: item.getAttribute("aria-disabled"),
-								rename: (${named("Rename", "[role=menuitem]")})?.getAttribute("aria-disabled") ?? null,
-							};
-							item.click();
-							return new Promise((done) =>
-								requestAnimationFrame(() =>
-									done({ ...before, confirm: Boolean(document.querySelector("[role=alertdialog]")) }),
-								),
-							);
-						})()`),
-					).toEqual({ going: "true", signOut: "true", rename: null, confirm: false });
-					await page.input("Input.dispatchKeyEvent", {
-						type: "keyDown",
-						key: "Escape",
-						code: "Escape",
-						windowsVirtualKeyCode: 27,
-					});
-					await page.input("Input.dispatchKeyEvent", {
-						type: "keyUp",
-						key: "Escape",
-						code: "Escape",
-						windowsVirtualKeyCode: 27,
-					});
-					await page.until(`!document.querySelector("[role=menu]")`);
-					// refused, the line is Anthropic's again, and OpenAI's sign-out can be confirmed, and goes
-					await page.until(`Boolean((${providers}).querySelector("[role=alert]"))`, 10_000);
-					await signOutFrom(page, "More for OpenAI");
-					await page.until(`(${named("More for OpenAI")}).getAttribute("aria-busy") === "true"`);
-					await page.until(
-						`(${providers}).querySelector("[role=alert]")?.textContent === "Couldn't sign out of OpenAI. Another change is being saved; try again in a moment."`,
-						10_000,
-					);
-					expect(
-						await page.run(
-							`(${providers}).querySelector("[role=alert]").parentElement.parentElement.contains(${named("More for OpenAI")})`,
-						),
-					).toBe(true);
 
 					// a host: the line under its row, the focus on Revoke
 					const hosts = block("Hosts");

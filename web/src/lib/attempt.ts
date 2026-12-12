@@ -15,7 +15,12 @@ export function failureWords(error: unknown): string {
 		// the page and the daemon (a relay) has none to send
 		if (!error.said) return "banda on this computer hit a problem. Try again in a moment.";
 		// the daemon writes them bare, as a clause: here they are a sentence, after the one that says what did not happen
-		return error.message.replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?…]$/, "$&.");
+		// a period only after a letter or a digit: anything else (a closing quote, a colon, an address, a script's own
+		// stop) ends as the daemon wrote it
+		return error.message
+			.trimEnd()
+			.replace(/^./, (c) => c.toUpperCase())
+			.replace(/[\p{L}\p{N}]$/u, "$&.");
 	}
 	if (error instanceof Unsent) return error.message;
 	return "banda on this computer didn't answer. Check it's still running.";
