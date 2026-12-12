@@ -110,7 +110,8 @@ for (const [width, height, scheme] of [
 					await page.click(button("Run"));
 					await page.until(`!document.title.includes("waiting")`);
 					await until(async () => (await owner<ChatRow[]>("/chats")).every((one) => one.asks === 0));
-					expect(await page.run(`Boolean(${button("Run")})`)).toBe(false);
+					// the rows are written before the sessions in one push: the card follows the title, a moment later
+					await page.until(`!(${button("Run")})`);
 					if (width >= 768)
 						expect(await page.run(`(${row("Sancho")}).getAttribute("aria-label").includes("waiting on you")`)).toBe(
 							false,
