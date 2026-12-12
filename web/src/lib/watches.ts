@@ -29,7 +29,7 @@ export type WatchRowView = {
 	/** Done because its account or connection was taken away, not by one of its ends. */
 	readonly ended?: boolean | undefined;
 	readonly failing?: boolean | undefined;
-	/** The owner's switch holds a read it needs off: a state of theirs, not a fault. */
+	/** The owner's switch holds a read it needs off, or its account must sign in again: a state of theirs, not a fault. */
 	readonly stopped?: boolean | undefined;
 	/** Its newest wake said some changes may be missing: it is behind until one without a gap. */
 	readonly behind?: boolean | undefined;
@@ -86,7 +86,8 @@ export function untilWords(watch: WatchView): string | undefined {
  * ("Done Fri 17:02: merged", "Ended today 09:10: you signed out of GitHub as @bandarra"); why it reads nothing, as
  * the daemon says it, whatever its last look was ("GitHub, as you connected it, can't read …"); while it cannot look,
  * since when, never "nothing new" ("Can't reach GitHub since today 09:10: …"); stopped by the owner's switch on a tool
- * it reads ("Stopped: You turned off …"); paused at its wakes a day ("Paused
+ * it reads ("Stopped: You turned off …"); its account to sign in again, in Connections' sentence ("GitHub needs a new
+ * sign-in"); paused at its wakes a day ("Paused
  * itself: it woke 24 times today, the most it may"); behind, that some may be missing
  * ("Saw today 09:10: lint failed; some changes may be missing"); reading behind, a page a look ("Behind since today
  * 09:10: more came than a page holds, reading a page a look").
@@ -102,6 +103,7 @@ export function sawWords(watch: WatchView, now: number): string | undefined {
 			: `Paused itself: it woke ${limit} times today, the most it may`;
 	}
 	if (watch.failed?.off === true) return `Stopped: ${watch.failed.why}`;
+	if (watch.failed?.stale === true) return watch.failed.why;
 	if (watch.failed?.run === true) return watch.failed.why.replace(/^./, (first) => first.toUpperCase());
 	if (watch.failed !== undefined)
 		return `Can't reach ${watch.object?.service ?? "it"} since ${near(watch.failed.since, now)}: ${watch.failed.why}`;
@@ -169,10 +171,11 @@ export function watchRows(
 					done: watch.done !== undefined,
 					ended: watch.done?.authority === true,
 					failing: watch.done === undefined && (watch.failed !== undefined || watch.unreadable !== undefined),
-					stopped: watch.done === undefined && watch.failed?.off === true,
+					stopped: watch.done === undefined && (watch.failed?.off === true || watch.failed?.stale === true),
 					behind:
 						watch.done === undefined &&
 						watch.failed?.off !== true &&
+						watch.failed?.stale !== true &&
 						(watch.behind !== undefined || watch.pages !== undefined),
 					...(change === undefined
 						? {}

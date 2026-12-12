@@ -1,6 +1,6 @@
 /**
- * An account's access in words: an expired sign-in with nothing to renew it says so before anything else, a sign-in
- * that no longer fits says so next, and otherwise the definition's words for each choice the account fully has.
+ * An account's access in words: one that must sign in again says so, in the one sentence a watch, a card and the chat
+ * say it in, by how its connection's accounts are given; otherwise the definition's words for each choice it fully has.
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
@@ -19,17 +19,18 @@ const access: ScopeChoices = {
 };
 
 describe("an account's access in words", () => {
-	it("says an expired sign-in first, then a stale one, then each choice it fully has, else that it is signed in", () => {
+	it("says a stale account's one sentence first, then each choice it fully has, else that it is signed in", () => {
 		fc.assert(
 			fc.property(
 				fc.option(fc.uniqueArray(scope), { nil: undefined }),
 				fc.boolean(),
 				fc.boolean(),
-				fc.boolean(),
-				(scopes, stale, expired, offered) => {
+				fc.constantFrom("oauth" as const, "key" as const),
+				(scopes, stale, offered, auth) => {
 					const words = accessWords(
-						{ ...(scopes === undefined ? {} : { scopes }), stale, expired },
+						{ ...(scopes === undefined ? {} : { scopes }), stale },
 						offered ? access : undefined,
+						{ service: "GitHub", auth },
 					);
 					const labels = offered
 						? access.choices
@@ -37,13 +38,13 @@ describe("an account's access in words", () => {
 								.map((choice) => choice.label)
 						: [];
 					expect(words).toBe(
-						expired
-							? "Its sign-in expired, and the service gave no way to renew it"
-							: stale
-								? "Its sign-in no longer fits this connection"
-								: labels.length > 0
-									? labels.join(" · ")
-									: "Signed in",
+						stale
+							? auth === "key"
+								? "GitHub needs a new key"
+								: "GitHub needs a new sign-in"
+							: labels.length > 0
+								? labels.join(" · ")
+								: "Signed in",
 					);
 				},
 			),

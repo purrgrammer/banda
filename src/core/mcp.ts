@@ -24,6 +24,108 @@ export type McpResult = {
 /** The server refused the credentials (401): sign in again, or give another key. */
 export class Unauthorized extends Error {}
 
+/**
+ * The service said the credentials are bad: RFC 6750's `invalid_token` in its 401's Bearer challenge, or its own
+ * protocol's code for it. Sent again they never work; only a new sign-in, or a new key, does.
+ */
+export class TokenRefused extends Unauthorized {}
+
+/**
+ * A 401 that does not say the credentials are bad: no Bearer challenge (a proxy's page), or one with no
+ * `invalid_token`. A refresh may be tried, but it decides nothing of the sign-in: the call failed, the sign-in stands.
+ */
+export class UnexplainedRefusal extends Unauthorized {}
+
+/** One challenge of a `WWW-Authenticate` header: its scheme, lowercased, and its parameters by lowercased name. */
+type Challenge = { readonly scheme: string; readonly params: Map<string, string | null> };
+
+const TCHAR = "!#$%&'*+-.^_`|~";
+const isTchar = (c: string) =>
+	(c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || TCHAR.includes(c);
+const isToken68 = (c: string) =>
+	(c >= "0" && c <= "9") || (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || "-._~+/=".includes(c);
+
+/**
+ * The challenges of a `WWW-Authenticate` header (RFC 9110 §11.6.1), in one pass: schemes and parameter names compared
+ * without case, values unquoted, a quoted string read whole (a comma or `error=` inside one is text, not a parameter).
+ * A parameter named twice in one challenge is null: it says nothing. Reading stops where the header stops being the
+ * grammar; what was read before stands.
+ */
+export function challengesOf(header: string | null): readonly Challenge[] {
+	const found: Challenge[] = [];
+	if (header === null) return found;
+	const n = header.length;
+	let i = 0;
+	const ows = () => {
+		while (i < n && (header[i] === " " || header[i] === "\t")) i++;
+	};
+	const token = () => {
+		const start = i;
+		while (i < n && isTchar(header[i] as string)) i++;
+		return header.slice(start, i);
+	};
+	/** A quoted string at `i`, unescaped; undefined when it never closes. */
+	const quoted = () => {
+		let value = "";
+		for (i++; i < n; i++) {
+			const c = header[i] as string;
+			if (c === '"') {
+				i++;
+				return value;
+			}
+			if (c === "\\") i++;
+			if (i < n) value += header[i];
+		}
+		return undefined;
+	};
+	let current: Challenge | undefined;
+	while (i < n) {
+		ows();
+		if (header[i] === ",") {
+			i++;
+			continue;
+		}
+		const name = token();
+		if (name === "") return found;
+		const afterName = i;
+		ows();
+		if (header[i] === "=" && current !== undefined) {
+			i++;
+			ows();
+			const c = header[i];
+			const value = c === '"' ? quoted() : c !== undefined && isTchar(c) ? token() : undefined;
+			if (value === undefined) {
+				// no value of the grammar: a token68 (`abc==`) or a header it cannot read
+				if (current.params.size > 0) return found;
+				while (i < n && isToken68(header[i] as string)) i++;
+			} else {
+				const key = name.toLowerCase();
+				current.params.set(key, current.params.has(key) ? null : value);
+			}
+		} else {
+			// a new challenge: its scheme; its parameters (or a token68) follow
+			i = afterName;
+			current = { scheme: name.toLowerCase(), params: new Map() };
+			found.push(current);
+		}
+		ows();
+		if (i < n && header[i] !== "," && !isTchar(header[i] as string)) return found;
+	}
+	return found;
+}
+
+/** The `error` of the first Bearer challenge in a `WWW-Authenticate` header (RFC 6750 §3), if it says one. */
+export const bearerError = (header: string | null): string | undefined =>
+	challengesOf(header)
+		.find((challenge) => challenge.scheme === "bearer")
+		?.params.get("error") ?? undefined;
+
+/** What a 401 with `header` says: that the credentials are bad, or nothing about them. */
+export const unauthorizedOf = (service: string, header: string | null): Unauthorized =>
+	bearerError(header) === "invalid_token"
+		? new TokenRefused(`${service} did not take the credentials`)
+		: new UnexplainedRefusal(`${service} refused the call without saying the credentials are bad`);
+
 /** What of a server's own notes (its `instructions`) is kept: its words about its tools, bounded. */
 export const MAX_NOTES = 4000;
 
@@ -54,11 +156,12 @@ export class InsufficientScope extends Error {
 	}
 }
 
-/** The scopes a 403's `WWW-Authenticate` says are missing (RFC 6750), or undefined when it is no scope challenge. */
+/** The scopes a 401's or 403's `WWW-Authenticate` says are missing (RFC 6750 §3.1), or undefined when it is no scope challenge. */
 export function challengedScopes(status: number, header: string | null): readonly string[] | undefined {
-	if (status !== 403 || header === null || !/error="insufficient_scope"/.test(header)) return undefined;
-	const scope = /(?:^|[\s,])scope="([^"]*)"/.exec(header)?.[1] ?? "";
-	return scope
+	if (status !== 401 && status !== 403) return undefined;
+	const bearer = challengesOf(header).find((challenge) => challenge.scheme === "bearer");
+	if (bearer?.params.get("error") !== "insufficient_scope") return undefined;
+	return (bearer.params.get("scope") ?? "")
 		.split(" ")
 		.filter((each) => /^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(each))
 		.slice(0, 50);

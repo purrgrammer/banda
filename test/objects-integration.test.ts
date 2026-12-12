@@ -190,6 +190,105 @@ it.each(["proactive", "401"] as const)(
 		}
 	},
 );
+it("a card whose account must sign in again says so from the account, not from what was kept, and draws again once the owner has", async () => {
+	const s = await setup();
+	const ask = [{ ref: "https://github.com/acme/banda/issues/35" }];
+	const other = [{ ref: "https://github.com/acme/banda/issues/34" }];
+	const first = (await s.service.show(s.chat, ask))[0];
+	expect(first).toMatchObject({ shown: "card" });
+	expect(first).not.toHaveProperty("stale");
+	// revoked at the service: the read that finds out drops the dead refresh token, and the account is stale
+	s.fake.tokens.clear();
+	s.fake.revokeRefresh();
+	// the card kept from before stays, the last reading there is, and says it is of a stale account: no failure
+	// replaces it, however it is read again
+	const kept = { shown: "card", stale: true, accountKey: "alice", at: (first as { at: number }).at };
+	expect((await s.service.show(s.chat, ask, true))[0]).toMatchObject(kept);
+	const requests = s.fake.authorizations.length;
+	expect((await s.service.show(s.chat, ask))[0]).toMatchObject(kept);
+	expect((await s.service.show(s.chat, ask, true))[0]).toMatchObject(kept);
+	// one never read has no card to keep: the one sentence, and nothing to try again
+	expect((await s.service.show(s.chat, other))[0]).toMatchObject({
+		shown: "failed",
+		why: "GitHub needs a new sign-in",
+		stale: true,
+		accountKey: "alice",
+	});
+	// and none of it asked GitHub with what is dead
+	expect(s.fake.authorizations.length).toBe(requests);
+	// signed in again: both are read and drawn at the next ask, as any card
+	expect(await signInAsOwner(s.capabilities, "github", { agent: "reader" })).toMatchObject({ ok: true });
+	for (const each of [ask, other]) {
+		const shown = (await s.service.show(s.chat, each))[0];
+		expect(shown).toMatchObject({ shown: "card" });
+		expect(shown).not.toHaveProperty("stale");
+	}
+});
+it("a refresh refused for a token another call's refresh had spent yields to the tokens that landed, and drops nothing", async () => {
+	const s = await setup();
+	const original = await credentialsOf(s.home, "github", "alice");
+	if (original === undefined || !("oauth" in original)) throw new Error("no credential");
+	// an access token GitHub no longer takes, its time not past: the 401 is what starts the refresh
+	await keepCredentials(s.home, "github", "alice", {
+		...original,
+		oauth: { ...original.oauth, tokens: { ...original.oauth.tokens, access: "no-longer-taken" } },
+	});
+	let release!: () => void;
+	let entered!: () => void;
+	const reached = new Promise<void>((r) => {
+		entered = r;
+	});
+	const hold = new Promise<void>((r) => {
+		release = r;
+	});
+	// the token endpoint refuses this refresh for good, once the newer tokens have landed
+	s.fake.onRefresh = async () => {
+		entered();
+		await hold;
+		s.fake.revokeRefresh();
+	};
+	const shown = s.service.show(s.chat, [{ ref: "https://github.com/acme/banda/issues/35" }]);
+	await reached;
+	try {
+		await keepCredentials(s.home, "github", "alice", original);
+		const landed = await credentialsOf(s.home, "github", "alice");
+		release();
+		expect((await shown)[0]?.shown).toBe("card");
+		expect(await credentialsOf(s.home, "github", "alice")).toEqual(landed);
+	} finally {
+		release();
+		await shown;
+	}
+});
+it("a card kept before the owner switched one of its reads off is not the stale account's last: the sentence alone", async () => {
+	const s = await setup();
+	const ask = [{ ref: "https://github.com/acme/banda/actions/runs/7" }];
+	expect((await s.service.show(s.chat, ask))[0]).toMatchObject({ shown: "card" });
+	// the owner switches the run's jobs off: the card kept holds what it read with them on
+	await s.harness.commit(async (tx) => {
+		(await tx.doc(Connected)).off.github__actions_list = "owner";
+	}, context);
+	s.fake.tokens.clear();
+	s.fake.revokeRefresh();
+	expect((await s.service.show(s.chat, ask, true))[0]).toMatchObject({
+		shown: "failed",
+		why: "GitHub needs a new sign-in",
+		stale: true,
+	});
+});
+it("a card that could not be read while its account need not sign in again offers another try, not a sign-in", async () => {
+	const s = await setup();
+	const ask = [{ ref: "https://github.com/acme/banda/issues/35" }];
+	// a card read before: the failure is said, not covered by what was kept
+	expect((await s.service.show(s.chat, ask))[0]).toMatchObject({ shown: "card" });
+	s.fake.tokens.clear();
+	s.fake.onRefresh = async () => {
+		throw new Error("the token endpoint is down");
+	};
+	const shown = (await s.service.show(s.chat, ask, true))[0];
+	expect(shown).toMatchObject({ shown: "failed", why: "GitHub didn't answer." });
+	expect(shown).not.toHaveProperty("stale");
+});
 it.each(["version", "signout", "disconnect", "remove"] as const)(
 	"an in-flight refresh cannot race credential %s",
 	async (mode) => {
@@ -222,8 +321,19 @@ it.each(["version", "signout", "disconnect", "remove"] as const)(
 			const replacement = await credentialsOf(s.home, "github", "alice");
 			release();
 			await shown;
-			expect(await credentialsOf(s.home, "github", "alice")).toEqual(replacement);
-			if (mode !== "version") expect(replacement).toBeUndefined();
+			const after = await credentialsOf(s.home, "github", "alice");
+			if (mode !== "version") {
+				expect(replacement).toBeUndefined();
+				expect(after).toBeUndefined();
+			} else {
+				// the raced refresh's tokens never replace the newer version. The refresh token that version still held was
+				// spent by the race, so the service refuses it for good at the next try: it alone is dropped
+				if (replacement === undefined || !("oauth" in replacement)) throw new Error("no credential");
+				if (after === undefined || !("oauth" in after)) throw new Error("no credential");
+				expect(after.oauth.tokens.access).toBe(replacement.oauth.tokens.access);
+				expect(after.oauth.tokens.refresh).toBeUndefined();
+				expect(after.generation).toBe(replacement.generation);
+			}
 		} finally {
 			release();
 			await shown;

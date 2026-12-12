@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { staleWords } from "../src/core/stale.ts";
 import type { Item, WatchView } from "../src/server/api.ts";
 import { type Live, shown, view, watchWords } from "../web/src/lib/chat.ts";
+import { watchCallWords } from "../web/src/lib/segments/watches.ts";
 import { sawWords, watchRows } from "../web/src/lib/watches.ts";
 
 const NOW = new Date(2026, 10, 2, 9, 0).getTime();
@@ -307,6 +309,30 @@ describe("watches in the app", () => {
 				NOW,
 			),
 		).toBe('Stopped: You turned off "issue read" for GitHub.');
+		// its account to sign in again: the owner's to do, in Connections' sentence, never "can't reach", never in red
+		const signIn = {
+			agent: "mara",
+			id: "x",
+			name: "x",
+			path: "watches/x.md",
+			state: "failing" as const,
+			object,
+			failed: {
+				at: NOW,
+				since: NOW,
+				stale: true as const,
+				why: staleWords("GitHub", "oauth"),
+			},
+		};
+		expect(sawWords(signIn, NOW)).toBe("GitHub needs a new sign-in");
+		expect(watchCallWords({ state: "done", name: "x", watch: signIn }, "Mara")).toBe(
+			"Mara can't follow acme/banda #142: GitHub needs a new sign-in",
+		);
+		expect(watchRows([{ ...signIn, accepted: { sha: SHA, watch: summary } }], "mara", NOW)[0]).toMatchObject({
+			failing: true,
+			stopped: true,
+			behind: false,
+		});
 		// reading behind: a walk of pages is open, and the row says since when until it reaches what it kept
 		const walking = {
 			agent: "mara",

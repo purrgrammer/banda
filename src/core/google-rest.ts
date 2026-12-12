@@ -1,5 +1,5 @@
 /** One bounded request to a Google REST API, shared by the built-in adapters. Errors never hold a URL, body or token. */
-import { Unauthorized } from "./mcp.ts";
+import { unauthorizedOf } from "./mcp.ts";
 import { parseRetryAfter, retryAtOf } from "./retry-after.ts";
 
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
@@ -114,7 +114,7 @@ async function googleResponse(
 				signal?.addEventListener("abort", abort, { once: true });
 			});
 	}
-	if (response.status === 401) throw new Unauthorized(`${service} did not take the credentials`);
+	if (response.status === 401) throw unauthorizedOf(service, response.headers.get("www-authenticate"));
 	if (!response.ok) {
 		const reason = await reasonOf(response);
 		const meaning = reason === undefined ? undefined : REASONS[reason]?.replace("{service}", service);

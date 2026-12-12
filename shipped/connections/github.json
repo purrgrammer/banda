@@ -1,7 +1,7 @@
 {
 	"service": "GitHub",
 	"about": "Pull requests, issues, checks",
-	"url": "https://api.githubcopilot.com/mcp/",
+	"url": "https://api.githubcopilot.com/mcp/x/all",
 	"auth": "oauth",
 	"client": "Ov23liQCTpiVBm3fuBgj",
 	"scopes": [
@@ -100,6 +100,7 @@
 		"get_teams",
 		"issue_read",
 		"list_branches",
+		"list_code_quality_findings",
 		"list_code_scanning_alerts",
 		"list_commits",
 		"list_dependabot_alerts",
@@ -271,6 +272,9 @@
 		"list_branches": [
 			"repo"
 		],
+		"list_code_quality_findings": [
+			"repo"
+		],
 		"list_code_scanning_alerts": [
 			"security_events",
 			"repo"
@@ -407,16 +411,31 @@
 		"unstar_repository": [
 			"repo"
 		],
+		"update_code_scanning_alert": [
+			"security_events",
+			"repo"
+		],
+		"update_dependabot_alert": [
+			"security_events",
+			"repo"
+		],
 		"update_gist": [
 			"gist"
 		],
 		"update_issue_comment": [
 			"repo"
 		],
+		"update_issue_status": [
+			"repo"
+		],
 		"update_pull_request": [
 			"repo"
 		],
 		"update_pull_request_branch": [
+			"repo"
+		],
+		"update_secret_scanning_alert": [
+			"security_events",
 			"repo"
 		]
 	},

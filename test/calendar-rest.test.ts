@@ -13,6 +13,7 @@ import {
 	MAX_LISTED,
 } from "../src/core/calendar-rest.ts";
 import { readDefinition } from "../src/core/definitions.ts";
+import { TokenRefused, UnexplainedRefusal } from "../src/core/mcp.ts";
 import { discover } from "../src/core/oauth.ts";
 import { cardOf, readArgs, recognise } from "../src/core/objects.ts";
 import { REST_APIS, type RestApi } from "../src/core/rest.ts";
@@ -344,9 +345,29 @@ describe("Google Calendar REST connection", () => {
 		expect(said).toEqual({ text: "Google Calendar answered something that is not JSON", isError: true });
 	});
 
+	it("ends a sign-in only when Google's 401 says the token is bad", async () => {
+		const refused = (headers: Record<string, string>) =>
+			call(vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 401, headers })), "get_profile");
+		await expect(
+			refused({ "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' }),
+		).rejects.toBeInstanceOf(TokenRefused);
+		await expect(refused({})).rejects.toBeInstanceOf(UnexplainedRefusal);
+		await expect(refused({ "www-authenticate": 'Bearer realm="https://accounts.google.com/"' })).rejects.toBeInstanceOf(
+			UnexplainedRefusal,
+		);
+	});
+
 	it("lets the shared OAuth path refresh a rejected token, and never puts the URL or token in an error", async () => {
 		await expect(
-			call(vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 401 })), "get_profile"),
+			call(
+				vi.fn<typeof fetch>().mockResolvedValue(
+					new Response("", {
+						status: 401,
+						headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+					}),
+				),
+				"get_profile",
+			),
 		).rejects.toThrow("Google Calendar did not take the credentials");
 		const failing = vi
 			.fn<typeof fetch>()

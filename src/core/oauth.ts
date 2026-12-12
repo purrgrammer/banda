@@ -101,6 +101,18 @@ export type Pending = {
 
 const base64url = (bytes: Buffer) => bytes.toString("base64url");
 
+/**
+ * The server answered, and what it answered was a refusal (RFC 6749 §5.2: a 400, or a 401 for the client; Slack's
+ * `ok: false`): it was reached, unlike a network error, a timeout or a 5xx, which say nothing of the sign-in.
+ */
+export class OAuthRefused extends Error {}
+
+/**
+ * The token endpoint refused the grant it was asked with (RFC 6749 §5.2, `invalid_grant` on a 400): a refresh token
+ * revoked, spent or run out. Asking again with it never works; only the owner signing in again does.
+ */
+export class GrantRefused extends OAuthRefused {}
+
 function responseProblem(url: string, status: number, body: unknown): Error {
 	const code =
 		typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"
@@ -120,7 +132,11 @@ function responseProblem(url: string, status: number, body: unknown): Error {
 		description === "client_secret is missing"
 			? ": client_secret is missing"
 			: "";
-	return new Error(`${new URL(url).host} answered ${status}${safeCode}${safeDescription}`);
+	const words = `${new URL(url).host} answered ${status}${safeCode}${safeDescription}`;
+	// the one place a status is read: it is part of the protocol (RFC 6749 §5.2 carries its error codes on a 400, and
+	// a client it does not know on a 401), so `invalid_grant` in any other answer (a 500's body, say) refuses nothing
+	if (status === 400 && code === "invalid_grant") return new GrantRefused(words);
+	return status === 400 || status === 401 ? new OAuthRefused(words) : new Error(words);
 }
 
 /** A fetch that never follows a redirect, and an answer read as JSON, or why not. */
@@ -319,7 +335,7 @@ function tokensOf(body: Record<string, unknown>, now: number, previous?: Tokens)
 function slackTokensOf(body: Record<string, unknown>, now: number, previous?: Tokens): Tokens {
 	if (body.ok !== true) {
 		const code = typeof body.error === "string" && /^[a-z0-9_]{1,80}$/.test(body.error) ? ` (${body.error})` : "";
-		throw new Error(`slack.com refused the sign-in${code}`);
+		throw new OAuthRefused(`slack.com refused the sign-in${code}`);
 	}
 	const user = body.authed_user;
 	const held =

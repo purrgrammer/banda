@@ -8,6 +8,7 @@ import github from "../../../shipped/connections/github.json";
 import gmail from "../../../shipped/connections/gmail.json";
 import slack from "../../../shipped/connections/slack.json";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import { staleWords } from "../../../src/core/stale.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import type { Service } from "../chat/Catalogue.tsx";
 import type { CheckRun, Discussion, Issue, PullRequest, Repository } from "../chat/Object.tsx";
@@ -286,6 +287,17 @@ export const WATCHES: readonly WatchRowView[] = [
 		service: "GitHub",
 		until: "until merged",
 		saw: 'Stopped: You turned off "pull request read" for GitHub. Turn it back on in GitHub\'s details, under Connections.',
+		stopped: true,
+		failing: true,
+	},
+	// its account must sign in again (after an update moved GitHub's address, say): the owner's to renew, not a failure
+	{
+		id: "banda-50",
+		name: "purrgrammer/banda #50",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: staleWords("GitHub", "oauth"),
 		stopped: true,
 		failing: true,
 	},
@@ -716,5 +728,17 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 		provider: "duckduckgo",
 		options: [{ id: "duckduckgo", name: "DuckDuckGo" }],
 		connect: [{ id: "brave", name: "Brave Search" }],
+	},
+};
+
+/** The same watch while its account must sign in again: its detail says so, in Connections' sentence. */
+export const WATCH_SIGN_IN_VIEW: WatchView = {
+	...WATCH_VIEW,
+	state: "failing",
+	failed: {
+		at: WATCH_VIEW.looked ?? 0,
+		since: WATCH_VIEW.looked ?? 0,
+		stale: true,
+		why: staleWords("GitHub", "oauth"),
 	},
 };
