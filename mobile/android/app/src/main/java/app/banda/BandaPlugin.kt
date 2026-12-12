@@ -26,6 +26,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -39,6 +40,7 @@ import java.util.concurrent.ConcurrentHashMap
 class BandaPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var daemon: Daemon
+    private lateinit var pages: Pages
     private val streams = ConcurrentHashMap<String, Running>()
 
     /** A `banda://pair` link the app was opened with, until the app pairs with it. */
@@ -59,6 +61,18 @@ class BandaPlugin : Plugin() {
         IrohAndroid.installAndroidContext(context)
         daemon = Daemon(context)
         link = pairingLink(activity?.intent)
+        pages = Pages(frames())
+        bridge.setWebViewClient(PageClient(bridge, pages))
+    }
+
+    /** The headers a frame is answered with, as the build wrote them; none when this build has no `frames.json`. */
+    private fun frames(): Pages.Frames? = try {
+        val json = JSONObject(context.assets.open("public/frames.json").bufferedReader().use { it.readText() })
+        fun headers(kind: String) = json.getJSONObject(kind).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+        Pages.Frames(headers("page"), headers("inert"))
+    } catch (error: Exception) {
+        Log.w(TAG, "no headers to seal a page with: pages show without their scripts", error)
+        null
     }
 
     override fun handleOnNewIntent(intent: Intent) {
@@ -293,6 +307,28 @@ class BandaPlugin : Plugin() {
                 call.reject("Couldn't write the file there: ${error.message ?: "the chosen place refused it"}.", "SAVE", error)
             }
         }
+    }
+
+    /** Keep a page the app is about to frame, for the web view to answer at its path (`Pages`). */
+    @PluginMethod
+    fun storePage(call: PluginCall) {
+        if (refused(call)) return
+        val path = call.getString("path") ?: return call.reject("a page's path is needed")
+        val document = call.getString("document") ?: return call.reject("a page's document is needed")
+        try {
+            pages.store(path, document)
+            call.resolve()
+        } catch (error: Exception) {
+            call.reject(error.message ?: "the shell could not keep the page", "PAGE", error)
+        }
+    }
+
+    /** Whether the web view answers `path` with a page the app handed over. */
+    @PluginMethod
+    fun pageServed(call: PluginCall) {
+        if (refused(call)) return
+        val path = call.getString("path") ?: return call.reject("a page's path is needed")
+        call.resolve(JSObject().put("served", pages.served(path)))
     }
 
     private fun refused(call: PluginCall): Boolean {

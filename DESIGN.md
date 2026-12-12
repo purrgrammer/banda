@@ -325,20 +325,23 @@ one that gives them one more thing to manage stays out.
     which banda cannot stop in a browser. The app's own policy is never widened for it: a frame inherits the policy of
     the document that made it, so the page is a document of its own that isolates itself. The app writes it into its service worker's cache
     at `/page/<artifact>/<version>` and frames that path; the worker answers it with a policy that sandboxes it
-    (scripts, nothing else) and holds the page's limits. Where banda cannot vouch for that isolation it says so rather
-    than show a hole, through four closures:
+    (scripts, nothing else) and holds the page's limits. The phone's shell has no worker: its web view answers
+    `/page/*` itself, with the page the app handed it and the worker's own headers, which the build writes once for
+    both. Where banda cannot vouch for that isolation it says so rather than show a hole, through four closures:
     - the daemon answers `/page/*`, and any request a frame makes, with an empty, sandboxed 404 that is never
       kept, never the app or a route of its own. The app's own origin cannot answer with nothing: a frame gets the
       file it asked for under that same sandboxing policy, so it runs and loads nothing, never kept either. A browser
       that does not say what a request is for (no `sec-fetch-dest`) is answered as a window, so there a frame can load
       the daemon's tokenless routes, which hold nothing of the owner's;
     - the worker answers every other request of a frame the same way, so a page that navigates its frame lands on
-      nothing;
+      nothing. The phone's web view cannot tell a frame's request from the app's own, so it answers `/page/*` alone;
+      there the frame is sandboxed by its attribute too, which no worker needs to see past, so whatever a page
+      navigates its frame to is as sealed as the page;
     - the app does not run inside a frame;
-    - where no worker controls the app (a hard reload, a first load before it took over, a browser or shell without
-      one), the app frames no path: the page is a sandboxed `srcdoc`, where its scripts cannot run, and the app says
-      so over a page that needs them, or in its place when nothing shows without them. A frame whose load cannot
-      have been the page (the browser no longer has a worker for the app, or the worker no longer holds the page)
+    - where nothing answers the app's frames (no worker controls the app: a hard reload, a first load before it took
+      over, a browser without one), the app frames no path: the page is a sandboxed `srcdoc`, where its scripts cannot
+      run, and the app says so over a page that needs them, or in its place when nothing shows without them. A frame
+      whose load cannot have been the page (the browser no longer has a worker for the app, or the worker no longer holds the page)
       falls back the same way. The app says "Reload banda" exactly when a reload would run the page's scripts: all of
       them are the page's own, and a reload has a worker serve it.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a

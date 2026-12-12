@@ -14,6 +14,18 @@ export const FRAME_POLICY = "frame-src 'self'";
 /** What answers a frame request that is not a page the worker holds: a sandboxed document that runs and loads nothing. */
 export const INERT_POLICY = "sandbox; default-src 'none'";
 
+/**
+ * The headers a frame is answered with under `policy`, wherever it is answered: the app's service worker and the phone's
+ * shell (`FRAMES`, web/vite.config.ts), and the daemon's inert answer.
+ */
+export const frameHeaders = (policy: string) => ({
+	"content-type": "text/html; charset=utf-8",
+	"content-security-policy": policy,
+	"x-content-type-options": "nosniff",
+	"referrer-policy": "no-referrer",
+	"cache-control": "no-store",
+});
+
 /** The policy the app holds to wherever it runs. */
 export const APP_POLICY = [
 	"default-src 'self'",

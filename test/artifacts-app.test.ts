@@ -4,9 +4,13 @@
  * document, its policy first, so inline interactions can run without loading outside code or reaching banda.
  */
 import { readFileSync } from "node:fs";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import type { ArtifactView, Item } from "../src/server/api.ts";
-import { APP_POLICY, FRAME_POLICY, SERVED_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, FRAME_POLICY, INERT_POLICY, SERVED_POLICY } from "../src/server/policy.ts";
 import {
 	elementHandlers,
 	PAGE_POLICY,
@@ -293,6 +297,50 @@ describe("artifacts in the app", () => {
 		expect(APP_POLICY).toContain(FRAME_POLICY);
 		expect(SERVED_POLICY).toBe(`${APP_POLICY}; frame-ancestors 'none'`);
 		expect(() => transform("<head></head>")).toThrow();
+	});
+
+	it("the built worker and the phone's shell answer a frame with the same headers, from one place", async () => {
+		const { FRAMES, stampWorker } = await import("../web/vite.config.ts");
+		expect(FRAMES.page["content-security-policy"]).toBe(`sandbox allow-scripts; ${PAGE_POLICY}`);
+		expect(FRAMES.inert["content-security-policy"]).toBe(INERT_POLICY);
+		const out = await mkdtemp(join(tmpdir(), "banda-frames-"));
+		try {
+			await copyFile(new URL("../web/public/sw.js", import.meta.url), join(out, "sw.js"));
+			const stamp = stampWorker() as unknown as {
+				configResolved(config: unknown): void;
+				generateBundle(options: unknown, bundle: object): void;
+				closeBundle(): Promise<void>;
+			};
+			stamp.configResolved({ root: out, build: { outDir: out } });
+			stamp.generateBundle({}, { "assets/a.js": {} });
+			await stamp.closeBundle();
+			// the phone's shell reads this file (mobile/android/app/src/main/java/app/banda/Pages.kt)
+			expect(JSON.parse(await readFile(join(out, "frames.json"), "utf8"))).toEqual(FRAMES);
+			const listeners = new Map<string, (event: unknown) => void>();
+			runInNewContext(await readFile(join(out, "sw.js"), "utf8"), {
+				self: {
+					location: { origin: "https://app" },
+					addEventListener: (type: string, fn: never) => listeners.set(type, fn),
+				},
+				caches: {
+					open: async () => ({ match: async (url: string) => (url.endsWith("/1") ? new Response("page") : undefined) }),
+				},
+				Response,
+				URL,
+			});
+			const frame = async (path: string) => {
+				let answered: Promise<Response> | undefined;
+				const request = { url: `https://app${path}`, mode: "navigate", destination: "iframe", method: "GET" };
+				listeners.get("fetch")?.({ request, respondWith: (response: Promise<Response>) => (answered = response) });
+				const response = await (answered as Promise<Response>);
+				return { status: response.status, headers: Object.fromEntries(response.headers.entries()) };
+			};
+			expect(await frame("/page/a/1")).toEqual({ status: 200, headers: FRAMES.page });
+			expect(await frame("/page/a/2")).toEqual({ status: 404, headers: FRAMES.inert });
+			expect(await frame("/")).toEqual({ status: 404, headers: FRAMES.inert });
+		} finally {
+			await rm(out, { recursive: true, force: true });
+		}
 	});
 
 	it("a CSV parses with quotes, doubled quotes and both line ends", () => {
