@@ -18,11 +18,14 @@ export type Where =
 			readonly name: "connections";
 			readonly connection?: string;
 			readonly add?: true;
-			/** Adding, a server an earlier version had again: the form opens filled in with it. */
+			/**
+			 * Adding, a server an earlier version had again: the form opens filled in with it; once it is added, beside
+			 * `connection`, the same name, it says that connection is the one added again.
+			 */
 			readonly again?: string;
 			/**
 			 * Adding, the agents the earlier version's sign-in of the server added again was on for: chosen for its new one,
-			 * kept here so a reload between the check and the sign-in keeps them.
+			 * kept here so a reload between the check and the sign-in keeps them. Only for the connection added again.
 			 */
 			readonly agents?: readonly string[];
 	  }
@@ -62,7 +65,10 @@ export function parse(hash: string): Where {
 			...(params.get("add") === "true" && /^[a-z][a-z0-9-]{0,63}$/.test(params.get("again") ?? "")
 				? { again: params.get("again") as string }
 				: {}),
-			...(params.get("add") === "true" && agentsOf(params.get("agents")) !== undefined
+			...(params.get("add") === "true" &&
+			connection !== null &&
+			connection === params.get("again") &&
+			agentsOf(params.get("agents")) !== undefined
 				? { agents: agentsOf(params.get("agents")) as string[] }
 				: {}),
 		};

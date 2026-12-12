@@ -15,7 +15,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { afterEach, describe, expect, it } from "vitest";
 import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted } from "../src/core/agents.ts";
-import { ADDRESS_REFUSED, Connected } from "../src/core/connections.ts";
+import { ADDRESS_REFUSED, Connected, withCredentials } from "../src/core/connections.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { type Daemon, startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
@@ -263,7 +263,7 @@ describe("a server an earlier version had, not carried over", () => {
 		const home = await oldHome();
 		await withFile(home, "connections/slack.md", "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
 		const { daemon, call } = await serve(home);
-		const words = "Slack now comes with banda. Connecting it removes this server.";
+		const words = "Slack now comes with banda. Connecting it removes the earlier Slack.";
 		expect((await call("/capabilities")).earlier?.find((each) => each.name === "slack")).toEqual({
 			name: "slack",
 			where: "slack.example",
@@ -398,7 +398,7 @@ describe("a server an earlier version had, not carried over", () => {
 			service: "Slack",
 			signedIn: true,
 			agents: ["sancho"],
-			refused: "Slack now comes with banda. Connecting it removes this server and its sign-in.",
+			refused: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
 		});
 		const after = await call("/capabilities/connections/slack/add", {});
 		expect(after.earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
@@ -417,6 +417,107 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(connected.on.sancho).toEqual({ charts: ["ana"], github: ["ana"] });
 	});
 
+	it("adds under the name's lock: nothing of the name changes while another holds it", async () => {
+		const home = await oldHome();
+		await withFile(home, "connections/slack.md", "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
+		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
+		// a sign-in's writer holds Slack's credentials: the add waits for it, its commit included
+		let release = () => {};
+		const held = withCredentials(home, "slack", () => new Promise<void>((resolve) => (release = resolve)));
+		const adding = call("/capabilities/connections/slack/add", {});
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toContain("slack");
+		release();
+		await held;
+		expect((await adding).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+	});
+
+	it("deletes no credentials on an add that is refused", async () => {
+		const home = await oldHome();
+		const github = join(home, "auth", "connections", "github", "ana", "credentials.json");
+		await mkdir(join(github, ".."), { recursive: true });
+		await writeFile(github, "{}");
+		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
+		// GitHub is added in this home, signed in as ana: adding it again is refused, and its sign-in is as it was
+		await expect(call("/capabilities/connections/github/add", {})).rejects.toMatchObject({ status: 409 });
+		expect(existsSync(github)).toBe(true);
+	});
+
+	/**
+	 * A home where the owner added a server of their own called Slack while banda shipped none, signed in and on for
+	 * Sancho; then a banda that ships Slack opens it: the record is under a name the definition now stands in front of.
+	 */
+	async function namedBeforeShipped(fake: FakeMcp) {
+		const without = await tempHome();
+		for (const file of await readdir(SHIPPED))
+			if (file !== "slack.json") await cp(join(SHIPPED, file), join(without, file));
+		const home = await oldHome();
+		const local: typeof fetch = (input, init) =>
+			(input instanceof Request ? input.url : String(input)).startsWith(fake.origin)
+				? fetch(input, init)
+				: Promise.reject(new TypeError("no network in a test"));
+		const before = await serve(home, { shipped: without, fetch: local });
+		const added = await before.call<{ name: string }>("/capabilities/mcp", { url: fake.url, service: "Slack" });
+		expect(added.name).toBe("slack");
+		const keyed = await before.call("/capabilities/connections/slack/key", { key: OLD_KEY });
+		const [account] = keyed.connections.find((each) => each.name === "slack")?.accounts ?? [];
+		await before.call(`/capabilities/connections/slack/accounts/${account?.account}/switch`, {
+			agent: "sancho",
+			on: true,
+		});
+		await before.daemon.close();
+		open.length = 0;
+		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(true);
+		return { home, ...(await serve(home, { fetch: local })) };
+	}
+
+	/** What is left under the name Slack: one connection, the one banda ships, with nothing of the owner's server. */
+	async function onlyShippedSlack(home: string, daemon: Daemon) {
+		await daemon.close();
+		open.length = 0;
+		const { connected } = await stored(home);
+		expect(connected.servers.slack).toBeUndefined();
+		expect(connected.added.slack).toBeDefined();
+		expect(connected.accounts.slack).toBeUndefined();
+		expect(connected.on.sancho?.slack).toBeUndefined();
+		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
+	}
+
+	it("ends a server of the owner's under a name banda came to ship, when that one is connected", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const { home, daemon, call } = await namedBeforeShipped(fake);
+		const after = await call("/capabilities/connections/slack/add", {});
+		const slack = after.connections.filter((each) => each.name === "slack");
+		expect(slack.map((each) => [each.accepted?.connection?.url, each.accounts ?? []])).toEqual([
+			["https://slack.com/api", []],
+		]);
+		await onlyShippedSlack(home, daemon);
+	});
+
+	it("removes a server of the owner's under a name banda came to ship, and that one connects after", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const { home, daemon, call } = await namedBeforeShipped(fake);
+		const removed = await call("/capabilities/connections/slack/remove", {});
+		expect(removed.connections.some((each) => each.name === "slack")).toBe(false);
+		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
+		await call("/capabilities/connections/slack/add", {});
+		await onlyShippedSlack(home, daemon);
+	});
+
+	it("names a server after a connection the home added whose definition does not load, apart from it", async () => {
+		const fake = await startFakeMcp({ auth: "none" });
+		open.push({ fake });
+		const shipped = await tempHome();
+		for (const file of await readdir(SHIPPED))
+			if (file !== "github.json") await cp(join(SHIPPED, file), join(shipped, file));
+		const { call } = await serve(await oldHome(), { shipped });
+		// GitHub's switch, account and agents stay under its name: the owner's own "GitHub" takes another
+		const added = await call<{ name: string }>("/capabilities/mcp", { url: fake.url, service: "GitHub" });
+		expect(added.name).toBe("github-2");
+	});
+
 	it("shows the host an address reaches, and refuses one the add form refuses, in its words", async () => {
 		const home = await oldHome();
 		await withFile(
@@ -424,7 +525,14 @@ describe("a server an earlier version had, not carried over", () => {
 			"connections/sneaky.md",
 			"---\nservice: Sneaky\nurl: https://charts.example.com:443@evil.example/mcp\n---\n",
 		);
+		// under a name banda now ships, whatever the file held (here a command), the row says what connecting that does
+		await withFile(home, "connections/brave.md", "---\nservice: Brave\ncommand: node brave.js\n---\n");
 		const { call } = await serve(home);
+		expect((await call("/capabilities")).earlier?.find((each) => each.name === "brave")).toEqual({
+			name: "brave",
+			service: "Brave",
+			refused: "Brave Search now comes with banda. Connecting it removes the earlier Brave Search.",
+		});
 		expect((await call("/capabilities")).earlier?.find((each) => each.name === "sneaky")).toEqual({
 			name: "sneaky",
 			service: "Sneaky",

@@ -24,7 +24,7 @@ import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src
 import { problemWords } from "../chat/Act.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
-import { chosenAtFirst, earlierChoice } from "../chat/EarlierServers.tsx";
+import { chosenAtFirst, earlierChoice, metUntouched } from "../chat/EarlierServers.tsx";
 import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
@@ -160,8 +160,7 @@ export function McpSetup({
 	// whether this setup met its connection with no account and on for no agent, as one just added is: only then do
 	// the agents of an earlier sign-in count, so a link naming agents chooses nothing on a connection in use
 	const [untouched, setUntouched] = useState<boolean>();
-	if (untouched === undefined && view !== undefined)
-		setUntouched((view.accounts?.length ?? 0) === 0 && (view.agents?.length ?? 0) === 0);
+	if (metUntouched(untouched, view) !== untouched) setUntouched(metUntouched(untouched, view));
 	useEffect(() => {
 		alive.current = true;
 		return () => {

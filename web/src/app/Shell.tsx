@@ -921,7 +921,10 @@ function Main() {
 				capabilities?.connections.find((each) => each.name === where.connection)?.accepted?.connection?.service ??
 				capabilities?.shipped?.find((each) => each.name === where.connection)?.connection.service;
 			// a server an earlier version had, added again: the form opens filled in with it, and sends nothing on its own
-			const again = capabilities?.earlier?.find((each) => each.name === where.again && each.url !== undefined);
+			const again =
+				where.connection === undefined
+					? capabilities?.earlier?.find((each) => each.name === where.again && each.url !== undefined)
+					: undefined;
 			// adding keeps the setup, its route and its phases, through to the review; a connection there is one that is added
 			if (where.add)
 				return (
@@ -940,7 +943,7 @@ function Main() {
 						) : (
 							<>
 								{/* a link to one only to forget, or forgotten or added since */}
-								{where.again === undefined ? null : (
+								{where.again === undefined || where.connection !== undefined ? null : (
 									<AgainRefused servers={capabilities?.earlier ?? []} name={where.again} />
 								)}
 								<McpSetup
@@ -948,7 +951,13 @@ function Main() {
 									{...(again === undefined ? {} : { again })}
 									{...(where.agents === undefined ? {} : { earlierAgents: where.agents })}
 									onCreated={(connection, before) =>
-										go({ name: "connections", connection, add: true, ...(before?.length ? { agents: before } : {}) })
+										go({
+											name: "connections",
+											connection,
+											add: true,
+											// added again: the route says so, and keeps the agents its earlier sign-in had
+											...(before?.length ? { again: connection, agents: before } : {}),
+										})
 									}
 									onClose={() => go({ name: "connections" })}
 								/>

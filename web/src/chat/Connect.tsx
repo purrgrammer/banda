@@ -134,6 +134,7 @@ export function ConnectDialog({
 	scopesChanged = false,
 	scopesReadonly = false,
 	account,
+	removes,
 	onSignIn,
 	onPermissions,
 	onUse,
@@ -160,6 +161,11 @@ export function ConnectDialog({
 	scopesReadonly?: boolean | undefined;
 	/** The account signing in again to change its access, as the owner reads it. */
 	account?: string | undefined;
+	/**
+	 * What signing in removes, in banda's words, said beside the button that does it: an earlier version's server of
+	 * this name goes when the connection is added, before the sign-in.
+	 */
+	removes?: string | undefined;
 	/** Start signing in: Sign in, Save and sign in, Try again, Add account. */
 	onSignIn?: (() => void) | undefined;
 	/** Back to the access to grant; none for a connection without choices. */
@@ -342,6 +348,12 @@ export function ConnectDialog({
 							</span>
 						</span>
 					</>
+				) : null}
+				{removes !== undefined &&
+				(step.kind === "permissions" || step.kind === "connect" || step.kind === "key" || step.kind === "failed") ? (
+					<p data-connect-removes className="break-words text-meta text-ink">
+						{removes}
+					</p>
 				) : null}
 				<DialogFooter>
 					{step.kind === "permissions" ? (

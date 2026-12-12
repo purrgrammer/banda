@@ -19,7 +19,7 @@ const EARLIER = [
 	{
 		name: "slack",
 		where: "slack.example",
-		refused: "Slack now comes with banda. Connecting it removes this server.",
+		refused: "Slack now comes with banda. Connecting it removes the earlier Slack.",
 		service: "Slack",
 	},
 	{
@@ -94,9 +94,17 @@ const CONNECT_STEPS: readonly {
 	readonly id: string;
 	readonly step: ConnectStep;
 	readonly account?: string;
+	readonly removes?: string;
 }[] = [
 	{ label: "Access to grant", connection: "Google Calendar", id: "calendar", step: { kind: "permissions" } },
 	{ label: "GitHub's access", agent: "Octo", connection: "GitHub", id: "github", step: { kind: "permissions" } },
+	{
+		label: "Over an earlier server",
+		connection: "Slack",
+		id: "slack",
+		step: { kind: "permissions" },
+		removes: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+	},
 	{ label: "Starting", connection: "GitHub", id: "github", step: { kind: "starting" } },
 	{
 		label: "Signing in on its page",
@@ -229,6 +237,7 @@ function ConnectSteps() {
 					connection={shown.connection}
 					id={shown.id}
 					account={shown.account}
+					removes={shown.removes}
 					step={shown.step}
 					scopes={scopes}
 					choices={choicesOf(shown.id)}

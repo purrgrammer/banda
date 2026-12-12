@@ -3,7 +3,8 @@
  * sign-in, each end its accounts in one commit and delete their credentials after. A SIGKILL or a thrown fault at each
  * of the act's boundaries (its commits, before and after; the gap between Forget's commit and its delete; the record's
  * commit and the gap after it), then generated runs of both across processes, and the same for a Forget that lands
- * while Add again checks the server. Whatever was cut, the owner doing it again ends with the row gone, no credential
+ * while Add again checks the server, and for adding a connection banda ships under the earlier server's name.
+ * Whatever was cut, the owner doing it again ends with the row gone, no credential
  * the earlier version kept, and a second Forget refused. A throw past the commit on a daemon that keeps running leaves
  * those credentials, which no account names, until the next start deletes them.
  */
@@ -20,26 +21,29 @@ import { tempHome } from "./helpers.ts";
 import { pbtFaultRuns } from "./pbt.ts";
 
 const WORKER = "test/fault/earlier-worker.ts";
-type Mode = "forget" | "again" | "both";
+type Mode = "forget" | "again" | "both" | "shipped";
 /** The act's own boundaries a run with no fault passes: each is swept. With both, Forget wins and nothing is added. */
 const NAMED: { readonly [mode in Mode]: readonly FaultPoint[] } = {
 	forget: ["earlier:forgotten"],
 	again: ["server:before", "server:added"],
 	both: ["earlier:forgotten", "server:before"],
+	shipped: ["shipped:before", "shipped:added"],
 };
 /**
  * How the home ends, whatever was cut: Forget leaves nothing of Charts; Add again, its record and no account yet;
- * both, either of the two, by which the store took first.
+ * both, either of the two, by which the store took first; a shipped one added, its switch and no account yet.
  */
 const SETTLED: { readonly [mode in Mode]: object } = {
 	forget: { row: false, credentials: false, record: false, accounts: [], again: 404 },
 	again: { row: false, credentials: false, record: true, accounts: [], again: 404 },
 	both: { row: false, credentials: false, accounts: [], again: 404 },
+	shipped: { row: false, credentials: false, record: false, added: true, accounts: [], again: 404 },
 };
 const TITLE: { readonly [mode in Mode]: string } = {
 	forget: "forgetting",
 	again: "adding again",
 	both: "forgetting, while it is added again,",
+	shipped: "adding what banda ships under the name of",
 };
 
 /** A copy of the alpha.8 home in this build's format, Charts' credentials kept as alpha.8 kept them. */
@@ -63,7 +67,7 @@ const run = async (fake: FakeMcp, mode: Mode, schedules: readonly (readonly Faul
 	return result;
 };
 
-for (const mode of ["forget", "again", "both"] as const)
+for (const mode of ["forget", "again", "both", "shipped"] as const)
 	describe(`${TITLE[mode]} a server an earlier version had`, () => {
 		for (const kind of ["kill", "error"] as const)
 			it(`${kind}: at each of its boundaries and each side of each of its commits, it settles`, async () => {
@@ -93,7 +97,9 @@ for (const mode of ["forget", "again", "both"] as const)
 			}, 600_000);
 
 		// past the commit, with the daemon kept running: nothing is left to do again, and the credentials wait
-		const past = ({ forget: "earlier:forgotten", again: "server:added", both: undefined } as const)[mode];
+		const past = (
+			{ forget: "earlier:forgotten", again: "server:added", both: undefined, shipped: "shipped:added" } as const
+		)[mode];
 		if (past !== undefined)
 			it("a throw past its commit on a daemon that keeps running leaves the credentials to the next start", async () => {
 				const fake = await startFakeMcp({ auth: "key", key: "new" });
@@ -128,7 +134,13 @@ for (const mode of ["forget", "again", "both"] as const)
 					fc.asyncProperty(
 						fc.array(fc.array(fault, { minLength: 1, maxLength: 2 }), { maxLength: 3 }),
 						async (schedules) => {
-							await run(fake, mode, schedules);
+							const { last, kills } = await run(fake, mode, schedules);
+							// a process that was not killed threw every fault of its schedule it reached, and no other
+							const { thrown, reached } = last as { thrown: number; reached: { [point: string]: number } };
+							const due = (schedules[kills] ?? []).filter(
+								(each) => each.kind === "error" && (reached[each.point] ?? 0) >= each.hit,
+							);
+							expect(thrown).toBe(new Set(due.map((each) => `${each.point}#${each.hit}`)).size);
 						},
 					),
 					{ numRuns: pbtFaultRuns(10) },

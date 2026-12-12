@@ -6,7 +6,10 @@
  * saying what Check server does, while the daemon sends nothing anywhere; Check server replacing the earlier sign-in,
  * a reload before the key, and the review starting with Sancho chosen; a link naming another agent on Charts, now in
  * use, choosing nothing; Maps then at an address Charts has, and its Add again link saying so as a stale one says it
- * is gone; Forget taking Almanac; Slack as banda ships it added, which ends the earlier Slack and its sign-in. At 1440 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
+ * is gone; Forget taking Almanac; Slack as banda ships it connected from its tile, whose dialog says what that removes
+ * beside its button, with a sign-in that then fails (the page's request for it is answered 502 here, and no tab is
+ * opened: the real one would leave this computer), which leaves Slack added with no account; and a server of the
+ * owner's under a name banda came to ship (Drive), removed and then connected. At 1280 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
  * the app first: `npm run build:web`.
  */
 import { existsSync } from "node:fs";
@@ -29,6 +32,7 @@ import { type Page, withPage } from "./chrome.ts";
 const CHARTS = "https://charts.example";
 const ADDRESS = `${CHARTS}/mcp`;
 const KEY = "charts-key";
+const SLACK_SAYS = "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.";
 const SAYS = "Check server removes your earlier sign-in to Charts.";
 const shots = process.env.BANDA_SHOTS ?? (await mkdtemp(join(tmpdir(), "banda-earlier-servers-shots-")));
 await mkdir(shots, { recursive: true });
@@ -46,7 +50,7 @@ function check(ok: unknown, what: string): void {
 }
 
 for (const [width, scheme] of [
-	[1440, "light"],
+	[1280, "light"],
 	[390, "dark"],
 ] as const) {
 	const fake = await startFakeMcp({ auth: "key", key: KEY });
@@ -74,14 +78,13 @@ for (const [width, scheme] of [
 		{ mode: 0o600 },
 	);
 	const slackCredentials = join(home, "auth", "connections", "slack");
-	await mkdir(join(slackCredentials, "ana"), { recursive: true, mode: 0o700 });
-	await writeFile(
-		join(slackCredentials, "ana", "credentials.json"),
-		JSON.stringify({ key: "old", revision: "alpha8" }),
-		{
+	const driveCredentials = join(home, "auth", "connections", "drive");
+	for (const dir of [slackCredentials, driveCredentials]) {
+		await mkdir(join(dir, "ana"), { recursive: true, mode: 0o700 });
+		await writeFile(join(dir, "ana", "credentials.json"), JSON.stringify({ key: "old", revision: "alpha8" }), {
 			mode: 0o600,
-		},
-	);
+		});
+	}
 	const raw = await openStore(home, { models: createModels(), registry: createRegistry() });
 	await raw.commit(async (tx) => {
 		const files = (await tx.doc(Accepted)).files;
@@ -94,6 +97,17 @@ for (const [width, scheme] of [
 		// Slack signed in as Charts was: an account on for Sancho
 		const connected = await tx.doc(Connected);
 		connected.accounts.slack = { ana: { id: "ana", at: 1_700_000_000_000 } };
+		// a server of the owner's, added under the name Drive before banda shipped one, signed in and on for Sancho
+		connected.versions++;
+		connected.servers.drive = {
+			service: "Drive",
+			url: "https://drive.example/mcp",
+			auth: "key",
+			version: connected.versions,
+			at: 1_700_000_000_000,
+		};
+		connected.accounts.drive = { ana: { id: "ana", at: 1_700_000_000_000 } };
+		connected.on.sancho = { ...connected.on.sancho, drive: ["ana"] };
 		connected.on.sancho = { ...connected.on.sancho, slack: ["ana"] };
 	}, context);
 	await raw.close(context);
@@ -130,11 +144,7 @@ for (const [width, scheme] of [
 			check(sneaky.includes(`at evil.example. ${ADDRESS_REFUSED}`), `sneaky row: ${sneaky}`);
 			check(!sneaky.includes("charts.example") && !sneaky.includes("Add again"), `sneaky row: ${sneaky}`);
 			const slack = await page.run<string>(`${row("slack")}.innerText`);
-			check(
-				slack.includes("Slack now comes with banda. Connecting it removes this server and its sign-in.") &&
-					!slack.includes("Add again"),
-				`slack row: ${slack}`,
-			);
+			check(slack.includes(SLACK_SAYS) && !slack.includes("Add again"), `slack row: ${slack}`);
 			const almanac = await page.run<string>(`${row("almanac")}.innerText`);
 			check(almanac.includes("banda no longer runs a server an agent wrote"), `almanac row: ${almanac}`);
 			check(!almanac.includes("Add again"), "the agent's own server offers Add again");
@@ -223,6 +233,9 @@ for (const [width, scheme] of [
 			);
 			await page.run(`${row("maps")}.scrollIntoView({ block: "center" })`);
 			await shoot(page, "already-connected");
+			await page.run("location.hash = '#/connections?add=true&again=slack'");
+			await page.until(`document.body.innerText.includes(${JSON.stringify(SLACK_SAYS)})`, 30_000);
+			await shoot(page, "again-slack");
 			await page.run("location.hash = '#/connections?add=true&again=maps'");
 			await page.until("document.body.innerText.includes('That address is already connected as Charts.')", 30_000);
 			check(
@@ -247,28 +260,69 @@ for (const [width, scheme] of [
 				"Almanac's row stayed after Forget",
 			);
 
-			// 7. Slack as banda ships it, added as its tile's Connect adds it (the sign-in itself would leave this
-			// computer): the earlier Slack goes with its account and credentials, and Slack waits for a sign-in of its own
-			const response = await fetch(`${base}/api/capabilities/connections/slack/add`, {
+			// 7. Slack as banda ships it, connected from its tile: the dialog says what that removes, beside its button; the
+			// sign-in after the add fails, and Slack is left added, with no account, the earlier one gone
+			const tile = (name: string) =>
+				`[...document.querySelectorAll('li')].find(el => [...el.querySelectorAll('span')].some(span => span.textContent === ${JSON.stringify(name)}))`;
+			const dialog = "document.querySelector('[data-connect-step]')";
+			await page.run(
+				`(() => { const real = window.fetch; window.open = () => null; window.fetch = (input, init) => String(input instanceof Request ? input.url : input).endsWith('/signin') ? Promise.resolve(new Response(JSON.stringify({ error: 'Slack could not be reached.' }), { status: 502, headers: { 'content-type': 'application/json' } })) : real(input, init); })()`,
+			);
+			await page.click(button("Connect", tile("Slack")));
+			await page.until(`${dialog}?.querySelector('[data-connect-removes]')`, 30_000);
+			const says = await page.run<string>(`${dialog}.querySelector('[data-connect-removes]').innerText`);
+			check(says === SLACK_SAYS, `the dialog says: ${says}`);
+			await shoot(page, "dialog");
+			await page.click(button("Sign in", dialog));
+			await page.until("document.querySelector('[data-connect-step=failed]')", 30_000);
+			const left = await capabilities();
+			check(!left.earlier?.some((each) => each.name === "slack"), "the earlier Slack stayed");
+			const slackNow = left.connections.find((each) => each.name === "slack");
+			check(
+				slackNow?.accepted !== undefined && (slackNow.accounts ?? []).length === 0,
+				`Slack after the failed sign-in: ${JSON.stringify(slackNow?.accounts)}`,
+			);
+			check(!existsSync(slackCredentials), "the earlier Slack credentials stayed");
+			check(!refused.some((url) => url.includes("slack.example")), `sent to the earlier Slack: ${refused.join(", ")}`);
+			check(
+				!(await page.run(`!!${dialog}.querySelector('[data-connect-removes]')`)),
+				"the sentence stays once it is added",
+			);
+			await shoot(page, "sign-in-failed");
+			await page.click(button("Not now", dialog));
+			await page.until(`!${dialog} && !${row("slack")}`, 30_000);
+			const shown = await page.run<string>(`${tile("Slack")}.innerText`);
+			check(shown.includes("Connect") && !shown.includes("ana"), `Slack's tile: ${shown}`);
+
+			// 8. Drive, a server of the owner's under a name banda came to ship: removed (the request Remove makes), then
+			// connected from its tile; one connection is left, with nothing of the owner's server
+			const removed = await fetch(`${base}/api/capabilities/connections/drive/remove`, {
 				method: "POST",
 				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
 				body: "{}",
 			});
-			check(response.ok, `adding Slack: ${response.status}`);
-			await page.run("location.reload()");
-			await page.until(`${row("maps")} && !${row("slack")}`, 30_000);
-			const after = await capabilities();
+			check(removed.ok, `removing Drive: ${removed.status}`);
+			check(!existsSync(driveCredentials), "the removed server's credentials stayed");
+			await page.until(`${button("Connect", tile("Google Drive"))}`, 30_000);
+			await page.click(button("Connect", tile("Google Drive")));
+			await page.until(dialog, 30_000);
 			check(
-				(after.connections.find((each) => each.name === "slack")?.accounts ?? []).length === 0,
-				"the earlier Slack account is Slack's now",
+				!(await page.run(`!!${dialog}.querySelector('[data-connect-removes]')`)),
+				"Drive's dialog names an earlier one",
 			);
-			check(!existsSync(slackCredentials), "the earlier Slack credentials stayed");
-			const tile = `[...document.querySelectorAll('li')].find(el => [...el.querySelectorAll('span')].some(name => name.textContent === 'Slack'))`;
-			const shown = await page.run<string>(`${tile}.innerText`);
-			check(shown.includes("Connect") && !shown.includes("ana"), `Slack's tile: ${shown}`);
-			check(!refused.some((url) => url.includes("slack.example")), `sent to the earlier Slack: ${refused.join(", ")}`);
-			await page.run(`${tile}.scrollIntoView({ block: "center" })`);
-			await shoot(page, "slack-added");
+			await page.click(button("Sign in", dialog));
+			await page.until("document.querySelector('[data-connect-step=failed]')", 30_000);
+			await page.click(button("Not now", dialog));
+			await page.until(`!${dialog}`, 30_000);
+			const drives = (await capabilities()).connections.filter((each) => each.name === "drive");
+			check(
+				drives.length === 1 &&
+					drives[0]?.accepted?.connection?.service === "Google Drive" &&
+					(drives[0]?.accounts ?? []).length === 0,
+				`Drive after Remove then Connect: ${JSON.stringify(drives)}`,
+			);
+			await page.run(`${tile("Google Drive")}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "removed-then-connected");
 			check(page.errors().length === 0, `page errors: ${page.errors().join("\n")}`);
 		});
 	} finally {

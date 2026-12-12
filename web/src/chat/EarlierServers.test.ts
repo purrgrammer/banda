@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ADDRESS_REFUSED, type EarlierServer } from "../../../src/core/connections.ts";
 import { hrefOf, parse } from "../app/where.ts";
-import { AgainRefused, chosenAtFirst, EarlierServers, earlierChoice } from "./EarlierServers.tsx";
+import { AgainRefused, chosenAtFirst, EarlierServers, earlierChoice, metUntouched } from "./EarlierServers.tsx";
 import { McpServerForm } from "./McpConnection.tsx";
 
 const CHARTS: EarlierServer = {
@@ -117,12 +117,24 @@ describe("servers not carried over", () => {
 		expect(earlierChoice(true, shown, undefined, ["ghost"])).toEqual([]);
 	});
 
+	it("count a connection as just added only when the setup first sees it with no account and on for no agent", () => {
+		expect(metUntouched(undefined, undefined)).toBeUndefined();
+		expect(metUntouched(undefined, {})).toBe(true);
+		expect(metUntouched(undefined, { accounts: [], agents: [] })).toBe(true);
+		// in use: an account, or on for an agent with no sign-in at all
+		expect(metUntouched(undefined, { accounts: [{}] })).toBe(false);
+		expect(metUntouched(undefined, { agents: ["sancho"] })).toBe(false);
+		// latched: the account the setup itself signs in does not change what it met, either way
+		expect(metUntouched(true, { accounts: [{}] })).toBe(true);
+		expect(metUntouched(false, {})).toBe(false);
+	});
+
 	it("say why a link to add one again opens no filled-in form: the row's own words, or that it is gone", () => {
 		const SLACK: EarlierServer = {
 			name: "slack",
 			where: "slack.example",
 			service: "Slack",
-			refused: "Slack now comes with banda. Connecting it removes this server.",
+			refused: "Slack now comes with banda. Connecting it removes the earlier Slack.",
 		};
 		const servers = [ALMANAC, CHARTS, SLACK];
 		const says = (name: string) => text(renderToStaticMarkup(createElement(AgainRefused, { servers, name })));
@@ -136,9 +148,11 @@ describe("servers not carried over", () => {
 
 	it("take at most 64 agents from a link", () => {
 		const ids = (count: number) => Array.from({ length: count }, (_, index) => `a${index}`);
-		const link = (count: number) => `#/connections?connection=charts&add=true&agents=${ids(count).join(",")}`;
-		expect(parse(link(64))).toEqual({ name: "connections", connection: "charts", add: true, agents: ids(64) });
-		expect(parse(link(65))).toEqual({ name: "connections", connection: "charts", add: true });
+		const link = (count: number) =>
+			`#/connections?connection=charts&add=true&again=charts&agents=${ids(count).join(",")}`;
+		const added = { name: "connections", connection: "charts", add: true, again: "charts" } as const;
+		expect(parse(link(64))).toEqual({ ...added, agents: ids(64) });
+		expect(parse(link(65))).toEqual(added);
 	});
 
 	it("are added again from a place of their own, which keeps its name", () => {
@@ -148,13 +162,27 @@ describe("servers not carried over", () => {
 		// only while adding: a link that is not adding names no server
 		expect(parse("#/connections?again=charts")).toEqual({ name: "connections" });
 		// once added, the agents to choose for its sign-in stay in the route, so a reload keeps them
-		const added = { name: "connections", connection: "charts", add: true, agents: ["marea", "sancho"] } as const;
-		expect(hrefOf(added)).toBe("#/connections?connection=charts&add=true&agents=marea,sancho");
-		expect(parse(hrefOf(added))).toEqual(added);
-		expect(parse("#/connections?connection=charts&add=true&agents=Bad,..")).toEqual({
+		const added = {
 			name: "connections",
 			connection: "charts",
 			add: true,
+			again: "charts",
+			agents: ["marea", "sancho"],
+		} as const;
+		expect(hrefOf(added)).toBe("#/connections?connection=charts&add=true&again=charts&agents=marea,sancho");
+		expect(parse(hrefOf(added))).toEqual(added);
+		expect(parse("#/connections?connection=charts&add=true&again=charts&agents=Bad,..")).toEqual({
+			name: "connections",
+			connection: "charts",
+			add: true,
+			again: "charts",
 		});
+		// agents are named only for the connection the link says was added again: never for another, nor for none
+		for (const link of [
+			"#/connections?connection=charts&add=true&agents=marea",
+			"#/connections?connection=charts&add=true&again=maps&agents=marea",
+			"#/connections?add=true&again=charts&agents=marea",
+		])
+			expect(parse(link)).not.toHaveProperty("agents");
 	});
 });

@@ -2,16 +2,17 @@
  * The process the earlier-servers fault suite kills: a home 0.1.0-alpha.8 made, brought to this build's format, whose
  * server Charts was not carried over. With "forget" the owner forgets it; with "again" the owner adds it again by its
  * address, which replaces the account the earlier version kept; with "both" the owner adds it again and, while its
- * server is checked, forgets it (from another device), so whichever the store takes first, the other is refused.
+ * server is checked, forgets it (from another device), so whichever the store takes first, the other is refused;
+ * with "shipped" this banda ships a connection named Charts, and the owner adds that one, which ends the earlier.
  * Faults are armed only around the act: a thrown one is told to the owner, who does it again on a daemon opened anew
  * ("reopen") or on the daemon as it is ("stay": a throw past the commit, the daemon kept running), and each process
  * does it again while its row is there, as the owner would after a kill. Then it prints what the home holds: whether
- * Charts' credentials are on disk, its row, its record and accounts, how a second Forget is answered, how many commits
+ * Charts' credentials are on disk, its row, its record or switch and accounts, how a second Forget is answered, how many commits
  * the act made, and how many faults were thrown.
  *
- * argv: home, "forget", "again" or "both", the fake server's origin, "reopen" or "stay", fault schedule JSON (Fault[])
+ * argv: home, "forget", "again", "both" or "shipped", the fake server's origin, "reopen" or "stay", fault schedule JSON (Fault[])
  */
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import type { Storage } from "@earendil-works/pi-durable";
@@ -22,7 +23,7 @@ import { type Fault, type FaultPoint, Faults, InjectedFault } from "./faults.ts"
 
 const [home, mode, origin, after, scheduleJson] = process.argv.slice(2) as [
 	string,
-	"forget" | "again" | "both",
+	"forget" | "again" | "both" | "shipped",
 	string,
 	"reopen" | "stay",
 	string,
@@ -40,6 +41,15 @@ const routed: typeof fetch = async (input, init) => {
 	await first?.();
 	return fetch(url.replace(CHARTS, origin), init);
 };
+// what this banda ships, in a folder of its own: with "shipped", a connection under the earlier server's name
+const shipped = join(home, "shipped");
+if (mode === "shipped") {
+	mkdirSync(shipped, { recursive: true });
+	writeFileSync(
+		join(shipped, "charts.json"),
+		JSON.stringify({ service: "Charts", about: "Your charts", url: `${CHARTS}/mcp`, auth: "key", reads: [] }),
+	);
+}
 let armed = false;
 const wrapStorage = (storage: Storage): Storage => {
 	const faulted = faults.storage(storage);
@@ -66,6 +76,7 @@ const open = () =>
 			if (armed) faults.hit(point as FaultPoint);
 		},
 		fetch: routed,
+		...(mode === "shipped" ? { shipped } : {}),
 	});
 type Opened = Awaited<ReturnType<typeof open>>;
 const row = async (s: Opened) => (await s.capabilities.view()).earlier?.some((each) => each.name === "charts") === true;
@@ -75,6 +86,7 @@ async function act(s: Opened): Promise<void> {
 	if (!(await row(s))) return;
 	const again = () => s.capabilities.addAgain("charts", { url: `${CHARTS}/mcp`, service: "Charts", auth: "key" });
 	if (mode === "forget") return s.capabilities.forgetEarlier("charts");
+	if (mode === "shipped") return s.capabilities.addShipped("charts");
 	if (mode === "again") return void (await again());
 	// both: Forget lands while Add again checks the server. A thrown fault in either is the owner's to see; without
 	// one, the act the store took second is refused as no longer there (404), and nothing else is
@@ -110,6 +122,7 @@ const summary = {
 	credentials:
 		existsSync(dir) && readdirSync(dir, { recursive: true }).some((path) => String(path).endsWith("credentials.json")),
 	record: connected?.servers.charts !== undefined,
+	added: connected?.added.charts !== undefined,
 	accounts: Object.keys(connected?.accounts.charts ?? {}),
 	again: await s.capabilities.forgetEarlier("charts").then(
 		() => 200,
@@ -117,6 +130,7 @@ const summary = {
 	),
 	commits: faults.hits("commit:after"),
 	thrown: faults.thrown(),
+	reached: faults.counts(),
 };
 await s.close();
 console.log(JSON.stringify(summary));

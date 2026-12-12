@@ -111,8 +111,20 @@ export function AgainRefused({ servers, name }: { servers: readonly EarlierServe
 }
 
 /**
+ * Whether a setup met its connection untouched, as one just added is: with no account and on for no agent. Latched
+ * at the first sight of it (`before` is what was latched, undefined until then), so the sign-in the setup itself
+ * makes does not change the answer.
+ */
+export const metUntouched = (
+	before: boolean | undefined,
+	view: { readonly accounts?: readonly unknown[]; readonly agents?: readonly unknown[] } | undefined,
+): boolean | undefined =>
+	before ?? (view === undefined ? undefined : (view.accounts?.length ?? 0) === 0 && (view.agents?.length ?? 0) === 0);
+
+/**
  * The agents an earlier version's sign-in was on for, as a review may start with them chosen: `row`'s, of the server
- * this setup added again, else those its link names (`route`). Only for a connection the setup met `untouched` (no
+ * this setup added again, else those its link names (`route`, which names them only for a connection it says was
+ * added again). Only for a connection the setup met `untouched` (no
  * account, on for no agent: one just added), and only agents the page shows (`shown`): a link is anyone's to write,
  * so on a connection in use it chooses nothing, and it never chooses an agent the owner cannot see.
  */
