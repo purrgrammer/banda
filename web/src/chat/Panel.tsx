@@ -14,7 +14,7 @@ import {
 	PlusIcon,
 	XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -737,6 +737,8 @@ function WatchRow({
 	// a refusal is of how the watch stood: the change it answered, its pause, its last look
 	const answers = useActOn(watch.stands ?? "");
 	const act = acted === undefined ? answers : { ...answers, ...acted };
+	// the reason no one can allow a change is its one answer's description, for a screen reader on Don't
+	const why = useId();
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {
 		// the confirm is of the watch as it stood: a change waiting ends it, and it does not come back unasked
@@ -747,10 +749,12 @@ function WatchRow({
 			<li className="flex flex-col gap-2 rounded-field px-2 py-2">
 				<span className="flex min-w-0 flex-col">
 					<span className="truncate text-ui font-medium text-ink">{watch.name}</span>
-					<span className="truncate text-meta text-ink-2">
-						{watch.until === undefined ? "" : `${watch.until} · `}Waiting for you to{" "}
-						{watch.waiting === "set up" ? "set it up" : `${watch.waiting} it`}
-					</span>
+					{watch.unreadable === undefined ? (
+						<span className="truncate text-meta text-ink-2">
+							{watch.until === undefined ? "" : `${watch.until} · `}Waiting for you to{" "}
+							{watch.waiting === "set up" ? "set it up" : `${watch.waiting} it`}
+						</span>
+					) : null}
 					{watch.retarget === undefined ? null : (
 						<span className="text-meta text-ink [overflow-wrap:anywhere]" data-watch-retarget>
 							Would follow {watch.retarget.to} instead of {watch.retarget.from}
@@ -760,22 +764,42 @@ function WatchRow({
 						<span className="text-meta text-danger">
 							{agent} didn't ask for this: it was written{" "}
 							{watch.shared === true ? "in the shared watches" : "in its folder"} some other way.
-							{watch.waiting === "stop" ? "" : ` Allowed, it wakes ${agent}.`}
+							{watch.waiting === "stop" || watch.unreadable !== undefined ? "" : ` Allowed, it wakes ${agent}.`}
 						</span>
 					) : null}
+					{watch.unreadable === undefined ? null : (
+						// no one can allow it: said before any answer, in place of what it waits for
+						<span id={why} className="text-meta text-danger [overflow-wrap:anywhere]" role="note" data-watch-unreadable>
+							{watch.unreadable}
+						</span>
+					)}
 				</span>
-				<ActProblem act={act} />
+				{/* an allow pressed before the row knew is refused in the same words: said once */}
+				{act.problem === watch.unreadable ? null : <ActProblem act={act} />}
 				<span className="flex gap-1.5">
+					{watch.unreadable !== undefined ? null : (
+						<Button
+							variant={watch.waiting === "stop" ? "destructive" : "default"}
+							size="xs"
+							{...answering(act, did)}
+							onClick={() => act.run(did, watch.onAllow)}
+						>
+							<Going act={act} what={did} />
+							{WATCH_ALLOW[watch.waiting]}
+						</Button>
+					)}
 					<Button
-						variant={watch.waiting === "stop" ? "destructive" : "default"}
+						variant={watch.unreadable === undefined ? "ghost" : "default"}
 						size="xs"
-						{...answering(act, did)}
-						onClick={() => act.run(did, watch.onAllow)}
+						{...answering(act, no)}
+						{...(watch.unreadable === undefined
+							? {}
+							: {
+									"aria-describedby":
+										act.problem === undefined || act.problem === watch.unreadable ? why : `${why} ${act.id}`,
+								})}
+						onClick={() => act.run(no, watch.onDecline)}
 					>
-						<Going act={act} what={did} />
-						{WATCH_ALLOW[watch.waiting]}
-					</Button>
-					<Button variant="ghost" size="xs" {...answering(act, no)} onClick={() => act.run(no, watch.onDecline)}>
 						<Going act={act} what={no} />
 						Don't
 					</Button>
@@ -830,9 +854,12 @@ function WatchRow({
 								"text-meta",
 								watch.stopped === true
 									? "break-words text-ink-2"
-									: failing
-										? "truncate text-danger"
-										: "truncate text-ink-2",
+									: watch.unreadable !== undefined
+										? // who, what and the fix, whole: cut off, the row would name no fix
+											"break-words text-danger"
+										: failing
+											? "truncate text-danger"
+											: "truncate text-ink-2",
 							)}
 						>
 							{subline}

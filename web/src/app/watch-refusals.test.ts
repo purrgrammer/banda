@@ -254,6 +254,15 @@ describe("how a watch stands, which a refusal is said of", () => {
 		);
 	});
 
+	it("moves when it, or the change waiting, can no longer be read: that line is its own answer", () => {
+		const why = "GitHub, as you connected it, can't read a workflow run.";
+		expect(standing({ ...watch, unreadable: why } as WatchView)).not.toBe(standing(watch));
+		const waiting = { ...watch, change: { kind: "changed", sha: "c".repeat(64) } } as WatchView;
+		expect(
+			standing({ ...waiting, change: { kind: "changed", sha: "c".repeat(64), unreadable: why } } as WatchView),
+		).not.toBe(standing(waiting));
+	});
+
 	it("is on each row, so the row's line goes by the same rule as the detail's", () => {
 		expect(watchRows([watch], "mara", 10)[0]?.stands).toBe(standing(watch));
 	});
