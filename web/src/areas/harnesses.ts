@@ -2,7 +2,7 @@
  * Harnesses in the app (DESIGN.md "Connections"): Claude Code on the owner's computer, as the daemon last pushed it,
  * and the owner's calls: connect a folder, steer a session, answer its ask, stop it.
  */
-import { api, type FolderListing, type HarnessesView, type HarnessSessionView } from "../lib/api.ts";
+import { api, type FolderListing, type HarnessesView } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 declare module "../lib/shell.ts" {
@@ -52,7 +52,3 @@ export const steerHarness = (task: number, text: string) => act(task, "steer", {
 export const stopHarness = (task: number) => act(task, "stop", {});
 /** Allow or refuse the harness's open ask. */
 export const answerHarness = (task: number, ask: string, allow: boolean) => act(task, "answer", { ask, allow });
-
-/** A chat's sessions, oldest first: the order its calls were made in. */
-export const sessionsOf = (sessions: readonly HarnessSessionView[] | undefined, chat: number) =>
-	(sessions ?? []).filter((session) => session.chat === chat).sort((a, b) => a.at - b.at);

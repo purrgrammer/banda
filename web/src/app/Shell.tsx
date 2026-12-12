@@ -472,9 +472,16 @@ function Main() {
 					panelOpen={panel}
 					onBack={() => go({ name: "home" })}
 					onPanel={() => (phone ? setSheet(true) : setPanel((open) => !open))}
-					onRoutine={() => {
-						setEditing(undefined);
-						setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
+					onRoutine={(id) => {
+						// a routine it keeps opens on its own detail; a watch, or one gone, on the agent's Work list
+						const kept = shell.control?.routines.some(
+							(each) => each.id === id && each.agent === where.id && each.accepted !== undefined,
+						);
+						if (kept) setEditing({ agent: where.id, routine: id });
+						else {
+							setEditing(undefined);
+							setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
+						}
 						if (phone) setSheet(true);
 						else setPanel(true);
 					}}
@@ -518,6 +525,7 @@ function Main() {
 					/>
 				) : (
 					<RoutineHistory
+						key={openRoutine.id}
 						routine={openRoutine}
 						agent={who.name}
 						chat={row?.chat}

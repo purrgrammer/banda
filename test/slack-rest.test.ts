@@ -4,7 +4,7 @@
  * as an approved draft on the floor.
  */
 import { expect, it } from "vitest";
-import { Unauthorized } from "../src/core/mcp.ts";
+import { TokenRefused, Unauthorized, UnexplainedRefusal } from "../src/core/mcp.ts";
 import { REST_APIS } from "../src/core/rest.ts";
 import {
 	MAX_SLACK_FILE_BYTES,
@@ -334,6 +334,19 @@ it("refuses an answer past the bound, says a missing scope, and hands a refused 
 	);
 	await expect(slackCall("xoxp-stale", "whoami", {}, undefined, slack.fetch, slackBudget())).rejects.toBeInstanceOf(
 		Unauthorized,
+	);
+});
+
+it("ends a sign-in only on Slack's own word that the token is bad, never on a bare 401", async () => {
+	// `invalid_auth` and its kind are Slack's `invalid_token`
+	const revoked: typeof fetch = async () => Response.json({ ok: false, error: "token_revoked" });
+	await expect(slackCall("xoxp-revoked", "whoami", {}, undefined, revoked, slackBudget())).rejects.toBeInstanceOf(
+		TokenRefused,
+	);
+	// a 401 with no word of Slack's (a proxy's page, say) says nothing of the token
+	const proxy: typeof fetch = async () => new Response("<html>401</html>", { status: 401 });
+	await expect(slackCall("xoxp-proxy", "whoami", {}, undefined, proxy, slackBudget())).rejects.toBeInstanceOf(
+		UnexplainedRefusal,
 	);
 });
 

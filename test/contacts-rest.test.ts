@@ -239,7 +239,15 @@ describe("Google Contacts REST connection", () => {
 
 	it("lets the shared OAuth path refresh a rejected token, and never puts the URL or token in an error", async () => {
 		await expect(
-			call(vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 401 })), "get_profile"),
+			call(
+				vi.fn<typeof fetch>().mockResolvedValue(
+					new Response("", {
+						status: 401,
+						headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+					}),
+				),
+				"get_profile",
+			),
 		).rejects.toThrow("Google Contacts did not take the credentials");
 		const failing = vi
 			.fn<typeof fetch>()
@@ -498,7 +506,16 @@ describe("Google Contacts changes", () => {
 		expect(fetcher).toHaveBeenCalledTimes(1);
 		expect(done.text).not.toMatch(/https?:|people\.googleapis|\bt\b.*Bearer/);
 		await expect(
-			write(vi.fn<typeof fetch>().mockResolvedValue(response({}, 401)), "delete_contact", { contact_id: "pc111" }),
+			write(
+				vi.fn<typeof fetch>().mockResolvedValue(
+					new Response("{}", {
+						status: 401,
+						headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+					}),
+				),
+				"delete_contact",
+				{ contact_id: "pc111" },
+			),
 		).rejects.toThrow(/did not take the credentials/);
 	});
 

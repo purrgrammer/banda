@@ -46,17 +46,14 @@ export const watches: AreaModule = {
 			deps.log(`watches: an edit is not in the box yet: ${(error as Error).message}`),
 		);
 		/** What every answer carries: the control room and the watches as they are after, so the app draws them at once. */
-		const answer = async () => ({
-			control: await deps.control(),
-			watches: await views(deps.harness, deps.workspace, undefined, deps.signIns),
-		});
+		/** The watches, each joined with its account as Connections draws it now, and what waits on a sign-in. */
+		const joined = async () => views(deps.harness, deps.workspace, undefined, deps.signIns, deps.staleOf);
+		const answer = async () => ({ control: await deps.control(), watches: await joined() });
 		return {
 			// the watches on the shell stream are the area's own event: a look, which moves their docs and nothing else the
 			// shell shows, pushes them alone
 			own: [Watches, Followed],
-			shell: async () => [
-				{ type: "watches", watches: await views(deps.harness, deps.workspace, undefined, deps.signIns) },
-			],
+			shell: async () => [{ type: "watches", watches: await joined() }],
 			route: (request) =>
 				serve(request).catch(async (thrown: unknown) => {
 					const error = await forOwner(deps.harness, deps.workspace, thrown);
