@@ -160,7 +160,7 @@ one that gives them one more thing to manage stays out.
   (on the phone, by a long press). Unread rows get a
   bold name, an ink excerpt and an ink count on a neutral pill; read rows are muted. When an ask is open in a chat,
   its excerpt reads the ask in ink ("Waiting: send the email to Ana?"), a dot marks its face, and
-  the tab's title counts asks before unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
+  the tab's title counts the chats with an ask, then unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
   no vendor, while a routine's message only badges. A harness's ask notifies with the harness and the kind of thing asked, never the
   command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face says what it does: it works, looks up at the owner while something waits
   on the owner, stops on a failure the owner must act on, celebrates a routine's word until it is read, and dims while
@@ -688,7 +688,12 @@ naming one that is not there answers with those that are.
   diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
-- **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
+- **A session is live in the chat.** One chat shows a session, and the daemon says which: the chat a routine's run
+  speaks in when a run started it (as the run's approvals are shown there), else the conversation it started in. That
+  chat's row counts its asks, its header counts it, and its feed draws its card, once: a run's session under the run's
+  line, never again in the run's box; one whose call or line the feed does not hold (on an earlier page) last, still
+  answerable.
+  It is drawn in the call's place: one line for its current step, in the owner's
   words where they exist, and only a single plain command earns them (a command loses its `cd … &&` throat-clearing,
   a simple search or read is said as such, a path reads from the project only when anchored at the project's own
   folder); a chain, a pipe, a redirection or a substitution shows the command whole, so a quiet verb never fronts a
@@ -896,10 +901,12 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   that ends after it (a coding agent's session) is told to the run, which takes another turn in its own conversation
   while its agent still runs it.
 - **A wake is an event in the chat**: a line with the routine's name and when it fired, and then what the run sent
-  as the agent's message, which the chat's model also reads at its next turn. The line opens its run beneath it, in a
-  box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
-  message, read only when the owner opens it and as it is then. A wake draws its line only when the run
-  sent something or failed, so a quiet run leaves no trace in the chat. A run that failed, stalled or ran the most it
+  as the agent's message, which the chat's model also reads at its next turn. The whole line opens its run beneath it,
+  in a box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
+  message, read only when the owner opens it and as it is then, and a way to the routine itself. A wake draws its line only when the run
+  spoke to the owner (it sent something, it failed, or a coding session it started asked them), so a quiet run leaves
+  no trace in the chat, and what the owner answered leads to what it did (a home from before runs had conversations of
+  their own holds a line for each run in the chat: one followed by nothing the owner reads is not drawn). A run that failed, stalled or ran the most it
   may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
   marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").

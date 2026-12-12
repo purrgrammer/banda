@@ -70,7 +70,13 @@ async function runItems(harness: Harness, chat: number, entry: number, ctx: Cont
 }
 
 /** One run of a routine as its history says it, its Turn and chat read now. */
-async function runView(harness: Harness, name: string, run: RoutineRunRecord, ctx: Context): Promise<RoutineRunView> {
+async function runView(
+	harness: Harness,
+	name: string,
+	run: RoutineRunRecord,
+	drawnNow: number | undefined,
+	ctx: Context,
+): Promise<RoutineRunView> {
 	const base = { at: run.at, ...(run.owner === true ? { owner: true as const } : {}) };
 	if (run.skipped !== undefined) return { ...base, state: "skipped", skipped: run.skipped };
 	if (run.ended === undefined) {
@@ -86,13 +92,17 @@ async function runView(harness: Harness, name: string, run: RoutineRunRecord, ct
 		where === undefined || run.entry === undefined
 			? { shown: false }
 			: runSaid(await runItems(harness, where, run.entry, ctx), name);
-	const drawn = run.run === undefined ? run.entry : run.line;
-	const line =
-		left.shown && run.chat !== undefined && drawn !== undefined ? { line: { chat: run.chat, entry: drawn } } : {};
+	// a run apart draws its line when it first speaks to the owner (`runLine`), which may be after its turn ended (a
+	// coding session it started asks): the run's own record says where, not the history's copy
+	const drawn = run.run === undefined ? run.entry : (drawnNow ?? run.line);
+	const shown = left.shown || (run.run !== undefined && drawn !== undefined);
+	const line = shown && run.chat !== undefined && drawn !== undefined ? { line: { chat: run.chat, entry: drawn } } : {};
 	if (run.result === "failed")
 		return { ...base, state: "failed", ...(run.why === undefined ? {} : { why: run.why }), ...line };
 	if (run.result === "stopped") return { ...base, state: "stopped", ...line };
-	return left.said === undefined ? { ...base, state: "quiet" } : { ...base, state: "said", said: left.said, ...line };
+	if (left.said !== undefined) return { ...base, state: "said", said: left.said, ...line };
+	// it said nothing, yet its line is drawn: a coding session it started asked the owner
+	return shown ? { ...base, state: "asked", ...line } : { ...base, state: "quiet" };
 }
 
 /**
@@ -109,7 +119,10 @@ export async function routineRuns(
 	if (record === undefined) return undefined;
 	const older = (record.runs ?? []).filter((run) => before === undefined || run.at < before).reverse();
 	const page = older.slice(0, RUNS_PAGE);
-	const runs = await Promise.all(page.map((run) => runView(harness, id, run, ctx)));
+	const lines = (await harness.snapshot(RoutineRuns, ctx))?.runs ?? {};
+	const runs = await Promise.all(
+		page.map((run) => runView(harness, id, run, run.run === undefined ? undefined : lines[run.run]?.line, ctx)),
+	);
 	const oldest = page.at(-1);
 	return {
 		runs,

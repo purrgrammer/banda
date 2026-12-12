@@ -225,6 +225,7 @@ describe("a routine's runs in its detail", () => {
 		const words = (run: Omit<RoutineRunView, "at">) => runWords({ at: now, ...run }, "Mara").words;
 		expect(words({ state: "said", said: "2 PRs need you" })).toBe("Said: 2 PRs need you");
 		expect(words({ state: "quiet" })).toBe("Said nothing");
+		expect(words({ state: "asked" })).toBe("Asked you");
 		expect(words({ state: "failed", why: "the run stalled" })).toBe("Failed: the run stalled");
 		// a provider's raw error reads as the feed says it
 		expect(words({ state: "failed", why: "overloaded" })).toMatch(/^Failed: the model provider is busy/);

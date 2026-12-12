@@ -12,6 +12,7 @@ import { type HarnessSessionView as CardView, HarnessCard, HarnessMenu, HarnessT
 import type { HarnessAsk, HarnessSessionView } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { chatAgents } from "../lib/navigation.ts";
+import { startedBy } from "../lib/segments/harness.ts";
 import { useShell } from "../lib/shell.ts";
 import { askWords, shownAsks } from "./harness-activity.ts";
 
@@ -188,10 +189,11 @@ export function HarnessAsks({ session, onAnswer }: { session: HarnessSessionView
 const permissionsFor = (session: HarnessSessionView) =>
 	(session.asks?.length ?? 0) === 0 ? undefined : <HarnessAsks session={session} />;
 
-/** The session the tool call `call` of chat `chat` started, if one did. */
-export function HarnessSessionPart({ chat, call }: { chat: number; call: string }) {
+/** A session in the feed: the one the tool call `call` of chat `chat` started, if one did, or the one of task `task`. */
+export function HarnessSessionPart(at: { chat: number; call: string } | { task: number }) {
 	const { harnesses, agents, companion } = useShell();
-	const session = harnesses?.sessions.find((one) => one.chat === chat && one.call === call);
+	const sessions = harnesses?.sessions ?? [];
+	const session = "task" in at ? sessions.find((one) => one.task === at.task) : startedBy(sessions, at.chat, at.call);
 	const agent =
 		companion === undefined ? undefined : chatAgents(agents, companion).find((one) => one.id === session?.agent)?.name;
 	const live = session !== undefined && session.ended === undefined;

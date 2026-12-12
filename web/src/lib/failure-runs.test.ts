@@ -4,11 +4,12 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import type { Item } from "../../../src/server/api.ts";
+import type { HarnessSessionView, Item } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
 import type { GroupNoticeView } from "./api.ts";
 import { type Segment, view } from "./chat.ts";
 import { earlierWords, type Folded, failureRuns, sameGroupFailure, segmentRoles } from "./failure-runs.ts";
+import type { ViewContext } from "./segments/types.ts";
 
 const IDLE = { busy: false, running: [], thinking: false };
 const owner = (id: number, text = "hi"): Item => ({ id, role: "user", text, at: id }) as Item;
@@ -61,8 +62,8 @@ const undelivered = (id: number): Item[] => [
 ];
 const wake = (id: number, routine = "brief"): Item => ({ id, role: "wake", text: "Brief", routine, at: id }) as Item;
 
-const fold = (items: readonly Item[], live = IDLE) => {
-	const segments = view(items, [], live);
+const fold = (items: readonly Item[], live = IDLE, context: ViewContext = {}) => {
+	const segments = view(items, [], live, context);
 	const roles = segmentRoles(segments);
 	return failureRuns(segments, (i) => roles[i] ?? "other");
 };
@@ -105,6 +106,24 @@ describe("failures one after another", () => {
 	it("takes a routine's line that led only to a failure along with it, and never one that said something", () => {
 		expect(shape(fold([wake(1), failed(2), wake(3), failed(4)]))).toEqual(["[1,2:error]|[3,4:error](1)"]);
 		expect(shape(fold([wake(1), answer(2), wake(3), failed(4)]))).toEqual(["1", "2:m2", "3", "4:error"]);
+	});
+
+	it("draws a run's live coding session under the run's line, so the failures around them still fold", () => {
+		const items = [wake(1), failed(2), wake(3), failed(4), wake(5, "digest"), wake(6), failed(7), wake(8), failed(9)];
+		const session = { task: 9, chat: 10, shownIn: 3, line: 5, state: "waiting" } as HarnessSessionView;
+		expect(shape(fold(items, IDLE, { harness: { chat: 3, sessions: [session] } }))).toEqual([
+			"[1,2:error]|[3,4:error](1)",
+			"5",
+			"open:harness:9",
+			"[6,7:error]|[8,9:error](1)",
+		]);
+		// its line not read (an earlier page): last, still answerable
+		const { line: _, ...unread } = session;
+		expect(shape(fold(items.slice(5), IDLE, { harness: { chat: 3, sessions: [unread] } }))).toEqual([
+			"[6,7:error]|[8,9:error](1)",
+			"open:harness:9",
+		]);
+		expect(shape(fold(items))).toEqual(["[1,2:error]|[3,4:error](1)", "5", "[6,7:error]|[8,9:error](1)"]);
 	});
 
 	it("never folds a different failure under another: each fix stays in sight", () => {

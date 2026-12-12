@@ -374,6 +374,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(data.owner === true ? { owner: true as const } : {}),
 			// in its run's own conversation the wake is what the model read: the routine's words are in it
 			...(ask === undefined ? {} : { ask }),
+			...(message === undefined ? {} : { worked: true as const }),
 			// a run apart from the chat draws its line with no model message: it says when it was due
 			at: message ? message.timestamp : data.due,
 		};

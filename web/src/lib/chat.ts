@@ -159,8 +159,8 @@ type CoreSegment =
 			readonly at?: number;
 	  }
 	/**
-	 * A routine's event: it woke its agent (the owner's own Run now, when `owner`), and the agent replied or the run
-	 * failed; a quiet run draws none (`quietRuns`). `text` is its line's words.
+	 * A routine's event: it woke its agent (the owner's own Run now, when `owner`), and its run spoke to the owner. The
+	 * daemon decides that (`runLine`): a quiet run's line is not in the chat to draw. `text` is its line's words.
 	 */
 	| {
 			readonly kind: "wake";
@@ -170,6 +170,8 @@ type CoreSegment =
 			readonly title?: string;
 			readonly routine?: string;
 			readonly owner?: true;
+			/** Its run worked here in the chat (a home from alpha.1–12): `oldQuietRuns` hides it when it said nothing. */
+			readonly worked?: true;
 			readonly at?: number;
 	  }
 	/**
@@ -701,6 +703,7 @@ export function view(
 				title: titleOf(context.routines, item.routine, item.text),
 				routine: item.routine,
 				...(item.owner === true ? { owner: true as const } : {}),
+				...(item.worked === true ? { worked: true as const } : {}),
 				...(item.at === undefined ? {} : { at: item.at }),
 			});
 		else if (item.role === "watch")
@@ -729,47 +732,36 @@ export function view(
 	if (unanswered !== undefined)
 		segments.push({ kind: "notice", key: `${unanswered}:unanswered`, text: "No answer to this" });
 	return [
-		...quietRuns(
+		...oldQuietRuns(
 			SEGMENTERS.reduce((all, segmenter) => segmenter.after?.(all, { items, waits, live, context }) ?? all, segments),
 		),
 		...queuedSegments(items, live.queued ?? []),
 	];
 }
 
-/** What a run shows that is not the agent saying anything: its browsing, and the working line. */
+/** Kinds that end what a routine's line leads to: the owner's words, another line, a routine's end. */
+export const RUN_ENDS: ReadonlySet<string> = new Set(["owner", "owner-message", "wake", "watch", "ended"]);
+
+/** What a run shows that is not the agent saying anything to the owner: its browsing, and the working line. */
 const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 
 /**
- * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words, a
- * routine's end or the next wake, shows nothing but its browsing draws neither its line nor that. A run that said
- * something, asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
- * line goes. The working line stays wherever it is.
+ * A home from alpha.1–12 holds a line for each run its routines made in the chat itself, quiet or not; 0.2.0 hid a
+ * quiet one, and so does this: a line whose run worked here (`worked`) and, up to the owner's next words, a routine's
+ * end or the next line, shows nothing but its browsing draws neither its line nor that (the working line stays). Every
+ * other line the daemon drew because its run spoke (`runLine`), and is drawn.
  */
-export function quietRuns(segments: readonly Segment[]): Segment[] {
-	const out: Segment[] = [];
-	let i = 0;
-	while (i < segments.length) {
-		const segment = segments[i] as Segment;
-		if (segment.kind !== "wake") {
-			out.push(segment);
-			i++;
-			continue;
-		}
-		let end = i + 1;
-		while (
-			end < segments.length &&
-			!["owner", "owner-message", "wake", "watch", "ended"].includes((segments[end] as Segment).kind)
-		)
-			end++;
-		const run = segments.slice(i + 1, end);
-		const said = run.some((each) => !QUIET.has(each.kind));
-		const trouble = run.some((each) => each.kind === "notice" && each.routine !== undefined);
-		if (said)
-			out.push(segment, ...run.filter((each) => !(trouble && each.kind === "notice" && each.key.endsWith(":error"))));
-		else out.push(...run.filter((each) => each.kind === "working"));
-		i = end;
-	}
-	return out;
+function oldQuietRuns(segments: readonly Segment[]): Segment[] {
+	const hidden = new Set<Segment>();
+	segments.forEach((segment, index) => {
+		if (segment.kind !== "wake" || segment.worked !== true) return;
+		const next = segments.slice(index + 1);
+		const end = next.findIndex((each) => RUN_ENDS.has(each.kind));
+		const run = end < 0 ? next : next.slice(0, end);
+		if (run.every((each) => QUIET.has(each.kind)))
+			for (const each of [segment, ...run]) if (each.kind !== "working") hidden.add(each);
+	});
+	return segments.filter((segment) => !hidden.has(segment));
 }
 
 /**

@@ -12,7 +12,7 @@ export type RunRowView = {
 	readonly key: number;
 	/** When, in words: "Today 08:00". */
 	readonly when: string;
-	/** What came of it, in words: "Said: 2 PRs need you", "Said nothing", "Failed: …", "Running now". */
+	/** What came of it, in words: "Said: 2 PRs need you", "Asked you", "Said nothing", "Failed: …", "Running now". */
 	readonly words: string;
 	/** How it reads: quiet (said nothing, skipped, stopped), said, trouble (failed), or live (waiting, running). */
 	readonly tone: "quiet" | "said" | "trouble" | "live";
@@ -40,6 +40,8 @@ export function runWords(run: RoutineRunView, agent: string): Pick<RunRowView, "
 			return { words: "Running now", tone: "live" };
 		case "said":
 			return { words: `Said: ${run.said ?? ""}`, tone: "said" };
+		case "asked":
+			return { words: "Asked you", tone: "said" };
 		case "quiet":
 			return { words: "Said nothing", tone: "quiet" };
 		case "failed":

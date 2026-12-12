@@ -36,6 +36,7 @@ const row = (chat: number, agent: string, at: number, more: Partial<ChatRow> = {
 	unread: 0,
 	reactions: 0,
 	read: 0,
+	asks: 0,
 	unanswered: 0,
 	...more,
 });

@@ -12,6 +12,7 @@ import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { ToolAuthority } from "../src/core/connections.ts";
 import { type Inbound, type Origin, OWNER, type Received } from "../src/core/gateway.ts";
+import { Harnesses } from "../src/core/harness.ts";
 import { openWaits, status } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, fresh, stop } from "../src/core/turn.ts";
@@ -254,7 +255,32 @@ describe("Wait", () => {
 		expect(ask.to).toEqual(owner);
 		expect(ask.out.ask?.key).toBe(wait?.key);
 		expect(ask.out.text).toContain("Which colour?");
-		expect((await status(harness)).chats[0]?.state).toBe("waiting");
+		expect((await status(harness)).chats[0]).toMatchObject({ state: "waiting", asks: 1 });
+		// a coding session's ask beside it is a second ask, and each counts once
+		const coding = {
+			chat,
+			agent: "sancho",
+			harness: "fake",
+			folder: "/tmp",
+			prompt: "x",
+			at: 1,
+			steps: [],
+			dropped: 0,
+		};
+		await harness.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[1] = {
+				...coding,
+				state: "waiting",
+				notes: [],
+				asks: [{ id: "a1", kind: "execute", command: "npm test" }],
+			};
+			return undefined;
+		}, context);
+		expect((await status(harness)).chats[0]).toMatchObject({ state: "waiting", asks: 2 });
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(Harnesses)).sessions[1];
+			return undefined;
+		}, context);
 		// forwarded words are someone else's: a message, queued behind the open ask
 		const forwarded = await s.core.receive(harness, msg("m2", "red", owner, { forwarded: true }));
 		expect("turn" in forwarded).toBe(true);
@@ -379,6 +405,21 @@ describe("Wait", () => {
 		await answer(harness, after!.key, "approve", { gateway: "web", peer: OWNER }, "bearer");
 		await running;
 		expect((await status(harness)).chats[0]?.state).toBe("running");
+		// a coding session's ask beside the agent at work: the chat keeps working, and counts the ask
+		await harness.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[1] = {
+				...{ chat, agent: "sancho", harness: "fake", folder: "/tmp", prompt: "x", at: 1, steps: [], dropped: 0 },
+				state: "waiting",
+				notes: [],
+				asks: [{ id: "a1", kind: "execute", command: "npm test" }],
+			};
+			return undefined;
+		}, context);
+		expect((await status(harness)).chats[0]).toMatchObject({ state: "running", asks: 1 });
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(Harnesses)).sessions[1];
+			return undefined;
+		}, context);
 		await harness.close(context); // a crash in the middle of an unsafe effect
 
 		s.release();

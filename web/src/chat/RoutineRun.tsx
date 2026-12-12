@@ -7,6 +7,7 @@
 import { CalendarClockIcon, ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { Line } from "./Line.tsx";
@@ -29,7 +30,7 @@ export function RoutineRun({
 }: {
 	/** The line's words: "Morning brief ran", "You ran Morning brief", "Running Morning brief…". */
 	words: string;
-	/** The routine's name within the words: with `onRoutine`, it alone opens the routine itself; the rest opens the run. */
+	/** The routine's name: with `onRoutine`, the opened box ends with a way to the routine itself. */
 	name?: string | undefined;
 	onRoutine?: (() => void) | undefined;
 	time?: string | undefined;
@@ -45,15 +46,10 @@ export function RoutineRun({
 	children?: ReactNode;
 }) {
 	const id = useId();
-	// the routine's name stands apart in the line only when it can open the routine and the words hold it
-	const at = name === undefined || onRoutine === undefined ? -1 : words.indexOf(name);
-	const named = at < 0 ? undefined : name;
-	const before = at < 0 ? words : words.slice(0, at);
-	const after = at < 0 || name === undefined ? "" : words.slice(at + name.length);
-	const said = (text: string) => (text === "" ? null : working ? <Shimmer as="span">{text}</Shimmer> : text);
+	const said = working ? <Shimmer as="span">{words}</Shimmer> : words;
 	return (
 		<div className="mx-auto flex w-full max-w-[var(--measure)] flex-col items-center gap-2 px-4">
-			{/* the whole line opens the run: its button lies under the words, and the routine's name alone stands over it */}
+			{/* the whole line opens the run: its button lies under the words */}
 			<div className="relative min-w-0 rounded-field px-1 text-center text-ui text-ink-2 [overflow-wrap:anywhere] hover:bg-paper-3 has-[[data-run-toggle]:focus-visible]:bg-paper-3">
 				<button
 					type="button"
@@ -66,17 +62,7 @@ export function RoutineRun({
 				/>
 				<span className="pointer-events-none relative">
 					<CalendarClockIcon aria-hidden="true" className="mr-1.5 inline-block size-3.5 shrink-0 align-[-0.1875rem]" />
-					{said(before)}
-					{named === undefined ? null : (
-						<button
-							type="button"
-							onClick={onRoutine}
-							className="pointer-events-auto cursor-pointer rounded-field underline decoration-line-soft underline-offset-2 hover:decoration-current focus-visible:bg-paper-3 focus-visible:outline-none"
-						>
-							{named}
-						</button>
-					)}
-					{said(after)}
+					{said}
 					{time === undefined ? null : <span className="ml-1.5 whitespace-nowrap text-meta text-ink-2">{time}</span>}
 					<ChevronDownIcon
 						aria-hidden="true"
@@ -116,6 +102,13 @@ export function RoutineRun({
 							</Line>
 						)}
 					</div>
+					{onRoutine === undefined ? null : (
+						<div className="flex justify-end border-t border-line-soft px-2 py-1.5">
+							<Button variant="ghost" size="sm" onClick={onRoutine}>
+								{name === undefined ? "Open the routine" : `Open ${name}`}
+							</Button>
+						</div>
+					)}
 				</section>
 			</Reveal>
 		</div>
