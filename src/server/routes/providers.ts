@@ -401,6 +401,23 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					clearTimeout(timer);
 					if (pending.get(id) === attempt) pending.delete(id);
 				};
+				/** What follows a credential stored: a form's settings, the account's label, and Use. */
+				const after = async () => {
+					// a form's settings that are no prompt (Azure's resource) go with the credential, as pi-ai reads them
+					if (Object.keys(settings).length > 0)
+						await store.modify(id, async (current) =>
+							current?.type === "api_key" ? { ...current, env: { ...current.env, ...settings } } : undefined,
+						);
+					const label = adding.get(id);
+					if (label !== undefined) {
+						await store.label(id, label);
+						adding.delete(id);
+					}
+					// a provider with presets thinks at once, as first run expects; one without waits for the owner to
+					// start it on a model they pick
+					if (attempt.quiet !== true && use && presetOf(backendOf(id)) !== undefined)
+						await selectConnectedProvider(deps, id);
+				};
 				attempt.ended = deps.models
 					.login(
 						id,
@@ -414,22 +431,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						},
 						{ getDeviceId: () => installation, agentName: "Sancho" },
 					)
-					.then(async () => {
+					.then(() => {
 						settle();
-						// a form's settings that are no prompt (Azure's resource) go with the credential, as pi-ai reads them
-						if (Object.keys(settings).length > 0)
-							await store.modify(id, async (current) =>
-								current?.type === "api_key" ? { ...current, env: { ...current.env, ...settings } } : undefined,
-							);
-						const label = adding.get(id);
-						if (label !== undefined) {
-							await store.label(id, label);
-							adding.delete(id);
-						}
-						// a provider with presets thinks at once, as first run expects; one without waits for the owner to
-						// start it on a model they pick
-						if (attempt.quiet !== true && use && presetOf(backendOf(id)) !== undefined)
-							await selectConnectedProvider(deps, id);
+						// a key's Save holds its turn already; a sign-in, which let go of it to wait for the owner, takes it
+						// again for what follows, unless whoever ended it holds it now
+						return type === "oauth" && attempt.quiet !== true ? inTurn(backendOf(id), after) : after();
 					})
 					.then(
 						() => deps.changed(),
@@ -567,8 +573,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						return { body: {} };
 					}
 					if (matched[2] === "accounts") {
-						const body = await request.json();
-						return { body: await inTurn(backendOf(id), (release) => add(id, body, release)) };
+						// the turn is taken as the request comes, before its body is read, so turns go in the order pressed
+						return { body: await inTurn(backendOf(id), async (release) => add(id, await request.json(), release)) };
 					}
 					if (matched[2] === "check") {
 						// the key saved here for it, checked again as it was when saved: one a cloud's form or a sign-in gave, or
@@ -582,8 +588,9 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						return { body: { checked: await checkKey(id) } };
 					}
 					if (matched[2] !== undefined) return undefined;
-					const body = await request.json();
-					return { body: await inTurn(backendOf(id), (release) => connect(id, body, release)) };
+					return {
+						body: await inTurn(backendOf(id), async (release) => connect(id, await request.json(), release)),
+					};
 				},
 				stop: async () => {
 					await Promise.all([...pending.keys()].map((id) => end(id, "the daemon is stopping")));

@@ -58,11 +58,31 @@ export async function askOnce(
 ): Promise<Asked> {
 	const started = Date.now();
 	const seen: Observed[] = [];
-	const deadline = AbortSignal.timeout(options.ms ?? CHECK_MS);
-	// a request that ignores its signal still ends at the deadline, so whatever waits on the check never waits forever
+	const ms = options.ms ?? CHECK_MS;
+	const deadline = AbortSignal.timeout(ms);
+	// a request that ignores its signal still ends at the deadline, as an answer that never came, so whatever waits on
+	// the check never waits forever and every caller reads it as timed out
+	const gaveUp: AssistantMessage = {
+		role: "assistant",
+		content: [],
+		api: model.api,
+		provider: model.provider,
+		model: model.id,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "aborted",
+		errorMessage: `no answer in ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`,
+		timestamp: started,
+	};
 	let stop = () => {};
-	const late = new Promise<never>((_, reject) => {
-		const give = () => reject(new Error(`no answer in ${Math.round((options.ms ?? CHECK_MS) / 1000)} s`));
+	const late = new Promise<AssistantMessage>((resolve) => {
+		const give = () => resolve(gaveUp);
 		deadline.addEventListener("abort", give, { once: true });
 		stop = () => deadline.removeEventListener("abort", give);
 	});

@@ -5,6 +5,7 @@
  * says how its check went, and Check asks again. The key never reaches the log, whatever the provider says back.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 import type { AssistantMessage, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
@@ -14,7 +15,7 @@ import { keyCheckWords } from "../src/core/key-check-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import { hostBox } from "./fixtures/host-box.ts";
-import { tempHome } from "./helpers.ts";
+import { tempHome, until } from "./helpers.ts";
 
 const AMBIENT = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN"] as const;
 const saved: Partial<Record<(typeof AMBIENT)[number], string>> = {};
@@ -165,7 +166,7 @@ async function start(home: string, models?: (credentials: CredentialStore) => Mu
 		const file = await readFile(join(home, "auth", "providers.json"), "utf8").catch(() => "{}");
 		return (JSON.parse(file) as { credentials?: Record<string, { key?: string }> }).credentials?.[id]?.key;
 	};
-	return { daemon, call, remove, stored, logs, ...anthropic };
+	return { daemon, call, remove, stored, logs, token, ...anthropic };
 }
 
 describe("a provider's key, checked as it is saved", () => {
@@ -452,6 +453,81 @@ describe("a Save, a sign-in and a sign-out take turns", () => {
 		}
 	});
 
+	it("a Save takes its turn as it arrives, before its body is read (mutant: the body read first)", async () => {
+		const s = await start(await tempHome());
+		try {
+			const start0 = Date.now();
+			// the Save's body comes slowly, as from a slow network: the sign-out pressed after it still comes after it
+			// (node:http, since fetch holds the headers back until the body's first bytes)
+			const request = httpRequest(`http://127.0.0.1:${s.daemon.port}/api/providers/anthropic`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${s.token}` },
+			});
+			const save = new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+				request.on("error", reject);
+				request.on("response", (response) => {
+					let text = "";
+					response.on("data", (chunk) => {
+						text += chunk;
+					});
+					response.on("end", () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }));
+				});
+			});
+			request.flushHeaders();
+			const send = () => request.end(JSON.stringify({ type: "api_key", key: GOOD }));
+			await wait(100);
+			const out = s.remove("anthropic", start0);
+			await wait(100);
+			send();
+			expect(await save).toEqual({ status: 200, body: { checked: "answered" } });
+			await out;
+			expect(await s.stored("anthropic")).toBeUndefined();
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("what follows a sign-in waits for a Save in its turn (mutant: the sign-in's label out of turn)", async () => {
+		const home = await tempHome();
+		const signingIn = (credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			const login = made.login.bind(made);
+			made.login = (async (id: string, type: string, callbacks: Parameters<typeof made.login>[2], ...rest: never[]) => {
+				if (type !== "oauth") return login(id, type as never, callbacks, ...rest);
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				const code = await callbacks.prompt({ type: "text", message: "Paste the code" });
+				await credentials.modify(id, async () => ({
+					type: "oauth",
+					access: `access-${code}`,
+					refresh: "refresh",
+					expires: Date.now() + 86_400_000,
+				}));
+			}) as typeof made.login;
+			return made;
+		};
+		const s = await start(home, signingIn);
+		const label = async () =>
+			JSON.parse(await readFile(join(home, "auth", "providers.json"), "utf8")).accounts?.["anthropic@signed"]?.label;
+		try {
+			await s.call("/providers/anthropic", { type: "api_key", key: GOOD });
+			expect((await s.call("/providers/anthropic/accounts", { label: "Signed", type: "oauth" })).body).toMatchObject({
+				id: "anthropic@signed",
+			});
+			// a Save of the plain account holds the backend's turn while the sign-in finishes
+			const save = s.call("/providers/anthropic", { type: "api_key", key: SLOW("held", 600) });
+			await wait(100);
+			expect(
+				(await s.call(`/providers/${encodeURIComponent("anthropic@signed")}/answer`, { value: "c1" })).status,
+			).toBe(200);
+			await wait(150);
+			expect(await label()).toBeUndefined();
+			expect(await save).toEqual({ status: 200, body: { checked: "answered" } });
+			await until(async () => (await label()) === "Signed");
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
 	it("one key Saved on an account and Added to another at once is stored once (mutant: a turn per account)", async () => {
 		const s = await start(await tempHome());
 		const twice = SLOW("both", 300);
@@ -612,11 +688,14 @@ describe("Check and the model it asks", () => {
 		expect(s.logs.filter((line) => line.includes(sent))).toEqual([]);
 	});
 
-	it("a request that ignores its deadline still ends at it (mutant: no race against the deadline)", async () => {
+	it("a request that ignores its deadline still ends at it, timed out (mutants: no race; the race throws)", async () => {
 		const models = builtinModels({});
 		const never = { completeSimple: () => new Promise<never>(() => {}) } as unknown as Parameters<typeof askOnce>[0];
-		await expect(askOnce(never, models.getModel("anthropic", "claude-haiku-5-5")!, { ms: 50 })).rejects.toThrow(
-			"no answer in",
-		);
+		const asked = await askOnce(never, models.getModel("anthropic", "claude-haiku-5-5")!, { ms: 50 });
+		expect(asked).toMatchObject({
+			timedOut: true,
+			answer: { stopReason: "aborted", errorMessage: "no answer in 50 ms" },
+		});
+		expect(keyCheckOf(asked)).toBe("unreachable");
 	});
 });
