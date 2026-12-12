@@ -74,7 +74,7 @@ import { SettingsUsage } from "./SettingsUsage.tsx";
 import { ShortcutsDialog, typing as typingIn } from "./Shortcuts.tsx";
 import { SkillsPage, useSkills, waitsOnOwner } from "./Skills.tsx";
 import { routineTitle } from "./titles.ts";
-import { WatchDetail, watchActions, watchRows } from "./watches.tsx";
+import { WatchDetail, watchActions, watchRowAnswers, watchRows } from "./watches.tsx";
 import { hrefOf, lastOf, parse, type Where } from "./where.ts";
 
 const LAST = "banda.last";
@@ -572,12 +572,7 @@ function Main() {
 					)}
 					onOpen={(id) => setEditing({ agent: where.id, watch: id })}
 					onFollow={(link) => watchActions.follow({ agent: where.id, object: link })}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onCheck={(id) => void watchActions.check(id)}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onPause={(id, paused) => void watchActions.pause(id, paused)}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onRemove={(id) => void watchActions.remove(id)}
+					{...watchRowAnswers}
 				/>
 			);
 			const agentPanel = (

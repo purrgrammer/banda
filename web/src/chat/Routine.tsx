@@ -57,8 +57,8 @@ type Props = {
 	/** Answered: the result in words ("Set up · 9:12") in place of the buttons. */
 	settled?: string | undefined;
 	/** Allow it, with the owner's edit when they made one; a promise that rejects is the daemon's refusal, said on the card. */
-	onAllow?: (edit?: RoutineEdit) => unknown;
-	onDecline?: () => unknown;
+	onAllow?: (edit?: RoutineEdit) => Promise<unknown>;
+	onDecline?: () => Promise<unknown>;
 	/** Why the last answer did not happen, in words, when known from outside (the specimen's). */
 	problem?: string | undefined;
 };

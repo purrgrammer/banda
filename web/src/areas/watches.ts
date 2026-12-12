@@ -40,16 +40,20 @@ export type WatchAct =
 export type Watching = { readonly control: ControlView; readonly watches: readonly WatchView[] };
 
 /**
- * Do `act` to watch `id` (`WatchView.id`, sent whole, as given); rejects with why when the daemon refuses.
+ * Do `act` to watch `id` (`WatchView.id`, sent whole, as given); rejects with why when the daemon refuses. A check
+ * answers what its look came to too (`looked`).
  */
-export async function actOnWatch(id: string, act: WatchAct): Promise<Watching> {
+export async function actOnWatch(id: string, act: WatchAct): Promise<Watching & { readonly looked?: LookedNow }> {
 	const { action, ...body } = act;
-	const { control, watches } = await api<Watching & { looked?: Looked }>(`/watches/${id}/${action}`, {
+	const { control, watches, looked } = await api<Watching & { looked?: LookedNow }>(`/watches/${id}/${action}`, {
 		method: "POST",
 		body: JSON.stringify(body),
 	});
-	return { control, watches };
+	return { control, watches, ...(looked === undefined ? {} : { looked }) };
 }
+
+/** What a look the owner asked for came to: a look, or one already under way for the same click. */
+export type LookedNow = Looked | { readonly outcome: "already" };
 
 /**
  * Follow an object as the owner, for agent `agent` (its id): a watch in effect at once, its first look made before it

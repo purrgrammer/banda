@@ -353,6 +353,8 @@ answered by a control, never by typing its id.
   what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's insides. A tap always
   says in words what it will do, and an answer the daemon refuses says so where it was given, in the words the daemon
   wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's.
+  That line is said of how the thing stood (its version, its pause, a look that could not read): once that moves on,
+  the line is gone, and does not come back when it stands that way again.
   The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says

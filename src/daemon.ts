@@ -624,6 +624,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		const workspace: Workspace = {
 			env: () => agentBox.env(),
 			root: agentBox.workspace,
+			computer: () => agentBox.state().state,
 			// the speaking tools come with every chat, so a file need not name them; message_group with every group, so none may
 			tools: () =>
 				registry

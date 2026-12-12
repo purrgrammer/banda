@@ -33,7 +33,7 @@ import { cn } from "@/lib/cn";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
-import { ActProblem, answering, Going, useAct } from "./Act.tsx";
+import { type Acted, ActProblem, answering, Going, useActOn } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Face, FaceStack, type FaceState } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
@@ -595,6 +595,7 @@ export function Watching({
 	onPause,
 	onRemove,
 	onOpen,
+	acted,
 }: {
 	watches: readonly WatchRowView[];
 	agent: string;
@@ -606,13 +607,19 @@ export function Watching({
 	form?: FollowForm;
 	/** Follow a link for the agent; rejects with why the daemon refused, which the form says. */
 	onFollow?: (link: string) => Promise<unknown>;
-	onCheck?: (id: string) => void;
+	/**
+	 * Look now; this, Pause and Remove reject with the daemon's refusal, which the row says beneath it (`useActOn`),
+	 * focus back on its menu's button.
+	 */
+	onCheck?: (id: string) => Promise<unknown>;
 	/** Pause one watch, or resume it. */
-	onPause?: (id: string, paused: boolean) => void;
+	onPause?: (id: string, paused: boolean) => Promise<unknown>;
 	/** Stop it: asked first, as every destructive action is. */
-	onRemove?: (id: string) => void;
+	onRemove?: (id: string) => Promise<unknown>;
 	/** Open a watch. */
 	onOpen?: (id: string) => void;
+	/** A row's answer as the specimen draws it, by the watch's id: under way, or refused. */
+	acted?: Readonly<Record<string, Acted>> | undefined;
 }) {
 	const [form, setForm] = useState<FollowForm>(opened);
 	const follow = (link: string) => {
@@ -683,12 +690,12 @@ export function Watching({
 				<ul className="-mx-2 flex flex-col">
 					{watches.map((watch) => (
 						<WatchRow
-							// a refusal is of the change it answered: another written since is drawn afresh
-							key={`${watch.id}\n${watch.sha ?? ""}`}
+							key={watch.id}
 							watch={watch}
 							agent={agent}
 							{...(inline === undefined ? {} : { inline })}
 							paused={allPaused || watch.paused === true}
+							acted={acted?.[watch.id]}
 							{...(onCheck === undefined ? {} : { onCheck: () => onCheck(watch.id) })}
 							{...(onOpen === undefined ? {} : { onOpen: () => onOpen(watch.id) })}
 							{...(onRemove === undefined ? {} : { onRemove: () => onRemove(watch.id) })}
@@ -712,23 +719,30 @@ function WatchRow({
 	onPause,
 	onRemove,
 	onOpen,
+	acted,
 }: {
 	watch: WatchRowView;
 	agent: string;
 	paused: boolean;
 	inline?: ((ref: string, name: string) => ReactNode) | undefined;
-	onCheck?: () => void;
-	onPause?: () => void;
-	onRemove?: () => void;
+	onCheck?: () => Promise<unknown>;
+	onPause?: () => Promise<unknown>;
+	onRemove?: () => Promise<unknown>;
 	onOpen?: () => void;
+	/** The specimen's answer, standing in for one the owner gave. */
+	acted?: Acted | undefined;
 }) {
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
-	const act = useAct();
+	// a refusal is of how the watch stood: the change it answered, its pause, its last look
+	const answers = useActOn(watch.stands ?? "");
+	const act = acted === undefined ? answers : { ...answers, ...acted };
 	// the reason no one can allow a change is its one answer's description, for a screen reader on Don't
 	const why = useId();
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {
+		// the confirm is of the watch as it stood: a change waiting ends it, and it does not come back unasked
+		if (stopping) setStopping(false);
 		const did = WATCH_ALLOW[watch.waiting].toLowerCase();
 		const no = watch.waiting === "stop" ? "keep it" : "decline it";
 		return (
@@ -807,98 +821,113 @@ function WatchRow({
 					: watch.twins !== undefined
 						? "Followed twice"
 						: null;
-	const failing = watch.failing === true && watch.done !== true;
+	// a look that could not read says why once on the row: in the line beneath it while that shows, else in its subline
+	const failing = watch.failing === true && watch.done !== true && act.problem === undefined;
 	const subline = failing
 		? watch.saw
 		: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
+	// what the menu's answers do, in the words a refusal names them by
+	const check = "check it";
+	const pause = paused ? "resume it" : "pause it";
+	const remove = watch.done === true ? "remove it" : "stop following it";
 	return (
-		<li className="group/watch relative flex items-center gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={onOpen === undefined}
-				aria-label={`${watch.name}: open`}
-				className="flex min-w-0 flex-1 flex-col text-left"
-			>
-				<span
-					className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
+		<li className="group/watch relative flex flex-col gap-1 rounded-field px-2 py-2 hover:bg-paper-3">
+			<span className="flex min-w-0 items-center gap-2">
+				<button
+					type="button"
+					onClick={onOpen}
+					disabled={onOpen === undefined}
+					aria-label={`${watch.name}: open`}
+					className="flex min-w-0 flex-1 flex-col text-left"
 				>
-					<span className="min-w-0 truncate">{title}</span>
-					{watch.service === undefined || watch.object !== undefined ? null : (
-						<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
-					)}
-				</span>
-				{subline === undefined || subline === "" ? null : (
 					<span
-						className={cn(
-							"text-meta",
-							watch.stopped === true
-								? "break-words text-ink-2"
-								: watch.unreadable !== undefined
-									? // who, what and the fix, whole: cut off, the row would name no fix
-										"break-words text-danger"
-									: failing
-										? "truncate text-danger"
-										: "truncate text-ink-2",
+						className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
+					>
+						<span className="min-w-0 truncate">{title}</span>
+						{watch.service === undefined || watch.object !== undefined ? null : (
+							<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
 						)}
-					>
-						{subline}
 					</span>
-				)}
-			</button>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${watch.name}: more`}>
-						<MoreHorizontalIcon />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="min-w-60 max-w-72">
-					{watch.saw === undefined && (watch.next === undefined || quiet) ? null : (
-						<>
-							<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal text-meta text-ink-2">
-								{watch.saw === undefined ? null : (
-									<span
-										className={cn("line-clamp-3", watch.failing === true && watch.stopped !== true && "text-danger")}
-									>
-										{watch.saw}
-									</span>
-								)}
-								{watch.next === undefined || quiet ? null : <span>Next look {watch.next}</span>}
-							</DropdownMenuLabel>
-							<DropdownMenuSeparator />
-						</>
+					{subline === undefined || subline === "" ? null : (
+						<span
+							className={cn(
+								"text-meta",
+								watch.stopped === true
+									? "break-words text-ink-2"
+									: watch.unreadable !== undefined
+										? // who, what and the fix, whole: cut off, the row would name no fix
+											"break-words text-danger"
+										: failing
+											? "truncate text-danger"
+											: "truncate text-ink-2",
+							)}
+						>
+							{subline}
+						</span>
 					)}
-					{watch.done === true ? null : (
-						<DropdownMenuItem onSelect={onCheck} disabled={onCheck === undefined}>
-							<PlayIcon />
-							Check now
+				</button>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						{/* the menu's button stands for its answers: busy while one goes, described by its refusal */}
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							{...answering(act, act.busy ?? "")}
+							className="text-ink-2 aria-disabled:opacity-40"
+							aria-label={`${watch.name}: more`}
+						>
+							{act.busy === undefined ? <MoreHorizontalIcon /> : <Going act={act} what={act.busy} />}
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className="min-w-60 max-w-72">
+						{watch.saw === undefined && (watch.next === undefined || quiet) ? null : (
+							<>
+								<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal text-meta text-ink-2">
+									{watch.saw === undefined ? null : (
+										<span
+											className={cn("line-clamp-3", watch.failing === true && watch.stopped !== true && "text-danger")}
+										>
+											{watch.saw}
+										</span>
+									)}
+									{watch.next === undefined || quiet ? null : <span>Next look {watch.next}</span>}
+								</DropdownMenuLabel>
+								<DropdownMenuSeparator />
+							</>
+						)}
+						{watch.done === true ? null : (
+							<DropdownMenuItem onSelect={() => act.run(check, onCheck)} disabled={onCheck === undefined}>
+								<PlayIcon />
+								Check now
+							</DropdownMenuItem>
+						)}
+						{watch.done === true ? null : (
+							<DropdownMenuItem onSelect={() => act.run(pause, onPause)} disabled={onPause === undefined}>
+								{paused ? <PlayIcon /> : <PauseIcon />}
+								{paused ? "Resume" : "Pause"}
+							</DropdownMenuItem>
+						)}
+						<DropdownMenuItem
+							variant="destructive"
+							onSelect={() => (watch.done === true ? act.run(remove, onRemove) : setStopping(true))}
+							disabled={onRemove === undefined}
+						>
+							<XIcon />
+							{watch.done === true ? "Remove" : "Stop"}
 						</DropdownMenuItem>
-					)}
-					{watch.done === true ? null : (
-						<DropdownMenuItem onSelect={onPause} disabled={onPause === undefined}>
-							{paused ? <PlayIcon /> : <PauseIcon />}
-							{paused ? "Resume" : "Pause"}
-						</DropdownMenuItem>
-					)}
-					<DropdownMenuItem
-						variant="destructive"
-						onSelect={() => (watch.done === true ? onRemove?.() : setStopping(true))}
-						disabled={onRemove === undefined}
-					>
-						<XIcon />
-						{watch.done === true ? "Remove" : "Stop"}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-			<Confirm
-				open={stopping}
-				onOpenChange={setStopping}
-				title={`Stop following ${watch.name}?`}
-				body={`${agent} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
-				action="Stop"
-				keep="Keep following"
-				onConfirm={onRemove}
-			/>
+					</DropdownMenuContent>
+				</DropdownMenu>
+				<Confirm
+					open={stopping}
+					onOpenChange={setStopping}
+					title={`Stop following ${watch.name}?`}
+					body={`${agent} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
+					action="Stop"
+					keep="Keep following"
+					onConfirm={() => act.run(remove, onRemove)}
+				/>
+			</span>
+			<ActProblem act={act} />
 		</li>
 	);
 }

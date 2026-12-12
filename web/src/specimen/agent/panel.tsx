@@ -330,6 +330,23 @@ export function PanelSections() {
 							<Watching agent="Mara" watches={WATCHES} onFollow={async () => {}} />
 						</Panel>
 					</Specimen>
+					<Specimen label="A row's answer refused: the daemon's words beneath it, its menu's button described by them">
+						<Panel name="Mara">
+							<Watching
+								agent="Mara"
+								watches={WATCHES.slice(0, 2)}
+								onFollow={async () => {}}
+								onCheck={async () => {}}
+								onPause={async () => {}}
+								onRemove={async () => {}}
+								acted={{
+									[WATCHES[0]?.id ?? ""]: {
+										problem: "Couldn't check it. It could not be read: GitHub refused to read it.",
+									},
+								}}
+							/>
+						</Panel>
+					</Specimen>
 					<Specimen label="Add, its first look running">
 						<Panel name="Octo">
 							<Watching
@@ -742,6 +759,18 @@ export function PanelSections() {
 									wakesADay: "24",
 									ask: WATCH_CONTACT_VIEW.accepted?.watch?.ask ?? "",
 								}}
+								onDone={() => {}}
+							/>
+						</Panel>
+					</Specimen>
+					<Specimen label="Pausing it, refused in the daemon's words">
+						<Panel name="Mara">
+							<WatchDetail
+								agent={{ id: "mara", name: "Mara" }}
+								chat={undefined}
+								watch={WATCH_VIEW}
+								now={SPECIMEN_NOW}
+								acted={{ problem: "Couldn't pause it. That watch is gone" }}
 								onDone={() => {}}
 							/>
 						</Panel>

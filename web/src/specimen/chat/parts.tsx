@@ -14,6 +14,7 @@ import {
 	SquareIcon,
 } from "lucide-react";
 import { type ReactNode, useContext, useState } from "react";
+import { type Act, ActProblem } from "../../chat/Act.tsx";
 import { ApprovalCard, ChangeCard, Details, Facts, WaitingPill } from "../../chat/Approval.tsx";
 import {
 	ArtifactCard,
@@ -46,6 +47,7 @@ import {
 	type EmailMessage,
 	type Messages,
 	ObjectLink,
+	ObjectMenu,
 	PullRequestCard,
 } from "../../chat/Object.tsx";
 import { RoutineProposal } from "../../chat/Routine.tsx";
@@ -81,6 +83,13 @@ import {
 	VOICE,
 } from "../fixtures.ts";
 import { FrameContext, Group, HeaderStage, Section } from "../stage.tsx";
+
+/** Following an object from its card, refused: a first look that failed, in the daemon's words. */
+const FOLLOW_REFUSED: Act = {
+	id: "specimen-follow-refused",
+	problem: "Couldn't follow it. It could not be read: GitHub didn't answer.",
+	run: () => {},
+};
 
 /** The objects a watch's lines name, one of each kind banda ships can follow, drawn as the owner's references are. */
 const EMAIL: EmailMessage = {
@@ -457,6 +466,20 @@ export function Parts() {
 							asOf: "9:12",
 						}}
 					/>
+					{/* Follow from its menu, refused: the daemon's words beneath the card, the menu's button described by them */}
+					<div className="flex flex-col gap-3">
+						<PullRequestCard
+							pr={PR}
+							actions={
+								<ObjectMenu
+									name={PR.title}
+									details={[["Read", "today 09:40"]]}
+									follow={{ ends: ["merged", "closed"], onFollow: async () => {}, act: FOLLOW_REFUSED }}
+								/>
+							}
+						/>
+						<ActProblem act={FOLLOW_REFUSED} />
+					</div>
 				</div>
 			</Section>
 			<Section id="approvals" note="Native prompts appear in bubbles. Drafts with previews use cards.">
@@ -745,8 +768,8 @@ export function Parts() {
 							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
 							schedule: "cron 0 8 * * 1-5",
 						}}
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					<RoutineProposal
 						routine={{
@@ -772,8 +795,8 @@ export function Parts() {
 							next: [],
 							ask: "Tell me what is on my plate today: meetings, deadlines, and anything waiting on me.",
 						}}
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					{/* written in one agent's chat into another's folder: it runs as that other agent, and says so */}
 					<RoutineProposal
@@ -786,8 +809,8 @@ export function Parts() {
 							next: ["Mon 06:00"],
 							ask: "Check the inbox and say what needs the owner.",
 						}}
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					{/* its own routine beside a shared one of the same name that also wakes it: both run */}
 					<RoutineProposal
@@ -800,8 +823,8 @@ export function Parts() {
 							next: ["Tomorrow 09:30"],
 							ask: "Draft the weekly summary.",
 						}}
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					{/* the daemon refused the answer: the card says why and keeps its buttons; stale and gone read apart */}
 					<RoutineProposal
@@ -815,14 +838,14 @@ export function Parts() {
 							schedule: "cron 0 8 * * 1-5",
 						}}
 						problem="Couldn't set it up. Agents/atlas/routines/morning-brief.md changed since you saw it: look again"
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					<RoutineProposal
 						routine={{ agent: "Sancho", title: "Portugal fun fact", kind: "removed", when: "", next: [], ask: "" }}
 						problem="Couldn't stop it. There is no routine sancho/portugal-fun-fact: it is gone from the box and the store"
-						onAllow={() => {}}
-						onDecline={() => {}}
+						onAllow={async () => {}}
+						onDecline={async () => {}}
 					/>
 					<Line icon={CalendarClockIcon}>Setting up Morning brief…</Line>
 					<Line icon={CalendarClockIcon}>Morning brief set up · weekdays at 08:00</Line>
