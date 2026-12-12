@@ -210,7 +210,10 @@ let daemonOrigin: string | undefined;
 let tray: Tray | undefined;
 let quitting = false;
 
-/** What the window may ask for, from the daemon's own origin only: never an artifact's frame. */
+/**
+ * What the window may ask for, from the daemon's own origin and its main frame only: never an artifact's frame, whose
+ * document is at the daemon's address too.
+ */
 const PERMITTED = new Set(["notifications", "media", "clipboard-sanitized-write", "fullscreen"]);
 
 function openWindow(url: string | undefined, page?: string): BrowserWindow {
@@ -219,10 +222,11 @@ function openWindow(url: string | undefined, page?: string): BrowserWindow {
 	const fromDaemon = (target: string) =>
 		origin !== undefined && URL.canParse(target) && new URL(target).origin === origin;
 	session.defaultSession.setPermissionRequestHandler((_contents, permission, grant, details) =>
-		grant(PERMITTED.has(permission) && fromDaemon(details.requestingUrl)),
+		grant(PERMITTED.has(permission) && details.isMainFrame && fromDaemon(details.requestingUrl)),
 	);
 	session.defaultSession.setPermissionCheckHandler(
-		(_contents, permission, requestingOrigin) => PERMITTED.has(permission) && requestingOrigin === origin,
+		(_contents, permission, requestingOrigin, details) =>
+			PERMITTED.has(permission) && details.isMainFrame && requestingOrigin === origin,
 	);
 	const created = new BrowserWindow({
 		width: 1280,
