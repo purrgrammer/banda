@@ -211,8 +211,9 @@ let tray: Tray | undefined;
 let quitting = false;
 
 /**
- * What the window may ask for, from the daemon's own origin and its main frame only: never an artifact's frame, whose
- * document is at the daemon's address too.
+ * What the window may ask for, from the daemon's own origin only, and granted to its main frame only: never to an
+ * artifact's frame, whose document is at the daemon's address too. A check names no frame for some permissions
+ * (a `notifications` check is made on behalf of no document), so only a request is held to the main frame.
  */
 const PERMITTED = new Set(["notifications", "media", "clipboard-sanitized-write", "fullscreen"]);
 
@@ -225,8 +226,7 @@ function openWindow(url: string | undefined, page?: string): BrowserWindow {
 		grant(PERMITTED.has(permission) && details.isMainFrame && fromDaemon(details.requestingUrl)),
 	);
 	session.defaultSession.setPermissionCheckHandler(
-		(_contents, permission, requestingOrigin, details) =>
-			PERMITTED.has(permission) && details.isMainFrame && requestingOrigin === origin,
+		(_contents, permission, requestingOrigin) => PERMITTED.has(permission) && requestingOrigin === origin,
 	);
 	const created = new BrowserWindow({
 		width: 1280,

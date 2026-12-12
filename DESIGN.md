@@ -321,16 +321,20 @@ one that gives them one more thing to manage stays out.
     at `/page/<artifact>/<version>` and frames that path; the worker answers it with a policy that sandboxes it
     (scripts, nothing else) and holds the page's limits. Where banda cannot vouch for that isolation it says so rather
     than show a hole, through four closures:
-    - the daemon answers `/page/*`, and any request a frame makes, with an inert, sandboxed document, never the app
-      or a route of its own, and so does the app's own origin;
+    - the daemon answers `/page/*`, and any request a frame makes, with an empty, sandboxed 404 that is never
+      kept, never the app or a route of its own. The app's own origin cannot answer with nothing: a frame gets the
+      file it asked for under that same sandboxing policy, so it runs and loads nothing, never kept either. A browser
+      that does not say what a request is for (no `sec-fetch-dest`) is answered as a window, so there a frame can load
+      the daemon's tokenless routes, which hold nothing of the owner's;
     - the worker answers every other request of a frame the same way, so a page that navigates its frame lands on
       nothing;
     - the app does not run inside a frame;
     - where no worker controls the app (a hard reload, a first load before it took over, a browser or shell without
       one), the app frames no path: the page is a sandboxed `srcdoc`, where its scripts cannot run, and the app says
-      so over a page that needs them, or in its place when nothing shows without them; it names the fix when there is
-      one (after a hard reload, a plain one). A frame whose load cannot have been the page (the browser no longer
-      has a worker for the app, or the worker no longer holds the page) falls back the same way.
+      so over a page that needs them, or in its place when nothing shows without them. A frame whose load cannot
+      have been the page (the browser no longer has a worker for the app, or the worker no longer holds the page)
+      falls back the same way. The app says "Reload banda" exactly when a reload would run the page's scripts: all of
+      them are the page's own, and a reload has a worker serve it.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a
   preview, a take-over, never a workspace that invites supervision. The preview or Open enlarges it for reading and
   take-over, with Give back and Stop. Closing an enlarged view hands control back before hiding it, including when a

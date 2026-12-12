@@ -63,10 +63,11 @@ function onControl(changed: () => void): () => void {
 export const useWorkerControl = () => useSyncExternalStore(onControl, controlled, () => false);
 
 /**
- * Whether a worker is ready for this app without controlling this window: what a hard reload leaves, and a plain
- * reload ends. Asked of the browser, which alone tells it from a browser or a shell that has no worker.
+ * Whether a plain reload would have a worker serve the app's pages: one controls this window (were it unregistered
+ * since, the app registers it again as it loads), or one is active for the app without controlling this window, which
+ * is what a hard reload leaves. Asked of the browser, which alone tells that from a browser or a shell with no worker.
  */
-export function useWorkerWaiting(): boolean {
+export function useWorkerOnReload(): boolean {
 	const served = useWorkerControl();
 	const [ready, setReady] = useState(false);
 	useEffect(() => {
@@ -80,7 +81,7 @@ export function useWorkerWaiting(): boolean {
 			gone = true;
 		};
 	}, [served]);
-	return !served && ready;
+	return served || ready;
 }
 
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */

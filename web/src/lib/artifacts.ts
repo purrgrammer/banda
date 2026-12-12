@@ -70,7 +70,10 @@ export function pageDocument(html: string): string {
 	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">${OPAQUE_ONLY}${page}`;
 }
 
-/** A node of a page as `DOMParser` parsed it, which runs and loads nothing: what `pageScripts` reads of it. */
+/**
+ * A node of a page as `DOMParser` parsed it, which runs and loads nothing: what `pageScripts` reads of it. An element
+ * has, as the browser made it, a property for each event handler it takes (`"onclick" in element`).
+ */
 export type PageNode = {
 	readonly nodeType: number;
 	readonly nodeName: string;
@@ -79,16 +82,13 @@ export type PageNode = {
 	readonly childNodes: ArrayLike<PageNode>;
 };
 
-/** What a page never shows: a script, a style, what shows only without scripts, its head. */
-const UNSHOWN = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD"]);
+/** What a page never shows: a script, a style, a template, its head. */
+const UNSHOWN = new Set(["SCRIPT", "STYLE", "TEMPLATE", "HEAD"]);
 const SHOWN = new Set(["IMG", "SVG", "VIDEO"]);
-/** Whether a URL runs script: a browser drops tabs and newlines anywhere in it, and spaces and controls before it. */
-function runs(url: string): boolean {
-	const kept = url.replace(/[\t\n\r]/g, "");
-	let start = 0;
-	while (start < kept.length && kept.charCodeAt(start) <= 0x20) start++;
-	return kept.slice(start, start + 11).toLowerCase() === "javascript:";
-}
+/** The attributes a browser follows as a URL, where a `javascript:` one runs. */
+const LINKS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+/** Whether a URL runs script, as the URL parser reads it (the space before it and the tabs and newlines in it dropped). */
+const runs = (url: string) => URL.canParse(url) && new URL(url).protocol === "javascript:";
 
 /** The types a browser runs a `<script>` as (the MIME Sniffing standard's JavaScript types), and a module. */
 const RUN = new Set([
@@ -134,25 +134,54 @@ function runsScript(node: PageNode): boolean {
 }
 
 /**
- * Whether a page needs scripts, read from its parsed document (`documentElement`): "none"; "parts", when it shows
- * something without them (text, an image, a drawing, a video); "all", when nothing is left. A script is a `<script>`
- * a browser would run, an `on…` attribute or a `javascript:` URL.
+ * What a page needs of scripts, where they cannot run: `needs` is "none"; "parts", when it shows something without
+ * them (text, an image, a drawing, a video); "all", when nothing is left. `outside` says that one of them is code from
+ * outside the page, which a page never loads (`PAGE_POLICY`), wherever it shows.
  */
-export function pageScripts(root: PageNode): "none" | "parts" | "all" {
-	let scripts = false;
+export type PageScripts = { readonly needs: "none" | "parts" | "all"; readonly outside: boolean };
+
+/**
+ * A page's scripts, read from its parsed document (`documentElement`). A script is a `<script>` a browser would run,
+ * an attribute that is an event handler of its element, or a `javascript:` URL where the browser follows one; in a
+ * frame the page makes of its own text too (`srcdoc`, read by `parse`), which runs under the page's policy. What is
+ * inside `<noscript>` is text wherever scripts are on, so it neither shows nor runs.
+ */
+export function pageScripts(root: PageNode, parse?: (html: string) => PageNode): PageScripts {
+	let own = false;
+	let outside = false;
 	let shown = false;
 	const walk = (node: PageNode, unshown: boolean) => {
 		if (node.nodeType === 3 && !unshown && node.nodeValue?.trim()) shown = true;
 		if (node.nodeType !== 1) return;
 		const name = node.nodeName.toUpperCase();
-		if (name === "SCRIPT" && runsScript(node)) scripts = true;
+		if (name === "NOSCRIPT") return;
+		const attributes = new Map(Array.from(node.attributes ?? [], ({ name, value }) => [name.toLowerCase(), value]));
+		if (name === "SCRIPT" && runsScript(node)) {
+			// an SVG's script (its name is not upper case) names its file as a link does
+			const file = node.nodeName === name ? ["src"] : ["href", "xlink:href"];
+			if (file.some((from) => attributes.has(from))) outside = true;
+			else own = true;
+		}
 		if (!unshown && SHOWN.has(name)) shown = true;
-		for (const { name: attribute, value } of Array.from(node.attributes ?? []))
-			if (/^on/i.test(attribute) || runs(value)) scripts = true;
+		for (const [attribute, value] of attributes)
+			if ((attribute.startsWith("on") && attribute in node) || (LINKS.has(attribute) && runs(value))) own = true;
+		const framed = name === "IFRAME" ? attributes.get("srcdoc") : undefined;
+		if (framed !== undefined && parse !== undefined) walk(parse(framed), true);
 		for (const child of Array.from(node.childNodes)) walk(child, unshown || UNSHOWN.has(name));
 	};
 	walk(root, false);
-	return !scripts ? "none" : shown ? "parts" : "all";
+	return { needs: !own && !outside ? "none" : shown ? "parts" : "all", outside };
+}
+
+/**
+ * What the app says of a page whose scripts cannot run where it shows; nothing of a page that has none. It says
+ * "Reload banda" exactly when a reload would run them: every script is the page's own, and a reload has a worker
+ * serve the page (`reload`, which `useWorkerOnReload` and the page's frame know).
+ */
+export function pageNotice({ needs, outside }: PageScripts, reload: boolean): string | undefined {
+	if (needs === "none") return undefined;
+	const page = needs === "all" ? "This page uses scripts" : "Parts of this page need scripts";
+	return reload && !outside ? `${page}. Reload banda to run them.` : `${page}, which banda can't run here.`;
 }
 
 /** Who made a version, in the app's words: the companion by its name, or "you". */

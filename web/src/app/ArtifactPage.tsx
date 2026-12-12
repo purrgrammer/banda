@@ -21,11 +21,20 @@ import { ChatLoading } from "../chat/Loading.tsx";
 import { FileBody } from "../chat/Viewer.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../lib/api.ts";
-import { boxNote, byWords, pageDocument, pagePath, pageScripts, parseCsv, versionNote } from "../lib/artifacts.ts";
+import {
+	boxNote,
+	byWords,
+	pageDocument,
+	pageNotice,
+	pagePath,
+	pageScripts,
+	parseCsv,
+	versionNote,
+} from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
-import { pageServed, storePage, useWorkerControl, useWorkerWaiting } from "../lib/worker.ts";
+import { pageServed, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -359,35 +368,37 @@ function PagePreview({
  * A page's frame. Where a service worker controls the app, the page is written for it and framed at its path, which
  * the worker answers as a document that sandboxes itself, so its scripts run. Where none does, or the page could not
  * be written, it is `InlinePage`; and so it is once a load of the frame cannot have been the page: its document is
- * readable from here (a browser that ignored its sandbox), or no worker holds the page any more (`pageServed`).
+ * readable from here (a browser that ignored its sandbox), or no worker holds the page any more (`pageServed`). Only
+ * the last is "unserved", which a reload ends; the others are "failed" with a worker in control, which it would not.
  */
 function PageBody({ page, title, text }: { page: string; title: string; text: string }) {
 	const served = useWorkerControl();
-	const waiting = useWorkerWaiting();
-	const [inline, setInline] = useState(false);
+	const reload = useWorkerOnReload();
+	const [inline, setInline] = useState<"unserved" | "failed" | undefined>(undefined);
 	const [stored, setStored] = useState(false);
 	useEffect(() => {
 		if (!served) return;
 		let gone = false;
 		void storePage(page, pageDocument(text)).then(
 			() => !gone && setStored(true),
-			() => !gone && setInline(true),
+			() => !gone && setInline("failed"),
 		);
 		return () => {
 			gone = true;
 		};
 	}, [served, page, text]);
-	if (!served || inline) return <InlinePage title={title} text={text} reload={waiting} />;
+	if (!served || inline !== undefined)
+		return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
 	if (!stored) return <div className="min-h-0 flex-1" />;
 	return (
 		<WebPreviewBody
 			title={title}
 			page={page}
 			onLoad={(event) => {
-				if (event.currentTarget.contentDocument !== null) return setInline(true);
+				if (event.currentTarget.contentDocument !== null) return setInline("failed");
 				void pageServed(page).then(
-					(held) => held || setInline(true),
-					() => setInline(true),
+					(held) => held || setInline("unserved"),
+					() => setInline("failed"),
 				);
 			}}
 		/>
@@ -396,35 +407,26 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 
 /**
  * A page in a sandboxed `srcdoc`, where its scripts cannot run: it says so over a page that needs them (read by
- * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them. Where reloading
- * the app runs them (`reload`), it says that instead.
+ * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them, in `pageNotice`'s
+ * words. `reload` says that a reload would have a worker serve the page.
  */
 export function InlinePage({ title, text, reload = false }: { title: string; text: string; reload?: boolean }) {
 	// a server's render (the specimen's test) has no parser, and nothing to run a page in
-	const scripts = useMemo(
-		() =>
-			typeof DOMParser === "undefined"
-				? "none"
-				: pageScripts(new DOMParser().parseFromString(text, "text/html").documentElement),
-		[text],
-	);
-	if (scripts === "all")
+	const scripts = useMemo(() => {
+		if (typeof DOMParser === "undefined") return { needs: "none", outside: false } as const;
+		const parse = (html: string) => new DOMParser().parseFromString(html, "text/html").documentElement;
+		return pageScripts(parse(text), parse);
+	}, [text]);
+	const notice = pageNotice(scripts, reload);
+	if (scripts.needs === "all")
 		return (
-			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">
-				{reload
-					? "This page uses scripts. Reload banda to run them."
-					: "This page uses scripts, which banda can't run here."}
-			</p>
+			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">{notice}</p>
 		);
 	return (
 		<>
-			{scripts === "parts" ? (
-				<p className="border-b border-line-soft bg-paper-2 px-4 py-2 text-meta text-ink-2">
-					{reload
-						? "Parts of this page need scripts. Reload banda to run them."
-						: "Parts of this page need scripts, which banda can't run here."}
-				</p>
-			) : null}
+			{notice === undefined ? null : (
+				<p className="border-b border-line-soft bg-paper-2 px-4 py-2 text-meta text-ink-2">{notice}</p>
+			)}
 			<WebPreviewBody title={title} document={pageDocument(text)} />
 		</>
 	);

@@ -22,6 +22,10 @@
 				{
 					"key": "referrer-policy",
 					"value": "no-referrer"
+				},
+				{
+					"key": "vary",
+					"value": "sec-fetch-dest"
 				}
 			]
 		},
@@ -40,6 +44,14 @@
 				{
 					"key": "referrer-policy",
 					"value": "no-referrer"
+				},
+				{
+					"key": "cache-control",
+					"value": "no-store"
+				},
+				{
+					"key": "vary",
+					"value": "sec-fetch-dest"
 				}
 			]
 		},
@@ -57,11 +69,16 @@
 				{
 					"key": "referrer-policy",
 					"value": "no-referrer"
+				},
+				{
+					"key": "cache-control",
+					"value": "no-store"
 				}
 			]
 		},
 		{
 			"source": "/assets/(.*)",
+			"missing": [{ "type": "header", "key": "sec-fetch-dest", "value": "i?frame" }],
 			"headers": [
 				{
 					"key": "cache-control",

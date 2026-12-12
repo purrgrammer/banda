@@ -56,6 +56,13 @@ const PAGES = {
 	"parts.html": `<h1>Plan</h1><script>parent.postMessage('ran', '*')</script>`,
 	// reloads its own frame when told to
 	"again.html": `<h1>Plan</h1><script>parent.postMessage('ran', '*'); addEventListener('message', () => location.reload());</script>`,
+	// code from outside the page, which a page never loads: alone, and beside a script of the page's own
+	"outside.html": `<h1>Plan</h1><script src="https://cdn.example/chart.js"></script>`,
+	"mixed.html": `<h1>Plan</h1><script src="https://cdn.example/chart.js"></script><script>parent.postMessage('ran', '*')</script>`,
+	// a frame the page makes of its own text
+	"framing.html": `<h1>Plan</h1><iframe srcdoc="<script>parent.parent.postMessage('framed', '*')</script>"></iframe>`,
+	// nothing a browser runs, though it reads like it
+	"reads.html": `<meta name="description" content="JavaScript: The Definitive Guide"><p title="javascript: the good parts" once>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
 };
 type Name = keyof typeof PAGES;
 
@@ -296,8 +303,27 @@ async function vanished(page: Page) {
 		true,
 	);
 	await page.run(`(() => { ${frame}.contentWindow.postMessage('again', '*'); return true; })()`);
-	await inline(page, PARTS);
+	await inline(page, PARTS_RELOAD);
 	expect(await page.run("window.said.filter((one) => one === 'ran').length")).toBe(1);
+}
+
+/**
+ * A worker in control that is not why the page cannot show (the browser refuses to say what serves it, or to keep
+ * the page): the app falls back, and names no reload, which would end nothing.
+ */
+async function failed(page: Page) {
+	await page.run("(() => { window.said = []; return true; })()");
+	await page.run(
+		"(() => { navigator.serviceWorker.getRegistration = () => Promise.reject(new Error('refused')); return true; })()",
+	);
+	await show(page, "script-only.html");
+	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+	expect(await page.run("delete navigator.serviceWorker.getRegistration")).toBe(true);
+	await page.run("(() => { caches.open = () => Promise.reject(new Error('refused')); return true; })()");
+	await show(page, "parts.html");
+	await inline(page, PARTS);
+	expect(await page.run("delete caches.open")).toBe(true);
+	expect(await page.run("window.said.includes('ran')")).toBe(false);
 }
 
 /** A worker that was unregistered still controls the app, but answers no frame: the app sees it, and says so. */
@@ -308,11 +334,36 @@ async function unregistered(page: Page) {
 	expect(await page.run("navigator.serviceWorker.controller !== null")).toBe(true);
 	await page.run("(() => { window.said = []; return true; })()");
 	await show(page, "script-only.html");
-	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL_RELOAD)})`);
 	expect(await page.run(`${frame} === null`)).toBe(true);
 	await show(page, "parts.html");
-	await inline(page, PARTS);
+	await inline(page, PARTS_RELOAD);
 	expect(await page.run("window.said.includes('ran')")).toBe(false);
+	// and a reload runs them, as the notice said: the app registers its worker again as it loads
+	await page.reload();
+	await controlled(page);
+	await show(page, "script-only.html");
+	await page.until("window.said.includes('ran')");
+}
+
+/** No worker at all (a browser that refuses one): the page is inline, and no reload is named, since none would help. */
+async function workerless(page: Page) {
+	expect(
+		await page.run("navigator.serviceWorker.getRegistration().then((registration) => registration.unregister())"),
+	).toBe(true);
+	await page.input("Page.addScriptToEvaluateOnNewDocument", {
+		source: "navigator.serviceWorker.register = () => Promise.reject(new Error('no worker here'))",
+	});
+	await page.reload();
+	expect(await page.run("navigator.serviceWorker.controller")).toBeNull();
+	expect(
+		await page.run("navigator.serviceWorker.getRegistration().then((registration) => registration === undefined)"),
+	).toBe(true);
+	await page.run(LISTEN);
+	await show(page, "script-only.html");
+	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+	await show(page, "parts.html");
+	await inline(page, PARTS);
 }
 
 /**
@@ -330,6 +381,18 @@ async function unserved(page: Page) {
 	expect(await page.run(`${frame} === null`)).toBe(true);
 	await show(page, "parts.html");
 	await page.until(`document.body.innerText.includes(${JSON.stringify(PARTS_RELOAD)}) && ${frame} !== null`);
+	// a frame the page makes of its own text needs scripts too; outside code no reload runs; what only reads like a
+	// script is none
+	await show(page, "framing.html");
+	await inline(page, PARTS_RELOAD);
+	for (const name of ["outside.html", "mixed.html"] as const) {
+		await show(page, name);
+		await inline(page, PARTS);
+	}
+	await show(page, "reads.html");
+	await page.until(`document.body.innerText.includes('reads.html') && ${frame}?.hasAttribute('srcdoc')`);
+	expect(await page.run("document.body.innerText.includes('scripts')")).toBe(false);
+	expect(await page.run("window.said")).toEqual([]);
 	await show(page, "probe.html");
 	await page.until(`${frame}?.hasAttribute('srcdoc')`);
 	expect(await page.run(`${frame}.hasAttribute('src')`)).toBe(false);
@@ -347,6 +410,10 @@ it.skipIf(!hasChrome())(
 			await escapes(page);
 			await updated(page);
 			await vanished(page);
+			await failed(page);
+			// a frame the page makes of its own text runs under the page's policy
+			await show(page, "framing.html");
+			await page.until("window.said.includes('framed')");
 			await unserved(page);
 			// a plain reload ends it, as the notice said
 			await page.input("Network.setBypassServiceWorker", { bypass: false });
@@ -355,6 +422,7 @@ it.skipIf(!hasChrome())(
 			await show(page, "again.html");
 			await page.until("window.said.includes('ran')");
 			await unregistered(page);
+			await workerless(page);
 		});
 	},
 	120_000,
