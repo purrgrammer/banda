@@ -784,6 +784,8 @@ export type HarnessOptions = {
 		chat: number,
 		input: { key: string; text: string; entry: { kind: InputKind; data: JsonObject } },
 	) => Promise<number | undefined>;
+	/** A session of conversation `chat` asks the owner, in the commit that records its ask: a routine's run draws its line. */
+	readonly asked?: (tx: Tx, chat: number) => Promise<void>;
 	readonly log: (line: string) => void;
 	readonly now?: () => number;
 	/** A fault point, named; tests throw or kill there. */
@@ -1123,6 +1125,7 @@ export function defineHarnesses(options: HarnessOptions) {
 							open.delete(ask.id);
 							return undefined;
 						}
+						await options.asked?.(tx, session.chat);
 						session.asks = [...(session.asks ?? []).filter((one) => one.id !== ask.id), ask];
 						session.state = "waiting";
 						return undefined;
@@ -1717,6 +1720,15 @@ export async function steer(
 	});
 	return true;
 }
+
+/**
+ * The asks of `session` that wait on the owner now: none once it ended or the owner stopped it, and none the owner
+ * answered (an answer waits there until the session hands it to the harness).
+ */
+export const asksWaiting = (session: HarnessSession): readonly HarnessAsk[] =>
+	session.ended !== undefined || session.stop === true
+		? []
+		: (session.asks ?? []).filter((ask) => session.answers?.[ask.id] === undefined);
 
 /** The owner's Stop. False when it is not running. */
 export async function stopSession(tx: Tx, task: number): Promise<boolean> {

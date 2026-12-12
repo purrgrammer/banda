@@ -19,6 +19,24 @@ export function msUntilOld(reading: Reading, now: number, looking: boolean): num
 	return reading.at + FRESH_MS + 1 - now;
 }
 
+/** Whether what is shown is of an account that must sign in again: a card kept from before, or a read that could not be made. */
+export const staleShown = (one: ObjectShown): boolean =>
+	(one.shown === "card" || one.shown === "failed") && one.stale === true;
+
+/**
+ * Whether what is shown is read again (from the daemon's store, never the service) when the watches, the connections or
+ * the agents change: a card that can be followed, and anything of a stale account, which clears as the owner signs in.
+ */
+export const readsAgain = (shown: readonly ObjectShown[] | undefined): boolean =>
+	shown?.some((one) => (one.shown === "card" && one.follow !== undefined) || staleShown(one)) === true;
+
+/**
+ * Whether reading it again is offered beneath it: for a read that failed and a connection to make; never for a card
+ * (its menu refreshes it), the owner's switch, or a stale account, where only signing in again could work.
+ */
+export const offersRetry = (one: ObjectShown): boolean =>
+	one.shown === "connect" || (one.shown === "failed" && one.off !== true && one.stale !== true);
+
 /**
  * What following a Slack channel does, said before the owner follows it: a mention wakes, the rest only tells, and words
  * (or a mention in a thread, which the channel's history never shows) are a search's to follow. Nothing for any other.

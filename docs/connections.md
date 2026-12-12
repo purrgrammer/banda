@@ -48,7 +48,8 @@ by (connection, account, object), with its time. Links in agent messages unfurl 
 in a loop; owner references stay compact inside their words (service icon, object-type icon, linked title), without
 metadata or another card.
 A draft on an object shows it. GitHub first: pull request, issue, Actions job and workflow run, discussion, repository, and notification as its
-subject.
+subject. GitHub's definition asks its hosted server for every toolset (`/mcp/x/all`), not its default ones, so the
+tools these kinds read (Actions, notifications, discussions) are listed; its `reads` alone says which of them only read.
 PR cards summarize checks; arbitrary standalone Checks API IDs are not Actions job IDs. Missing or partial facts stay
 unknown. Fake OAuth and MCP services cover automated tests and write approvals; manual app acceptance uses an isolated
 home at desktop and phone widths. Real-account reads require the owner's authorization; real writes use a disposable

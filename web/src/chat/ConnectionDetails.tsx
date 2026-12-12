@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/cn";
 import { FLOOR_WORDS } from "../../../src/core/floor.ts";
+import { staleFix, staleWords } from "../../../src/core/stale.ts";
 import {
 	type Classed,
 	type From,
@@ -30,7 +31,13 @@ import {
 	SETTING_WORDS,
 	type Setting,
 } from "../../../src/core/tool-kinds.ts";
-import type { AccountView, ConnectionToolView, ConnectionView, KindView } from "../../../src/server/api.ts";
+import type {
+	AccountView,
+	ConnectionSummary,
+	ConnectionToolView,
+	ConnectionView,
+	KindView,
+} from "../../../src/server/api.ts";
 import type { ScopeChoices } from "../lib/connect.ts";
 import { accountRow, accountsOffer } from "./account-actions.ts";
 import { Confirm } from "./Confirm.tsx";
@@ -329,11 +336,13 @@ function Part({ title, note, children }: { title: string; note?: ReactNode; chil
 
 /** The access an account was given, in the definition's words where they name it; else the scopes as they are. */
 export function accessWords(
-	account: Pick<AccountView, "scopes" | "stale" | "expired">,
+	account: Pick<AccountView, "scopes" | "stale">,
 	access: ScopeChoices | undefined,
+	/** Its connection's service and how its accounts are given: what a stale account's sentence names. */
+	connection: Pick<ConnectionSummary, "service" | "auth"> | undefined,
 ): string {
-	if (account.expired === true) return "Its sign-in expired, and the service gave no way to renew it";
-	if (account.stale === true) return "Its sign-in no longer fits this connection";
+	// the one sentence a watch, a card and the chat say of it too, whichever way it went stale
+	if (account.stale === true) return staleWords(connection?.service ?? "It", connection?.auth ?? "oauth");
 	const scopes = account.scopes ?? [];
 	const labels =
 		access?.choices
@@ -438,6 +447,8 @@ export function ConnectionDetailsView({
 		canAdd: onAddAccount !== undefined,
 	};
 	const offer = accountsOffer(view.accounts?.length ?? 0, offers);
+	/** How its accounts are given: a stale one's act is worded by it ("Sign in again", "Give a new key"). */
+	const auth = view.accepted?.connection?.auth ?? "oauth";
 	const settingOf = (tool: Settable): Setting => (review ? (chosen[tool.title] ?? tool.setting) : tool.setting);
 	const onTools = (settings: { readonly [tool: string]: Setting }, group?: boolean) =>
 		review ? onChoose?.({ ...chosen, ...settings }) : onSetTools?.(settings, group);
@@ -503,10 +514,10 @@ export function ConnectionDetailsView({
 								<span className="flex min-w-0 flex-col">
 									<span className="flex items-center gap-1.5 text-ui text-ink">
 										{account.label}
-										{account.stale ? <Badge variant="secondary">Sign in again</Badge> : null}
+										{account.stale ? <Badge variant="secondary">{staleFix(auth)}</Badge> : null}
 									</span>
 									<span className="text-meta text-ink-2">
-										{accessWords(account, access)}
+										{accessWords(account, access, view.accepted?.connection)}
 										{account.agents.length === 0 ? null : ` · Used by ${namesOf(account.agents, agents)}`}
 									</span>
 									{account.missing ? (
@@ -517,7 +528,7 @@ export function ConnectionDetailsView({
 									{/* a sign-in that lapsed is the row's one visible action; the rest is its menu */}
 									{onChangeAccess === undefined || !accountRow(account.stale === true, offers).signInAgain ? null : (
 										<Button variant="outline" size="xs" disabled={accountsBusy} onClick={() => onChangeAccess(account)}>
-											Sign in again
+											{staleFix(auth)}
 										</Button>
 									)}
 									{!accountRow(account.stale === true, offers).menu ? null : (

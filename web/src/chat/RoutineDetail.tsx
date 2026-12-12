@@ -63,7 +63,13 @@ export function RoutineDetail({
 	onEarlier?: (() => void) | undefined;
 }) {
 	const list = useRef<HTMLUListElement>(null);
+	const title = useRef<HTMLHeadingElement>(null);
 	const loaded = routine.runs !== undefined;
+	// opened, focus lands on what opened: its title, or the run the owner came back from
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when it opens
+	useEffect(() => {
+		if (focusRun === undefined) title.current?.focus();
+	}, []);
 	useEffect(() => {
 		if (focusRun === undefined || !loaded) return;
 		list.current?.querySelector<HTMLElement>(`[data-run="${focusRun}"]`)?.focus();
@@ -79,7 +85,9 @@ export function RoutineDetail({
 			<div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
 				<div className="flex flex-col gap-3">
 					<span className="flex min-w-0 flex-col gap-0.5">
-						<h2 className="text-body font-semibold text-ink">{routine.title}</h2>
+						<h2 ref={title} tabIndex={-1} className="text-body font-semibold text-ink outline-none">
+							{routine.title}
+						</h2>
 						<span className="text-meta text-ink-2">{routine.when}</span>
 						{routine.allPaused === true ? (
 							<span className="text-meta font-medium text-ink">

@@ -320,6 +320,7 @@ const CODING: readonly Item[] = [
 const CODING_SESSION: HarnessSessionView = {
 	task: 7,
 	chat: CHAT,
+	shownIn: CHAT,
 	call: "h1",
 	agent: "mara",
 	harness: "claude-code",

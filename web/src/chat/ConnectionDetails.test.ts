@@ -3,11 +3,14 @@
  * and the page only what the caller can do; a long tool list is filtered by every word typed.
  */
 import fc from "fast-check";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { ConnectionView } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
 import { MARA, SANCHO } from "../specimen/fixtures.ts";
 import { accountRow, accountsOffer } from "./account-actions.ts";
-import { filterTools, signOutWords } from "./ConnectionDetails.tsx";
+import { ConnectionDetailsView, filterTools, signOutWords } from "./ConnectionDetails.tsx";
 
 const AGENTS = [MARA, SANCHO];
 const account = (label: string, agents: readonly string[]) => ({ account: label, id: label, label, at: 0, agents });
@@ -48,6 +51,39 @@ describe("a connection's accounts", () => {
 			}),
 			{ numRuns: pbtRuns(100) },
 		);
+	});
+});
+
+describe("an account that must sign in again", () => {
+	const view = (auth: "oauth" | "key"): ConnectionView =>
+		({
+			name: "notes",
+			state: auth === "key" ? "key" : "sign-in",
+			accepted: { version: "v", connection: { service: "Notes", where: "notes.example", auth, reads: [], floors: {} } },
+			tools: [],
+			groups: [],
+			draws: [],
+			accounts: [{ ...account("Work", []), stale: true }],
+		}) as ConnectionView;
+	const drawn = (auth: "oauth" | "key") =>
+		renderToStaticMarkup(
+			createElement(ConnectionDetailsView, {
+				view: view(auth),
+				service: "Notes",
+				mode: "details",
+				agents: AGENTS,
+				agentsFor: [],
+				onChangeAccess: () => {},
+			}),
+		);
+	it("is offered the act its connection takes: a key is given, never signed in to", () => {
+		const key = drawn("key");
+		expect(key).toContain("Notes needs a new key");
+		expect(key.match(/Give a new key/g)).toHaveLength(2);
+		expect(key).not.toContain("Sign in again");
+		const oauth = drawn("oauth");
+		expect(oauth).toContain("Notes needs a new sign-in");
+		expect(oauth.match(/Sign in again/g)).toHaveLength(2);
 	});
 });
 
