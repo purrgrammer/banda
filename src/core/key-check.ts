@@ -8,9 +8,31 @@ import { observingFetch } from "./custom-provider.ts";
 import type { Observed } from "./custom-providers.ts";
 import type { KeyCheck } from "./key-check-words.ts";
 import { modelFailure } from "./model-failure.ts";
+import { MODEL_WORDS } from "./model-words.ts";
+import { presetOf } from "./tiers.ts";
 
 /** How long a check waits for an answer. */
 export const CHECK_MS = 30_000;
+
+/**
+ * The model a check of account `id` asks: its preset's Quick model, else the cheapest by pi-ai's own prices (input and
+ * output per token, added), never a large model the owner pays for by chance of a list's order.
+ */
+export function checkModelOf(
+	models: Pick<MutableModels, "getModel" | "getModels">,
+	id: string,
+): Model<Api> | undefined {
+	const quick = presetOf(id)?.models.quick;
+	const preset = quick === undefined ? undefined : models.getModel(id, quick);
+	if (preset !== undefined) return preset;
+	const price = (model: Model<Api>) => model.cost.input + model.cost.output;
+	return models
+		.getModels(id)
+		.reduce<Model<Api> | undefined>(
+			(cheapest, model) => (cheapest === undefined || price(model) < price(cheapest) ? model : cheapest),
+			undefined,
+		);
+}
 
 /** What one check showed: the answer, every request it made as it went (`observingFetch`), and whether time ran out. */
 export type Asked = {
@@ -52,14 +74,16 @@ export async function askOnce(
 }
 
 /**
- * How a key's check ended. A key the provider refused is the one classification banda reads every model failure by
- * (`modelFailure`); that it could not reach the provider is a fact of the request (`seen`: no request got an answer,
- * or time ran out), never of the error's text, which says "Connection error." of a network gone as of a server busy.
- * Anything else the provider answered took the key and refused the request.
+ * How a key's check ended, read by the one classification banda reads every model failure by (`modelFailure`): a key
+ * the provider refused; a provider busy or a connection lost, which judged no key, as not reached, like a request that
+ * got no answer or ran out of time (`seen`: "Connection error." is said of a network gone as of a server busy). Only
+ * what else the provider answered took the key and refused the request.
  */
 export function keyCheckOf({ answer, seen, timedOut }: Asked): KeyCheck {
 	if (answer.stopReason !== "error" && answer.stopReason !== "aborted") return "answered";
-	if (!timedOut && modelFailure(answer.errorMessage).fix === "key") return "refused";
+	const { failed, fix } = modelFailure(answer.errorMessage);
+	if (!timedOut && fix === "key") return "refused";
 	if (timedOut || !seen.some((request) => request.status !== undefined)) return "unreachable";
+	if (failed === MODEL_WORDS.busy || failed === MODEL_WORDS.dropped) return "unreachable";
 	return "declined";
 }

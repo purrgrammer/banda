@@ -24,7 +24,7 @@ import type { AuthPrompt } from "@earendil-works/pi-ai";
 import { accountsOf, registerAccount } from "../../core/account-provider.ts";
 import { redact } from "../../core/custom-provider.ts";
 import { isCustomProvider } from "../../core/custom-providers.ts";
-import { askOnce, keyCheckOf } from "../../core/key-check.ts";
+import { askOnce, checkModelOf, keyCheckOf } from "../../core/key-check.ts";
 import { type KeyCheck, keyCheckWords } from "../../core/key-check-words.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import {
@@ -37,6 +37,7 @@ import {
 } from "../../core/provider-accounts.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { answersOf, PROVIDER_FORMS } from "../../core/provider-forms.ts";
+import { scrub } from "../../core/scrub.ts";
 import { expiredSince, SignInTrouble } from "../../core/sign-in-trouble.ts";
 import { context } from "../../core/store.ts";
 import { usageRecorder } from "../../core/system-usage.ts";
@@ -244,11 +245,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			const record = usageRecorder(deps.harness, "check.provider", deps.log);
 			/**
 			 * Check account `id`'s key with its provider: `key`, a key being given, in the request alone, else the one saved
-			 * for it. Its Quick model, else its first, answers. A call that throws, rather than answering, reached nobody.
+			 * for it. Its Quick model, else its cheapest, answers. A call that throws, rather than answering, reached nobody;
+			 * what it said is logged as the provider's words are (`heard`), scrubbed of the key sent and every one held.
 			 */
 			const checkKey = async (id: string, key?: string): Promise<KeyCheck> => {
-				const model =
-					deps.models.getModel(id, presetOf(backendOf(id))?.models.quick ?? "") ?? deps.models.getModels(id)[0];
+				const model = checkModelOf(deps.models, id);
 				if (model === undefined) return "unreachable";
 				try {
 					const asked = await askOnce(deps.models, model, {
@@ -259,7 +260,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					return keyCheckOf(asked);
 				} catch (error) {
 					const said = error instanceof Error ? error.message : String(error);
-					deps.log(`${model.provider} key check: ${redact(said, key === undefined ? [] : [key])}`);
+					const scrubbed = await store
+						.secrets()
+						.then((held) => scrub(said, [...(key === undefined ? [] : [key]), ...held], { namedFields: true }))
+						.catch(() => "(its words could not be scrubbed, so they are not logged)");
+					deps.log(`${model.provider} key check: ${scrubbed}`);
 					return "unreachable";
 				}
 			};
@@ -275,6 +280,24 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				// done before the next turn of the event loop
 				await new Promise((resolve) => setImmediate(resolve));
 			};
+			/**
+			 * One key Save per backend at a time, in the order the owner pressed them: the duplicate guard, the check and the
+			 * save run as one, so the last Save pressed is the one stored and a key is never saved twice. Not the
+			 * credentials' file lock: that is held for one write, and a check waits on the network for up to `CHECK_MS`.
+			 */
+			const turns = new Map<string, Promise<unknown>>();
+			const inTurn = <T>(backend: string, run: () => Promise<T>): Promise<T> => {
+				const mine = (turns.get(backend) ?? Promise.resolve()).then(run);
+				const done = mine.catch(() => undefined);
+				turns.set(backend, done);
+				void done.then(() => {
+					if (turns.get(backend) === done) turns.delete(backend);
+				});
+				return mine;
+			};
+			/** A Save of a key waits its turn; a sign-in waits for the owner, so it takes none. */
+			const keyed = <T>(id: string, body: Record<string, unknown>, run: () => Promise<T>): Promise<T> =>
+				body.type === "api_key" ? inTurn(backendOf(id), run) : run();
 			/** Forget an account being added that never got a credential: it leaves the view and the models. */
 			const drop = (id: string) => {
 				if (!adding.has(id)) return;
@@ -539,7 +562,10 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						answer(value);
 						return { body: {} };
 					}
-					if (matched[2] === "accounts") return { body: await add(id, await request.json()) };
+					if (matched[2] === "accounts") {
+						const body = await request.json();
+						return { body: await keyed(id, body, () => add(id, body)) };
+					}
 					if (matched[2] === "check") {
 						// the key saved here for it, checked again as it was when saved: one a cloud's form or a sign-in gave, or
 						// one from outside banda, is not checked here
@@ -552,7 +578,8 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						return { body: { checked: await checkKey(id) } };
 					}
 					if (matched[2] !== undefined) return undefined;
-					return { body: await connect(id, await request.json()) };
+					const body = await request.json();
+					return { body: await keyed(id, body, () => connect(id, body)) };
 				},
 				stop: async () => {
 					await Promise.all([...pending.keys()].map((id) => end(id, "the daemon is stopping")));

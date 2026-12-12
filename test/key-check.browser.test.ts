@@ -82,9 +82,9 @@ const has = (words: string) => `${text}.includes(${JSON.stringify(words)})`;
 const button = (name: string) =>
 	`[...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === ${JSON.stringify(name)} || b.textContent.trim() === ${JSON.stringify(name)})`;
 
-/** Press `key` (Enter, Escape) on what has the focus. */
-async function press(page: Page, key: "Enter" | "Escape") {
-	const enter = key === "Enter" ? { windowsVirtualKeyCode: 13 } : { windowsVirtualKeyCode: 27 };
+/** Press `key` (Enter, Escape, Tab) on what has the focus. */
+async function press(page: Page, key: "Enter" | "Escape" | "Tab") {
+	const enter = { windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9 }[key] };
 	await page.input("Input.dispatchKeyEvent", {
 		type: "keyDown",
 		key,
@@ -177,7 +177,11 @@ async function flow(width: number, dark: boolean) {
 			});
 			fake.state.offline = true;
 			await paste(page, field, GOOD);
-			await page.click(connect);
+			// Connect from the keyboard: Tab from the key reaches it, Enter presses it
+			for (let tabs = 0; tabs < 5 && !(await page.run(`document.activeElement === ${connect}`)); tabs++)
+				await press(page, "Tab");
+			expect(await page.run(`document.activeElement === ${connect}`)).toBe(true);
+			await press(page, "Enter");
 			await page.until(has("Checking the key with Anthropic…"), 20_000);
 			expect(await page.run(`(${connect}).disabled`)).toBe(true);
 			await shot(page, "2-checking");
