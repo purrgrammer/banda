@@ -21,7 +21,6 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
-import { isInputKind } from "./inputs.ts";
 import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
 
 /**
@@ -68,26 +67,6 @@ export const answerFailure = (message: AssistantMessage): Failure =>
 export const answerWords = (message: AssistantMessage): string => failureWords(answerFailure(message));
 
 /**
- * The newest failed answer in conversation `chat`, from entry `from` on (a run's input): the answer a run's model error
- * ended on. Undefined when none failed there.
- */
-export async function failedAnswer(
-	tx: Tx,
-	chat: number,
-	from: EntryId | undefined,
-): Promise<AssistantMessage | undefined> {
-	const page = await tx.scanEntries(
-		{
-			conversationId: chat as ConversationId,
-			order: "descending",
-			...(from === undefined ? {} : { minEntryId: from }),
-		},
-		20,
-	);
-	return failedAmong(page.items);
-}
-
-/**
  * What a provider said, as banda says it: a provider with no key or sign-in when it failed (`credentialed`, recorded
  * then) as that; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds
  * it worth retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is
@@ -130,54 +109,63 @@ export function runFailure(
 }
 export const runFailureWords = (...args: Parameters<typeof runFailure>): string => failureWords(runFailure(...args));
 
-/** The newest failed answer among `entries`, newest first. */
-export function failedAmong(entries: readonly EntryRecord[]): AssistantMessage | undefined {
-	for (const entry of entries) {
-		const message = entry.model?.[0];
-		if (message?.role === "assistant" && message.stopReason === "error") return message;
-	}
+/** How many entries from a run's input on are read, a page at a time, for the answer it failed on. */
+const RUN_SCAN = 5000;
+
+/**
+ * The answer an input's run failed on, when it settled unanswered with `model_error`: pi-durable stores that answer
+ * and settles the run's inputs in one commit, the answer's own `errorMessage` its settlement's `detail` (1.4.0 as
+ * 1.8.0), so it is the first errored answer from the input on that carries it, however long the run went and whatever
+ * ran after it. Undefined when none does: a compaction that failed stores no answer.
+ */
+async function settledAnswer(
+	tx: Tx,
+	conversationId: ConversationId,
+	settled: SubmissionRecord,
+): Promise<AssistantMessage | undefined> {
+	if (settled.status !== "unanswered" || settled.reason !== "model_error") return undefined;
+	if (settled.entry === undefined || typeof settled.detail !== "string") return undefined;
+	let cursor: Parameters<Tx["scanEntries"]>[2];
+	let read = 0;
+	do {
+		const page = await tx.scanEntries({ conversationId, order: "ascending", minEntryId: settled.entry }, 100, cursor);
+		for (const entry of page.items) {
+			const message = entry.model?.[0];
+			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage === settled.detail)
+				return message;
+		}
+		read += page.items.length;
+		cursor = page.next;
+	} while (cursor !== undefined && read < RUN_SCAN);
 	return undefined;
 }
 
 /**
- * How an input failed, from what the store keeps of it and nothing a task said: how its submission settled
- * (pi-durable's typed reason) and its run's entries, newest first (`entries`, from the input on). Undefined when the
- * store does not say: the submission is gone, or it settled answered on an answer that was not cut off (pi-durable
- * settles an answer that errored unanswered).
+ * How an input of conversation `chat` failed, from what the store keeps of it and nothing a task said: how its
+ * submission settled (pi-durable's typed reason and its detail) with the answer it failed on (`settledAnswer`), or the
+ * answer it settled on, cut off. Undefined when the store does not say: no submission, or one answered on an answer
+ * that was not cut off (pi-durable settles an answer that errored unanswered).
  */
-export function settledFailure(
+export async function settledFailure(
+	tx: Tx,
+	chat: number,
 	settled: SubmissionRecord | undefined,
-	entries: readonly EntryRecord[],
-): Failure | undefined {
+): Promise<Failure | undefined> {
 	if (settled?.status === "unanswered") {
-		const answer = failedAmong(entries);
-		return runFailure(settled.reason, answer === undefined ? {} : { answer });
+		const answer = await settledAnswer(tx, chat as ConversationId, settled);
+		return runFailure(settled.reason, {
+			...(typeof settled.detail === "string" ? { detail: settled.detail } : {}),
+			...(answer === undefined ? {} : { answer }),
+		});
 	}
-	if (settled?.status !== "done") return undefined;
-	const newest = entries.find((entry) => entry.model?.[0]?.role === "assistant")?.model?.[0];
-	return newest?.role === "assistant" && cutOff(newest) ? { failed: CUT_OFF } : undefined;
+	if (settled?.status !== "done" || settled.type !== "input") return undefined;
+	const answer = (await tx.entry(settled.answer))?.model?.[0];
+	return answer?.role === "assistant" && cutOff(answer) ? { failed: CUT_OFF } : undefined;
 }
 
-/**
- * How the input submitted under `request` in conversation `chat` failed, from what the store keeps of it: how its
- * submission settled and its run's entries (`settledFailure`). Undefined when the store does not say.
- */
-export async function submittedFailure(tx: Tx, chat: number, request: string): Promise<Failure | undefined> {
-	const conversationId = chat as ConversationId;
-	const settled = await tx.submissionByRequest(conversationId, request);
-	if (settled?.entry === undefined) return settledFailure(settled, []);
-	// its run: from its input on, to the answer that ended it, or to the next input once an answer of it failed; never
-	// an entry before it, nor a later run's
-	const run: EntryRecord[] = [];
-	const page = await tx.scanEntries({ conversationId, order: "ascending", minEntryId: settled.entry }, 50);
-	for (const entry of page.items) {
-		if (run.length > 0 && isInputKind(entry.kind) && failedAmong(run) !== undefined) break;
-		run.push(entry);
-		const message = entry.model?.[0];
-		if (message?.role === "assistant" && message.stopReason !== "toolUse" && message.stopReason !== "error") break;
-	}
-	return settledFailure(settled, run.reverse());
-}
+/** How the input submitted under `request` in conversation `chat` failed (`settledFailure`). */
+export const submittedFailure = async (tx: Tx, chat: number, request: string): Promise<Failure | undefined> =>
+	settledFailure(tx, chat, await tx.submissionByRequest(chat as ConversationId, request));
 
 /** `words` as a sentence of its own: its first letter capital. */
 export const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

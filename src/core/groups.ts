@@ -35,7 +35,8 @@ import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { inputKind } from "./inputs.ts";
-import { answerWords, runFailureWords } from "./model-failure.ts";
+import { answerWords, runFailure, settledFailure } from "./model-failure.ts";
+import { failureWords } from "./model-words.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
@@ -86,21 +87,8 @@ async function endOf(
 ): Promise<{ readonly failed: string } | { readonly stopped: true } | undefined> {
 	if (settled.status === "unanswered") {
 		if (settled.reason === "aborted") return { stopped: true };
-		// the model's own words, from the run's newest answer after the input, else the reason in words
-		const newest = await tx.scanEntries(
-			{
-				conversationId: execution as ConversationId,
-				...(settled.entry === undefined ? {} : { minEntryId: settled.entry }),
-				order: "descending",
-			},
-			20,
-		);
-		for (const entry of newest.items) {
-			const message = entry.kind === AssistantEntry.kind ? entry.model?.[0] : undefined;
-			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage)
-				return { failed: answerWords(message) };
-		}
-		return { failed: runFailureWords(settled.reason) };
+		// as every screen reads it later (`settledFailure`)
+		return { failed: failureWords((await settledFailure(tx, execution, settled)) ?? runFailure(settled.reason)) };
 	}
 	if (settled.status !== "done" || settled.type !== "input") return undefined;
 	const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];

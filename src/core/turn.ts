@@ -87,7 +87,8 @@ import {
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
 import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
-import { failedAnswer, runFailureWords } from "./model-failure.ts";
+import { runFailure, settledFailure } from "./model-failure.ts";
+import { type Failure, failureWords } from "./model-words.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -1261,20 +1262,13 @@ export function defineCore(options: CoreOptions) {
 					const { reason, detail } = settled;
 					if (reason !== "model_error" && typeof detail === "string" && detail !== "")
 						options.log?.(`turn ${task.id} ended unanswered: ${reason}: ${detail}`);
-					// the answer a model error ended on, with what was recorded beside it as it failed
-					let failure: Parameters<typeof runFailureWords>[1] = {};
-					if (reason === "model_error")
-						await runtime.commit(async (tx) => {
-							const answer = await failedAnswer(tx, task.input.chat, settled.entry);
-							failure = answer === undefined ? {} : { answer };
-							return undefined;
-						}, ctx);
-					result = {
-						failed: runFailureWords(reason, {
-							...(typeof detail === "string" ? { detail } : {}),
-							...failure,
-						}),
-					};
+					// as every screen reads it later (`settledFailure`), so what the run's end says and a reload say agree
+					let failure: Failure = runFailure(reason);
+					await runtime.commit(async (tx) => {
+						failure = (await settledFailure(tx, task.input.chat, settled)) ?? failure;
+						return undefined;
+					}, ctx);
+					result = { failed: failureWords(failure) };
 				}
 				options.fault?.("run:end");
 				await runtime.commit(async (tx) => {

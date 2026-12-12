@@ -14,7 +14,7 @@ import {
 	fauxToolCall,
 	type OAuthCredential,
 } from "@earendil-works/pi-ai";
-import type { EntryRecord, SubmissionRecord } from "@earendil-works/pi-durable";
+import type { EntryRecord, SubmissionRecord, Tx } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { LEAD } from "../src/core/agent-id.ts";
 import { CUT_OFF } from "../src/core/cut-off.ts";
@@ -22,10 +22,12 @@ import {
 	answerWords,
 	modelWords,
 	NO_CREDENTIAL,
+	NO_MODEL,
 	runFailure,
 	runFailureWords,
 	sentence,
 	settledFailure,
+	submittedFailure,
 } from "../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
@@ -88,34 +90,86 @@ describe("a model's failure in banda's words", () => {
 		expect(runFailure("model_error", { detail: "529 overloaded" })).toEqual({ failed: MODEL_WORDS.busy });
 	});
 
-	it("reads how an input failed from how the store says it settled and its run's entries, never from a sentence", () => {
-		const input = { id: 1, kind: "banda.inbound" } as unknown as EntryRecord;
-		const answer = (message: AssistantMessage) =>
-			({ id: 2, kind: "pi.assistant", model: [message] }) as unknown as EntryRecord;
-		const refused = fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
-		const settled = (record: object) => record as SubmissionRecord;
-		const unanswered = (reason: string) => settled({ type: "input", status: "unanswered", reason, entry: 1 });
-		expect(settledFailure(unanswered("no_model"), [input])).toEqual({ failed: MODEL_WORDS.noModel, fix: "model" });
-		expect(settledFailure(unanswered("model_error"), [answer(refused), input])).toEqual({
+	it("reads how an input failed from how the store says it settled and the answer it failed on, never from a sentence", async () => {
+		const refused = "401 invalid x-api-key";
+		const failedOn = (errorMessage: string, more: Partial<AssistantMessage> = {}) => ({
+			...fauxAssistantMessage("", { stopReason: "error", errorMessage }),
+			...more,
+		});
+		const tool = fauxAssistantMessage([fauxToolCall("read", { path: "x" })], { stopReason: "toolUse" });
+		/** A store of `run`'s entries, ids from 1, read a page at a time, and its submissions by request id. */
+		const storeOf = (run: readonly (string | AssistantMessage)[], submissions: Record<string, object>) => {
+			const entries = run.map(
+				(each, index) =>
+					(typeof each === "string"
+						? { id: index + 1, kind: each, model: [{ role: "user", content: "x" }] }
+						: { id: index + 1, kind: "pi.assistant", model: [each] }) as unknown as EntryRecord,
+			);
+			return {
+				entry: async (id: number) => entries[id - 1],
+				submissionByRequest: async (_chat: number, request: string) => submissions[request],
+				scanEntries: async (query: { minEntryId?: number }, limit: number, cursor?: number) => {
+					const from = (cursor ?? 0) + entries.findIndex((entry) => Number(entry.id) >= (query.minEntryId ?? 0));
+					const items = entries.slice(from, from + limit);
+					const next = from + limit < entries.length ? (cursor ?? 0) + limit : undefined;
+					return { items, ...(next === undefined ? {} : { next }) };
+				},
+			} as unknown as Tx;
+		};
+		const unanswered = (entry: number, reason: string, detail?: string) =>
+			({
+				type: "input",
+				status: "unanswered",
+				entry,
+				reason,
+				...(detail === undefined ? {} : { detail }),
+			}) as SubmissionRecord;
+		const read = (tx: Tx, settled: SubmissionRecord | undefined) => settledFailure(tx, 1, settled);
+
+		expect(await read(storeOf(["banda.inbound"], {}), unanswered(1, "no_model"))).toEqual(NO_MODEL);
+		expect(await read(storeOf(["banda.inbound"], {}), unanswered(1, "turn_limit", "21 turns"))).toEqual({
+			failed: "the request failed: turn limit.",
+		});
+		// a run long past a page of entries: its answer, read on, with what was recorded beside it as it failed
+		const unkeyed = failedOn(refused, { diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] });
+		const long = ["banda.inbound", ...Array.from({ length: 260 }, () => tool), unkeyed];
+		expect(await read(storeOf(long, {}), unanswered(1, "model_error", refused))).toEqual({
+			failed: MODEL_WORDS.none,
+			fix: "none",
+		});
+		// never an earlier run's answer that said the same
+		const twice = [failedOn(refused), "banda.inbound", tool, unkeyed];
+		expect(await read(storeOf(twice, {}), unanswered(2, "model_error", refused))).toEqual({
+			failed: MODEL_WORDS.none,
+			fix: "none",
+		});
+		// an input steered into the run: the run's answer, after it
+		const steered = ["banda.inbound", tool, "banda.inbound", failedOn(refused)];
+		expect(await read(storeOf(steered, {}), unanswered(1, "model_error", refused))).toEqual({
 			failed: MODEL_WORDS.key,
 			fix: "key",
 		});
-		expect(
-			settledFailure(unanswered("model_error"), [
-				answer({ ...refused, diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] }),
-				input,
-			]),
-		).toEqual({ failed: MODEL_WORDS.none, fix: "none" });
-		expect(settledFailure(unanswered("turn_limit"), [input])).toEqual({ failed: "the request failed: turn limit." });
-		// a reply cut off in the middle of a tool call settled as an answer
+		// a run that failed with no answer of its own (its compaction failed): never a later run's answer
+		const compacted = ["banda.inbound", tool, "banda.inbound", failedOn(refused)];
+		expect(await read(storeOf(compacted, {}), unanswered(1, "model_error", "Compaction failed"))).toEqual({
+			failed: MODEL_WORDS.failed,
+		});
+		// its answer is not in the store: what pi-durable settled it with says the class
+		expect(await read(storeOf(["banda.inbound"], {}), unanswered(1, "model_error", refused))).toEqual({
+			failed: MODEL_WORDS.key,
+			fix: "key",
+		});
+		// a reply cut off in the middle of a tool call settled as an answer; an answer after a retried error, answered
 		const cut = fauxAssistantMessage([fauxToolCall("message_user", { text: "he" })], { stopReason: "length" });
-		const done = settled({ type: "input", status: "done", entry: 1, answer: 2 });
-		expect(settledFailure(done, [answer(cut), input])).toEqual({ failed: CUT_OFF });
+		const done = (answer: number) => ({ type: "input", status: "done", entry: 1, answer }) as SubmissionRecord;
+		expect(await read(storeOf(["banda.inbound", cut], {}), done(2))).toEqual({ failed: CUT_OFF });
+		const retried = ["banda.inbound", failedOn("529 overloaded"), fauxAssistantMessage("hello")];
+		expect(await read(storeOf(retried, {}), done(3))).toBeUndefined();
 		// the store keeps nothing of it: nothing is said for it
-		expect(settledFailure(undefined, [input])).toBeUndefined();
-		expect(settledFailure(done, [answer(fauxAssistantMessage("hello")), input])).toBeUndefined();
-		// an answer after a request that failed and was asked again: the run answered
-		expect(settledFailure(done, [answer(fauxAssistantMessage("hello")), answer(refused), input])).toBeUndefined();
+		expect(await read(storeOf(["banda.inbound"], {}), undefined)).toBeUndefined();
+		expect(await submittedFailure(storeOf(long, { "r:1": unanswered(1, "model_error", refused) }), 1, "r:2")).toBe(
+			undefined,
+		);
 	});
 
 	it("is one noun, never asks to try again, and ends on one full stop", () => {
