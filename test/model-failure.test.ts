@@ -14,16 +14,18 @@ import {
 	fauxToolCall,
 	type OAuthCredential,
 } from "@earendil-works/pi-ai";
+import type { EntryRecord, SubmissionRecord } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { LEAD } from "../src/core/agent-id.ts";
+import { CUT_OFF } from "../src/core/cut-off.ts";
 import {
 	answerWords,
-	missingModel,
 	modelWords,
 	NO_CREDENTIAL,
 	runFailure,
 	runFailureWords,
 	sentence,
+	settledFailure,
 } from "../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
@@ -68,11 +70,8 @@ describe("a model's failure in banda's words", () => {
 			runFailureWords("model_error", { answer: { ...failed, diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] } }),
 		).toBe(none);
 		expect(runFailureWords("model_error", { detail: "529 overloaded" })).toBe(MODEL_WORDS.busy);
-		// a model banda does not have: pi-durable's typed reason, by the id the chat asks for, and the fix
-		expect(runFailureWords("no_model", { model: "claude-x" })).toBe(
-			`banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`,
-		);
-		expect(runFailureWords("no_model")).toBe(`${MODEL_WORDS.noModel} ${MODEL_REMEDY.model}`);
+		// a model banda did not have: pi-durable's typed reason and the fix, naming no model
+		expect(runFailureWords("no_model")).toBe("this agent's model wasn't available. Choose one in Settings.");
 		expect(runFailureWords("turn_limit")).toBe("the request failed: turn limit.");
 	});
 
@@ -85,18 +84,36 @@ describe("a model's failure in banda's words", () => {
 			failed: MODEL_WORDS.signIn,
 			fix: "signIn",
 		});
-		expect(runFailure("no_model", { model: "claude-x" })).toEqual({
-			failed: "banda doesn't have the model claude-x.",
-			fix: "model",
-		});
+		expect(runFailure("no_model")).toEqual({ failed: MODEL_WORDS.noModel, fix: "model" });
 		expect(runFailure("model_error", { detail: "529 overloaded" })).toEqual({ failed: MODEL_WORDS.busy });
 	});
 
-	it("reads the model a run did not find from what the run recorded, whatever the id holds", () => {
-		expect(missingModel("Model faux/claude-x is not available")).toBe("claude-x");
-		expect(missingModel("Model openrouter/anthropic/claude-x is not available")).toBe("anthropic/claude-x");
-		expect(missingModel("No model is configured")).toBeUndefined();
-		expect(missingModel(undefined)).toBeUndefined();
+	it("reads how an input failed from how the store says it settled and its run's entries, never from a sentence", () => {
+		const input = { id: 1, kind: "banda.inbound" } as unknown as EntryRecord;
+		const answer = (message: AssistantMessage) =>
+			({ id: 2, kind: "pi.assistant", model: [message] }) as unknown as EntryRecord;
+		const refused = fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
+		const settled = (record: object) => record as SubmissionRecord;
+		const unanswered = (reason: string) => settled({ type: "input", status: "unanswered", reason, entry: 1 });
+		expect(settledFailure(unanswered("no_model"), [input])).toEqual({ failed: MODEL_WORDS.noModel, fix: "model" });
+		expect(settledFailure(unanswered("model_error"), [answer(refused), input])).toEqual({
+			failed: MODEL_WORDS.key,
+			fix: "key",
+		});
+		expect(
+			settledFailure(unanswered("model_error"), [
+				answer({ ...refused, diagnostics: [{ type: NO_CREDENTIAL, timestamp: 1 }] }),
+				input,
+			]),
+		).toEqual({ failed: MODEL_WORDS.none, fix: "none" });
+		expect(settledFailure(unanswered("turn_limit"), [input])).toEqual({ failed: "the request failed: turn limit." });
+		// a reply cut off in the middle of a tool call settled as an answer
+		const cut = fauxAssistantMessage([fauxToolCall("message_user", { text: "he" })], { stopReason: "length" });
+		const done = settled({ type: "input", status: "done", entry: 1, answer: 2 });
+		expect(settledFailure(done, [answer(cut), input])).toEqual({ failed: CUT_OFF });
+		// the store keeps nothing of it: nothing is said for it
+		expect(settledFailure(undefined, [input])).toBeUndefined();
+		expect(settledFailure(done, [answer(fauxAssistantMessage("hello")), input])).toBeUndefined();
 	});
 
 	it("is one noun, never asks to try again, and ends on one full stop", () => {
@@ -453,48 +470,59 @@ describe("a model's failure through the daemon", () => {
 		}
 	});
 
-	it("names a model banda does not have, by pi-durable's own reason, with the fix", async () => {
+	it("says a model banda did not have, by pi-durable's own reason, with the fix and no model's name", async () => {
 		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
 		try {
-			expect(await d.greeted()).toEqual({
-				state: "failed",
-				why: "banda doesn't have the model claude-x.",
-				fix: "model",
-				provider: "faux",
-			});
+			expect(await d.greeted()).toEqual({ state: "failed", why: MODEL_WORDS.noModel, fix: "model", provider: "faux" });
 			expect(d.requests()).toBe(0);
 		} finally {
 			await d.close();
 		}
 	});
 
-	it("says in the chat that its model is not there, as the run ends and to a page opened later, until a run starts", async () => {
+	it("says after the owner's message that its run had no model, as the run ends and to a page opened later", async () => {
 		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
-		const words = `banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`;
+		const words = "this agent's model wasn't available. Choose one in Settings.";
+		const ready = (seen: readonly LiveEvent[]) => until(async () => seen.find((event) => event.type === "ready"));
 		try {
 			await d.greeted();
 			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			// the greeting's run ended the same way, but its input is nobody's message: the chat says nothing of it
 			const { chat } = await d.say("hi");
-			// the run stores no failed answer: the chat's items hold the owner's message alone
-			const ended = (event: LiveEvent) => event.type === "busy" && !event.busy;
 			const first = await d.events(chat);
-			await until(async () => first.seen.find((event) => event.type === "ready" && !event.busy));
+			expect(await until(async () => first.seen.find((event) => event.type === "ready" && !event.busy))).toMatchObject({
+				failed: words,
+			});
+			first.seen.length = 0;
 			await d.say("again");
-			// live: the event that ends the run says why
+			// live: the event that ends the run says why, and nothing is said of it while the run works
+			const ended = (event: LiveEvent) => event.type === "busy" && !event.busy;
 			expect(await until(async () => first.seen.find(ended))).toEqual({ type: "busy", busy: false, failed: words });
-			// while the next run works nothing is said of the one before it
 			expect(first.seen.find((event) => event.type === "busy" && event.busy)).not.toHaveProperty("failed");
 			first.stop();
-			const page = await d.api<{ items: { role: string; error?: string }[] }>(`/chats/${chat}/items`);
+			// the run stored no failed answer: the chat's items hold the owner's messages alone
+			const page = await d.api<{ items: { role: string }[] }>(`/chats/${chat}/items`);
 			expect(page.items.filter((item) => item.role === "assistant")).toEqual([]);
 			// a page opened later reads it from the store
 			const later = await d.events(chat);
-			expect(await until(async () => later.seen.find((event) => event.type === "ready"))).toMatchObject({
-				busy: false,
-				failed: words,
-			});
+			expect(await ready(later.seen)).toMatchObject({ busy: false, failed: words });
 			later.stop();
 			expect(d.requests()).toBe(0);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("says nothing in the chat of a greeting whose run had no model: its input is nobody's message", async () => {
+		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
+		try {
+			await d.greeted();
+			const chats = await d.api<{ chat: number }[]>("/chats");
+			const stream = await d.events(chats[0]!.chat);
+			const first = await until(async () => stream.seen.find((event) => event.type === "ready"));
+			stream.stop();
+			expect(first).toMatchObject({ busy: false });
+			expect(first).not.toHaveProperty("failed");
 		} finally {
 			await d.close();
 		}

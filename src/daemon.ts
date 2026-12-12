@@ -57,7 +57,6 @@ import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
 import { heard, noCredentialExtension } from "./core/model-failure.ts";
-import { failureWords } from "./core/model-words.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
@@ -283,7 +282,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				if (outcome.status !== "completed") return `(the turn ended: ${outcome.status})`;
 				const { result } = outcome;
 				return "failed" in result
-					? `(the run failed: ${failureWords(result)})`
+					? `(the run failed: ${result.failed})`
 					: result.ended === "stopped"
 						? "(stopped)"
 						: "";

@@ -35,7 +35,7 @@ import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { inputKind } from "./inputs.ts";
-import { answerWords, modelOf, runFailureWords } from "./model-failure.ts";
+import { answerWords, runFailureWords } from "./model-failure.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
@@ -100,8 +100,7 @@ async function endOf(
 			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage)
 				return { failed: answerWords(message) };
 		}
-		const model = settled.reason === "no_model" ? await modelOf(tx, execution) : undefined;
-		return { failed: runFailureWords(settled.reason, model === undefined ? {} : { model }) };
+		return { failed: runFailureWords(settled.reason) };
 	}
 	if (settled.status !== "done" || settled.type !== "input") return undefined;
 	const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];

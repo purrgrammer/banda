@@ -25,6 +25,7 @@ import {
 	LiveDoc,
 	type LiveState,
 	type SubmissionId,
+	type SubmissionRecord,
 	type TaskGraph,
 	type TaskGraphNode,
 	type ToolSlot,
@@ -45,8 +46,9 @@ import { Connected } from "../core/connections.ts";
 import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
-import { GREETING, isInputKind } from "../core/inputs.ts";
-import { answerWords, missingModel, modelWords, noModelWords } from "../core/model-failure.ts";
+import { GREETING, INBOUND, isInputKind } from "../core/inputs.ts";
+import { answerWords, modelWords, NO_MODEL } from "../core/model-failure.ts";
+import { failureWords } from "../core/model-words.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -1252,24 +1254,36 @@ type Snapshot = {
 	readonly generation?: LiveState["generation"];
 	readonly tools: readonly ToolSlot[];
 	readonly entries: readonly EntryRecord[];
-	/** Why the newest run ended with no answer and nothing in the transcript to say so (`failedOf`), in banda's words. */
+	/** What the chat says of an owner's message no run answered and no entry explains (`unansweredIn`). */
 	readonly failed?: string;
 };
 
-/**
- * A run that ended leaving no entry to say why, in banda's words: one whose model banda does not have (`no_model`
- * stores no failed answer), named as the run recorded it. pi-durable keeps it in the chat's live doc from the commit
- * that ends the run until the next run starts, so a page opened later reads the same; a model's error is its failed
- * answer's to say (`itemOf`).
- */
-const failedOf = (live: LiveState): string | undefined =>
-	live.run === undefined && live.runFailure?.reason === "no_model"
-		? noModelWords(missingModel(live.runFailure.detail))
-		: undefined;
+/** How the inputs of a run settled, as the store keeps them (`pi.live.runFailure.inputs`); none for no inputs. */
+type Settled = (inputs: readonly SubmissionId[]) => Promise<readonly (SubmissionRecord | undefined)[]>;
 
-const snapshotOf = (view: ConversationView): Snapshot => {
+/**
+ * What the chat says of an owner's message no run answered and no entry explains, in banda's words: the chat's newest
+ * input is a message that came in (`INBOUND`: the owner's, never a wake's, a greeting's or a nudge's), its submission settled unanswered because banda did not have the model (pi-durable's
+ * typed `no_model`, which stores no failed answer), and no run is at work. Every part is read from the store, so a
+ * page opened later says the same; a later input, answered or not, ends it, as does a run at work. The newest failed
+ * run's inputs are where pi-durable keeps which submissions to ask (`pi.live.runFailure`); a model's error is its
+ * failed answer's to say (`itemOf`).
+ */
+async function unansweredIn(view: ConversationView, live: LiveState, settled: Settled): Promise<string | undefined> {
+	if (live.run !== undefined || live.runFailure === undefined) return undefined;
+	const newest = [...view.entries].reverse().find((entry) => isInputKind(entry.kind));
+	if (newest?.kind !== INBOUND) return undefined;
+	const records = await settled(live.runFailure.inputs);
+	return records.some(
+		(record) => record?.status === "unanswered" && record.reason === "no_model" && record.entry === newest.id,
+	)
+		? failureWords(NO_MODEL)
+		: undefined;
+}
+
+const snapshotOf = async (view: ConversationView, settled: Settled): Promise<Snapshot> => {
 	const live = (view.docs[LiveDoc.definition.kind] ?? {}) as LiveState;
-	const failed = failedOf(live);
+	const failed = await unansweredIn(view, live, settled);
 	return {
 		...(failed === undefined ? {} : { failed }),
 		...(live.run === undefined ? {} : { run: live.run }),
@@ -1288,6 +1302,7 @@ export function follow(
 	write: (event: LiveEvent) => void,
 	inputEntry: (inputs: readonly SubmissionId[] | undefined) => Promise<number | undefined>,
 	clock: () => number = Date.now,
+	settled: Settled = async () => [],
 ) {
 	let partial: Block[] = [];
 	let seen: Snapshot = { tools: [], entries: [] };
@@ -1325,7 +1340,7 @@ export function follow(
 		return block?.type === "toolCall" ? block.arguments : undefined;
 	};
 	const ready = async (view: ConversationView) => {
-		const snapshot = snapshotOf(view);
+		const snapshot = await snapshotOf(view, settled);
 		seen = snapshot;
 		tail = Number(snapshot.entries.at(-1)?.id ?? view.before ?? 0);
 		const input = await inputEntry(snapshot.run?.inputs);
@@ -1394,7 +1409,7 @@ export function follow(
 			await ready(view);
 			return "ready";
 		}
-		const now = snapshotOf(view);
+		const now = await snapshotOf(view, settled);
 		const was = seen;
 		seen = now;
 		const slots = new Map(was.tools.map((slot) => [slot.callId, slot]));
@@ -1412,7 +1427,9 @@ export function follow(
 			const item = itemOf(entry);
 			if (item !== undefined) write({ type: "entry", item });
 		}
-		if (runOf(now) !== runOf(was)) {
+		// the run, or what is said of an owner's message none answered: that changes with no run to see when the run
+		// started and ended between two views
+		if (runOf(now) !== runOf(was) || now.failed !== was.failed) {
 			if (now.run === undefined)
 				write({ type: "busy", busy: false, ...(now.failed === undefined ? {} : { failed: now.failed }) });
 			else {
@@ -1466,7 +1483,9 @@ export async function live(
 		const submission = await handle?.status(ctx);
 		return submission?.entry === undefined ? undefined : Number(submission.entry);
 	};
-	const following = follow(write, inputEntry);
+	const following = follow(write, inputEntry, Date.now, (inputs) =>
+		Promise.all(inputs.map(async (input) => (await harness.submission(input, ctx))?.status(ctx))),
+	);
 	let inboxSeen = JSON.stringify(stream.value.docs[InboxDoc.definition.kind] ?? null);
 	await following.ready(stream.value);
 	// the open asks, from the task graph: written whole whenever they change

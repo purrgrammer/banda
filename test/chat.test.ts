@@ -73,7 +73,7 @@ describe("the chat, derived", () => {
 		]);
 		// a run that ended leaving no item to say why (a model banda does not have): the daemon's words after the owner's
 		// message, with Try again; nothing of it while a run works
-		const gone = "banda doesn't have the model claude-x. Choose one in Settings.";
+		const gone = "this agent's model wasn't available. Choose one in Settings.";
 		const unanswered = view([user(1, "hi")], [], { ...IDLE, failed: gone });
 		expect(unanswered.at(-1)).toEqual({ kind: "notice", key: "run:error", text: `Couldn't get a reply: ${gone}` });
 		expect(tryAgainAfter(unanswered)).toBe("run:error");

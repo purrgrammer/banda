@@ -12,8 +12,8 @@ describe("a failed greeting in first run's words", () => {
 		expect(whyWords({ why: MODEL_WORDS.signIn, fix: "signIn" }, { connected: true, signedIn: true }, "anthropic")).toBe(
 			"the sign-in to the model provider expired. Sign in again above, or pick another provider.",
 		);
-		expect(whyWords({ why: "banda doesn't have the model claude-x.", fix: "model" }, byKey, "anthropic")).toBe(
-			"banda doesn't have the model claude-x. Pick another provider above.",
+		expect(whyWords({ why: MODEL_WORDS.noModel, fix: "model" }, byKey, "anthropic")).toBe(
+			"this agent's model wasn't available. Pick another provider above.",
 		);
 	});
 

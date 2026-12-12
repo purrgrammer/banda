@@ -11,14 +11,16 @@ import {
 	type MutableModels,
 } from "@earendil-works/pi-ai";
 import {
-	AgentDoc,
 	type ConversationId,
 	defineExtension,
 	type EntryId,
+	type EntryRecord,
 	GenerationTask,
 	hook,
+	type SubmissionRecord,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
 
 /**
@@ -81,16 +83,7 @@ export async function failedAnswer(
 		},
 		20,
 	);
-	for (const entry of page.items) {
-		const message = entry.model?.[0];
-		if (message?.role === "assistant" && message.stopReason === "error") return message;
-	}
-	return undefined;
-}
-
-/** The model conversation `chat` asks, by id, when one is set: what a `no_model` run did not find. */
-export async function modelOf(tx: Tx, chat: number): Promise<string | undefined> {
-	return (await tx.doc(AgentDoc, chat as ConversationId)).model?.modelId;
+	return failedAmong(page.items);
 }
 
 /**
@@ -118,37 +111,49 @@ export function modelFailure(said: string | undefined, credentialed = true): Fai
 export const modelWords = (said: string | undefined, credentialed = true): string =>
 	failureWords(modelFailure(said, credentialed));
 
-/** A model banda does not have (pi-durable's `no_model`, its catalog lacks it), by id when one was set, and the fix. */
-export const noModel = (model: string | undefined): Failure => ({
-	failed: model === undefined ? MODEL_WORDS.noModel : `banda doesn't have the model ${model}.`,
-	fix: "model",
-});
-export const noModelWords = (model: string | undefined): string => failureWords(noModel(model));
-
-/**
- * The model a `no_model` run did not find, by id, from what the run recorded as it ended (pi-durable's `detail` names
- * it `provider/id` in a sentence): never the chat's model as it is today, which Settings may have changed since.
- * Undefined when none was set.
- */
-export function missingModel(detail: string | undefined): string | undefined {
-	const ref = detail?.split(" ").find((word) => word.includes("/"));
-	return ref?.slice(ref.indexOf("/") + 1);
-}
+/** A run whose model banda did not have (pi-durable's `no_model`), and the fix. */
+export const NO_MODEL: Failure = { failed: MODEL_WORDS.noModel, fix: "model" };
 
 /**
  * Why a run ended unanswered (pi-durable's `RunFailureReason`): a model's error as its failed answer says
- * (`answerFailure`), else as `modelFailure` says the detail; a model banda does not have by its id (`model`); any
- * other reason named, never its detail, which is the daemon's own.
+ * (`answerFailure`), else as `modelFailure` says the detail; a model banda did not have; any other reason named, never
+ * its detail, which is the daemon's own.
  */
 export function runFailure(
 	reason: string,
-	{ detail, answer, model }: { detail?: string; answer?: AssistantMessage; model?: string } = {},
+	{ detail, answer }: { detail?: string; answer?: AssistantMessage } = {},
 ): Failure {
 	if (reason === "model_error") return answer === undefined ? modelFailure(detail) : answerFailure(answer);
-	if (reason === "no_model") return noModel(model);
+	if (reason === "no_model") return NO_MODEL;
 	return { failed: `the request failed: ${reason.replaceAll("_", " ")}.` };
 }
 export const runFailureWords = (...args: Parameters<typeof runFailure>): string => failureWords(runFailure(...args));
+
+/** The newest failed answer among `entries`, newest first. */
+export function failedAmong(entries: readonly EntryRecord[]): AssistantMessage | undefined {
+	for (const entry of entries) {
+		const message = entry.model?.[0];
+		if (message?.role === "assistant" && message.stopReason === "error") return message;
+	}
+	return undefined;
+}
+
+/**
+ * How an input failed, from what the store keeps of it and nothing a task said: how its submission settled
+ * (pi-durable's typed reason) and its run's entries, newest first (`entries`, from the input on). Undefined when the
+ * store does not say: the submission is gone, or it settled answered on an answer that neither failed nor was cut off.
+ */
+export function settledFailure(
+	settled: SubmissionRecord | undefined,
+	entries: readonly EntryRecord[],
+): Failure | undefined {
+	const answer = failedAmong(entries);
+	if (settled?.status === "unanswered") return runFailure(settled.reason, answer === undefined ? {} : { answer });
+	if (settled?.status !== "done") return undefined;
+	if (answer !== undefined) return answerFailure(answer);
+	const newest = entries.find((entry) => entry.model?.[0]?.role === "assistant")?.model?.[0];
+	return newest?.role === "assistant" && cutOff(newest) ? { failed: CUT_OFF } : undefined;
+}
 
 /** `words` as a sentence of its own: its first letter capital. */
 export const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

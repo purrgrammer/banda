@@ -22,6 +22,12 @@ export function inputKind<K extends string>(kind: K): K & InputKind {
 /** Whether `kind` was named: what the stats read an entry's kind against. */
 export const isInputKind = (kind: string): boolean => KINDS.has(kind);
 
+/**
+ * The request id an input the daemon itself submits goes under in its chat (pi-durable's deduplication key): its kind
+ * and the key its submitter gave it, so whoever gave the key finds the submission again.
+ */
+export const internalRequest = (kind: InputKind, key: string): string => `${kind}:${key}`;
+
 /** A message that came in through a gateway. */
 export const INBOUND = inputKind("banda.inbound");
 

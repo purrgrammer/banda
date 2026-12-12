@@ -128,12 +128,16 @@ describe("the lead's greeting", () => {
 		const s = await setup(models);
 		try {
 			await s.call("POST", "/greeting");
-			await s.settled();
+			// the Turn keeps what every release kept: one sentence, told to the input's sender
+			expect((await s.settled()).state.outcome).toEqual({
+				status: "completed",
+				result: { failed: `${MODEL_WORDS.key} ${MODEL_REMEDY.key}` },
+			});
 			const failed = await until(async () => {
 				const state = await s.call("GET", "/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			// banda's words for the provider's refusal, never what the provider said; its fix a field of its own, for the screen's own way
+			// what failed and its fix come from the store, never that sentence: banda's words for the provider's refusal, never what the provider said; its fix a field of its own, for the screen's own way
 			expect(failed).toEqual({
 				state: "failed",
 				why: MODEL_WORDS.key,
