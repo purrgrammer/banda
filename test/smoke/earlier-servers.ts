@@ -34,8 +34,8 @@ import { type Page, withPage } from "./chrome.ts";
 const CHARTS = "https://charts.example";
 const ADDRESS = `${CHARTS}/mcp`;
 const KEY = "charts-key";
-const SLACK_SAYS = "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.";
-const SAYS = "Check server removes your earlier sign-in to Charts.";
+const SLACK_SAYS = "Slack now comes with banda. Connecting it removes the earlier Slack and signs you out of it.";
+const SAYS = "Check server signs you out of the earlier Charts.";
 const shots = process.env.BANDA_SHOTS ?? (await mkdtemp(join(tmpdir(), "banda-earlier-servers-shots-")));
 await mkdir(shots, { recursive: true });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
@@ -319,7 +319,8 @@ for (const [width, scheme] of [
 			// 8. Drive, a server of the owner's under a name banda came to ship: no longer in use, its row says why, to add
 			// again under a name of its own or forget; Google Drive's tile and dialog say what connecting removes, the
 			// sentence read with the button that adds; all by keyboard
-			const OWN_SAYS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its key.";
+			const OWN_SAYS =
+				"Google Drive now comes with banda. Connecting it removes the Drive you added and signs you out of it.";
 			const OWN_ROW =
 				"No longer in use. You added this server at drive.example, and banda’s own Google Drive now has its name. Add it again under a new name to use it, or forget it.";
 			const drive = tile("Google Drive");
@@ -337,7 +338,7 @@ for (const [width, scheme] of [
 			await page.until(`document.querySelector('input[type=url]')?.value === "https://drive.example/mcp"`, 30_000);
 			const ownForm = await page.run<string>("document.body.innerText");
 			check(
-				ownForm.includes("Check server removes your earlier key for Drive."),
+				ownForm.includes("Check server signs you out of the earlier Drive."),
 				`Drive's form: ${ownForm.slice(0, 600)}`,
 			);
 			check(!refused.some((url) => url.includes("drive.example")), "sent to Drive before the owner confirmed");

@@ -41,7 +41,6 @@ const DRIVE: EarlierServer = {
 	url: "https://drive.example/mcp",
 	service: "Drive",
 	signedIn: true,
-	key: true,
 	behind: "Google Drive",
 };
 
@@ -107,7 +106,7 @@ describe("servers not carried over", () => {
 			}),
 		);
 		// what Check server does, in the owner's words
-		expect(text(html)).toContain("Check server removes your earlier sign-in to Charts.");
+		expect(text(html)).toContain("Check server signs you out of the earlier Charts.");
 		// whether a sign-in comes next is known only once the server is checked: nothing is promised about it
 		expect(text(html)).not.toContain("sign in again");
 		expect(html).toMatch(/<input[^>]*type="url"[^>]*value="https:\/\/charts\.example\/mcp"/);
@@ -168,7 +167,7 @@ describe("servers not carried over", () => {
 	});
 
 	it("say what connecting removes on the tile and above the button that adds it, while the add is ahead", () => {
-		const OWN = "Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.";
+		const OWN = "Slack now comes with banda. Connecting it removes the Slack you added and signs you out of it.";
 		const tile = (ends?: string) =>
 			text(
 				renderToStaticMarkup(
@@ -201,7 +200,8 @@ describe("servers not carried over", () => {
 	});
 
 	it("say on the tile what connecting ends, unless an earlier version's file says it on its own row", () => {
-		const ENDS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its key.";
+		const ENDS =
+			"Google Drive now comes with banda. Connecting it removes the Drive you added and signs you out of it.";
 		// the owner's own server's row says why it is not in use, not what connecting does: the tile says that
 		expect(tileEnds([DRIVE], "drive", ENDS)).toBe(ENDS);
 		// an earlier version's file under the name says it on its row: the tile does not repeat it
@@ -221,10 +221,10 @@ describe("servers not carried over", () => {
 			createElement(McpServerForm, {
 				busy: false,
 				onSubmit: () => {},
-				again: { url: "https://drive.example/mcp", service: "Drive", signedIn: true, key: true },
+				again: { url: "https://drive.example/mcp", service: "Drive", signedIn: true },
 			}),
 		);
-		expect(text(html)).toContain("Check server removes your earlier key for Drive.");
+		expect(text(html)).toContain("Check server signs you out of the earlier Drive.");
 	});
 
 	it("take at most 64 agents from a link", () => {

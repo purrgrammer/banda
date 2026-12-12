@@ -399,11 +399,11 @@ describe("a server an earlier version had, not carried over", () => {
 			service: "Slack",
 			signedIn: true,
 			agents: ["sancho"],
-			refused: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+			refused: "Slack now comes with banda. Connecting it removes the earlier Slack and signs you out of it.",
 		});
 		// the same words for the button that adds Slack, while the add is ahead
 		expect((await call("/capabilities")).shipped?.find((each) => each.name === "slack")?.ends).toBe(
-			"Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+			"Slack now comes with banda. Connecting it removes the earlier Slack and signs you out of it.",
 		);
 		const after = await call("/capabilities/connections/slack/add", {});
 		expect(after.earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
@@ -496,7 +496,7 @@ describe("a server an earlier version had, not carried over", () => {
 		const ends = (view: CapabilitiesView, name: string) => view.shipped?.find((each) => each.name === name)?.ends;
 		const before = await call("/capabilities");
 		expect(ends(before, "slack")).toBe(
-			"Slack now comes with banda. Connecting it removes the Slack you added and its key.",
+			"Slack now comes with banda. Connecting it removes the Slack you added and signs you out of it.",
 		);
 		expect(before.shipped?.filter((each) => each.ends !== undefined).map((each) => each.name)).toEqual(["slack"]);
 		const after = await call("/capabilities/connections/slack/add", {});
@@ -530,7 +530,6 @@ describe("a server an earlier version had, not carried over", () => {
 			url: fake.url,
 			service: "Slack",
 			signedIn: true,
-			key: true,
 			agents: ["sancho"],
 			behind: "Slack",
 		});
@@ -553,25 +552,6 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(added.capabilities.earlier?.some((each) => each.name === "slack")).toBe(false);
 		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
 		expect(Object.keys((await stored(home)).connected.servers)).toEqual(["slack-2"]);
-	});
-
-	it("says a sign-in, not a key, for the owner's server signed in by OAuth", async () => {
-		// the record as an OAuth server keeps it, its account in place: what connecting Slack ends is said in those words
-		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
-		open.push({ fake });
-		const { home, daemon } = await namedBeforeShipped(fake);
-		await daemon.close();
-		open.length = 0;
-		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
-		await store.commit(async (tx) => {
-			const server = (await tx.doc(Connected)).servers.slack;
-			if (server !== undefined && "url" in server) server.auth = "oauth";
-		}, context);
-		await store.close(context);
-		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
-		expect((await call("/capabilities")).shipped?.find((each) => each.name === "slack")?.ends).toBe(
-			"Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.",
-		);
 	});
 
 	it("stops the owner's server run by its command, under a name banda came to ship, when that one is added", async () => {

@@ -795,8 +795,6 @@ export type EarlierServer = {
 	readonly agents?: readonly string[];
 	/** Not a file: a server the owner added, under a name banda now ships as `behind` (its service). */
 	readonly behind?: string;
-	/** Signed in by a key the owner gave, not a sign-in. */
-	readonly key?: true;
 };
 
 const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
@@ -835,8 +833,7 @@ export function earlierServers(
 		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
 		const [url, service] = [values?.get("url"), values?.get("service")];
 		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
-		// a key is told apart only on a record, where how it signs in is the owner's typed choice
-		const held = heldUnder(connected, name, false);
+		const held = heldUnder(connected, name);
 		const named = typeof service === "string" && service.trim() !== "" ? service.trim().slice(0, 80) : undefined;
 		const shipped = today.shipped(name);
 		found.push({
@@ -865,19 +862,18 @@ export function earlierServers(
 					}
 				: { refused: "To use it again, forget it, then add its command as a new server." }),
 			service: server.service,
-			...heldUnder(connected, name, server.auth === "key"),
+			...heldUnder(connected, name),
 			behind,
 		});
 	}
 	return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** What is kept under connection `name`: that it is signed in (by a key, `key`), and the agents it is on for. */
+/** What is kept under connection `name`: that it is signed in (by a sign-in or a key), and the agents it is on for. */
 function heldUnder(
 	connected: Pick<ConnectedValue, "accounts" | "on" | "public">,
 	name: string,
-	key: boolean,
-): { signedIn?: true; key?: true; agents?: string[] } {
+): { signedIn?: true; agents?: string[] } {
 	const signedIn = Object.keys(connected.accounts?.[name] ?? {}).length > 0;
 	const agents = [
 		...Object.entries(connected.on ?? {})
@@ -887,7 +883,6 @@ function heldUnder(
 	];
 	return {
 		...(signedIn ? { signedIn: true as const } : {}),
-		...(signedIn && key ? { key: true as const } : {}),
 		...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
 	};
 }
@@ -901,14 +896,14 @@ const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string }
  * What connecting `service`, which banda now ships, does to what its name held before, in banda's words: an earlier
  * version's server, or a server the owner added themselves before banda shipped the name. Said wherever the add is
  * still ahead: on the row or the tile, in the dialog whose button adds the shipped one, and where a link to add the
- * earlier one again lands. `held`: what it was called, whether it was the owner's own record (`own`), and the sign-in
- * (or key) it has to lose.
+ * earlier one again lands. `held`: what it was called, whether it was the owner's own record (`own`), and whether it
+ * is signed in (by a sign-in or a key: an earlier version's file never said which, so the words hold for both).
  */
 export const endedByShipped = (
 	service: string,
-	held: { readonly service: string; readonly own: boolean; readonly signedIn?: true; readonly key?: true },
+	held: { readonly service: string; readonly own: boolean; readonly signedIn?: true },
 ) =>
-	`${service} now comes with banda. Connecting it removes the ${held.own ? `${held.service} you added` : `earlier ${held.service}`}${held.signedIn === undefined ? "" : held.key === undefined ? " and its sign-in" : " and its key"}.`;
+	`${service} now comes with banda. Connecting it removes the ${held.own ? `${held.service} you added` : `earlier ${held.service}`}${held.signedIn === undefined ? "" : " and signs you out of it"}.`;
 
 /** Why a server at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
 function refusedAgain(

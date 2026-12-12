@@ -44,7 +44,7 @@ export function ConnectSections() {
 			</Section>
 			<Section
 				id="earlier-servers"
-				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one banda now ships, one at an address a connection has, or one the add form refuses, each saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which removes the earlier sign-in, is what sends."
+				note="Servers an earlier version kept as files and this one did not carry over: one by its address, named by its host, to add again or forget; one banda now ships, one at an address a connection has, or one the add form refuses, each saying so; the agent's own, only to forget. Add again opens the form filled in, and Check server, which signs you out of the earlier one, is what sends."
 			>
 				<div className="grid gap-4 lg:grid-cols-2">
 					<Labelled label="In Connections">
@@ -103,7 +103,7 @@ const CONNECT_STEPS: readonly {
 		connection: "Slack",
 		id: "slack",
 		step: { kind: "permissions" },
-		removes: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+		removes: "Slack now comes with banda. Connecting it removes the earlier Slack and signs you out of it.",
 	},
 	{ label: "Starting", connection: "GitHub", id: "github", step: { kind: "starting" } },
 	{
