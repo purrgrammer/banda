@@ -1,21 +1,23 @@
 /**
  * Manual walkthrough of servers not carried over, on a copy of the home 0.1.0-alpha.8 made (Charts by its address, with
  * an account on for Sancho; Almanac a command the agent wrote) and three more rows: at an address the add form
- * refuses, under a name banda now ships (Slack), and Maps at Charts' address. A fake MCP server stands in for Charts'
+ * refuses, under a name banda now ships (Slack, signed in as Charts was), and Maps at Charts' address. A fake MCP server stands in for Charts'
  * address. Connections with the rows, each naming its host; the Add again link opened by a reload, its form filled in,
  * saying what Check server does, while the daemon sends nothing anywhere; Check server replacing the earlier sign-in,
- * a reload before the key, and the review starting with Sancho chosen; Maps then at an address Charts has; a stale Add
- * again link saying so; Forget taking Almanac. At 1440 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
+ * a reload before the key, and the review starting with Sancho chosen; a link naming another agent on Charts, now in
+ * use, choosing nothing; Maps then at an address Charts has, and its Add again link saying so as a stale one says it
+ * is gone; Forget taking Almanac; Slack as banda ships it added, which ends the earlier Slack and its sign-in. At 1440 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
  * the app first: `npm run build:web`.
  */
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createSession, defineDoc, type JsonObject } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { ADDRESS_REFUSED } from "../../src/core/connections.ts";
-import { context } from "../../src/core/store.ts";
+import { createModels } from "@earendil-works/pi-ai";
+import { createRegistry } from "@earendil-works/pi-durable";
+import { Accepted } from "../../src/core/agents.ts";
+import { ADDRESS_REFUSED, Connected } from "../../src/core/connections.ts";
+import { context, openStore } from "../../src/core/store.ts";
 import { startDaemon } from "../../src/daemon.ts";
 import { readDaemonFile } from "../../src/home.ts";
 import type { CapabilitiesView } from "../../src/server/api.ts";
@@ -34,19 +36,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
 const button = (words: string, within = "document") =>
 	`[...${within}.querySelectorAll('button')].find(el => el.getClientRects().length > 0 && el.textContent.trim() === ${JSON.stringify(words)})`;
 const row = (name: string) => `document.querySelector('[data-earlier="${name}"]')`;
-/** Whether the switch labelled with agent `name` is on. */
-const on = (name: string) =>
-	`(() => { const label = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === ${JSON.stringify(name)}); return document.getElementById(label?.htmlFor ?? '')?.getAttribute('aria-checked') === 'true'; })()`;
+/** Whether the switch labelled with agent `name` is on ("true" or "false"); null when no switch has that label. */
+const switched = (name: string) =>
+	`(() => { const label = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === ${JSON.stringify(name)}); return document.getElementById(label?.htmlFor ?? '')?.getAttribute('aria-checked') ?? null; })()`;
+const on = (name: string) => `${switched(name)} === "true"`;
+const off = (name: string) => `${switched(name)} === "false"`;
 function check(ok: unknown, what: string): void {
 	if (!ok) throw new Error(what);
 }
-const AsStored = defineDoc<{ files: { [path: string]: JsonObject } }>({
-	kind: "banda.accepted",
-	version: 1,
-	scope: "session",
-	initial: () => ({ files: {} }),
-	checkpointWhen: () => true,
-});
 
 for (const [width, scheme] of [
 	[1440, "light"],
@@ -56,9 +53,13 @@ for (const [width, scheme] of [
 	// what the daemon sends to Charts' address goes to the fake; anything else (GitHub, which the home added) is refused
 	// here, never sent to the network
 	const sent: string[] = [];
+	const refused: string[] = [];
 	const routed: typeof fetch = (input, init) => {
 		const url = input instanceof Request ? input.url : String(input);
-		if (!url.startsWith(`${CHARTS}/`)) return Promise.reject(new TypeError("no network in a walkthrough"));
+		if (!url.startsWith(`${CHARTS}/`)) {
+			refused.push(url);
+			return Promise.reject(new TypeError("no network in a walkthrough"));
+		}
 		sent.push(url);
 		return fetch(url.replace(CHARTS, fake.origin), init);
 	};
@@ -72,15 +73,28 @@ for (const [width, scheme] of [
 		JSON.stringify({ url: ADDRESS, key: "old", revision: "alpha8" }),
 		{ mode: 0o600 },
 	);
-	const raw = createSession(await openNodeSqliteStorage(join(home, "durable.db")));
+	const slackCredentials = join(home, "auth", "connections", "slack");
+	await mkdir(join(slackCredentials, "ana"), { recursive: true, mode: 0o700 });
+	await writeFile(
+		join(slackCredentials, "ana", "credentials.json"),
+		JSON.stringify({ key: "old", revision: "alpha8" }),
+		{
+			mode: 0o600,
+		},
+	);
+	const raw = await openStore(home, { models: createModels(), registry: createRegistry() });
 	await raw.commit(async (tx) => {
-		const files = (await tx.doc(AsStored)).files;
-		const as = (text: string) => ({ ...(files["connections/charts.md"] as JsonObject), text });
+		const files = (await tx.doc(Accepted)).files;
+		const as = (text: string) => ({ ...files["connections/charts.md"]!, text });
 		files["connections/sneaky.md"] = as(
 			"---\nservice: Sneaky\nurl: https://charts.example.com:443@evil.example/mcp\n---\n",
 		);
 		files["connections/slack.md"] = as("---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
 		files["connections/maps.md"] = as(`---\nservice: Maps\nurl: ${ADDRESS}\n---\n`);
+		// Slack signed in as Charts was: an account on for Sancho
+		const connected = await tx.doc(Connected);
+		connected.accounts.slack = { ana: { id: "ana", at: 1_700_000_000_000 } };
+		connected.on.sancho = { ...connected.on.sancho, slack: ["ana"] };
 	}, context);
 	await raw.close(context);
 	const daemon = await startDaemon({
@@ -117,7 +131,8 @@ for (const [width, scheme] of [
 			check(!sneaky.includes("charts.example") && !sneaky.includes("Add again"), `sneaky row: ${sneaky}`);
 			const slack = await page.run<string>(`${row("slack")}.innerText`);
 			check(
-				slack.includes("Slack now comes with banda. Add it in Connections.") && !slack.includes("Add again"),
+				slack.includes("Slack now comes with banda. Connecting it removes this server and its sign-in.") &&
+					!slack.includes("Add again"),
 				`slack row: ${slack}`,
 			);
 			const almanac = await page.run<string>(`${row("almanac")}.innerText`);
@@ -169,7 +184,7 @@ for (const [width, scheme] of [
 			);
 			await page.click(button("Connect"));
 			await page.until(`${button("Save access")} && ${on("Sancho")}`, 30_000);
-			check(!(await page.run(on("Marea"))), "an agent the earlier sign-in was not on for is chosen");
+			check(await page.run(off("marea")), "an agent the earlier sign-in was not on for is chosen, or is not shown");
 			await page.run(`${button("Save access")}.scrollIntoView({ block: "center" })`);
 			await shoot(page, "review");
 			await page.click(button("Save access"));
@@ -180,7 +195,25 @@ for (const [width, scheme] of [
 				`accounts after the review: ${JSON.stringify(accounts)}`,
 			);
 
-			// 5. Maps, at the address Charts now has, says so; a stale Add again link says the row is gone
+			// 4b. A link naming agents on Charts, now in use: the review shows what is on, and chooses no one else
+			await page.run(
+				"location.hash = '#/connections?connection=charts&add=true&agents=marea,ghost'; location.reload()",
+			);
+			await page.until(`${button("Save access")} && ${on("Sancho")}`, 30_000);
+			await settle();
+			check(await page.run(off("marea")), "a link's agents are chosen on a connection in use");
+			await page.run(`${button("Save access")}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "link-agents");
+			await page.click(button("Save access"));
+			await page.until("document.querySelector('[data-mcp-phase=done]')", 30_000);
+			const kept = (await capabilities()).connections.find((each) => each.name === "charts")?.accounts ?? [];
+			check(
+				kept.length === 1 && JSON.stringify(kept[0]?.agents) === JSON.stringify(["sancho"]),
+				`accounts after a link's review: ${JSON.stringify(kept)}`,
+			);
+
+			// 5. Maps, at the address Charts now has, says so, on its row and at its Add again link; a stale Add again
+			// link says the row is gone
 			await page.run("location.hash = '#/connections'");
 			await page.until(row("maps"), 30_000);
 			const maps = await page.run<string>(`${row("maps")}.innerText`);
@@ -190,6 +223,13 @@ for (const [width, scheme] of [
 			);
 			await page.run(`${row("maps")}.scrollIntoView({ block: "center" })`);
 			await shoot(page, "already-connected");
+			await page.run("location.hash = '#/connections?add=true&again=maps'");
+			await page.until("document.body.innerText.includes('That address is already connected as Charts.')", 30_000);
+			check(
+				!(await page.run("document.body.innerText.includes('no longer listed')")),
+				"a row still listed is said to be gone",
+			);
+			await shoot(page, "refused-link");
 			await page.run("location.hash = '#/connections?add=true&again=charts'");
 			await page.until("document.body.innerText.includes('That earlier server is no longer listed.')", 30_000);
 			await shoot(page, "stale-link");
@@ -206,6 +246,29 @@ for (const [width, scheme] of [
 					JSON.stringify(["maps", "slack", "sneaky"]),
 				"Almanac's row stayed after Forget",
 			);
+
+			// 7. Slack as banda ships it, added as its tile's Connect adds it (the sign-in itself would leave this
+			// computer): the earlier Slack goes with its account and credentials, and Slack waits for a sign-in of its own
+			const response = await fetch(`${base}/api/capabilities/connections/slack/add`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+				body: "{}",
+			});
+			check(response.ok, `adding Slack: ${response.status}`);
+			await page.run("location.reload()");
+			await page.until(`${row("maps")} && !${row("slack")}`, 30_000);
+			const after = await capabilities();
+			check(
+				(after.connections.find((each) => each.name === "slack")?.accounts ?? []).length === 0,
+				"the earlier Slack account is Slack's now",
+			);
+			check(!existsSync(slackCredentials), "the earlier Slack credentials stayed");
+			const tile = `[...document.querySelectorAll('li')].find(el => [...el.querySelectorAll('span')].some(name => name.textContent === 'Slack'))`;
+			const shown = await page.run<string>(`${tile}.innerText`);
+			check(shown.includes("Connect") && !shown.includes("ana"), `Slack's tile: ${shown}`);
+			check(!refused.some((url) => url.includes("slack.example")), `sent to the earlier Slack: ${refused.join(", ")}`);
+			await page.run(`${tile}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "slack-added");
 			check(page.errors().length === 0, `page errors: ${page.errors().join("\n")}`);
 		});
 	} finally {

@@ -1,12 +1,15 @@
 /**
  * The process the earlier-servers fault suite kills: a home 0.1.0-alpha.8 made, brought to this build's format, whose
  * server Charts was not carried over. With "forget" the owner forgets it; with "again" the owner adds it again by its
- * address, which replaces the account the earlier version kept. Faults are armed only around the act: a thrown one is
- * told to the owner, who does it again on a daemon opened anew, and each process does it again while its row is there,
- * as the owner would after a kill. Then it prints what the home holds: whether Charts' credentials are on disk, its
- * row, its record and accounts, how a second Forget is answered, and how many commits the act made.
+ * address, which replaces the account the earlier version kept; with "both" the owner adds it again and, while its
+ * server is checked, forgets it (from another device), so whichever the store takes first, the other is refused.
+ * Faults are armed only around the act: a thrown one is told to the owner, who does it again on a daemon opened anew
+ * ("reopen") or on the daemon as it is ("stay": a throw past the commit, the daemon kept running), and each process
+ * does it again while its row is there, as the owner would after a kill. Then it prints what the home holds: whether
+ * Charts' credentials are on disk, its row, its record and accounts, how a second Forget is answered, how many commits
+ * the act made, and how many faults were thrown.
  *
- * argv: home, "forget" or "again", the fake server's origin, fault schedule JSON (Fault[])
+ * argv: home, "forget", "again" or "both", the fake server's origin, "reopen" or "stay", fault schedule JSON (Fault[])
  */
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -17,13 +20,24 @@ import { context } from "../../src/core/store.ts";
 import { openConnected } from "../fixtures/connected.ts";
 import { type Fault, type FaultPoint, Faults, InjectedFault } from "./faults.ts";
 
-const [home, mode, origin, scheduleJson] = process.argv.slice(2) as [string, "forget" | "again", string, string];
+const [home, mode, origin, after, scheduleJson] = process.argv.slice(2) as [
+	string,
+	"forget" | "again" | "both",
+	string,
+	"reopen" | "stay",
+	string,
+];
 const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
 const CHARTS = "https://charts.example";
 // what the daemon sends to Charts' address goes to the fake; anything else is refused, never sent to the network
-const routed: typeof fetch = (input, init) => {
+// `meanwhile`, what the owner does once, while the server is checked: before the first request to it goes on
+let meanwhile: (() => Promise<void>) | undefined;
+const routed: typeof fetch = async (input, init) => {
 	const url = input instanceof Request ? input.url : String(input);
-	if (!url.startsWith(`${CHARTS}/`)) return Promise.reject(new TypeError("no network in a test"));
+	if (!url.startsWith(`${CHARTS}/`)) throw new TypeError("no network in a test");
+	const first = meanwhile;
+	meanwhile = undefined;
+	await first?.();
 	return fetch(url.replace(CHARTS, origin), init);
 };
 let armed = false;
@@ -59,8 +73,17 @@ const row = async (s: Opened) => (await s.capabilities.view()).earlier?.some((ea
 /** What the owner does while the row is there. */
 async function act(s: Opened): Promise<void> {
 	if (!(await row(s))) return;
-	if (mode === "forget") await s.capabilities.forgetEarlier("charts");
-	else await s.capabilities.addAgain("charts", { url: `${CHARTS}/mcp`, service: "Charts", auth: "key" });
+	const again = () => s.capabilities.addAgain("charts", { url: `${CHARTS}/mcp`, service: "Charts", auth: "key" });
+	if (mode === "forget") return s.capabilities.forgetEarlier("charts");
+	if (mode === "again") return void (await again());
+	// both: Forget lands while Add again checks the server. A thrown fault in either is the owner's to see; without
+	// one, the act the store took second is refused as no longer there (404), and nothing else is
+	const failed: unknown[] = [];
+	meanwhile = () => s.capabilities.forgetEarlier("charts").catch((error: unknown) => void failed.push(error));
+	await again().catch((error: unknown) => void failed.push(error));
+	meanwhile = undefined;
+	const told = failed.find(injected) ?? failed.find((error) => (error as { status?: number }).status !== 404);
+	if (told !== undefined) throw told;
 }
 
 let s = await open();
@@ -71,9 +94,10 @@ for (;;) {
 		armed = false;
 		break;
 	} catch (error) {
-		// a thrown fault: the owner is told, and does it again on a daemon opened anew; each fault fires once
+		// a thrown fault: the owner is told, and does it again, on a daemon opened anew unless it stays; each fires once
 		armed = false;
 		if (!injected(error)) throw error;
+		if (after === "stay") continue;
 		await s.close().catch(() => {});
 		s = await open();
 	}
@@ -92,6 +116,7 @@ const summary = {
 		(error: { status?: number }) => error.status,
 	),
 	commits: faults.hits("commit:after"),
+	thrown: faults.thrown(),
 };
 await s.close();
 console.log(JSON.stringify(summary));

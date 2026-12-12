@@ -19,7 +19,7 @@ const EARLIER = [
 	{
 		name: "slack",
 		where: "slack.example",
-		refused: "Slack now comes with banda. Add it in Connections.",
+		refused: "Slack now comes with banda. Connecting it removes this server.",
 		service: "Slack",
 	},
 	{

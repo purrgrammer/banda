@@ -794,8 +794,8 @@ export const earlierPath = (name: string) => `connections/${name}.md`;
  * name that is none of a connection in use, by what the store holds alone: not one banda shipped as a file (each was
  * converted), not a shipped one the owner added, not a server record. Whether a definition loads today never enters,
  * so a connection in use is never one. Derived, never stored: one goes when its file does. What is true today only
- * says whether one can be added again: not under a name banda now ships (`today.shipped`, its service), nor at an
- * address a connection already has (`today.at`, its service).
+ * says whether one can be added again: not under a name banda now ships (`today.shipped`, its service: adding that
+ * connection ends this server), nor at an address a connection already has (`today.at`, its service).
  */
 export function earlierServers(
 	files: { readonly [path: string]: { readonly text?: unknown } },
@@ -818,6 +818,7 @@ export function earlierServers(
 		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
 		const [url, service] = [values?.get("url"), values?.get("service")];
 		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
+		const signedIn = Object.keys(connected.accounts?.[name] ?? {}).length > 0;
 		const agents = [
 			...Object.entries(connected.on ?? {})
 				.filter(([, on]) => (on[name]?.length ?? 0) > 0)
@@ -829,11 +830,11 @@ export function earlierServers(
 			...(typeof url === "string" && url !== ""
 				? {
 						...(where === undefined ? {} : { where }),
-						...refusedOrUrl(name, url, today),
+						...refusedOrUrl(name, url, signedIn, today),
 					}
 				: {}),
 			...(typeof service === "string" && service.trim() !== "" ? { service: service.trim().slice(0, 80) } : {}),
-			...(Object.keys(connected.accounts?.[name] ?? {}).length > 0 ? { signedIn: true as const } : {}),
+			...(signedIn ? { signedIn: true as const } : {}),
 			...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
 		});
 	}
@@ -845,15 +846,21 @@ const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string }
 	return refused === undefined ? { url: args[1] } : { refused };
 };
 
-/** Why server `name` at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
+/**
+ * Why server `name` at `url` from an earlier version cannot be added again, in banda's words; undefined when it can.
+ * Under a name banda now ships, the words say what connecting that one does to this server (`signedIn`, that it
+ * has a sign-in to lose): any add under a name ends the earlier server of that name.
+ */
 function refusedAgain(
 	name: string,
 	url: string,
+	signedIn: boolean,
 	today: { readonly shipped: (name: string) => string | undefined; readonly at: (url: string) => string | undefined },
 ): string | undefined {
 	if (!remoteUrl(url.trim())) return ADDRESS_REFUSED;
 	const shipped = today.shipped(name);
-	if (shipped !== undefined) return `${shipped} now comes with banda. Add it in Connections.`;
+	if (shipped !== undefined)
+		return `${shipped} now comes with banda. Connecting it removes this server${signedIn ? " and its sign-in" : ""}.`;
 	const connected = today.at(new URL(url.trim()).toString());
 	return connected === undefined ? undefined : `That address is already connected as ${connected}.`;
 }

@@ -24,7 +24,7 @@ import type { AccountView, CapabilitiesView, ConnectionView } from "../../../src
 import { problemWords } from "../chat/Act.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { ConnectionDetailsView, SignOutConfirm } from "../chat/ConnectionDetails.tsx";
-import { chosenAtFirst } from "../chat/EarlierServers.tsx";
+import { chosenAtFirst, earlierChoice } from "../chat/EarlierServers.tsx";
 import { McpServerForm, type McpServerKind } from "../chat/McpConnection.tsx";
 import {
 	actOnCapability,
@@ -157,6 +157,11 @@ export function McpSetup({
 	const held = accounts.find((each) => each.account === account);
 	const active = anonymous ? (view?.agents ?? []) : (held?.agents ?? []);
 	const agents = shell.companion === undefined ? [] : chatAgents(shell.agents, shell.companion);
+	// whether this setup met its connection with no account and on for no agent, as one just added is: only then do
+	// the agents of an earlier sign-in count, so a link naming agents chooses nothing on a connection in use
+	const [untouched, setUntouched] = useState<boolean>();
+	if (untouched === undefined && view !== undefined)
+		setUntouched((view.accounts?.length ?? 0) === 0 && (view.agents?.length ?? 0) === 0);
 	useEffect(() => {
 		alive.current = true;
 		return () => {
@@ -202,13 +207,18 @@ export function McpSetup({
 	}, [view, phase, before, account]);
 	const initialized = useRef("");
 	useEffect(() => {
+		// once the agents the page shows are known: an earlier sign-in's are chosen among them only
+		if (shell.companion === undefined) return;
 		const key = `${name}/${account}/${view?.accepted?.version}`;
 		if (initialized.current === key) return;
 		initialized.current = key;
-		setSelected(chosenAtFirst(active, agent?.id, earlier?.agents ?? earlierAgents));
+		const shown = agents.map((each) => each.id);
+		setSelected(
+			chosenAtFirst(active, agent?.id, earlierChoice(untouched === true, shown, earlier?.agents, earlierAgents)),
+		);
 		setChosen({});
 		setLabel("");
-	}, [name, account, view, active, agent, earlier, earlierAgents]);
+	}, [name, account, view, active, agent, earlier, earlierAgents, untouched, agents, shell.companion]);
 	const update = (next: CapabilitiesView) => {
 		showCapabilities(next);
 		return next.connections.find((each) => each.name === name);

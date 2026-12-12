@@ -263,7 +263,7 @@ describe("a server an earlier version had, not carried over", () => {
 		const home = await oldHome();
 		await withFile(home, "connections/slack.md", "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n");
 		const { daemon, call } = await serve(home);
-		const words = "Slack now comes with banda. Add it in Connections.";
+		const words = "Slack now comes with banda. Connecting it removes this server.";
 		expect((await call("/capabilities")).earlier?.find((each) => each.name === "slack")).toEqual({
 			name: "slack",
 			where: "slack.example",
@@ -363,6 +363,58 @@ describe("a server an earlier version had, not carried over", () => {
 		await call("/capabilities/connections/github/remove", {});
 		expect((await call("/capabilities")).earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
 		await expect(call("/capabilities/earlier/github/forget", {})).rejects.toMatchObject({ status: 404 });
+	});
+
+	it("ends when a connection is added under its name: Slack as banda ships it starts with no sign-in of its", async () => {
+		const home = await oldHome();
+		// alpha.8's Slack server, signed in as Charts was: an account on for Sancho, its credentials on disk
+		const credentials = join(home, "auth", "connections", "slack");
+		await mkdir(join(credentials, "ana"), { recursive: true, mode: 0o700 });
+		await writeFile(join(credentials, "ana", "credentials.json"), JSON.stringify({ key: "old", revision: "alpha8" }));
+		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
+		await store.commit(async (tx) => {
+			const files = (await tx.doc(Accepted)).files;
+			files["connections/slack.md"] = {
+				...files["connections/charts.md"]!,
+				text: "---\nservice: Slack\nurl: https://slack.example/mcp\n---\n",
+			};
+			const connected = await tx.doc(Connected);
+			connected.accounts.slack = { ana: { id: "ana", at: 1_700_000_000_000 } };
+			connected.on.sancho = { ...connected.on.sancho, slack: ["ana"] };
+		}, context);
+		await store.close(context);
+		// nothing leaves the test, and nothing is sent to the earlier server's address
+		const sent: string[] = [];
+		const { daemon, call } = await serve(home, {
+			fetch: (input) => {
+				sent.push(input instanceof Request ? input.url : String(input));
+				return Promise.reject(new TypeError("no network in a test"));
+			},
+		});
+		// the row says what connecting Slack does to it, and offers only Forget
+		expect((await call("/capabilities")).earlier?.find((each) => each.name === "slack")).toEqual({
+			name: "slack",
+			where: "slack.example",
+			service: "Slack",
+			signedIn: true,
+			agents: ["sancho"],
+			refused: "Slack now comes with banda. Connecting it removes this server and its sign-in.",
+		});
+		const after = await call("/capabilities/connections/slack/add", {});
+		expect(after.earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
+		// Slack is added with nothing of the earlier server's: no account, on for no agent, no credentials
+		const slack = after.connections.find((each) => each.name === "slack");
+		expect(slack).toBeDefined();
+		expect(slack?.accounts ?? []).toEqual([]);
+		expect(existsSync(credentials)).toBe(false);
+		expect(sent.filter((url) => url.includes("slack.example"))).toEqual([]);
+		await daemon.close();
+		open.length = 0;
+		const { files, connected } = await stored(home);
+		expect(files["connections/slack.md"]).toBeUndefined();
+		expect(connected.added.slack).toBeDefined();
+		expect(connected.accounts.slack).toBeUndefined();
+		expect(connected.on.sancho).toEqual({ charts: ["ana"], github: ["ana"] });
 	});
 
 	it("shows the host an address reaches, and refuses one the add form refuses, in its words", async () => {

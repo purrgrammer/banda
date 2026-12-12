@@ -2814,19 +2814,45 @@ export function openCapabilities(options: CapabilityOptions) {
 		const connection = definitions.get(name);
 		if (connection === undefined) throw new BadRequest(`banda ships no connection named ${name}`, 404);
 		fault("shipped:before");
-		const added = await harness.commit(async (tx) => {
-			const doc = await tx.doc(Connected);
-			if (Object.hasOwn(doc.added, name)) return false;
-			doc.added[name] = { at: now() };
+		await addUnder(name, connection.service, "shipped:added", ctx, async (tx) => {
+			(await tx.doc(Connected)).added[name] = { at: now() };
 			await log(tx, { at: now(), what: `You added ${connection.service}` });
-			return true;
-		}, ctx);
-		if (!added) throw new BadRequest(`there is a connection named ${name} already`, 409);
-		fault("shipped:added");
+		});
 		problems.delete(name);
 		await install(ctx);
 		await connect(name, ctx);
 		options.changed?.();
+	}
+
+	/**
+	 * The one way a connection comes to be under `name`, so no add can leave an earlier version's server of that name
+	 * beside it: under the name's lock, the commit that `put`s it first ends that server (its file and its accounts,
+	 * with all they hold), and its credentials are deleted after, so the connection starts with no sign-in and on for no
+	 * agent. A name a connection has is refused; `again`, so is one with no such server left (forgotten meanwhile). A
+	 * kill after the commit leaves credentials no account names, which the next start forgets.
+	 */
+	async function addUnder(
+		name: string,
+		service: string,
+		added: "shipped:added" | "server:added",
+		ctx: Context,
+		put: (tx: Tx) => Promise<void>,
+		again = false,
+	): Promise<void> {
+		await withCredentials(home, name, async (locked) => {
+			const outcome = await harness.commit(async (tx) => {
+				const doc = await tx.doc(Connected);
+				if (Object.hasOwn(doc.added, name) || Object.hasOwn(doc.servers, name)) return "taken";
+				const replaced = await endEarlier(tx, name, `you added ${service}${again ? " again" : ""}`);
+				if (again && !replaced) return "gone";
+				await put(tx);
+				return replaced ? "replaced" : "added";
+			}, ctx);
+			if (outcome === "taken") throw new BadRequest(`there is a connection named ${name} already`, 409);
+			if (outcome === "gone") throw noEarlier(name);
+			fault(added);
+			if (outcome === "replaced") await locked.forget();
+		});
 	}
 
 	/** The connection names in use: banda's own and the owner's servers. */
@@ -2913,8 +2939,8 @@ export function openCapabilities(options: CapabilityOptions) {
 	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string, again = false): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
-		// added again, its own earlier name is free to it, never one banda ships; a server's makes its commit refuse
-		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !(again && !definitions.has(named)))))
+		// added again, its own earlier name is free to it; a name a connection has makes its commit refuse
+		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !again)))
 			throw new BadRequest(`"${named}" is not a free connection name`);
 		const existing = await harness.commit(async (tx) => {
 			for (const each of await acceptedNames(tx)) {
@@ -2989,21 +3015,20 @@ export function openCapabilities(options: CapabilityOptions) {
 		const checked = connectionOf(name, { ...fields, ask: "always", reads: [], floors: {} });
 		if ("errors" in checked) throw new BadRequest(checked.errors.join("\n"));
 		fault("server:before");
-		await withCredentials(home, name, async (locked) => {
-			const added = await harness.commit(async (tx) => {
-				// added again, it replaces the earlier version's server: its file and accounts go in this commit
-				if (again && !(await endEarlier(tx, name, `you added ${config.service} again`))) return false;
+		await addUnder(
+			name,
+			config.service,
+			"server:added",
+			ctx,
+			async (tx) => {
 				const doc = await tx.doc(Connected);
 				doc.versions++;
 				doc.servers[name] = { ...fields, version: doc.versions, at: now() };
 				doc.public[name] = [];
 				await log(tx, { at: now(), what: `You added ${config.service}` });
-				return true;
-			}, ctx);
-			if (!added) throw noEarlier(name);
-			fault("server:added");
-			if (again) await locked.forget();
-		});
+			},
+			again,
+		);
 		problems.delete(name);
 		await install(ctx);
 		await connect(name, ctx);
@@ -3079,15 +3104,15 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 		}
 		fault("local:started");
-		const version = await harness.commit(async (tx) => {
+		let version = 0;
+		await addUnder(name, config.service, "server:added", ctx, async (tx) => {
 			const doc = await tx.doc(Connected);
 			doc.versions++;
 			doc.servers[name] = { service: config.service, auth: "none", local: command, version: doc.versions, at: now() };
 			doc.public[name] = [];
 			await log(tx, { at: now(), what: `You added ${config.service}, run on this computer` });
-			return doc.versions;
-		}, ctx);
-		fault("server:added");
+			version = doc.versions;
+		});
 		// the process that answered is the record's from now on
 		local.adopt(name, probe, `s${version}`);
 		problems.delete(name);

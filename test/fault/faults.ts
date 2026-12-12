@@ -234,6 +234,7 @@ export class Faults {
 	/** Storage commit calls under way, and commits handed to the store whose receipt has not gone back. */
 	#calls = 0;
 	#unreceipted = 0;
+	#thrown = 0;
 
 	constructor(schedule: readonly Fault[] = []) {
 		this.#schedule = schedule;
@@ -245,7 +246,15 @@ export class Faults {
 		this.#hits.set(point, hits);
 		const fault = this.#schedule.find((f) => f.point === point && f.hit === hits);
 		if (fault?.kind === "kill") process.kill(process.pid, "SIGKILL");
-		if (fault?.kind === "error") throw new InjectedFault(`${point} #${hits}`);
+		if (fault?.kind === "error") {
+			this.#thrown++;
+			throw new InjectedFault(`${point} #${hits}`);
+		}
+	}
+
+	/** How many faults this process threw: a schedule's thrown fault that never fired tested nothing. */
+	thrown(): number {
+		return this.#thrown;
 	}
 
 	/** What the fault storage is in the middle of, for a hung worker's diagnostics. */

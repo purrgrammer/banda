@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ADDRESS_REFUSED, type EarlierServer } from "../../../src/core/connections.ts";
 import { hrefOf, parse } from "../app/where.ts";
-import { chosenAtFirst, EarlierServers } from "./EarlierServers.tsx";
+import { AgainRefused, chosenAtFirst, EarlierServers, earlierChoice } from "./EarlierServers.tsx";
 import { McpServerForm } from "./McpConnection.tsx";
 
 const CHARTS: EarlierServer = {
@@ -102,6 +102,43 @@ describe("servers not carried over", () => {
 		expect(chosenAtFirst([], undefined, CHARTS.agents)).toEqual(["sancho"]);
 		expect(chosenAtFirst(["marea"], "marea", CHARTS.agents)).toEqual(["marea", "sancho"]);
 		expect(chosenAtFirst([], undefined, undefined)).toEqual([]);
+	});
+
+	it("choose the earlier sign-in's agents only for a connection just added, among the agents shown", () => {
+		const shown = ["marea", "sancho"];
+		// the server this setup added again, and after a reload the agents its link names
+		expect(earlierChoice(true, shown, ["sancho"], undefined)).toEqual(["sancho"]);
+		expect(earlierChoice(true, shown, undefined, ["sancho"])).toEqual(["sancho"]);
+		// a link naming agents on a connection in use chooses nothing: the review shows what is on, and no more
+		expect(earlierChoice(false, shown, undefined, ["marea"])).toEqual([]);
+		expect(chosenAtFirst(["sancho"], undefined, earlierChoice(false, shown, undefined, ["marea"]))).toEqual(["sancho"]);
+		// an agent the page does not show is never chosen
+		expect(earlierChoice(true, shown, undefined, ["ghost", "marea"])).toEqual(["marea"]);
+		expect(earlierChoice(true, shown, undefined, ["ghost"])).toEqual([]);
+	});
+
+	it("say why a link to add one again opens no filled-in form: the row's own words, or that it is gone", () => {
+		const SLACK: EarlierServer = {
+			name: "slack",
+			where: "slack.example",
+			service: "Slack",
+			refused: "Slack now comes with banda. Connecting it removes this server.",
+		};
+		const servers = [ALMANAC, CHARTS, SLACK];
+		const says = (name: string) => text(renderToStaticMarkup(createElement(AgainRefused, { servers, name })));
+		expect(says("gone")).toBe("That earlier server is no longer listed.");
+		// one still listed, only to forget, says what its row says
+		expect(says("slack")).toBe(SLACK.refused);
+		expect(says("almanac")).toBe("banda no longer runs a server an agent wrote.");
+		// one that can be added again says nothing: its form is filled in
+		expect(says("charts")).toBe("");
+	});
+
+	it("take at most 64 agents from a link", () => {
+		const ids = (count: number) => Array.from({ length: count }, (_, index) => `a${index}`);
+		const link = (count: number) => `#/connections?connection=charts&add=true&agents=${ids(count).join(",")}`;
+		expect(parse(link(64))).toEqual({ name: "connections", connection: "charts", add: true, agents: ids(64) });
+		expect(parse(link(65))).toEqual({ name: "connections", connection: "charts", add: true });
 	});
 
 	it("are added again from a place of their own, which keeps its name", () => {

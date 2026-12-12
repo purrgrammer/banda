@@ -17,7 +17,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
-import { EarlierServers } from "../chat/EarlierServers.tsx";
+import { AgainRefused, EarlierServers } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -939,12 +939,10 @@ function Main() {
 							</p>
 						) : (
 							<>
-								{/* a link to one that was forgotten or added since */}
-								{where.again !== undefined && again === undefined ? (
-									<p role="status" className="mb-6 text-ui text-ink-2">
-										That earlier server is no longer listed.
-									</p>
-								) : null}
+								{/* a link to one only to forget, or forgotten or added since */}
+								{where.again === undefined ? null : (
+									<AgainRefused servers={capabilities?.earlier ?? []} name={where.again} />
+								)}
 								<McpSetup
 									{...(where.connection === undefined ? {} : { connection: where.connection })}
 									{...(again === undefined ? {} : { again })}

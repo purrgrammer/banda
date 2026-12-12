@@ -94,6 +94,36 @@ function EarlierRow({
 }
 
 /**
+ * Why a link to add server `name` again opens no filled-in form, said above the form it opens instead: in the row's
+ * own words while it is listed (one only to forget), else that it is no longer listed (forgotten, or added since).
+ * Nothing when it can be added again.
+ */
+export function AgainRefused({ servers, name }: { servers: readonly EarlierServer[]; name: string }) {
+	const row = servers.find((each) => each.name === name);
+	if (row?.url !== undefined) return null;
+	return (
+		<p role="status" className="mb-6 text-ui text-ink-2">
+			{row === undefined
+				? "That earlier server is no longer listed."
+				: (row.refused ?? "banda no longer runs a server an agent wrote.")}
+		</p>
+	);
+}
+
+/**
+ * The agents an earlier version's sign-in was on for, as a review may start with them chosen: `row`'s, of the server
+ * this setup added again, else those its link names (`route`). Only for a connection the setup met `untouched` (no
+ * account, on for no agent: one just added), and only agents the page shows (`shown`): a link is anyone's to write,
+ * so on a connection in use it chooses nothing, and it never chooses an agent the owner cannot see.
+ */
+export const earlierChoice = (
+	untouched: boolean,
+	shown: readonly string[],
+	row?: readonly string[],
+	route?: readonly string[],
+): string[] => (untouched ? (row ?? route ?? []).filter((id) => shown.includes(id)) : []);
+
+/**
  * The agents the review starts with chosen: those the account is on for, the agent the setup was opened from, and the
  * agents an earlier version's sign-in was on for when it is added again, until the owner says otherwise.
  */
