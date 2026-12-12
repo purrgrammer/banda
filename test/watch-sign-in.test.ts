@@ -60,7 +60,9 @@ type World = Awaited<ReturnType<typeof open>>;
 /** What each of the three places says of the account now, read without a look. */
 async function places(s: World, id: string) {
 	const shown = (await s.capabilities.view()).connections.find((connection) => connection.name === "example");
-	const row = (await watches(s.harness, s.workspace, context, s.capabilities.staleOf)).find((each) => each.id === id);
+	const row = (await watches(s.harness, s.workspace, context, undefined, s.capabilities.staleOf)).find(
+		(each) => each.id === id,
+	);
 	return {
 		connections: shown?.accounts?.map((account) => account.stale === true),
 		row: row?.failed,

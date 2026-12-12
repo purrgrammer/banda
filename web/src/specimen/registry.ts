@@ -248,6 +248,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "first-run", title: "First run", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{ id: "first-run-signing-in", title: "First run, signing in", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{
+		id: "first-run-unread",
+		title: "First run, providers unread",
+		group: "screens",
+		status: "app",
+		sources: [FIRST_RUN],
+	},
+	{
 		id: "first-run-greeting",
 		title: "First run, the greeting on its way",
 		group: "screens",
@@ -671,6 +678,13 @@ export const SECTIONS: readonly Entry[] = [
 		group: "states",
 		status: "app",
 		sources: [LOADING, "web/src/chat/Search.tsx", SETTINGS],
+	},
+	{
+		id: "page-scripts",
+		title: "A page whose scripts cannot run here",
+		group: "states",
+		status: "app",
+		sources: ["web/src/app/ArtifactPage.tsx", "web/src/lib/artifacts.ts"],
 	},
 	// Explorations
 	{

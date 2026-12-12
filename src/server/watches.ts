@@ -23,6 +23,8 @@ import { shippedDefinition } from "../core/definitions.ts";
 import { type OffRead, offWords } from "../core/object-access.ts";
 import { readingKey, refKey } from "../core/objects.ts";
 import { withAsk } from "../core/routines.ts";
+import { SignInTrouble } from "../core/sign-in-trouble.ts";
+import { type SignInWaits, signInWait } from "../core/sign-in-waits.ts";
 import { staleWords } from "../core/stale.ts";
 import { context } from "../core/store.ts";
 import {
@@ -64,7 +66,7 @@ import {
 	withWakesADay,
 } from "../core/watches.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
-import type { WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
+import type { SignInWait, WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
 import type { Capabilities } from "./capabilities.ts";
 import { BadRequest } from "./http.ts";
 
@@ -216,6 +218,7 @@ export async function watches(
 	harness: Harness,
 	workspace: Workspace,
 	ctx: Context = context,
+	signIns?: SignInWaits,
 	/** Whether an account must sign in again now, as Connections draws it: a watch reads it here, and keeps none of it. */
 	staleOf?: Capabilities["staleOf"],
 ): Promise<WatchView[]> {
@@ -252,6 +255,16 @@ export async function watches(
 		const stale = await staleOf?.(name, account, ctx);
 		if (stale !== undefined) staleNow.set(key, staleWords(stale.service, stale.auth));
 	}
+	// the provider each agent's chat thinks with, by agent, when its sign-in fails to renew: waking that agent waits
+	const failing = (await harness.snapshot(SignInTrouble, ctx))?.providers ?? {};
+	const signInWaiting = new Map<string, SignInWait>();
+	if (signIns !== undefined && Object.keys(failing).length > 0)
+		for (const agent of new Set(ids.map((id) => watchAgent(records[id] as WatchRecord)))) {
+			const provider = await signIns.chat(agent);
+			const fails = provider === undefined ? undefined : failing[provider];
+			if (provider !== undefined && fails !== undefined)
+				signInWaiting.set(agent, signInWait(provider, fails, signIns.name));
+		}
 	const views = ids.map((id): WatchView => {
 		const record = records[id] as WatchRecord;
 		const place = watchRef(record);
@@ -303,6 +316,10 @@ export async function watches(
 				: offRead(offNow, record.connection, ref);
 		// its account as Connections draws it now: a row says to sign in again for as long as that is so, and no longer
 		const stale = record.done !== undefined || record.key === undefined ? undefined : staleNow.get(record.key);
+		const waits =
+			file === undefined || record.done !== undefined || record.paused !== undefined
+				? undefined
+				: signInWaiting.get(watchAgent(record));
 		const twins =
 			record.key === undefined
 				? []
@@ -350,6 +367,7 @@ export async function watches(
 				? {}
 				: { pages: { since: Math.min(...Object.values(record.pages).map((walk) => walk.since)) } }),
 			...(record.paused === undefined ? {} : { paused: record.paused }),
+			...(waits === undefined ? {} : { waits }),
 			...(record.done === undefined ? {} : { done: { ...record.done } }),
 			...(record.allowed?.length ? { allowed: [...record.allowed] } : {}),
 		};

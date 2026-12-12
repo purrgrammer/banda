@@ -154,7 +154,7 @@ it("an account connected at the old endpoint signs in again after the upgrade, a
 	expect(fake.calls).toEqual([]);
 	// its row reads the account as Connections draws it, each time it is read
 	const row = async () =>
-		(await watches(after.harness, after.workspace, context, after.capabilities.staleOf)).find(
+		(await watches(after.harness, after.workspace, context, undefined, after.capabilities.staleOf)).find(
 			(watch) => watch.id === made.id,
 		);
 	expect((await row())?.failed).toMatchObject({ why: said, stale: true });
