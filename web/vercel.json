@@ -5,6 +5,7 @@
 	"buildCommand": "BANDA_HOSTED=1 npm run build:web --prefix ..",
 	"outputDirectory": "dist",
 	"ignoreCommand": "sh ../scripts/vercel-ignore-app.sh",
+	"git": { "deploymentEnabled": { "main": true, "**": false } },
 	"headers": [
 		{
 			"source": "/((?!page/).*)",

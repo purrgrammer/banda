@@ -17,6 +17,8 @@ import { Conversation, ConversationContent, useConversation } from "@/components
 import { archiveGroup, groupOf, postToGroup } from "../areas/groups.ts";
 import { QuestionCard } from "../chat/Cards.tsx";
 import { Composer } from "../chat/Composer.tsx";
+import { ComputerNotice } from "../chat/ComputerNotice.tsx";
+import { FailureRun } from "../chat/FailureRun.tsx";
 import { Bubble, MessageActions, Run } from "../chat/Feed.tsx";
 import { Floats } from "../chat/Floats.tsx";
 import type { Arrival } from "../chat/floats.ts";
@@ -27,9 +29,18 @@ import { GroupPanel, Panel } from "../chat/Panel.tsx";
 import { SkillFeedItem } from "../chat/Skill.tsx";
 import { WorkingLine } from "../chat/WorkingLine.tsx";
 import { MENTION_LINK, Mentionable } from "../components/MentionChip.tsx";
-import { answerWait, api, dismissQuestion, type GroupNoticeView, type GroupView, upload } from "../lib/api.ts";
+import {
+	answerWait,
+	api,
+	dismissQuestion,
+	type GroupNoticeView,
+	type GroupView,
+	startComputer,
+	upload,
+} from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { failureWords } from "../lib/chat.ts";
+import { failureRuns, sameGroupFailure } from "../lib/failure-runs.ts";
 import { mentionParts, mentionsIn } from "../lib/mentions.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { speakerOf } from "../lib/object-reading.ts";
@@ -169,6 +180,21 @@ export function GroupChat({
 			/>
 		</Panel>
 	);
+	/** A daemon's notice as its line, named by the member it is about. */
+	const noticeRow = (line: LogLine) => {
+		if (!("notice" in line)) return null;
+		const { notice } = line;
+		const who = notice.agent === undefined ? undefined : whoOf(known, notice.agent).name;
+		return (
+			<div
+				key={`n${notice.entry}`}
+				data-entry={notice.entry}
+				className="scroll-my-24 rounded-tile transition-[background-color] duration-700 data-[found]:bg-paper-3"
+			>
+				{noticeLine(notice, who)}
+			</div>
+		);
+	};
 	if (!panelBeside && panel) return panelView;
 	return (
 		<>
@@ -199,18 +225,20 @@ export function GroupChat({
 							<ChatLoading />
 						) : null}
 						{group !== undefined && group.messages.length === 0 ? <GroupEmpty hasMembers={all.length > 0} /> : null}
-						{logOf(group).map((line) => {
-							// a member's reaction shows on the owner's message it went on; alone, it is no line of its own
-							if ("message" in line && reactionOnly(line.message)) return null;
-							if ("notice" in line) {
-								const { notice } = line;
-								const who = notice.agent === undefined ? undefined : whoOf(known, notice.agent).name;
+						{foldFailures(logOf(group)).map((folded) => {
+							if (folded.kind === "run")
 								return (
-									<div key={`n${notice.entry}`} data-entry={notice.entry}>
-										{noticeLine(notice, who)}
-									</div>
+									<FailureRun
+										key={`failures:${entryOfLine(folded.first)}`}
+										count={folded.count}
+										earlier={folded.earlier.map(noticeRow)}
+										reach={folded.earlier.some((line) => entryOfLine(line) === at)}
+									>
+										{folded.latest.map(noticeRow)}
+									</FailureRun>
 								);
-							}
+							const line = folded.item;
+							if ("notice" in line) return noticeRow(line);
 							const { message } = line;
 							const node = (() => {
 								if ("owner" in message.author)
@@ -399,8 +427,10 @@ function GroupFoot(
 ) {
 	const { scrollToBottom } = useConversation();
 	const { list } = useSkills();
+	const { computer, offline } = useShell();
 	return (
 		<div className="mx-auto flex w-full max-w-[44rem] flex-col items-center gap-2 px-3 pb-3">
+			<ComputerNotice computer={computer} reachable={!offline} onStart={startComputer} />
 			<Composer
 				{...props}
 				skills={list.flatMap(({ accepted }) =>
@@ -416,7 +446,6 @@ function GroupFoot(
 	);
 }
 
-/** A group's log in the order it happened: its messages and the daemon's notices, by entry. */
 /** A member's message that is a reaction alone: nothing of it shows but its emoji, on the owner's message. */
 const reactionOnly = (message: GroupView["messages"][number]) =>
 	message.reaction !== undefined &&
@@ -433,9 +462,26 @@ function reactionsOn(group: GroupView | undefined, entry: number): string | unde
 	return emoji.size === 0 ? undefined : [...emoji].join("");
 }
 
-function logOf(
-	group: GroupView | undefined,
-): ({ readonly message: GroupView["messages"][number] } | { readonly notice: GroupNoticeView })[] {
+type LogLine = { readonly message: GroupView["messages"][number] } | { readonly notice: GroupNoticeView };
+
+const entryOfLine = (line: LogLine) => ("notice" in line ? line.notice.entry : line.message.entry);
+
+/**
+ * The log as it is drawn: a member failing the same way again and again as one run, the newest shown
+ * (lib/failure-runs.ts). A
+ * member's reaction shows on the owner's message it went on; alone, it is no line of its own, and ends no run.
+ */
+const foldFailures = (log: readonly LogLine[]) => {
+	const drawn = log.filter((line) => !("message" in line && reactionOnly(line.message)));
+	return failureRuns(drawn, (i) => {
+		const line = drawn[i];
+		const same = line !== undefined && "notice" in line ? sameGroupFailure(line.notice) : undefined;
+		return same === undefined ? "other" : { same };
+	});
+};
+
+/** A group's log in the order it happened: its messages and the daemon's notices, by entry. */
+function logOf(group: GroupView | undefined): LogLine[] {
 	if (group === undefined) return [];
 	return [
 		...group.messages.map((message) => ({ message, entry: message.entry })),

@@ -196,6 +196,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "object-in-chat", title: "An object in the chat", group: "chat", status: "app", sources: [OBJECT, FEED] },
 	{ id: "done", title: "Done, folded", group: "chat", status: "app", sources: ["web/src/chat/Done.tsx", APPROVAL] },
 	{
+		id: "failure-runs",
+		title: "Failures in a row",
+		group: "chat",
+		status: "app",
+		sources: ["web/src/chat/FailureRun.tsx", "web/src/lib/failure-runs.ts", FEED],
+	},
+	{
 		id: "long-text",
 		title: "Long text, folded",
 		group: "chat",
@@ -650,6 +657,13 @@ export const SECTIONS: readonly Entry[] = [
 		group: "states",
 		status: "app",
 		sources: [FIRST_RUN, "web/src/app/starters.ts"],
+	},
+	{
+		id: "computer-notice",
+		title: "The band's computer in the chat",
+		group: "states",
+		status: "app",
+		sources: ["web/src/chat/ComputerNotice.tsx", "web/src/lib/computer-notice.ts", "web/src/lib/computer-words.ts"],
 	},
 	{
 		id: "states",

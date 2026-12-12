@@ -15,6 +15,7 @@ import { SkillsSection } from "./agent/skills.tsx";
 import { ToolsetsSection } from "./agent/toolsets.tsx";
 import { ComposerEdge } from "./chat/composer-edge.tsx";
 import { DoneSection } from "./chat/done.tsx";
+import { FailureRunsSection } from "./chat/failure-runs.tsx";
 import { LongTextSection } from "./chat/long-text.tsx";
 import { Parts } from "./chat/parts.tsx";
 import { CalendarSection } from "./connections/calendar.tsx";
@@ -51,6 +52,7 @@ export const CONTENTS: Readonly<Record<GroupId, readonly (readonly [string, Comp
 	chat: [
 		["parts", Parts],
 		["done", DoneSection],
+		["failure-runs", FailureRunsSection],
 		["long-text", LongTextSection],
 		["composer-edge", ComposerEdge],
 	],

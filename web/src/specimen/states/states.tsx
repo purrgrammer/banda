@@ -4,6 +4,7 @@ import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
 import { InlinePage } from "../../app/ArtifactPage.tsx";
 import { firstStarters } from "../../app/starters.ts";
 import { Band } from "../../chat/Band.tsx";
+import { ComputerNotice } from "../../chat/ComputerNotice.tsx";
 import { Starters } from "../../chat/FirstRun.tsx";
 import {
 	ChatLoading,
@@ -61,6 +62,46 @@ export function States() {
 					<p className="text-body text-ink-2">Keeps the owner's notes in order.</p>
 					<Starters starters={firstStarters()} />
 				</ChatScreen>
+			</Section>
+			<Section
+				id="computer-notice"
+				note="The band's computer in one line above the composer: starting, prepared the first time, or off with its fix and Start it where pressing helps (here it tries for a moment and comes back still off). Nothing when it is up, or while banda itself does not answer; never the browser."
+			>
+				{(
+					[
+						["Starting", { state: "starting" }],
+						["Prepared, the first time", { state: "building" }],
+						["Off, Start it helps: docker-stopped", { state: "offline", problem: "docker-stopped" }],
+						["Off, only the owner's fix helps: bundle-missing", { state: "offline", problem: "bundle-missing" }],
+					] satisfies readonly (readonly [string, Pick<ComputerView, "state" | "problem">])[]
+				).map(([label, state]) => (
+					<Group key={label} label={`Computer notice: ${label}`} className="items-stretch">
+						<div
+							className={`flex h-[260px] overflow-hidden rounded-tile border border-line-soft ${phone ? "w-full" : "w-[44rem] max-w-full"}`}
+						>
+							<ChatScreen
+								name="Mara"
+								face={MARA.face}
+								notice={
+									<ComputerNotice
+										computer={state}
+										reachable
+										onStart={() =>
+											new Promise((done) =>
+												setTimeout(
+													() => done({ ...state, box: "microvm", network: "guarded", browser: { state: "idle" } }),
+													1500,
+												),
+											)
+										}
+									/>
+								}
+							>
+								<p className="text-body text-ink-2">Plans the week and keeps track of things.</p>
+							</ChatScreen>
+						</div>
+					</Group>
+				))}
 			</Section>
 			<Section id="states">
 				<Group label="Search: searching · nothing found · failed, with Try again" className="items-start">

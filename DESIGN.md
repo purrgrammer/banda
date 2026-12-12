@@ -141,8 +141,11 @@ one that gives them one more thing to manage stays out.
   that shows nothing yet, the lead's after a greeting cancelled or gone in without among them, shows the agent's
   description and complete, broadly useful requests a tap sends as written, none needing a connection; nothing the
   app draws passes for a message the agent did not send.
-  Returning owners open straight into their last chat. While the box starts, the chat says so in a line ("The band's
-  computer is starting…"), never only a footer notice. If a provider later fails, the chat says who, what and the fix
+  Returning owners open straight into their last chat. While the box starts, the chat says so in a line above the
+  composer ("The band's computer is starting…"), never only a footer notice; off, the line says the fix and offers Start
+  it where starting again can help. A start the owner did not press is said once it has run a second, so one over
+  sooner flashes nothing. It speaks of the computer only (its browser is said in Settings and the work line),
+  and says nothing while banda itself does not answer, whose notice is the one that is true then. If a provider later fails, the chat says who, what and the fix
   ("Mara can't answer: your Anthropic sign-in expired · Sign in again"). A provider's sign-in that stops renewing is
   the provider's health, never anyone's pause: known from where it failed (its refresh), never from what an error says;
   checked again on its own, asking no model; called expired only once its checks kept failing, without a break, for a
@@ -200,7 +203,13 @@ one that gives them one more thing to manage stays out.
   ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
   model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
-  that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
+  that failed says so as any reply does. The same failure one after another, in an agent's chat or a group, reads as
+  one: the newest in full and, above it, "2 earlier failures", which opens the rest in place, as does a link to one of
+  them. The same is what the owner reads: the same day, the same words, whose it is (the routine, the watch, a group's
+  member) and the same routine's line leading to it; a different failure ends the run, so a fold never hides another
+  fix or a day's line, as does anything that is not a failure (the owner's words, an answer, a card, a routine's line
+  whose run said something). A notice that says nothing of what it is about but its words never folds, and a failure
+  alone shows as it is. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
   failed, a message that was not delivered, or an agent that did not answer, ends in one tap, "Try again", which sends
   the owner's "Try again." in their own words: what they asked stays where it was, and the agent answers it.
