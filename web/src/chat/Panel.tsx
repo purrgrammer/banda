@@ -14,7 +14,7 @@ import {
 	PlusIcon,
 	XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -725,6 +725,8 @@ function WatchRow({
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
 	const act = useAct();
+	// the reason no one can allow a change is its one answer's description, for a screen reader on Don't
+	const why = useId();
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {
 		const did = WATCH_ALLOW[watch.waiting].toLowerCase();
@@ -753,7 +755,7 @@ function WatchRow({
 					) : null}
 					{watch.unreadable === undefined ? null : (
 						// no one can allow it: said before any answer, in place of what it waits for
-						<span className="text-meta text-danger [overflow-wrap:anywhere]" role="note" data-watch-unreadable>
+						<span id={why} className="text-meta text-danger [overflow-wrap:anywhere]" role="note" data-watch-unreadable>
 							{watch.unreadable}
 						</span>
 					)}
@@ -776,6 +778,12 @@ function WatchRow({
 						variant={watch.unreadable === undefined ? "ghost" : "default"}
 						size="xs"
 						{...answering(act, no)}
+						{...(watch.unreadable === undefined
+							? {}
+							: {
+									"aria-describedby":
+										act.problem === undefined || act.problem === watch.unreadable ? why : `${why} ${act.id}`,
+								})}
 						onClick={() => act.run(no, watch.onDecline)}
 					>
 						<Going act={act} what={no} />

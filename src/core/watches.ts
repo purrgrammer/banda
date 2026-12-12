@@ -91,6 +91,7 @@ import { context } from "./store.ts";
 import { missed, newestWithin, readTail } from "./tail.ts";
 import { newKey } from "./wait.ts";
 import { DEFAULT_WAKES_A_DAY, MAX_WAKES_A_DAY } from "./watch-limits.ts";
+import { watchName } from "./watch-name.ts";
 
 /** A watch's name, which is its file's: lowercase words joined by `-`, as an agent's. */
 export const WATCH_NAME = AGENT_NAME;
@@ -1334,6 +1335,10 @@ export function defineWatches(options: WatchesOptions) {
 		};
 	}
 
+	/** In `tx`: watch `name`'s name as a line of its chat says it, which is as its row does (`watchName`). */
+	const shown = async (tx: Tx, name: string, record: WatchRecord) =>
+		watchName({ name: record.name, object: (await acceptedWatch(tx, name))?.object, file: watchRef(record).name });
+
 	/**
 	 * In `tx`: watch `name` could not look, `why`. The run of failures keeps its first; once it has lasted an hour, its
 	 * agent's chat (`chat`, else found) draws one error line, which counts as unread, and the record says it was told
@@ -1348,7 +1353,7 @@ export function defineWatches(options: WatchesOptions) {
 			if (target !== undefined) {
 				const data: WatchTroubleData = {
 					watch: name,
-					name: record.name ?? name,
+					name: await shown(tx, name, record),
 					...(record.service === undefined ? {} : { service: record.service }),
 					why,
 					since,
@@ -1395,7 +1400,7 @@ export function defineWatches(options: WatchesOptions) {
 		if (record.unreadable !== undefined) return;
 		const data: WatchTroubleData = {
 			watch: name,
-			name: record.name ?? name,
+			name: await shown(tx, name, record),
 			service,
 			why,
 			since: now,

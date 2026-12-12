@@ -948,10 +948,12 @@ or not the model remembers it.
   credentials, in the daemon: no box, no model. Any link the connection recognises as that kind can be followed; a
   kind without the declaration cannot, and the card says so. Nor can a kind the connection cannot read here: one rule
   says whether it can, each read the kind requires listed by its server now and said by its definition to only read,
-  the rule a look's own reads are made by. Every door that makes a watch's object or changes it asks it first (the
-  `watch` tool, the owner's follow, allowing a file, new or changed) and refuses in words naming the kinds that can be,
-  so the owner is never asked to allow what reads nothing; a change waiting that no one can allow says so, once,
-  before any answer, on its card and on its row, and offers only the answer that holds. One that stands anyway
+  the rule a look's own reads are made by. A listing of no tools is no evidence of what it can read: it is a listing
+  that failed, never kept in place of the one before and never judged on. Every door that makes a watch's object or
+  changes it asks the rule first (the `watch` tool, the owner's follow, allowing a file, new or changed) and refuses
+  in words naming the kinds that can be, so the owner is never asked to allow what reads nothing; a change waiting
+  that no one can allow says so, once, before any answer, on its card and on its row, and offers only the answer
+  that holds. One that stands anyway
   (written before, or its server came to list less) is a known state, not a failure to reach the service: its row
   says who, what and the fix, judged by its file in effect and by the listing now, never by what a look left; its
   chat draws one line when it begins, which its record remembers, and it looks on at the quiet cadence, so a listing

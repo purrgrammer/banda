@@ -1,8 +1,8 @@
 /**
- * A home as 0.2.0 left its watches (format 10, `banda.watches` version 1), for the step to the format in which a
- * watch's record may say `unreadable` (`src/core/format.ts`), and what must hold wherever a run of it stopped: the step
- * converts nothing, so every record reads back through today's definition exactly as it was stored, and the mark says
- * the build's format once it settled.
+ * A home in format 10 whose watches are as 0.2.0 (format 8) and every build since stored them (`banda.watches`
+ * version 1), for the step to the format in which a watch's record may say `unreadable` (`src/core/format.ts`), and
+ * what must hold wherever a run of it stopped: the step converts nothing, so every record reads back through today's
+ * definition exactly as it was stored, and the mark says the build's format once it settled.
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

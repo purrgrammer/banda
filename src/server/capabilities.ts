@@ -1488,6 +1488,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				undefined,
 				used,
 			);
+			// a listing of no tools is no evidence of what the server offers: it failed, and what was listed before stays
+			if (listed.tools.length === 0) throw new BadRequest("it listed none");
 			fault("connect:listed");
 			problems.delete(name);
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);

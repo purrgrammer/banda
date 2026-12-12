@@ -5,6 +5,7 @@
  */
 
 import { MAX_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
+import { watchName } from "../../../src/core/watch-name.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
 
@@ -63,12 +64,13 @@ export const near = (at: number, now: number) =>
 
 /** How a watch reads in its row: what it follows, by the daemon's name for it or the file's link. */
 export function watchTitle(watch: WatchView): string {
-	return (
-		watch.object?.name ??
-		watch.accepted?.watch?.object ??
-		(watch.change !== undefined && "watch" in watch.change ? watch.change.watch?.object : undefined) ??
-		watch.name
-	);
+	return watchName({
+		name: watch.object?.name,
+		object:
+			watch.accepted?.watch?.object ??
+			(watch.change !== undefined && "watch" in watch.change ? watch.change.watch?.object : undefined),
+		file: watch.name,
+	});
 }
 
 /** What ends it, in words: "until merged"; undefined when the file leaves it to any of the kind's ends. */

@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { openBox } from "../src/box/box.ts";
+import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted, ChatAgent, shaOf } from "../src/core/agents.ts";
 import { accountKey, Connected, type Connection } from "../src/core/connections.ts";
 import { agentMainThread, OWNER } from "../src/core/gateway.ts";
@@ -25,6 +26,7 @@ import type { ObjectKind } from "../src/core/objects.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, Routes } from "../src/core/turn.ts";
 import {
+	cannotRead,
 	TROUBLE,
 	Watches,
 	type WatchReceipt,
@@ -369,6 +371,75 @@ describe("a watch on a kind its connection cannot read", () => {
 		}
 	}, 60_000);
 
+	// kills: the line naming it by its id, which only the store knows it by; the line with no activity to tell the app
+	it("one that never resolved is named in its chat's one line as on its row, never by its id", async () => {
+		const { harness, workspace, look, openChat, troubles, close } = await setUp(await tempHome());
+		try {
+			const got = await openChat();
+			await look(harness, "old", context);
+			// its record names nothing it follows: no look ever resolved it
+			expect((await harness.snapshot(Watches, context))?.watches.old?.name).toBeUndefined();
+			const [line] = await troubles();
+			// before any look resolved it, what it follows is its file's link, on its row and in the line alike
+			expect(line).toMatchObject({ watch: "old", name: RUN, why: WHY, unreadable: true });
+			if (line === undefined) throw new Error("no line");
+			expect(watchTroubleWords(line)).toBe(`${RUN} · ${WHY}`);
+			const all = await watches(harness, workspace, context);
+			expect(watchRows(all, "sancho", NOW)[0]?.name).toBe(line.name);
+			// the app learns of the line through the activity, which names its chat
+			const told = (await harness.snapshot(ActivityLog, context))?.events.filter((event) => event.watch === "old");
+			expect(told).toEqual([{ at: NOW, watch: "old", what: WHY, chat: "chat" in got ? got.chat : undefined }]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: an ended watch judged unreadable on its row; Check now listing its connection again for one
+	it("one that ended says how it ended, and Check now lists nothing for it", async () => {
+		const { harness, workspace, close, old } = await setUp(await tempHome());
+		try {
+			await harness.commit(async (tx) => {
+				const record = (await tx.doc(Watches)).watches.old;
+				if (record !== undefined) record.done = { at: NOW, why: "you signed out of GitHub", authority: true };
+			}, context);
+			const all = await watches(harness, workspace, context);
+			const view = all.find((each) => each.path === old);
+			expect(view?.unreadable).toBeUndefined();
+			expect(view?.state).not.toBe("failing");
+			expect(watchRows(all, "sancho", NOW)[0]).not.toHaveProperty("unreadable");
+			const asked: string[] = [];
+			expect(await relistUnreadable(harness, "old", "k1", async (name) => void asked.push(name))).toBe(false);
+			expect(asked).toEqual([]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a listing of no tools judged on, which refused every kind and told a good watch to stop
+	it("a listing of no tools refuses no kind: it is one that failed, and nothing is judged on it", async () => {
+		const { harness, workspace, core, look, refusal, openChat, troubles, close, old } = await setUp(await tempHome());
+		try {
+			await openChat();
+			await harness.commit(async (tx) => {
+				const listing = (await tx.doc(Connected)).connections.github;
+				if (listing !== undefined) listing.tools = {};
+			}, context);
+			// the owner's follow of a pull request is not told GitHub can't read one: its first look says it is not connected
+			const said = await refusal(() =>
+				createWatch(harness, workspace, core.reconcile, look, { agent: "sancho", object: PR }, NOW),
+			);
+			expect(said).toEqual([502, "it could not be read: GitHub is not connected for Sancho"]);
+			// one that stands is not told to stop, on its row or in its chat, and Check now has nothing to list for it
+			const view = (await watches(harness, workspace, context)).find((each) => each.path === old);
+			expect(view?.unreadable).toBeUndefined();
+			await look(harness, "old", context);
+			expect((await harness.snapshot(Watches, context))?.watches.old?.unreadable).toBeUndefined();
+			expect(await troubles()).toEqual([]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
 	// kills: a failure from before left on the record (the reviewer's M6)
 	it("one that could not be reached before says only that it reads nothing: the failure goes", async () => {
 		const { harness, look, openChat, troubles, close } = await setUp(await tempHome());
@@ -433,7 +504,8 @@ describe("its looks", () => {
 		expect(summary.troubles).toEqual([
 			{
 				watch: "banda-142",
-				name: "banda-142",
+				// no look ever resolved it: named by its file's link, as its row names it
+				name: RUN,
 				service: "GitHub",
 				why,
 				since: NOW + HOUR,
@@ -445,9 +517,52 @@ describe("its looks", () => {
 		expect(summary.models).toBe(0);
 		const [line] = summary.troubles;
 		if (line === undefined) throw new Error("no line");
-		expect(watchTroubleText(line)).toBe(`banda-142: ${why}`);
-		expect(watchTroubleWords(line)).toBe(`banda-142 · ${why}`);
+		expect(watchTroubleText(line)).toBe(`${RUN}: ${why}`);
+		expect(watchTroubleWords(line)).toBe(`${RUN} · ${why}`);
 	}, 120_000);
+});
+
+describe("its words", () => {
+	const kind = (tool: string, follows: boolean) =>
+		({
+			card: "x",
+			name: "{id}",
+			urls: [],
+			ids: [],
+			reads: { it: { tool, args: {} } },
+			fields: {},
+			...(follows ? { follow: { ends: {} } } : {}),
+		}) as unknown as ObjectKind;
+	const connection = (objects: { [name: string]: ObjectKind }) =>
+		({
+			name: "github",
+			service: "GitHub",
+			version: "v",
+			reads: ["get_issue", "get_commit", "get_run"],
+			objects,
+		}) as unknown as Connection & { version: string };
+	const listing = { version: "v", tools: { get_issue: {}, get_commit: {} } };
+
+	// kills: offering a kind it can read but that declares no follow; an article that is always "a"
+	it("offer only the kinds that can be followed, each list with the article its first word takes", () => {
+		const github = connection({
+			workflow_run: kind("get_run", true),
+			issue: kind("get_issue", true),
+			commit: kind("get_commit", false),
+		});
+		expect(cannotRead(github, listing, "workflow_run")).toEqual({
+			connection: "github",
+			refused: "GitHub, as you connected it, can't read a workflow run. Follow an issue instead.",
+			why: "GitHub, as you connected it, can't read a workflow run. Stop this watch, or follow an issue instead.",
+		});
+		// the kind it cannot read takes its article too
+		const issues = connection({ issue: kind("get_run", true), commit: kind("get_commit", false) });
+		expect(cannotRead(issues, listing, "issue")).toEqual({
+			connection: "github",
+			refused: "GitHub, as you connected it, can't read an issue.",
+			why: "GitHub, as you connected it, can't read an issue. Stop this watch.",
+		});
+	});
 });
 
 describe("the one rule", () => {
@@ -481,7 +596,9 @@ describe("the one rule", () => {
 		expect(
 			kindReadable(connection([], { actions_get: [{ arg: "method", value: "get_workflow_run" }] }), listing, kind),
 		).toBe(true);
-		expect(kindReadable(connection(["actions_get"]), { version: "v", tools: {} }, kind)).toBe(false);
+		expect(kindReadable(connection(["actions_get"]), { version: "v", tools: { other: {} } }, kind)).toBe(false);
+		// a listing of no tools at all is no evidence of what it can read: never judged on
+		expect(kindReadable(connection(["actions_get"]), { version: "v", tools: {} }, kind)).toBeUndefined();
 		// listed for another version, or never: not connected yet, which is not this
 		expect(kindReadable(connection(["actions_get"]), { version: "w", tools: {} }, kind)).toBeUndefined();
 		expect(kindReadable(connection(["actions_get"]), undefined, kind)).toBeUndefined();

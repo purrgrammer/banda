@@ -31,7 +31,12 @@ const WHY = `GitHub, as you connected it, can't read a workflow run. Stop this w
 
 /** The change no one can allow, as its card (`card`) or its row (`row`) draws it. */
 const drawn = (page: Page, where: "card" | "row") =>
-	page.run<{ said: string; times: number; buttons: { text: string; variant: string | null }[]; waiting: boolean }>(
+	page.run<{
+		said: string;
+		times: number;
+		buttons: { text: string; variant: string | null; why: string | undefined }[];
+		waiting: boolean;
+	}>(
 		`(() => {
 			const note = [...document.querySelectorAll("[data-watch-unreadable]")]
 				.find((each) => (each.closest("li") !== null) === ${where === "row"});
@@ -42,6 +47,8 @@ const drawn = (page: Page, where: "card" | "row") =>
 				buttons: [...box.querySelectorAll("button")].map((button) => ({
 					text: button.textContent.trim(),
 					variant: button.getAttribute("data-variant"),
+					// what a screen reader says with it: the reason there is no Allow
+					why: document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent.trim(),
 				})),
 				waiting: box.innerText.includes("Waiting for you"),
 			};
@@ -165,7 +172,7 @@ it.skipIf(!hasChrome())(
 
 				// the card: the reason once, before any press; no Follow it; Don't is the main button
 				await page.until(`document.querySelectorAll("[data-watch-unreadable]").length > 0`, 30_000);
-				const only = [{ text: "Don't", variant: "default" }];
+				const only = [{ text: "Don't", variant: "default", why: REFUSED }];
 				expect(await drawn(page, "card")).toEqual({ said: REFUSED, times: 1, buttons: only, waiting: false });
 
 				// the panel: the change's row says the same, once, and offers only Don't

@@ -7,6 +7,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, expect, it } from "vitest";
+import { Connected } from "../src/core/connections.ts";
+import { context } from "../src/core/store.ts";
 import { openConnected, signInAsOwner } from "./fixtures/connected.ts";
 import { githubObjectDefinition, startGithubObjects } from "./fixtures/github-objects.ts";
 import { tempHome, until } from "./helpers.ts";
@@ -28,7 +30,7 @@ async function setUp() {
 	cleanup.push(() => s.close());
 	await s.capabilities.addShipped("github");
 	expect(await signInAsOwner(s.capabilities, "github")).toMatchObject({ ok: true });
-	return { fake, capabilities: s.capabilities };
+	return { fake, capabilities: s.capabilities, harness: s.harness };
 }
 
 // kills: a listing for every press (no merging of the ones in flight)
@@ -71,4 +73,18 @@ it("throws the connection's problem when the listing fails, to each press that w
 		expect(words).toMatch(/^502 GitHub didn't list its tools\./);
 		expect(words).not.toContain("can't read");
 	}
+}, 60_000);
+
+// kills: a listing of no tools kept, which would stand in for what the server offers until something listed it again
+it("takes a listing of no tools as one that failed: the tools listed before stay", async () => {
+	const { fake, capabilities, harness } = await setUp();
+	const listed = async () => Object.keys((await harness.snapshot(Connected, context))?.connections.github?.tools ?? {});
+	const before = await listed();
+	expect(before.length).toBeGreaterThan(0);
+	fake.tools = [];
+	await expect(capabilities.relist("github")).rejects.toMatchObject({
+		status: 502,
+		message: "GitHub didn't list its tools: it listed none",
+	});
+	expect(await listed()).toEqual(before);
 }, 60_000);
