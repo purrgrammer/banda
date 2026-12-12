@@ -366,6 +366,9 @@ export function handler(
 			if (!(await remote.paired(device))) return reply(res, 403, { error: "this device is not paired" });
 			remote.heard?.(device, req.method ?? "GET", url.pathname);
 		}
+		// nothing of the daemon's shows in a frame: the app frames only what its service worker answers (web/public/sw.js)
+		const destination = req.headers["sec-fetch-dest"];
+		if (destination === "iframe" || destination === "frame") return inert(res);
 		if (
 			req.method === "GET" &&
 			(url.pathname === "/oauth/callback" ||

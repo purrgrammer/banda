@@ -1316,6 +1316,16 @@ describe("web", () => {
 				expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
 				expect(await inert.text(), path).toBe("");
 			}
+			// nothing of the daemon's shows in a frame, whatever it asks for; the app's own window is not one
+			for (const destination of ["iframe", "frame"])
+				for (const path of ["/", "/icon.svg", "/api/chats", "/oauth/callback?state=a&code=b", "/?state=a&error=b"]) {
+					const inert = await fetch(`${url}${path}`, { headers: { "sec-fetch-dest": destination } });
+					expect(inert.status, path).toBe(404);
+					expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+					expect(await inert.text(), path).toBe("");
+				}
+			const top = await fetch(`${url}/`, { headers: { "sec-fetch-dest": "document" } });
+			expect(await top.text()).toContain("<title>banda</title>");
 			expect((await fetch(`${url}/api/companion`)).status).toBe(401);
 			expect((await fetch(`${url}/`, { method: "POST" })).status).toBe(405);
 			const { stdout } = await run(process.execPath, ["src/cli/index.ts", "status", "--home", home]);
@@ -1331,25 +1341,50 @@ describe("web", () => {
 		try {
 			const { headers: rules, buildCommand: build } = JSON.parse(
 				await readFile(new URL("../web/vercel.json", import.meta.url), "utf8"),
-			) as { buildCommand: string; headers: { source: string; headers: { key: string; value: string }[] }[] };
-			// a source matches a whole path; the two written there mean the same as patterns and as regular expressions.
-			// No two rules that match one path name the same header: which would win is not Vercel's to say
-			const hosted = (path: string) =>
-				rules
+			) as {
+				buildCommand: string;
+				headers: {
+					source: string;
+					has?: { type: string; key: string; value: string }[];
+					missing?: { type: string; key: string; value: string }[];
+					headers: { key: string; value: string }[];
+				}[];
+			};
+			// a source matches a whole path, and a condition a request header's whole value; those written there mean the
+			// same as patterns and as regular expressions. A rule holds when every `has` matches and no `missing` does.
+			// No two rules that match one request name the same header: which would win is not Vercel's to say
+			const hosted = (path: string, destination?: string) => {
+				const matches = (one: { type: string; key: string; value: string }) =>
+					one.type === "header" &&
+					one.key === "sec-fetch-dest" &&
+					destination !== undefined &&
+					new RegExp(`^${one.value}$`).test(destination);
+				return rules
 					.filter((rule) => new RegExp(`^${rule.source}$`).test(path))
+					.filter((rule) => (rule.has ?? []).every(matches) && !(rule.missing ?? []).some(matches))
 					.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value] as const));
+			};
 			const guards = ["content-security-policy", "referrer-policy", "x-content-type-options"];
 			// what is not a build's own file is left to Vercel, which has a browser ask again before each use
-			for (const [path, keys, policy] of [
-				["/", guards, HOSTED_SERVED_POLICY],
-				["/sw.js", guards, HOSTED_SERVED_POLICY],
-				["/assets/app.js", ["cache-control", ...guards], HOSTED_SERVED_POLICY],
+			for (const [path, keys, policy, destination] of [
+				["/", guards, HOSTED_SERVED_POLICY, undefined],
+				["/", guards, HOSTED_SERVED_POLICY, "document"],
+				["/sw.js", guards, HOSTED_SERVED_POLICY, "serviceworker"],
+				["/assets/app.js", ["cache-control", ...guards], HOSTED_SERVED_POLICY, "script"],
 				// a page is the service worker's to answer: where none does, the origin answers it as the daemon does
-				["/page/a1b2/1", guards, INERT_POLICY],
+				["/page/a1b2/1", guards, INERT_POLICY, undefined],
+				["/page/a1b2/1", guards, INERT_POLICY, "iframe"],
+				// and nothing of the origin's shows in a frame, as nothing of the daemon's does
+				["/", guards, INERT_POLICY, "iframe"],
+				["/", guards, INERT_POLICY, "frame"],
+				["/icon.svg", guards, INERT_POLICY, "iframe"],
 			] as const) {
-				const served = await fetch(`${url}${path}`);
-				const sent = hosted(path);
-				expect(sent.map(([key]) => key).sort(), path).toEqual(keys);
+				const served = await fetch(
+					`${url}${path}`,
+					destination === undefined ? {} : { headers: { "sec-fetch-dest": destination } },
+				);
+				const sent = hosted(path, destination);
+				expect(sent.map(([key]) => key).sort(), `${path} as ${destination}`).toEqual(keys);
 				// its policy is the app's with what a browser's endpoint needs (src/server/policy.ts); the rest is the daemon's
 				for (const [key, value] of sent)
 					expect(value, `${key} of ${path}`).toBe(key === "content-security-policy" ? policy : served.headers.get(key));

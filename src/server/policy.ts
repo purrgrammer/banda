@@ -6,8 +6,8 @@
  *
  * What the app's frames may load is `FRAME_POLICY`: its own origin. A page is framed at `/page/<artifact>/<version>`,
  * which the app's service worker answers with a document that sandboxes itself (`web/public/sw.js`); every other frame
- * request, and `/page/*` where no worker answers, gets `INERT_POLICY`. Where no worker controls the app it frames a
- * sandboxed `srcdoc` instead, which no request loads.
+ * request, from the worker or from the daemon where none answers, and `/page/*` however it is asked for, gets
+ * `INERT_POLICY`. Where no worker controls the app it frames a sandboxed `srcdoc` instead, which no request loads.
  */
 export const FRAME_POLICY = "frame-src 'self'";
 
