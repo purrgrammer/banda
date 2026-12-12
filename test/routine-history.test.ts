@@ -227,6 +227,7 @@ describe("a routine's runs in its detail", () => {
 		const words = (run: Omit<RoutineRunView, "at">) => runWords({ at: now, ...run }, "Mara").words;
 		expect(words({ state: "said", said: "2 PRs need you" })).toBe("Said: 2 PRs need you");
 		expect(words({ state: "quiet" })).toBe("Said nothing");
+		expect(words({ state: "asked" })).toBe("Asked you");
 		expect(words({ state: "failed", why: "the run stalled" })).toBe("Failed: the run stalled");
 		// a model's failure reads as the daemon worded it (`modelWords`), never as the provider said it
 		expect(words({ state: "failed", why: modelWords("overloaded") })).toMatch(/^Failed: the model provider is busy/);

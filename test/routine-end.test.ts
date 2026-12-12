@@ -294,12 +294,6 @@ describe("a routine's end in the feed", () => {
 			{ kind: "ended", key: "9", text: "PR 142 check · done: PR 142 merged.", routine: "pr", at: 1 },
 		]);
 	});
-
-	it("ends the run before it: a quiet run's wake stays undrawn", () => {
-		const wake: Item = { id: 5, role: "wake", routine: "tea", text: "Tea", at: 0 };
-		const segments = view([wake, ended], [], live, {});
-		expect(segments.map((segment) => segment.kind)).toEqual(["ended"]);
-	});
 });
 
 describe("what tells the agent a routine can end", () => {

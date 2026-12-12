@@ -104,6 +104,7 @@ import {
 	type RoutineSaidData,
 	Routines,
 	routineRef,
+	runLine,
 	troubleIn,
 	WAKE,
 	type WakeData,
@@ -955,8 +956,7 @@ export function defineCore(options: CoreOptions) {
 		{ call, text, files, at }: { call: string; text: string; files?: readonly Attachment[] | undefined; at: number },
 	): Promise<void> {
 		const into = run.chat as ConversationId;
-		if (run.line === undefined)
-			run.line = Number((await tx.appendEntry(into, { kind: WAKE, data: run.wake as unknown as JsonObject })).id);
+		await runLine(tx, run);
 		const names = (files ?? []).map((file) => file.name);
 		const said: RoutineSaidData = {
 			routine: run.routine,
@@ -1340,11 +1340,7 @@ export function defineCore(options: CoreOptions) {
 								notify: true,
 							});
 						// a routine whose run fails says so on its row, and in its chat as trouble, which counts as unread
-						if (wake !== undefined && !told && ran !== undefined && ran.line === undefined)
-							ran.line = Number(
-								(await tx.appendEntry(chat as ConversationId, { kind: WAKE, data: ran.wake as unknown as JsonObject }))
-									.id,
-							);
+						if (wake !== undefined && !told && ran !== undefined) await runLine(tx, ran);
 						if (wake !== undefined && !told)
 							await troubleIn(tx, chat, {
 								routine: wake.routine,
