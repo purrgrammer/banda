@@ -37,7 +37,7 @@ import type {
 	Posted,
 	ShellEvent,
 } from "../src/server/api.ts";
-import { APP_POLICY, HOSTED_POLICY, HOSTED_SERVED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, frameHeaders, HOSTED_POLICY, HOSTED_SERVED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { plain } from "../src/server/transcript.ts";
 import { demoEffects, type Ran } from "./fixtures/effects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
@@ -1314,6 +1314,9 @@ describe("web", () => {
 				const inert = await fetch(`${url}${path}`);
 				expect(inert.status, path).toBe(404);
 				expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+				// the headers the worker and the phone's shell answer a frame with, from the same place
+				for (const [key, value] of Object.entries(frameHeaders(INERT_POLICY)))
+					expect(inert.headers.get(key), `${key} of ${path}`).toBe(value);
 				expect(await inert.text(), path).toBe("");
 			}
 			// nothing of the daemon's shows in a frame, whatever it asks for; the app's own window is not one
