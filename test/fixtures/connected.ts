@@ -47,6 +47,7 @@ export async function openConnected({
 	retryDelays,
 	idleMs,
 	opened,
+	identified,
 	port = 9,
 	registry = createRegistry(),
 }: {
@@ -71,6 +72,8 @@ export async function openConnected({
 	retryDelays?: readonly number[];
 	/** Told the capabilities once they are open, before the store resumes, as the daemon gives them to its tools. */
 	opened?: (capabilities: Capabilities) => void;
+	/** Told this home's identity once its store decided it, before the capabilities open, where the daemon sweeps. */
+	identified?: (identity: string) => void;
 }) {
 	const box = openBox(hostBox(home), () => {});
 	const faux = fauxProvider();
@@ -107,9 +110,11 @@ export async function openConnected({
 		known: () => true,
 		...(fault === undefined ? {} : { publicationPoint: fault }),
 	};
+	const identity = await harness.commit((tx) => homeIdentity(tx, home), context);
+	identified?.(identity);
 	const capabilities = openCapabilities({
 		home,
-		identity: await harness.commit((tx) => homeIdentity(tx, home), context),
+		identity,
 		harness,
 		workspace,
 		registry,

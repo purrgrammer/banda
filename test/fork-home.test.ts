@@ -32,13 +32,15 @@ import {
 	Harnesses,
 	type HarnessSession,
 } from "../src/core/harness.ts";
-import { HomeIdentity, identityOf } from "../src/core/home-identity.ts";
+import { HomeIdentity, homeIdentity, identityOf } from "../src/core/home-identity.ts";
 import { MARKER, marked, treeGroups } from "../src/core/processes.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Control } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { folderIdentity, until } from "./helpers.ts";
+import { folderIdentity, supportedForm, until } from "./helpers.ts";
+
+const FORMS = ["birth", "device"] as const;
 
 const dirs: string[] = [];
 const dir = (prefix: string) => {
@@ -170,7 +172,13 @@ describe("the processes a forked store remembers", () => {
 				async (tx) => Number((await tx.createConversation({ ownership: { kind: "ownerless" } })).id),
 				context,
 			);
-		return { harness, made, sessions, chat, woken };
+		/** This home's identity, in the form its store decided. */
+		const identity = async () => {
+			const form = (await harness.snapshot(HomeIdentity, context))?.form;
+			if (form === undefined) throw new Error("this home's store decided no form yet");
+			return folderIdentity(home, form);
+		};
+		return { harness, made, sessions, chat, woken, identity };
 	}
 
 	const forkOf = async (from: string) => {
@@ -276,7 +284,7 @@ describe("the processes a forked store remembers", () => {
 							notes: [],
 						}),
 						prompted: true,
-						home: folderIdentity(from),
+						home: await homeIdentity(tx, from),
 						marker,
 						groups,
 					};
@@ -354,7 +362,8 @@ describe("the processes a forked store remembers", () => {
 				await backupHome(from, backup, { computer: false });
 				await restoreHome(backup, to, { format: HOME_FORMAT });
 			}
-			expect(folderIdentity(to)).not.toBe(folderIdentity(from));
+			// in either form the source's store may have decided, which the copy carries
+			for (const form of FORMS) expect(folderIdentity(to, form)).not.toBe(folderIdentity(from, form));
 
 			const copy = await open(to, launches);
 			try {
@@ -391,7 +400,10 @@ describe("the processes a forked store remembers", () => {
 					context,
 				);
 				const begun = (await again.sessions())[next];
-				expect({ resume: begun?.resume, home: begun?.home }).toEqual({ resume: undefined, home: folderIdentity(to) });
+				expect({ resume: begun?.resume, home: begun?.home }).toEqual({
+					resume: undefined,
+					home: await again.identity(),
+				});
 				again.harness.resume();
 				await until(async () => (await again.sessions())[next]?.asks?.[0]);
 				expect(readFileSync(theirs, "utf8")).toBe("launched\n");
@@ -518,20 +530,20 @@ describe("the processes a forked store remembers", () => {
 				return [sent, waiting, stamped].every((task) => all[task]?.ended !== undefined) ? all : undefined;
 			});
 			expect(await left.exit).toBe("SIGKILL");
-			// the form decided at this first start, after the store's files: on a file system with birth times, the one
-			// the records already carry, so the stamped one is this home's
+			// the form decided at this first start, after the store's files, is the one this file system gives: with birth
+			// times, the one the records already carry, so the stamped one is this home's; without, it is another's
 			const form = (await source.harness.snapshot(HomeIdentity, context))?.form;
-			if (statSync(from, { bigint: true }).birthtimeNs > 0n) expect(form).toBe("birth");
-			expect(sessions[stamped]?.state).toBe("interrupted");
+			expect(form).toBe(await supportedForm(from));
+			expect(sessions[stamped]?.state).toBe(form === "birth" ? "interrupted" : "failed");
 			expect({
 				sent: [sessions[sent]?.state, sessions[sent]?.home],
 				waiting: [sessions[waiting]?.state, sessions[waiting]?.outcome],
 				woken: source.woken,
 				launched: launched(),
 			}).toEqual({
-				sent: ["interrupted", folderIdentity(from)],
+				sent: ["interrupted", await source.identity()],
 				waiting: ["failed", HARNESS_EARLIER],
-				woken: [chat, chat],
+				woken: form === "birth" ? [chat, chat] : [chat],
 				launched: 0,
 			});
 			expect(await followUps(source)).toEqual(["sent-own", undefined]);
@@ -558,9 +570,9 @@ describe("the processes a forked store remembers", () => {
 			}
 		})();
 		const to = join(parent, "after");
-		const before = folderIdentity(from);
+		const before = FORMS.map((form) => folderIdentity(from, form));
 		renameSync(from, to);
-		expect(folderIdentity(to)).toBe(before);
+		expect(FORMS.map((form) => folderIdentity(to, form))).toEqual(before);
 		const moved = await open(to, launches);
 		try {
 			moved.harness.resume();

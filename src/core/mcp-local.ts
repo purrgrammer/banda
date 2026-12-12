@@ -22,6 +22,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { McpClient, StdioTransport } from "@earendil-works/pi-mcp";
 import { type LocalCommand, secrets, serverEnvOf } from "./connections.ts";
+import { ownRecord } from "./home-identity.ts";
 import { changesWhatRuns, expandArgs } from "./mcp-command.ts";
 import { killGroups, killMarked, type ProcessGroup, treeGroups } from "./processes.ts";
 import { scrub } from "./scrub.ts";
@@ -116,7 +117,7 @@ export function sweepLocalServers(home: string, identity: string, log: (line: st
 				// another home's record (this home is a copy of it), or one an earlier build wrote with no home (which home's
 				// it is cannot be known), names processes this daemon may not own: never killed, and kept. The file is the
 				// connection's own, written over when its server next starts here
-				if (recorded.home !== identity) continue;
+				if (!ownRecord(recorded.home, identity)) continue;
 				if (typeof recorded.marker === "string" && Array.isArray(recorded.groups)) found.push(recorded);
 			}
 		} catch {

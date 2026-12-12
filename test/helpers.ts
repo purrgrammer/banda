@@ -1,8 +1,8 @@
-import { mkdtempSync, statSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { cp, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
@@ -12,7 +12,7 @@ import { afterEach, onTestFinished } from "vitest";
 import { Accepted, agentPath, shaOf } from "../src/core/agents.ts";
 import { BlobStore } from "../src/core/blobs.ts";
 import { type Gateway, type Origin, type Outbound, PermanentSendError } from "../src/core/gateway.ts";
-import { formOf, identityOf } from "../src/core/home-identity.ts";
+import { formOf, type IdentityForm, identityOf } from "../src/core/home-identity.ts";
 import { context } from "../src/core/store.ts";
 import type { WatchView } from "../src/server/api.ts";
 
@@ -216,10 +216,27 @@ export async function shellWatches(base: string, token: string): Promise<WatchVi
 }
 
 /**
- * The identity home `home` would decide now (`homeIdentity` without a store): what its store decides at its first
- * commit, once its folder has files in it, as every test home has by then.
+ * Home `home`'s identity in `form`, the form its store decided. With no form, in the one its folder would decide now,
+ * for a home with no store: once per home, as a home decides once (a folder's later changes can move what it would
+ * decide), so a test that reads the identity again, or a copy's, gives the form it read first.
  */
-export function folderIdentity(home: string): string {
+export function folderIdentity(home: string, form?: IdentityForm): string {
 	const folder = statSync(home, { bigint: true });
-	return identityOf(folder, formOf(folder));
+	return identityOf(folder, form ?? formOf(folder));
+}
+
+/** The form the file system at `home` gives a home: birth where a folder changed after its birth shows both times. */
+export async function supportedForm(home: string): Promise<IdentityForm> {
+	const probe = mkdtempSync(join(dirname(home), "banda-form-"));
+	try {
+		const born = statSync(probe, { bigint: true });
+		// until the file system's clock moved: a change in the tick of the birth says nothing (up to a second on some)
+		for (let n = 0; statSync(probe, { bigint: true }).ctimeNs === born.ctimeNs && n < 300; n++) {
+			await new Promise((done) => setTimeout(done, 10));
+			writeFileSync(join(probe, `file-${n}`), "");
+		}
+		return formOf(statSync(probe, { bigint: true }));
+	} finally {
+		rmSync(probe, { recursive: true, force: true });
+	}
 }

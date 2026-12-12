@@ -8,12 +8,10 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage } from "@earendil-works/pi-ai";
-import { createRegistry } from "@earendil-works/pi-durable";
+import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { Connected } from "../../src/core/connections.ts";
-import { homeIdentity } from "../../src/core/home-identity.ts";
 import { sweepLocalServers } from "../../src/core/mcp-local.ts";
-import { context, openStore } from "../../src/core/store.ts";
+import { context } from "../../src/core/store.ts";
 import { openConnected } from "../fixtures/connected.ts";
 import { type Fault, type FaultPoint, Faults } from "./faults.ts";
 
@@ -22,18 +20,11 @@ const faults = new Faults(JSON.parse(scheduleJson) as Fault[]);
 const SERVER = join(import.meta.dirname, "../fixtures/stdio-mcp-server.ts");
 const TOKEN = "local-secret-0123456789abcdef";
 
-// as the daemon's start: the home's identity read from its store, and before anything could start a server again
-const identity = await (async () => {
-	const store = await openStore(home, { models: createModels(), registry: createRegistry() });
-	try {
-		return await store.commit((tx) => homeIdentity(tx, home), context);
-	} finally {
-		await store.close(context);
-	}
-})();
-sweepLocalServers(home, identity);
 const s = await openConnected({
 	home,
+	// as the daemon's start: the home's identity read in a commit on its store (the one under the faults), and what a
+	// killed daemon left swept before anything could start a server again
+	identified: (identity) => sweepLocalServers(home, identity),
 	respond: (() => fauxAssistantMessage("Done.")) as never,
 	wrapStorage: (storage) => faults.storage(storage),
 	fault: (point) => faults.hit(point as FaultPoint),

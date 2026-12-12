@@ -5,11 +5,21 @@
  * reaches the owner without its environment's values; and what a killed daemon left running is stopped at start.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { keepServerEnv } from "../src/core/connections.ts";
+import { formOf } from "../src/core/home-identity.ts";
 import { LOCAL_MARKER, localEnv, openLocalServers, saidOf, sweepLocalServers } from "../src/core/mcp-local.ts";
 import { remoteCall, remoteListing } from "../src/core/mcp-remote.ts";
 import { folderIdentity, tempHome, until } from "./helpers.ts";
@@ -44,16 +54,19 @@ async function servers(options: { idleMs?: number; env?: NodeJS.ProcessEnv } = {
 	const home = await tempHome();
 	await keepServerEnv(home, "alby", { TOKEN });
 	const started: number[] = [];
+	// decided once, as a home's store does: the folder changes as its servers record themselves under it
+	const form = formOf(statSync(home, { bigint: true }));
+	const identity = folderIdentity(home, form);
 	const pool = openLocalServers({
 		home,
-		identity: folderIdentity(home),
+		identity,
 		...options,
 		started: (_name, pid) => started.push(pid),
 	});
 	opened.push(pool);
 	const call = (tool: string, args: Record<string, unknown> = {}, version = "s1", flags: string[] = []) =>
 		pool.session("alby", version, fake(...flags), undefined, (client) => remoteCall(client, tool, args));
-	return { home, pool, started, call };
+	return { home, form, identity, pool, started, call };
 }
 
 it("gives the server the owner's variables and the few a command needs, never the daemon's keys", async () => {
@@ -79,12 +92,12 @@ it("gives the server the owner's variables and the few a command needs, never th
 });
 
 it("records its marker before it is spawned, marks it, and a start kills it by its marker when no group was recorded", async () => {
-	const { home } = await servers();
+	const { home, identity } = await servers();
 	const path = join(home, "run", "mcp", "alby.json");
 	const seen: { home: string; marker: string; groups: unknown[] }[] = [];
 	const pool = openLocalServers({
 		home,
-		identity: folderIdentity(home),
+		identity,
 		// as it is spawned, before its group is recorded: what a daemon killed at that moment leaves
 		started: () => seen.push(JSON.parse(readFileSync(path, "utf8"))),
 	});
@@ -94,11 +107,11 @@ it("records its marker before it is spawned, marks it, and a start kills it by i
 	);
 	const pid = pool.pids().alby as number;
 	orphans.push(pid);
-	expect(seen).toEqual([{ home: folderIdentity(home), marker: expect.stringMatching(/^alby-/), groups: [] }]);
+	expect(seen).toEqual([{ home: identity, marker: expect.stringMatching(/^alby-/), groups: [] }]);
 	expect(marked.text).toBe(`value: ${seen[0]?.marker}`);
 	// the daemon dies before its group is recorded: the record names the marker alone
 	writeFileSync(path, JSON.stringify(seen[0]));
-	sweepLocalServers(home, folderIdentity(home));
+	sweepLocalServers(home, identity);
 	await until(() => !alive(pid));
 	expect(existsSync(path)).toBe(false);
 });
@@ -187,23 +200,23 @@ it("says what the server said when it would not start, its environment's values 
 });
 
 it("records each running server's process group, forgets it when it closes, and a start kills what a dead daemon left", async () => {
-	const { home, pool, started, call } = await servers();
+	const { home, identity, pool, started, call } = await servers();
 	await call("whoami", {}, "s1", ["--ignore-eof"]);
 	const pid = started[0] as number;
 	orphans.push(pid);
 	expect(readdirSync(join(home, "run", "mcp"))).toEqual(["alby.json"]);
 	// the daemon dies without closing it (as a SIGKILL would): the record stays, and the next start kills the group
-	sweepLocalServers(home, folderIdentity(home));
+	sweepLocalServers(home, identity);
 	await until(() => !alive(pid));
 	expect(existsSync(join(home, "run", "mcp", "alby.json"))).toBe(false);
 	// a record of a process that is gone, or whose number now names another process, kills nothing
 	await pool.close();
-	sweepLocalServers(home, folderIdentity(home));
+	sweepLocalServers(home, identity);
 });
 
 for (const by of ["this build", "an earlier build, with no home"] as const)
 	it(`kills nothing in a copy of the home from a record ${by} wrote, and keeps the record`, async () => {
-		const { home, started, call } = await servers();
+		const { home, form, identity, started, call } = await servers();
 		await call("whoami", {}, "s1", ["--ignore-eof"]);
 		const pid = started[0] as number;
 		orphans.push(pid);
@@ -228,7 +241,9 @@ for (const by of ["this build", "an earlier build, with no home"] as const)
 		try {
 			const copy = join(parent, "home");
 			execFileSync("cp", ["-a", home, copy]);
-			sweepLocalServers(copy, folderIdentity(copy));
+			// the copy's store carries the form its source decided; its folder's values are its own
+			expect(folderIdentity(copy, form)).not.toBe(identity);
+			sweepLocalServers(copy, folderIdentity(copy, form));
 			// not its own: left as it was, neither killed nor forgotten
 			expect({ running: running(), kept: existsSync(join(copy, "run", "mcp", "alby.json")) }).toEqual({
 				running: true,
@@ -238,14 +253,13 @@ for (const by of ["this build", "an earlier build, with no home"] as const)
 			rmSync(parent, { recursive: true, force: true });
 		}
 		// in its own home: this build's record is swept; one with no home cannot be told from a copy's, and is kept
-		sweepLocalServers(home, folderIdentity(home));
+		sweepLocalServers(home, identity);
 		if (by === "this build") await until(() => !running());
 		else expect({ running: running(), kept: existsSync(path) }).toEqual({ running: true, kept: true });
 	});
 
 it("records the identity its home had when the servers opened, whatever the folder says later", async () => {
-	const { home, pool, call } = await servers();
-	const identity = folderIdentity(home);
+	const { home, identity, pool, call } = await servers();
 	// an older date moves the folder's birth time on APFS: the identity the folder reports is another from now on
 	utimesSync(home, new Date("2000-01-01T00:00:00Z"), new Date("2000-01-01T00:00:00Z"));
 	await call("whoami", {}, "s1");

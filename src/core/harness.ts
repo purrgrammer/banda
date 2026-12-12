@@ -39,7 +39,7 @@ import {
 	Lifecycle,
 	SETTLE_MS,
 } from "./harness-lifecycle.ts";
-import { homeIdentity } from "./home-identity.ts";
+import { homeIdentity, ownRecord } from "./home-identity.ts";
 import { type InputKind, inputKind } from "./inputs.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
@@ -823,7 +823,7 @@ export function defineHarnesses(options: HarnessOptions) {
 	 * Whether this home opened it: its identity, or this home's path as an earlier build recorded it at launch. Anything
 	 * else, none included (an earlier build's, not yet launched or ended), is not taken up: this store may be a copy.
 	 */
-	const own = (session: HarnessSession) => session.home === identity || session.home === path;
+	const own = (session: HarnessSession) => ownRecord(session.home, identity, path);
 
 	/** Why one not this home's is not started here: in a copy, or from an earlier build that recorded no home. */
 	const notOwn = (session: HarnessSession) =>

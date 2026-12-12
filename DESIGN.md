@@ -644,9 +644,14 @@ naming one that is not there answers with those that are.
     volume, a cloned machine, a Docker image's directory.
   - On APFS, setting the folder's times to an older date (`touch -t`) moves its birth time, so the home reads as
     another from then on.
-  - A home in the device form reads as another if its volume is numbered anew when mounted again (some removable disks).
+  - A home in the device form reads as another if its volume is numbered anew when mounted again (some removable
+    disks). A home is in the device form though its file system has birth times when its folder's birth and last
+    change fell in one tick of that file system's clock as the form was decided: a new home on a file system that
+    counts in seconds (HFS+).
+  - A home in the birth form copied to a file system without birth times reads another identity at each change of
+    its folder.
 
-  The last two fail safe: what the home left running is not killed, and native resume is lost once. Each session
+  All but the first fail safe: what the home left running is not killed, and native resume is lost. Each session
   records its home's identity when it begins. A daemon never starts, kills or follows up natively on a session that
   another home opened. It ends the session failed, saying it was started by banda in another home, without
   touching the computer and without waking its agent, which would take the work up again. A follow-up opens a new
