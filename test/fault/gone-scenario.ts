@@ -8,7 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual as same } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
-import { createRegistry, Harness, type Storage } from "@earendil-works/pi-durable";
+import { createRegistry, defineDoc, Harness, type JsonObject, type Storage } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Accepted, shaOf } from "../../src/core/agents.ts";
 import { FORMAT_FLOOR, type FormatPoint, HOME_FORMAT, MIGRATIONS, migrateHome } from "../../src/core/format.ts";
@@ -33,12 +33,21 @@ const seeded = (kind: "routines" | "watches") => ({
 const REMOVED = { "routines/allowed.md": 5, "watches/allowed.md": 6 };
 const IN_EFFECT = ["routines/live.md", "watches/live.md"];
 
+/** Watches as a build at format 7 stored them: version 1. */
+const Stored = defineDoc<{ watches: { [id: string]: JsonObject } }>({
+	kind: "banda.watches",
+	version: 1,
+	scope: "session",
+	initial: () => ({ watches: {} }),
+	checkpointWhen: () => true,
+});
+
 /** A home in format 7 holding routines and watches as that build stored them. */
 export async function seed(home: string): Promise<void> {
 	const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 	await store.commit(async (tx) => {
 		Object.assign((await tx.doc(Routines)).routines, seeded("routines"));
-		Object.assign((await tx.doc(Watches)).watches, seeded("watches"));
+		Object.assign((await tx.doc(Stored)).watches, seeded("watches"));
 		const accepted = await tx.doc(Accepted);
 		for (const path of IN_EFFECT) accepted.files[path] = FILE;
 		accepted.removed = { ...REMOVED };

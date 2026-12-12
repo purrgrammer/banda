@@ -173,8 +173,19 @@ export const ROUTINES: readonly RoutineRowView[] = [
 ];
 
 /**
+ * What the daemon says of a watch on a workflow run where GitHub lists no Actions tools: of a change no one can allow
+ * (`refused`), and of one that stands (`why`).
+ */
+export const UNREADABLE = {
+	refused:
+		"GitHub, as you connected it, can't read a workflow run. Follow a pull request, issue or repository instead.",
+	why: "GitHub, as you connected it, can't read a workflow run. Stop this watch, or follow a pull request, issue or repository instead.",
+} as const;
+
+/**
  * What Mara watches: a pull request until it merges, one waiting for the owner, one waiting that she did not ask for,
- * a shared one following what her own does, one it cannot reach, one behind (its
+ * a change waiting that no one can allow, a shared one following what her own does, one it cannot reach, one that
+ * reads nothing since its connection cannot read its kind, one behind (its
  * newest wake had a gap), one that paused itself at its wakes a day, one done, and one ended when its account was
  * switched off.
  */
@@ -205,6 +216,17 @@ export const WATCHES: readonly WatchRowView[] = [
 		waiting: "change",
 		unasked: true,
 		retarget: { from: "#ops-b as U0MARA", to: "slack/C0TESTOPSC as U0MARA" },
+	},
+	// a change written into her folder that would follow what GitHub, as connected, cannot read: no one can allow it,
+	// so the row says why and offers only Don't
+	{
+		id: "mara/banda-142-0c1d2e3f4a5b",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		waiting: "change",
+		unasked: true,
+		retarget: { from: "purrgrammer/banda #142 as bandarra", to: "purrgrammer/banda · run 20 as bandarra" },
+		unreadable: UNREADABLE.refused,
 	},
 	// a shared watch from before agents had folders and her own follow #142 as the same account: each wakes alone
 	{
@@ -278,6 +300,15 @@ export const WATCHES: readonly WatchRowView[] = [
 		saw: staleWords("GitHub", "oauth"),
 		stopped: true,
 		failing: true,
+	},
+	// written before banda refused a kind its connection cannot read: it reads nothing, and says why
+	{
+		id: "banda-run-9",
+		name: "purrgrammer/banda · run 9",
+		service: "GitHub",
+		saw: UNREADABLE.why,
+		failing: true,
+		unreadable: UNREADABLE.why,
 	},
 ];
 

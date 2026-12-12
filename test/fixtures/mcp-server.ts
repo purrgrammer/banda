@@ -67,6 +67,8 @@ export type FakeMcp = {
 	 * no other. Unset, it answers at `/mcp` alone.
 	 */
 	toolsAt?: (path: string, tools: readonly FakeTool[]) => FakeTool[];
+	/** Runs before each listing of its tools is answered: a test counts them, holds one back, or throws to fail it (500). */
+	onList?: () => Promise<void>;
 	/** An optional service-specific answer, including delayed and failed reads. */
 	onCall?: (
 		tool: string,
@@ -291,6 +293,12 @@ export async function startFakeMcp({
 						},
 						false,
 					);
+				if (message.method === "tools/list")
+					try {
+						await state.onList?.();
+					} catch {
+						return json(res, 500, { error: "the listing failed" });
+					}
 				if (message.method === "tools/list")
 					return answer(
 						res,

@@ -848,6 +848,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							capabilities: () => seedWorkspace().then(() => capabilitiesView()),
 							staleOf: capabilities.staleOf,
 							post,
+							relist: (name) => capabilities.relist(name),
 						}),
 					],
 		)

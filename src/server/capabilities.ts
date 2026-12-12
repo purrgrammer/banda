@@ -83,6 +83,7 @@ import {
 	multiAccount,
 	namedTools,
 	nameForm,
+	notListed,
 	numberedAccount,
 	prunePending,
 	publicOn,
@@ -1539,6 +1540,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				version,
 				tools,
 				...(kept === undefined || on === undefined ? {} : { notes: kept, notesOn: on }),
+				// a listing of no tools says nothing of what the connection offers: due, so it is asked again on its own
+				...(Object.keys(tools).length === 0 ? { due: true as const } : {}),
 				at: now(),
 			};
 			await retireInvalidPermissions(tx, now());
@@ -1584,7 +1587,7 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	/**
 	 * List remote connection `name`'s tools now, with an account's credentials, and keep them; a failure is its problem,
-	 * and it is tried again on its own while still due. Whether it failed.
+	 * and it is tried again on its own while still due, as a listing of no tools is. Whether it is still due so.
 	 */
 	async function connect(name: string, ctx: Context = context): Promise<boolean> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
@@ -1611,7 +1614,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			fault("connect:listed");
 			problems.delete(name);
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);
-			return false;
+			if (listed.tools.length > 0) return false;
+			retryListing(name);
+			return true;
 		} catch (error) {
 			// the listing found its account must sign in again: Connections says that, not that the listing failed
 			if (account !== undefined && (await staleOf(name, account, ctx)) !== undefined) {
@@ -1619,11 +1624,28 @@ export function openCapabilities(options: CapabilityOptions) {
 				options.changed?.();
 				return true;
 			}
-			problems.set(name, await serviceWords(`${connection.service} didn't list its tools.`, error, used));
+			problems.set(name, await serviceWords(notListed(connection.service), error, used));
 			options.changed?.();
 			retryListing(name);
 			return true;
 		}
+	}
+
+	const relisting = new Map<string, Promise<boolean>>();
+
+	/**
+	 * `connect` for the owner's Check now on a watch its connection cannot read: one listing in flight for each
+	 * connection, which every call made meanwhile waits for, since nothing was signed in or changed between them. A
+	 * listing that failed throws the connection's problem, in its words.
+	 */
+	async function relist(name: string, ctx: Context = context): Promise<void> {
+		let running = relisting.get(name);
+		if (running === undefined) {
+			running = connect(name, ctx).finally(() => relisting.delete(name));
+			relisting.set(name, running);
+		}
+		const problem = (await running) ? problems.get(name) : undefined;
+		if (problem !== undefined) throw new BadRequest(problem, 502);
 	}
 
 	/** Whether connection `name` has tools that need listing again: remote, and listed for no version, another, or carried over. */
@@ -3575,6 +3597,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		addByAddress,
 		addMcp,
 		refresh: connect,
+		relist,
 		setTools,
 		close,
 		/** The local servers running now, by connection: their process ids. */
