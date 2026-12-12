@@ -35,7 +35,7 @@ const CHARTS = "https://charts.example";
 const ADDRESS = `${CHARTS}/mcp`;
 const KEY = "charts-key";
 const SLACK_SAYS = "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.";
-const SAYS = "Check server removes your earlier sign-in to Charts.";
+const SAYS = "Check server removes your earlier key for Charts.";
 const shots = process.env.BANDA_SHOTS ?? (await mkdtemp(join(tmpdir(), "banda-earlier-servers-shots-")));
 await mkdir(shots, { recursive: true });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 600));
@@ -51,7 +51,14 @@ const off = (name: string) => `${switched(name)} === "false"`;
 const press = (page: Page, key: string, code: string, virtual: number) =>
 	(async () => {
 		for (const type of ["keyDown", "keyUp"])
-			await page.input("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: virtual });
+			await page.input("Input.dispatchKeyEvent", {
+				type,
+				key,
+				code,
+				windowsVirtualKeyCode: virtual,
+				// Enter's character, which activates a focused button as a real key does
+				...(type === "keyDown" && key === "Enter" ? { text: "\r" } : {}),
+			});
 	})();
 /** Tab until `expression` has the focus, as a person with a keyboard gets there; then Enter. */
 async function byKeyboard(page: Page, expression: string): Promise<void> {
