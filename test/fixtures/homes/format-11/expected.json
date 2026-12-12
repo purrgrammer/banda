@@ -1,0 +1,103 @@
+{
+	"said": [
+		{
+			"thread": "",
+			"text": "is anyone there",
+			"reply": "re: is anyone there"
+		},
+		{
+			"thread": "work",
+			"text": "the tide tables for Thursday",
+			"reply": "re: the tide tables for Thursday"
+		},
+		{
+			"thread": "work",
+			"text": "and for Friday",
+			"reply": "re: and for Friday"
+		}
+	],
+	"permissions": {
+		"permissions": {
+			"1": {
+				"tool": "tides__read",
+				"match": {
+					"port": "Vigo"
+				},
+				"what": "read the tide tables for Vigo",
+				"scope": "always",
+				"agent": "sancho",
+				"at": 1700000000000,
+				"wait": 0
+			}
+		},
+		"next": 2
+	},
+	"devices": {
+		"devices": {
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+				"name": "Pixel",
+				"paired": 1700000000000
+			},
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+				"name": "Tablet",
+				"paired": 1700000000000,
+				"revoked": 1700000100000
+			}
+		},
+		"invites": {},
+		"requests": {}
+	},
+	"routines": {
+		"rgtk5mcqbmq": "agents/sancho/routines/tide-tables.md",
+		"ra8t889dn7p": "routines/tide-tables.md",
+		"r543ryaqhk5": "agents/sancho/routines/tide-old.md",
+		"r8wsg9dztmv": "agents/sancho/routines/tide-gone.md"
+	},
+	"watches": {
+		"wk3xzcgv464": "agents/sancho/watches/tide-fix.md",
+		"w4gurtbt78t": "watches/tide-fix.md",
+		"wcm4qj89vrs": "agents/sancho/watches/tide-old.md",
+		"waw6aaw7fg4": "agents/sancho/watches/tide-gone.md"
+	},
+	"connected": {
+		"epoch": 0,
+		"connections": {},
+		"off": {},
+		"accounts": {},
+		"on": {},
+		"public": {
+			"tides": []
+		},
+		"added": {},
+		"servers": {
+			"tides": {
+				"service": "Tides",
+				"auth": "none",
+				"local": {
+					"command": "banda-fixture-tides",
+					"args": ["--port", "Vigo"],
+					"env": ["TIDES_KEY"]
+				},
+				"version": 1,
+				"at": 1700000000000
+			}
+		},
+		"reads": {},
+		"versions": 1
+	},
+	"gone": {
+		"routines": {
+			"r543ryaqhk5": 1700000200000,
+			"r8wsg9dztmv": 1700000200000
+		},
+		"watches": {
+			"wcm4qj89vrs": 1700000200000,
+			"waw6aaw7fg4": 1700000200000
+		}
+	},
+	"unreadable": {
+		"watch": "wk3xzcgv464",
+		"at": 1700000300000,
+		"why": "GitHub, as you connected it, can't read a pull request. Stop this watch, or follow an issue instead."
+	}
+}
