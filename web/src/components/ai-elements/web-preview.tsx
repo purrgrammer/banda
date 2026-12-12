@@ -75,15 +75,28 @@ export type WebPreviewBodyProps = Omit<ComponentProps<"iframe">, "src" | "sandbo
 				/** The whole document to show, in a sandboxed `srcdoc`. */
 				document: string;
 				page?: never;
+				sandboxed?: never;
 		  }
 		| {
 				/** A page the app's service worker serves (`/page/…`), which sandboxes itself. */
 				page: string;
+				/**
+				 * The frame is sandboxed by its attribute too, which holds for whatever it navigates to. Only where no
+				 * service worker answers it (the phone's shell): Chrome skips the worker for a frame sandboxed so.
+				 */
+				sandboxed?: boolean;
 				document?: never;
 		  }
 	);
 
-export const WebPreviewBody = ({ className, document, page, title = "Preview", ...props }: WebPreviewBodyProps) => {
+export const WebPreviewBody = ({
+	className,
+	document,
+	page,
+	sandboxed = false,
+	title = "Preview",
+	...props
+}: WebPreviewBodyProps) => {
 	if (page !== undefined && !page.startsWith("/page/")) throw new Error("a page's frame loads a page alone");
 	return (
 		<div className="min-h-0 flex-1">
@@ -93,7 +106,9 @@ export const WebPreviewBody = ({ className, document, page, title = "Preview", .
 				referrerPolicy="no-referrer"
 				{...props}
 				// after the caller's props: no caller widens what the frame may do
-				{...(page === undefined ? { sandbox: "allow-scripts", srcDoc: document } : { src: page })}
+				{...(page === undefined
+					? { sandbox: "allow-scripts", srcDoc: document }
+					: { src: page, sandbox: sandboxed ? "allow-scripts" : undefined })}
 			/>
 		</div>
 	);

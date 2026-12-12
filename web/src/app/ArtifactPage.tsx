@@ -37,7 +37,7 @@ import {
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
-import { pageServed, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
+import { pageServed, shellFrames, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -397,6 +397,7 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 		<WebPreviewBody
 			title={title}
 			page={page}
+			sandboxed={shellFrames()}
 			onLoad={(event) => {
 				if (event.currentTarget.contentDocument !== null) return setInline("failed");
 				void pageServed(page).then(
