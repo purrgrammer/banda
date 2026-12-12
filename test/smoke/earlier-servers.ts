@@ -294,8 +294,24 @@ for (const [width, scheme] of [
 			const shown = await page.run<string>(`${tile("Slack")}.innerText`);
 			check(shown.includes("Connect") && !shown.includes("ana"), `Slack's tile: ${shown}`);
 
-			// 8. Drive, a server of the owner's under a name banda came to ship: removed (the request Remove makes), then
-			// connected from its tile; one connection is left, with nothing of the owner's server
+			// 8. Drive, a server of the owner's under a name banda came to ship: its tile and the dialog whose button adds
+			// Google Drive say what connecting removes; then it is removed and Google Drive connected from its tile, and
+			// one connection is left, with nothing of the owner's server
+			const OWN_SAYS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its sign-in.";
+			const drive = tile("Google Drive");
+			await page.until(`${drive}?.querySelector('[data-ends]')`, 30_000);
+			const onTile = await page.run<string>(`${drive}.querySelector('[data-ends]').innerText`);
+			check(onTile === OWN_SAYS, `Drive's tile says: ${onTile}`);
+			await page.run(`${drive}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "own-tile");
+			await page.click(button("Connect", drive));
+			await page.until(`${dialog}?.querySelector('[data-connect-removes]')`, 30_000);
+			const inDialog = await page.run<string>(`${dialog}.querySelector('[data-connect-removes]').innerText`);
+			check(inDialog === OWN_SAYS, `Drive's dialog says: ${inDialog}`);
+			await shoot(page, "own-dialog");
+			await page.click(button("Cancel", dialog));
+			await page.until(`!${dialog}`, 30_000);
+			// the app draws no page for it, so no Remove button: the request Remove makes
 			const removed = await fetch(`${base}/api/capabilities/connections/drive/remove`, {
 				method: "POST",
 				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -303,6 +319,7 @@ for (const [width, scheme] of [
 			});
 			check(removed.ok, `removing Drive: ${removed.status}`);
 			check(!existsSync(driveCredentials), "the removed server's credentials stayed");
+			await page.until(`${drive} && !${drive}.querySelector('[data-ends]')`, 30_000);
 			await page.until(`${button("Connect", tile("Google Drive"))}`, 30_000);
 			await page.click(button("Connect", tile("Google Drive")));
 			await page.until(dialog, 30_000);

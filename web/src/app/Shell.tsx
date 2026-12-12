@@ -999,6 +999,8 @@ function Main() {
 					url: view?.accepted?.connection?.url ?? shipped?.connection.url,
 					// what banda says the service is for, else where an added server is
 					does: shipped?.about ?? view?.accepted?.connection?.where ?? "",
+					// an earlier version's server says it on its own row, above
+					ends: capabilities?.earlier?.some((each) => each.name === name) ? undefined : shipped?.ends,
 					choices: shipped?.access !== undefined,
 					accounts: freshAccounts(view).map((account) => account.label),
 					// a search provider keeps one key and no agent's switch: its tile shows the key and its details

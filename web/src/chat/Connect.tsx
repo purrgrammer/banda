@@ -162,8 +162,8 @@ export function ConnectDialog({
 	/** The account signing in again to change its access, as the owner reads it. */
 	account?: string | undefined;
 	/**
-	 * What signing in removes, in banda's words, said beside the button that does it: an earlier version's server of
-	 * this name goes when the connection is added, before the sign-in.
+	 * What signing in removes, in banda's words, said beside the button that does it: what this name held before (an
+	 * earlier version's server, or one the owner added) goes when the connection is added, before the sign-in.
 	 */
 	removes?: string | undefined;
 	/** Start signing in: Sign in, Save and sign in, Try again, Add account. */
@@ -349,12 +349,7 @@ export function ConnectDialog({
 						</span>
 					</>
 				) : null}
-				{removes !== undefined &&
-				(step.kind === "permissions" || step.kind === "connect" || step.kind === "key" || step.kind === "failed") ? (
-					<p data-connect-removes className="break-words text-meta text-ink">
-						{removes}
-					</p>
-				) : null}
+				<ConnectRemoves step={step.kind} removes={removes} />
 				<DialogFooter>
 					{step.kind === "permissions" ? (
 						<>
@@ -441,6 +436,17 @@ export function ConnectDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** What the step's button removes, said just above it: only on a step whose button adds the connection. */
+export function ConnectRemoves({ step, removes }: { step: ConnectStep["kind"]; removes?: string | undefined }) {
+	if (removes === undefined || !(step === "permissions" || step === "connect" || step === "key" || step === "failed"))
+		return null;
+	return (
+		<p data-connect-removes className="break-words text-meta text-ink">
+			{removes}
+		</p>
 	);
 }
 

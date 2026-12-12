@@ -400,6 +400,10 @@ describe("a server an earlier version had, not carried over", () => {
 			agents: ["sancho"],
 			refused: "Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
 		});
+		// the same words for the button that adds Slack, while the add is ahead
+		expect((await call("/capabilities")).shipped?.find((each) => each.name === "slack")?.ends).toBe(
+			"Slack now comes with banda. Connecting it removes the earlier Slack and its sign-in.",
+		);
 		const after = await call("/capabilities/connections/slack/add", {});
 		expect(after.earlier?.map((each) => each.name)).toEqual(["almanac", "charts"]);
 		// Slack is added with nothing of the earlier server's: no account, on for no agent, no credentials
@@ -487,7 +491,15 @@ describe("a server an earlier version had, not carried over", () => {
 		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
 		open.push({ fake });
 		const { home, daemon, call } = await namedBeforeShipped(fake);
+		// the view says what connecting Slack ends, for the button that adds it; nothing for a name that holds nothing
+		const ends = (view: CapabilitiesView, name: string) => view.shipped?.find((each) => each.name === name)?.ends;
+		const before = await call("/capabilities");
+		expect(ends(before, "slack")).toBe(
+			"Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.",
+		);
+		expect(before.shipped?.filter((each) => each.ends !== undefined).map((each) => each.name)).toEqual(["slack"]);
 		const after = await call("/capabilities/connections/slack/add", {});
+		expect(ends(after, "slack")).toBeUndefined();
 		const slack = after.connections.filter((each) => each.name === "slack");
 		expect(slack.map((each) => [each.accepted?.connection?.url, each.accounts ?? []])).toEqual([
 			["https://slack.com/api", []],

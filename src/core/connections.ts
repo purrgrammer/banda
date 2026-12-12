@@ -831,7 +831,7 @@ export function earlierServers(
 			name,
 			...(where === undefined ? {} : { where }),
 			...(shipped !== undefined
-				? { refused: endedByShipped(shipped, signedIn) }
+				? { refused: endedByShipped(shipped, undefined, signedIn) }
 				: typeof url === "string" && url !== ""
 					? refusedOrUrl(url, today)
 					: {}),
@@ -849,12 +849,13 @@ const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string }
 };
 
 /**
- * What connecting `service`, which banda now ships, does to the earlier version's server of its name, in banda's
- * words: said on its row, in the dialog whose button adds the shipped one, and where a link to add it again lands.
- * `signedIn`, that it has a sign-in to lose.
+ * What connecting `service`, which banda now ships, does to what its name held before, in banda's words: an earlier
+ * version's server, or a server the owner added themselves before banda shipped the name (`own`, what they called
+ * it). Said wherever the add is still ahead: on the row or the tile, in the dialog whose button adds the shipped one,
+ * and where a link to add the earlier one again lands. `signedIn`, that it has a sign-in to lose.
  */
-const endedByShipped = (service: string, signedIn: boolean) =>
-	`${service} now comes with banda. Connecting it removes the earlier ${service}${signedIn ? " and its sign-in" : ""}.`;
+export const endedByShipped = (service: string, own: string | undefined, signedIn: boolean) =>
+	`${service} now comes with banda. Connecting it removes the ${own === undefined ? `earlier ${service}` : `${own} you added`}${signedIn ? " and its sign-in" : ""}.`;
 
 /** Why a server at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
 function refusedAgain(

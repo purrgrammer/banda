@@ -9,6 +9,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ADDRESS_REFUSED, type EarlierServer } from "../../../src/core/connections.ts";
 import { hrefOf, parse } from "../app/where.ts";
+import { Catalogue } from "./Catalogue.tsx";
+import { ConnectRemoves } from "./Connect.tsx";
 import { AgainRefused, chosenAtFirst, EarlierServers, earlierChoice, metUntouched } from "./EarlierServers.tsx";
 import { McpServerForm } from "./McpConnection.tsx";
 
@@ -144,6 +146,27 @@ describe("servers not carried over", () => {
 		expect(says("almanac")).toBe("banda no longer runs a server an agent wrote.");
 		// one that can be added again says nothing: its form is filled in
 		expect(says("charts")).toBe("");
+	});
+
+	it("say what connecting removes on the tile and above the button that adds it, while the add is ahead", () => {
+		const OWN = "Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.";
+		const tile = (ends?: string) =>
+			text(
+				renderToStaticMarkup(
+					createElement(Catalogue, {
+						services: [{ id: "slack", name: "Slack", does: "Channels and messages", accounts: [], ends }],
+					}),
+				),
+			);
+		expect(tile(OWN)).toContain(OWN);
+		expect(tile()).not.toContain("now comes with banda");
+		const above = (step: Parameters<typeof ConnectRemoves>[0]["step"], removes?: string) =>
+			text(renderToStaticMarkup(createElement(ConnectRemoves, { step, removes })));
+		// the steps whose button adds it: the access to grant, Sign in, the key, Try again
+		for (const step of ["permissions", "connect", "key", "failed"] as const) expect(above(step, OWN)).toBe(OWN);
+		// past the add, or with nothing to end, nothing is said
+		for (const step of ["starting", "code", "agents", "done"] as const) expect(above(step, OWN)).toBe("");
+		expect(above("permissions")).toBe("");
 	});
 
 	it("take at most 64 agents from a link", () => {

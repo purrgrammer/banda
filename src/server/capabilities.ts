@@ -73,6 +73,7 @@ import {
 	type EarlierServer,
 	earlierPath,
 	earlierServers,
+	endedByShipped,
 	expiredAt,
 	fits,
 	forgetServerEnv,
@@ -2796,14 +2797,30 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	async function shippedView(ctx: Context): Promise<ShippedView[]> {
-		const added = (await harness.snapshot(Connected, ctx))?.added ?? {};
+		// what `addUnder` would end under each name, said before the add: the earlier server's row has the words
+		const { added, ends } = await harness.commit(async (tx) => {
+			const doc = await tx.doc(Connected);
+			const earlier = await earlierOf(tx);
+			const ends: { [name: string]: string } = {};
+			for (const [name, connection] of definitions) {
+				const own = doc.servers[name];
+				const words =
+					earlier.find((each) => each.name === name)?.refused ??
+					(own === undefined
+						? undefined
+						: endedByShipped(connection.service, own.service, Object.keys(doc.accounts?.[name] ?? {}).length > 0));
+				if (words !== undefined) ends[name] = words;
+			}
+			return { added: Object.keys(doc.added), ends };
+		}, ctx);
 		return [...definitions].map(([name, connection]) => ({
 			name,
 			connection: summaryOf(connection),
 			about: connection.about ?? "",
 			...(connection.access === undefined ? {} : { access: connection.access }),
 			reads: connection.reads.length,
-			added: Object.hasOwn(added, name),
+			added: added.includes(name),
+			...(ends[name] === undefined ? {} : { ends: ends[name] }),
 		}));
 	}
 

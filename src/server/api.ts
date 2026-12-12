@@ -1077,6 +1077,12 @@ export type ShippedView = {
 	/** How many of its tools only read. */
 	readonly reads: number;
 	readonly added: boolean;
+	/**
+	 * What adding it ends, in banda's words, while it is not added and its name holds something from before: an earlier
+	 * version's server, or a server the owner added before banda shipped the name, with its sign-in when it has one.
+	 * Said wherever a button adds it.
+	 */
+	readonly ends?: string;
 };
 
 /**
