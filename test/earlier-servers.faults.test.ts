@@ -5,7 +5,8 @@
  * commit and the gap after it), then generated runs of both across processes, and the same for a Forget that lands
  * while Add again checks the server, and for adding a connection banda ships under the earlier server's name, or
  * under the name of a server the owner added by its command before banda shipped it (its record ends, its
- * environment's values after).
+ * environment's values after), and Add again (its record ending in the commit that adds it under a name of its own) and
+ * Forget of a server the owner added by its address under a name banda came to ship.
  * Whatever was cut, the owner doing it again ends with the row gone, no credential
  * the earlier version kept, and a second Forget refused. A throw past the commit on a daemon that keeps running leaves
  * those credentials, which no account names, until the next start deletes them.
@@ -17,6 +18,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry } from "@earendil-works/pi-durable";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { unaccept } from "../src/core/agents.ts";
 import { Connected, keepServerEnv } from "../src/core/connections.ts";
 import { migrateHome } from "../src/core/format.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -27,7 +29,7 @@ import { tempHome } from "./helpers.ts";
 import { pbtFaultRuns } from "./pbt.ts";
 
 const WORKER = "test/fault/earlier-worker.ts";
-type Mode = "forget" | "again" | "both" | "shipped" | "own";
+type Mode = "forget" | "again" | "both" | "shipped" | "own" | "own-again" | "own-forget";
 /** The act's own boundaries a run with no fault passes: each is swept. With both, Forget wins and nothing is added. */
 const NAMED: { readonly [mode in Mode]: readonly FaultPoint[] } = {
 	forget: ["earlier:forgotten"],
@@ -35,6 +37,8 @@ const NAMED: { readonly [mode in Mode]: readonly FaultPoint[] } = {
 	both: ["earlier:forgotten", "server:before"],
 	shipped: ["shipped:before", "shipped:added"],
 	own: ["shipped:before", "shipped:added"],
+	"own-again": ["server:before", "server:added"],
+	"own-forget": ["earlier:forgotten"],
 };
 /**
  * How the home ends, whatever was cut: Forget leaves nothing of Charts; Add again, its record and no account yet;
@@ -46,6 +50,8 @@ const SETTLED: { readonly [mode in Mode]: object } = {
 	both: { row: false, credentials: false, accounts: [], again: 404 },
 	shipped: { row: false, credentials: false, record: false, added: true, accounts: [], again: 404 },
 	own: { row: false, env: false, record: false, added: true, accounts: [], again: 404 },
+	"own-again": { row: false, credentials: false, servers: ["charts-2"], added: false, accounts: [], again: 404 },
+	"own-forget": { row: false, credentials: false, servers: [], added: false, accounts: [], again: 404 },
 };
 const TITLE: { readonly [mode in Mode]: string } = {
 	forget: "forgetting",
@@ -53,6 +59,8 @@ const TITLE: { readonly [mode in Mode]: string } = {
 	both: "forgetting, while it is added again,",
 	shipped: "adding what banda ships under the name of",
 	own: "adding what banda ships under the name of the owner's server, not",
+	"own-again": "adding again under a name of its own the owner's server, signed in, behind what banda ships; not",
+	"own-forget": "forgetting the owner's server, signed in, behind what banda ships; not",
 };
 
 /** A copy of the alpha.8 home in this build's format, Charts' credentials kept as alpha.8 kept them. */
@@ -85,6 +93,24 @@ async function seeded(mode?: Mode): Promise<string> {
 		await store.close(context);
 		await keepServerEnv(home, "charts", { TOKEN: "charts-secret-1234" });
 	}
+	if (mode === "own-again" || mode === "own-forget") {
+		// a server the owner added by its address under the name, given a key (the account and credentials above), on
+		// for Sancho; the earlier version's file of that name gone
+		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
+		await store.commit(async (tx) => {
+			await unaccept(tx, "connections/charts.md", 1_700_000_000_000);
+			const connected = await tx.doc(Connected);
+			connected.versions++;
+			connected.servers.charts = {
+				service: "Charts",
+				auth: "key",
+				url: "https://charts.example/mcp",
+				version: connected.versions,
+				at: 1_700_000_000_000,
+			};
+		}, context);
+		await store.close(context);
+	}
 	return home;
 }
 
@@ -94,7 +120,7 @@ const run = async (fake: FakeMcp, mode: Mode, schedules: readonly (readonly Faul
 	return result;
 };
 
-for (const mode of ["forget", "again", "both", "shipped", "own"] as const)
+for (const mode of ["forget", "again", "both", "shipped", "own", "own-again", "own-forget"] as const)
 	describe(`${TITLE[mode]} a server an earlier version had`, () => {
 		for (const kind of ["kill", "error"] as const)
 			it(`${kind}: at each of its boundaries and each side of each of its commits, it settles`, async () => {
@@ -131,6 +157,8 @@ for (const mode of ["forget", "again", "both", "shipped", "own"] as const)
 				both: undefined,
 				shipped: "shipped:added",
 				own: "shipped:added",
+				"own-again": "server:added",
+				"own-forget": "earlier:forgotten",
 			} as const
 		)[mode];
 		if (past !== undefined)

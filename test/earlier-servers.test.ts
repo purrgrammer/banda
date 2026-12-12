@@ -452,7 +452,7 @@ describe("a server an earlier version had, not carried over", () => {
 	 * A home where the owner added a server of their own called Slack while banda shipped none, signed in and on for
 	 * Sancho; then a banda that ships Slack opens it: the record is under a name the definition now stands in front of.
 	 */
-	async function namedBeforeShipped(fake: FakeMcp) {
+	async function namedBeforeShipped(fake: FakeMcp, after?: (local: typeof fetch) => typeof fetch) {
 		const without = await tempHome();
 		for (const file of await readdir(SHIPPED))
 			if (file !== "slack.json") await cp(join(SHIPPED, file), join(without, file));
@@ -473,7 +473,7 @@ describe("a server an earlier version had, not carried over", () => {
 		await before.daemon.close();
 		open.length = 0;
 		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(true);
-		return { home, ...(await serve(home, { fetch: local })) };
+		return { home, ...(await serve(home, { fetch: after?.(local) ?? local })) };
 	}
 
 	/** What is left under the name Slack: one connection, the one banda ships, with nothing of the owner's server. */
@@ -551,7 +551,45 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(added.name).toBe("slack-2");
 		expect(added.capabilities.earlier?.some((each) => each.name === "slack")).toBe(false);
 		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
-		expect(Object.keys((await stored(home)).connected.servers)).toEqual(["slack-2"]);
+		const { connected, activity } = await stored(home);
+		expect(Object.keys(connected.servers)).toEqual(["slack-2"]);
+		expect(connected.accounts.slack).toBeUndefined();
+		expect(connected.on.sancho?.slack).toBeUndefined();
+		// said in the activity: the add, and the record it ended
+		expect(activity.slice(-2)).toEqual(["You added Slack", "You removed the earlier Slack"]);
+	});
+
+	it("refuses Add again of the owner's server forgotten while it was checked, and deletes nothing of its name", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		let call: Awaited<ReturnType<typeof serve>>["call"] | undefined;
+		let home = "";
+		const kept = () => join(home, "auth", "connections", "slack", "since", "credentials.json");
+		// the first request to its address waits for the owner forgetting it from another device, and a sign-in under
+		// its name landing since (Slack as banda ships it)
+		let raced = false;
+		const racing =
+			(local: typeof fetch): typeof fetch =>
+			async (input, init) => {
+				if (!raced && call !== undefined) {
+					raced = true;
+					await call("/capabilities/earlier/slack/forget", {});
+					await withCredentials(home, "slack", (locked) =>
+						locked.keep("since", { url: "https://slack.com/api", key: "since-key" }),
+					);
+				}
+				return local(input, init);
+			};
+		const served = await namedBeforeShipped(fake, racing);
+		({ home, call } = served);
+		await expect(call("/capabilities/earlier/slack/again", { url: fake.url, service: "Slack" })).rejects.toMatchObject({
+			status: 404,
+		});
+		expect(raced).toBe(true);
+		expect(existsSync(kept())).toBe(true);
+		await served.daemon.close();
+		open.length = 0;
+		expect((await stored(home)).connected.servers).toEqual({});
 	});
 
 	it("stops the owner's server run by its command, under a name banda came to ship, when that one is added", async () => {

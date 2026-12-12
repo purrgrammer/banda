@@ -2002,16 +2002,17 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	/**
 	 * In `tx`, under `withCredentials(name)`: server `name` from an earlier version goes, its file and its accounts with
-	 * all they hold (`why` said where one is taken back); false when it is not one. Its credentials are the caller's to
-	 * delete after the commit; a kill between leaves credentials no account names, which the next start forgets.
+	 * all they hold (`why` said where one is taken back); what it was, or undefined when it is not one. Its credentials
+	 * are the caller's to delete after the commit; a kill between leaves credentials no account names, which the next
+	 * start forgets.
 	 */
-	async function endEarlier(tx: Tx, name: string, why: string): Promise<boolean> {
+	async function endEarlier(tx: Tx, name: string, why: string): Promise<EarlierServer | undefined> {
 		const earlier = await earlierIn(tx, name);
-		if (earlier === undefined) return false;
+		if (earlier === undefined) return undefined;
 		if (earlier.behind === undefined) await unaccept(tx, earlierPath(name), now());
 		else delete (await tx.doc(Connected)).servers[name];
 		await endHeld(tx, name, why);
-		return true;
+		return earlier;
 	}
 
 	const noEarlier = (name: string) => new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
@@ -2020,27 +2021,23 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * The owner forgets server `name` from an earlier version: its accepted file (or the owner's record), its accounts
 	 * with all they hold, and their credentials, in one commit, said in the activity. A server it no longer is (one added
 	 * since, or forgotten meanwhile) is refused. A kill after the commit leaves credentials no account names, which the
-	 * next start forgets. `again`, the owner's record added again under another name: it ends, and is refused nothing.
+	 * next start forgets.
 	 */
-	async function forgetEarlier(name: string, ctx: Context = context, again = false): Promise<void> {
+	async function forgetEarlier(name: string, ctx: Context = context): Promise<void> {
 		const ended = await withCredentials(home, name, async (locked) => {
-			const why = again ? "you added it again" : `you forgot ${name}, a server from an earlier version`;
 			const ended = await harness.commit(async (tx) => {
 				const server = (await tx.doc(Connected)).servers[name];
-				if (!(await endEarlier(tx, name, why))) return undefined;
-				if (!again) await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
+				if (!(await endEarlier(tx, name, `you forgot ${name}, a server from an earlier version`))) return undefined;
+				await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
 				return { local: server !== undefined && "local" in server };
 			}, ctx);
-			if (ended === undefined) {
-				if (again) return undefined;
-				throw noEarlier(name);
-			}
+			if (ended === undefined) throw noEarlier(name);
 			fault("earlier:forgotten");
 			await locked.forget();
 			return ended;
 		});
 		// a record's local process and the values of its environment go with it
-		if (ended?.local) await forgetLocal(name, ctx);
+		if (ended.local) await forgetLocal(name, ctx);
 		problems.delete(name);
 		await endGone(ctx);
 		await install(ctx);
@@ -2052,10 +2049,10 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * (an agent's own server is never added again), under the same name. It replaces what the earlier version kept: in
 	 * the commit that adds it, its file and its accounts go, and their credentials after, so the owner signs in again.
 	 * Only when the owner confirmed the form: nothing calls this on its own. The owner's record a shipped name stands in
-	 * front of is added under a free name, and the record ends after, as Forget ends it.
+	 * front of is added under a free name, and the record ends in the commit that adds it.
 	 */
 	async function addAgain(name: string, input: unknown, ctx: Context = context): Promise<string> {
-		const [added, behind] = await serialized(async () => {
+		return serialized(async () => {
 			const earlier = await harness.commit((tx) => earlierIn(tx, name), ctx);
 			if (earlier === undefined) throw noEarlier(name);
 			if (earlier.url === undefined)
@@ -2070,11 +2067,10 @@ export function openCapabilities(options: CapabilityOptions) {
 				throw new BadRequest((error as Error).message);
 			}
 			if ("command" in config) throw new BadRequest("Add it again by its address.", 400);
-			const behind = earlier.behind !== undefined;
-			return [await (behind ? addServer(config, ctx) : addServer(config, ctx, name, true)), behind] as const;
+			return earlier.behind === undefined
+				? addServer(config, ctx, name, true)
+				: addServer(config, ctx, undefined, false, name);
 		});
-		if (behind) await forgetEarlier(name, ctx, true);
-		return added;
 	}
 
 	/** Remove what the owner no longer wants. */
@@ -2882,7 +2878,10 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * lock, the commit that `put`s it first ends that (an earlier version's server, or a record the owner made before
 	 * banda shipped the name, which the definition stands in front of: each with its accounts and all they hold), and
 	 * the credentials are deleted after, so the connection starts with no sign-in and on for no agent. Only a name
-	 * the home added already is refused; `again`, so is a name with no earlier server left (forgotten meanwhile). A kill after the commit leaves credentials no account names, which the next start forgets.
+	 * the home added already is refused; `again`, so is a name with no earlier server left (forgotten meanwhile). `ends`,
+	 * the owner's record a shipped name stands in front of, added again as `name`: it ends in the same commit, and its
+	 * credentials after, under its lock too. A kill after the commit leaves credentials no account names, which the next
+	 * start forgets.
 	 */
 	async function addUnder(
 		name: string,
@@ -2891,22 +2890,37 @@ export function openCapabilities(options: CapabilityOptions) {
 		ctx: Context,
 		put: (tx: Tx) => Promise<void>,
 		again = false,
+		ends?: string,
 	): Promise<void> {
-		await withCredentials(home, name, async (locked) => {
-			const outcome = await harness.commit(async (tx) => {
-				const doc = await tx.doc(Connected);
-				if (Object.hasOwn(doc.added, name)) return "taken";
-				const why = `you added ${service}${again ? " again" : ""}`;
-				// an earlier version's server, or a record the owner made before banda shipped the name
-				const earlier = await endEarlier(tx, name, why);
-				if (again && !earlier) return "gone";
-				await put(tx);
-				return earlier ? "replaced" : "added";
-			}, ctx);
-			if (outcome === "taken") throw new BadRequest(`there is a connection named ${name} already`, 409);
-			if (outcome === "gone") throw noEarlier(name);
-			fault(added);
-			if (outcome === "replaced") await locked.forget();
+		const under = () =>
+			withCredentials(home, name, async (locked) => {
+				const result = await harness.commit(async (tx) => {
+					const doc = await tx.doc(Connected);
+					if (Object.hasOwn(doc.added, name)) return "taken";
+					const why = `you added ${service}${again || ends !== undefined ? " again" : ""}`;
+					// the record added again as this one goes with it; forgotten meanwhile, nothing is added
+					const record = ends === undefined ? undefined : await endEarlier(tx, ends, why);
+					if (ends !== undefined && !record) return "gone";
+					// an earlier version's server, or a record the owner made before banda shipped the name
+					const earlier = await endEarlier(tx, name, why);
+					if (again && !earlier) return "gone";
+					await put(tx);
+					for (const each of [earlier, record])
+						if (each !== undefined)
+							await log(tx, { at: now(), what: `You removed the earlier ${each.service ?? each.name}` });
+					return earlier ? "replaced" : "added";
+				}, ctx);
+				if (result === "taken") throw new BadRequest(`there is a connection named ${name} already`, 409);
+				if (result === "gone") throw noEarlier(ends ?? name);
+				fault(added);
+				if (result === "replaced") await locked.forget();
+			});
+		if (ends === undefined) return under();
+		// the record's name locked first, so no sign-in under it lands between its commit and its credentials going;
+		// only a commit that ended it gets this far
+		await withCredentials(home, ends, async (locked) => {
+			await under();
+			await locked.forget();
 		});
 	}
 
@@ -2998,7 +3012,14 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * came back, and stores it as a record in one commit; nothing goes to the workspace. Every tool asks first, and it is
 	 * on for no agent until the owner says. A retry, or the same address again, finds the connection that has it.
 	 */
-	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string, again = false): Promise<string> {
+	async function addServer(
+		config: RemoteMcpConfig,
+		ctx: Context,
+		named?: string,
+		again = false,
+		/** The owner's record a shipped name stands in front of, added again: it ends in the commit that adds this. */
+		ends?: string,
+	): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
 		// added again, its own earlier name is free to it; a name a connection has makes its commit refuse
@@ -3090,8 +3111,13 @@ export function openCapabilities(options: CapabilityOptions) {
 				await log(tx, { at: now(), what: `You added ${config.service}` });
 			},
 			again,
+			ends,
 		);
 		problems.delete(name);
+		if (ends !== undefined) {
+			problems.delete(ends);
+			await endGone(ctx);
+		}
 		await install(ctx);
 		await connect(name, ctx);
 		options.changed?.();

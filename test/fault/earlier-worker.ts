@@ -5,14 +5,16 @@
  * server is checked, forgets it (from another device), so whichever the store takes first, the other is refused;
  * with "shipped" this banda ships a connection named Charts, and the owner adds that one, which ends the earlier; with
  * "own" the same, over a server the owner added by its command under that name (the test seeds its record), which
- * ends its record and then its environment's values.
+ * ends its record and then its environment's values; with "own-again" and "own-forget", over a server the owner added
+ * by its address under that name, signed in (the test seeds it), which the owner adds again under a name of its own
+ * (its record ending in that commit) or forgets.
  * Faults are armed only around the act: a thrown one is told to the owner, who does it again on a daemon opened anew
  * ("reopen") or on the daemon as it is ("stay": a throw past the commit, the daemon kept running), and each process
  * does it again while its row is there, as the owner would after a kill. Then it prints what the home holds: whether
  * Charts' credentials or its environment's values are on disk, its row, its record or switch and accounts, how a second
  * Forget is answered, how many commits the act made, and how many faults were thrown.
  *
- * argv: home, "forget", "again", "both", "shipped" or "own", the fake server's origin, "reopen" or "stay", fault schedule JSON (Fault[])
+ * argv: home, "forget", "again", "both", "shipped", "own", "own-again" or "own-forget", the fake server's origin, "reopen" or "stay", fault schedule JSON (Fault[])
  */
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,7 +27,7 @@ import { type Fault, type FaultPoint, Faults, InjectedFault } from "./faults.ts"
 
 const [home, mode, origin, after, scheduleJson] = process.argv.slice(2) as [
 	string,
-	"forget" | "again" | "both" | "shipped" | "own",
+	"forget" | "again" | "both" | "shipped" | "own" | "own-again" | "own-forget",
 	string,
 	"reopen" | "stay",
 	string,
@@ -45,7 +47,7 @@ const routed: typeof fetch = async (input, init) => {
 };
 // what this banda ships, in a folder of its own: with "shipped", a connection under the earlier server's name
 const shipped = join(home, "shipped");
-const ships = mode === "shipped" || mode === "own";
+const ships = mode !== "forget" && mode !== "again" && mode !== "both";
 if (ships) {
 	mkdirSync(shipped, { recursive: true });
 	writeFileSync(
@@ -88,9 +90,9 @@ const row = async (s: Opened) => (await s.capabilities.view()).earlier?.some((ea
 async function act(s: Opened): Promise<void> {
 	if (!(await row(s))) return;
 	const again = () => s.capabilities.addAgain("charts", { url: `${CHARTS}/mcp`, service: "Charts", auth: "key" });
-	if (mode === "forget") return s.capabilities.forgetEarlier("charts");
+	if (mode === "forget" || mode === "own-forget") return s.capabilities.forgetEarlier("charts");
+	if (mode === "again" || mode === "own-again") return void (await again());
 	if (ships) return s.capabilities.addShipped("charts");
-	if (mode === "again") return void (await again());
 	// both: Forget lands while Add again checks the server. A thrown fault in either is the owner's to see; without
 	// one, the act the store took second is refused as no longer there (404), and nothing else is
 	const failed: unknown[] = [];
@@ -128,6 +130,7 @@ const summary = {
 	record: connected?.servers.charts !== undefined,
 	added: connected?.added.charts !== undefined,
 	accounts: Object.keys(connected?.accounts.charts ?? {}),
+	servers: Object.keys(connected?.servers ?? {}),
 	again: await s.capabilities.forgetEarlier("charts").then(
 		() => 200,
 		(error: { status?: number }) => error.status,
