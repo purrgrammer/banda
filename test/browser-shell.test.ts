@@ -129,6 +129,13 @@ function world() {
 
 const get = { method: "GET", path: "/api/devices/pair", headers: {} };
 
+/** What a browser's shell never does, its browser doing it (`hosted-shell.ts`): save files and answer the app's pages. */
+const browserOnly = {
+	saveFile: async () => ({ saved: false }),
+	storePage: async () => undefined,
+	pageServed: async () => ({ served: false }),
+};
+
 describe("the browser's shell", () => {
 	it("is a new device once, and the same one when the page opens again", async () => {
 		const browser = world();
@@ -387,7 +394,7 @@ describe("the browser's shell", () => {
 		browser.breaks(true);
 		const shell = browser.shell();
 		const flow = pairing({
-			shell: { ...shell, saveFile: async () => ({ saved: false }) },
+			shell: { ...shell, ...browserOnly },
 			ask: async () => "pending",
 			check: async () => "unpaired",
 		});
@@ -419,7 +426,7 @@ describe("the browser's shell", () => {
 	it("pairs from a link its owner pasted, in the form the app reads or the one a browser opens, and says so of other text", async () => {
 		const flow = () =>
 			pairing({
-				shell: { ...world().shell(), saveFile: async () => ({ saved: false }) },
+				shell: { ...world().shell(), ...browserOnly },
 				ask: async () => "pending",
 				check: async () => "unpaired",
 			});

@@ -140,6 +140,11 @@ export function hostedShell(): BandaPlugin {
 			},
 			// a browser saves a file itself: the app never asks its shell to here (`save-file.ts`)
 			saveFile: async () => ({ saved: false }),
+			// a browser's service worker answers the app's pages: the app never asks its shell to here (`worker.ts`)
+			storePage: async () => {
+				throw new Error("a browser's service worker answers the app's pages");
+			},
+			pageServed: async () => ({ served: false }),
 		};
 	})();
 	return hosted;

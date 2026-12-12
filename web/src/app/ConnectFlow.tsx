@@ -120,6 +120,8 @@ export function ConnectFlow({
 	const startingScopes = firstScopes(signingAgain, offered, currentScopes);
 	const choices = offered !== undefined;
 	const band = useMemo(() => chatAgents(shell.agents, shell.companion), [shell.agents, shell.companion]);
+	// adding it ends what its name held before: said, in the daemon's words, while the add is still ahead
+	const removes = shipped?.ends;
 	const [phase, setPhase] = useState<Phase>({ kind: "idle" });
 	const [busy, setBusy] = useState(false);
 	const [used, setUsed] = useState(false);
@@ -266,6 +268,7 @@ export function ConnectFlow({
 			scopesChanged={scopesChanged}
 			scopesReadonly={onComputerOnly}
 			account={signingAgain?.label}
+			removes={removes}
 			onSignIn={() => void signInWith()}
 			{...(choices ? { onPermissions: () => setChoosing(true) } : {})}
 			onUse={(login) => void use(login)}

@@ -9,8 +9,9 @@
  * chose since, and stays as it is; so does a home this step converted, which makes running it again do nothing.
  * Each accepted file of a connection banda shipped as a file (`SHIPPED_AS_FILES`) is added from when it was accepted;
  * its accounts, switches and listing stay as the doc holds them, read in today's shape. Nothing is removed: the
- * accepted files stay. A file of another name was a server the owner added by its address; that is not converted, and
- * neither is an entry that is not a file as those builds kept one: each is left out and said in the log.
+ * accepted files stay. A file of another name was a server: by its address (`url:`), or a command an agent wrote
+ * (`command:`). Neither is converted, nor is an entry that is not a file as those builds kept one: each is left out and
+ * said in the log, as what it was; the app shows each server so, to add again or forget (`earlierServers`).
  *
  * One commit, so a kill leaves the home before it or after it. The docs are defined here as format 9 stored them, and
  * a doc it writes is in Connected's version 4 as that version was, its shape and its conversion copied here: a released
@@ -67,6 +68,8 @@ function inVersion4(old: JsonObject): JsonObject {
 
 const NAME = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 const PATH = new RegExp(`^connections/(${NAME})\\.md$`);
+/** A file's frontmatter giving `command:`: a server the agent wrote, run on the owner's computer, not one at an address. */
+const COMMAND = /^---\r?\n(?:(?!---)[^\n]*\n)*?command:[ \t]*\S/;
 
 /** `wrap` wraps the storage the step commits through: fault injection in tests crashes around its commit. */
 export async function connectionsAdded(
@@ -103,7 +106,9 @@ export async function connectionsAdded(
 			if (name === undefined) continue;
 			if (!SHIPPED_AS_FILES.has(name))
 				log(
-					`home: ${path} was a server added by its address in an earlier build; it is not carried over: add it again`,
+					typeof entry?.text === "string" && COMMAND.test(entry.text)
+						? `home: ${path} was a server an agent wrote, run by its command, in an earlier build; it is not carried over: banda no longer runs one`
+						: `home: ${path} was a server added by its address in an earlier build; it is not carried over: add it again`,
 				);
 			else if (typeof entry?.text !== "string" || typeof entry.at !== "number" || !Number.isFinite(entry.at))
 				log(`home: ${path} is not an accepted file as earlier builds kept one; ${name} is not added: add it again`);

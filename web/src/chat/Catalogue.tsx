@@ -13,6 +13,8 @@ export type Service = {
 	readonly url?: string | undefined;
 	/** What it lets the band do, in a few words. */
 	readonly does: string;
+	/** What connecting it removes, in banda's words, when its name holds a server the owner added before. */
+	readonly ends?: string | undefined;
 	/** Accounts signed in to it. */
 	readonly accounts: readonly string[];
 	readonly managed?: boolean;
@@ -62,6 +64,11 @@ export function Catalogue({
 								<span className="text-meta text-ink-2">{service.does}</span>
 							</span>
 						</span>
+						{service.ends === undefined ? null : (
+							<span data-ends className="break-words text-meta text-ink">
+								{service.ends}
+							</span>
+						)}
 						{stale.length > 0 || problem !== undefined ? (
 							<span className="flex items-start gap-2 text-meta text-ink">
 								<span aria-hidden="true" className="mt-1.5 size-1.5 shrink-0 rounded-full bg-ink" />

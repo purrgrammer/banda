@@ -24,8 +24,8 @@ import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../
 import {
 	boxNote,
 	byWords,
+	type Elements,
 	elementHandlers,
-	type Handlers,
 	type PageScripts,
 	pageDocument,
 	pageNotice,
@@ -37,7 +37,7 @@ import {
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
-import { pageServed, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
+import { pageServed, pageShown, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -390,9 +390,9 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 			gone = true;
 		};
 	}, [served, page, text]);
-	if (!served || inline !== undefined)
-		return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
-	if (!stored) return <div className="min-h-0 flex-1" />;
+	const shown = pageShown(served, stored, inline !== undefined);
+	if (shown === "inline") return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
+	if (shown === "nothing") return <div className="min-h-0 flex-1" />;
 	return (
 		<WebPreviewBody
 			title={title}
@@ -410,7 +410,6 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 
 /** How long the app waits for a page's scripts to be read before it says only what holds whatever they are. */
 const READING = 3000;
-let handlers: Handlers | undefined;
 
 /**
  * A page's scripts, read by a worker of its own (`page-scripts.worker.ts`), so the app never waits on a page however
@@ -428,10 +427,13 @@ function usePageScripts(text: string): PageScripts | "reading" | "unread" {
 			setRead({ text, scripts });
 		};
 		const timer = setTimeout(() => end("unread"), READING);
-		worker.onmessage = ({ data }: MessageEvent<PageScripts>) => end(data);
+		// the worker names the page's elements that may have handlers, then answers what the page's scripts are
+		worker.onmessage = ({ data }: MessageEvent<Elements | PageScripts>) => {
+			if ("needs" in data) return end(data);
+			worker.postMessage({ handlers: elementHandlers(document, data) });
+		};
+		worker.postMessage({ page: text });
 		worker.onerror = () => end("unread");
-		handlers ??= elementHandlers(document);
-		worker.postMessage({ page: text, handlers });
 		return () => {
 			clearTimeout(timer);
 			worker.terminate();

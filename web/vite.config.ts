@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { APP_POLICY, FRAME_POLICY, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, FRAME_POLICY, frameHeaders, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { activityFixture } from "./scripts/activity-fixture.ts";
 import { flatEyes } from "./scripts/flat-eyes.ts";
 import { PAGE_POLICY, PAGES } from "./src/lib/artifacts.ts";
@@ -47,10 +47,21 @@ function buildVersion(): { version: string; commit: string | undefined } {
 }
 
 /**
- * Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew,
- * and gives it the pages' cache and policies, which a file served as it is cannot import.
+ * The headers a frame is answered with: a page the app wrote, sandboxed by its own policy, and anything else, inert.
+ * The browser's service worker answers with them (`web/public/sw.js`), and so does the phone's shell, which has no
+ * worker (`mobile/android/app/src/main/java/app/banda/Pages.kt`), from `frames.json` in the build.
  */
-function stampWorker(): Plugin {
+export const FRAMES = {
+	page: frameHeaders(`sandbox allow-scripts; ${PAGE_POLICY}`),
+	inert: frameHeaders(INERT_POLICY),
+};
+
+/**
+ * Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew,
+ * and gives it the pages' cache and the frames' headers, which a file served as it is cannot import; the headers also
+ * go into `frames.json`, for the phone's shell.
+ */
+export function stampWorker(): Plugin {
 	let id = "dev";
 	let outDir = "";
 	return {
@@ -67,9 +78,9 @@ function stampWorker(): Plugin {
 			const worker = (await readFile(path, "utf8"))
 				.replaceAll("__BUILD__", id)
 				.replaceAll("__PAGES__", PAGES)
-				.replaceAll("__PAGE_POLICY__", PAGE_POLICY)
-				.replaceAll("__INERT_POLICY__", INERT_POLICY);
+				.replaceAll('"__FRAMES__"', JSON.stringify(JSON.stringify(FRAMES)));
 			await writeFile(path, worker);
+			await writeFile(join(outDir, "frames.json"), JSON.stringify(FRAMES));
 		},
 	};
 }

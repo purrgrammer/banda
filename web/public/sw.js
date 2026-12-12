@@ -12,25 +12,15 @@
  */
 const CACHE = "banda-__BUILD__";
 const PAGES = "__PAGES__";
-const PAGE_POLICY = "sandbox allow-scripts; __PAGE_POLICY__";
-const INERT_POLICY = "__INERT_POLICY__";
+/** The headers of a frame's answer, `page` or `inert`, as the build stamps them (`FRAMES`, web/vite.config.ts). */
+const FRAMES = "__FRAMES__";
 
-/** A frame's answer: the document, with the policy given here whatever was stored with it. */
-const framed = (body, status, policy) =>
-	new Response(body, {
-		status,
-		headers: {
-			"content-type": "text/html; charset=utf-8",
-			"content-security-policy": policy,
-			"x-content-type-options": "nosniff",
-			"referrer-policy": "no-referrer",
-			"cache-control": "no-store",
-		},
-	});
+/** A frame's answer: the document, with the headers given here whatever was stored with it. */
+const framed = (body, status, kind) => new Response(body, { status, headers: JSON.parse(FRAMES)[kind] });
 
 async function page(url) {
 	const stored = await (await caches.open(PAGES)).match(url.origin + url.pathname);
-	return stored === undefined ? framed(null, 404, INERT_POLICY) : framed(stored.body, 200, PAGE_POLICY);
+	return stored === undefined ? framed(null, 404, "inert") : framed(stored.body, 200, "page");
 }
 
 self.addEventListener("install", (event) => {
@@ -57,7 +47,7 @@ self.addEventListener("fetch", (event) => {
 	// a frame of the app's, or a page's frame navigating itself: a page the app wrote, or nothing that runs
 	if (request.mode === "navigate" && (request.destination === "iframe" || request.destination === "frame")) {
 		if (url.origin !== self.location.origin) return;
-		event.respondWith(url.pathname.startsWith("/page/") ? page(url) : framed(null, 404, INERT_POLICY));
+		event.respondWith(url.pathname.startsWith("/page/") ? page(url) : framed(null, 404, "inert"));
 		return;
 	}
 	if (request.method !== "GET" || request.headers.has("authorization")) return;
