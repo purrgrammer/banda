@@ -6,6 +6,7 @@ import {
 	type McpResult,
 	type McpTool,
 	resultText,
+	TokenRefused,
 	toolOf,
 	unauthorizedOf,
 } from "./mcp.ts";
@@ -51,13 +52,18 @@ export async function remoteSession<T>(
 	let challenged: readonly string[] | undefined;
 	// a refusal for now, noticed on the response: when the server said to ask again
 	let retryAt: number | undefined;
+	// the service said the token is bad: nothing this session sends after carries it, closing it included
+	let refused = false;
 	const transport = new StreamableHttpTransport({
 		url,
 		openGetStream: false, // server notifications are not durable connection events
 		// Never forward an Authorization header to a redirect target, including on session cleanup.
 		fetch: async (input, init) => {
+			const headers = new Headers(init?.headers);
+			if (refused) headers.delete("authorization");
 			const response = await boundedFetch(fetcher, input, {
 				...init,
+				headers,
 				redirect: "error",
 				...(signal === undefined ? {} : { signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal }),
 			});
@@ -72,7 +78,11 @@ export async function remoteSession<T>(
 		return await call(client);
 	} catch (error) {
 		if (challenged !== undefined) throw new InsufficientScope(challenged);
-		if (error instanceof McpAuthRequiredError) throw unauthorizedOf("the server", error.wwwAuthenticate);
+		if (error instanceof McpAuthRequiredError) {
+			const said = unauthorizedOf("the server", error.wwwAuthenticate);
+			refused = said instanceof TokenRefused;
+			throw said;
+		}
 		if (retryAt !== undefined) throw new RetryLater("the server is busy", retryAt);
 		throw error;
 	} finally {

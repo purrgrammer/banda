@@ -740,8 +740,16 @@ export function openCapabilities(options: CapabilityOptions) {
 				throw refused;
 			}
 			await beforeRetry?.();
-			// tried once with what was renewed: refused again, it is a failure of the service, never another refresh
-			return connect();
+			// tried once with what was renewed, never another refresh: said again to be bad, nothing renews it, and the
+			// sign-in is over; any other refusal decides nothing
+			try {
+				return await connect();
+			} catch (again) {
+				const renewed: CredentialSnapshot | undefined = attempted;
+				if (again instanceof TokenRefused && renewed !== undefined && renewed !== expected)
+					await runOut(connection, key, renewed, ctx);
+				throw again;
+			}
 		}
 	}
 
@@ -943,13 +951,23 @@ export function openCapabilities(options: CapabilityOptions) {
 			: undefined;
 	}
 
+	/**
+	 * A scope challenge with only the scopes its connection's file or its authorization server names: the challenge is
+	 * the service's own text, and no other word of it reaches the owner, an agent or a sign-in.
+	 */
+	const knownScopes = (connection: Connection, error: InsufficientScope) => {
+		const known = new Set([...(ceilingOf(connection) ?? []), ...(offered.get(connection.name) ?? [])]);
+		return new InsufficientScope(error.scopes.filter((scope) => known.has(scope)));
+	};
+
 	/** A call that did not reach a server, in words for the model, scrubbed of `used`, what it was made with. */
 	const unreached = async (tool: InEffect, error: unknown, used: Iterable<string>, account?: PreparedAccount) => {
 		if (error instanceof InsufficientScope) {
-			needs.set(tool.name, error.scopes);
+			const known = knownScopes(tool.connection, error);
+			needs.set(tool.name, known.scopes);
 			options.changed?.();
 			return text(
-				`${tool.connection.service} refused: ${error.message}. Tell the owner: they can add it to ` +
+				`${tool.connection.service} refused: ${known.message}. Tell the owner: they can add it to ` +
 					`${tool.connection.service} in Connections and sign in again. Do not call it again until they have.`,
 				true,
 			);
@@ -971,7 +989,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 		if (error instanceof UnexplainedRefusal)
 			return text(
-				`${tool.connection.service} refused the call without saying the sign-in is bad; it still stands. Try again later.`,
+				`${tool.connection.service} refused the call without saying the ${tool.connection.auth === "key" ? "key" : "sign-in"} is bad; it still stands. Try again later.`,
 				true,
 			);
 		return text(
@@ -3429,7 +3447,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			const stale = account === undefined ? undefined : await staleOf(name, account, ctx);
 			if (stale !== undefined) return { failed: staleWords(stale.service, stale.auth), signIn: true };
 			if (error instanceof InsufficientScope)
-				return { failed: `${found.connection.service} refused to read it: ${error.message}.` };
+				return {
+					failed: `${found.connection.service} refused to read it: ${knownScopes(found.connection, error).message}.`,
+				};
 			return {
 				failed:
 					error instanceof TakenBack ? "Its access was taken back." : `${found.connection.service} didn't answer.`,

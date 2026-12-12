@@ -556,13 +556,14 @@ Settings, never as a screen of its own.
   it says so and signs in again when the owner asks, never on
   its own. A sign-in is over when the service says its credentials are bad with nothing left to renew them
   (`invalid_token` in its 401's Bearer challenge, RFC 6750, or its own protocol's code; at once when it has no refresh
-  token, as GitHub's), or the token endpoint refuses its refresh token for good (`invalid_grant` on the 400 the protocol
+  token, as GitHub's, else once a refresh renewed them and the service says the same of what it gave), or the token endpoint refuses its refresh token for good (`invalid_grant` on the 400 the protocol
   carries it on): its refresh token is dropped from what is kept and its access token run out, in the file's own
-  shape, and nothing is sent with what is dead again. A 401 that does not say so (a proxy's page, a challenge with no
-  `invalid_token`) ends nothing: the call failed and the sign-in stands; a scope challenge says the access it needs. A
+  shape, and nothing is sent with what is dead again, not even to close the session it was refused in. The challenge
+  is read as its grammar (RFC 9110 §11.6.1), never as text to search. A 401 that does not say so (a proxy's page, a challenge with no
+  `invalid_token`) ends nothing: the call failed and the sign-in stands; a scope challenge says the access it needs, naming only scopes the
+  connection's file or its authorization server names. A
   key the service says is bad is not sent again, and needs a new key. A token endpoint that cannot be reached changes
-  nothing, and is a failure to reach; one that answers another refusal says the sign-in ran out; a service that refuses
-  what was just renewed is failing, and is asked once a call. That an account must sign in again is one fact, read from
+  nothing, and is a failure to reach; one that answers another refusal says the sign-in ran out. That an account must sign in again is one fact, read from
   its credentials each time it is asked and kept nowhere else: Connections, the chat's refusal, a watch's row and an
   object's card say it in one sentence ("GitHub needs a new sign-in", "… a new key") with one act ("Sign in again",
   "Give a new key"), and stop the moment the owner signs in. A card read before then stays, dated as an old reading,
