@@ -1,104 +1,37 @@
 /**
  * A coding session that waits on the owner is reached from the row that says so: a routine's run starts a session in
- * the run's own conversation, the session asks, the agent's row says it waits, and opening the row shows the session's
- * card with its ask, whose answer takes the count back down with no reload. The real web app in Chrome against a real
- * daemon, on pi-ai's faux provider and the fake ACP agent. `BANDA_HARNESS_SHOTS=<dir>` saves screenshots.
+ * the run's own conversation, the session asks, the agent's row says it waits, and opening the row shows the routine's
+ * line and the session's card with its ask, whose answer takes the count back down with no reload. The line stays
+ * once the session ended, after a reload too, and opens the run, where the session's record is. The real web app in
+ * Chrome against a real daemon, on pi-ai's faux provider and the fake ACP agent. `BANDA_HARNESS_SHOTS=<dir>` saves
+ * screenshots.
  */
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { expect, it } from "vitest";
-import { startDaemon } from "../src/daemon.ts";
-import { readDaemonFile } from "../src/home.ts";
-import { API, type ChatRow, type HarnessesView } from "../src/server/api.ts";
-import { hostBox } from "./fixtures/host-box.ts";
-import { tempHome, until, webServer } from "./helpers.ts";
+import type { ChatRow, HarnessesView } from "../src/server/api.ts";
+import { routineSession } from "./fixtures/routine-session.ts";
+import { until, webServer } from "./helpers.ts";
 import { hasChrome, withPage } from "./smoke/chrome.ts";
 
 const SHOTS = process.env.BANDA_HARNESS_SHOTS;
-const FAKE = join(import.meta.dirname, "fixtures/fake-acp-agent.ts");
 const COMMAND = "npm run routine";
+const LINE = "You ran Daily digest";
 
-/** The lead: woken by its routine it hands the fake coding agent work that asks; anything else it answers in a word. */
-function models() {
-	const faux = fauxProvider();
-	const made = createModels();
-	made.setProvider(faux.provider);
-	const call = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
-		fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
-	faux.setResponses(
-		Array.from({ length: 1000 }, () => (request) => {
-			const last = [...request.messages].reverse().find((message) => message.role !== "system");
-			const work = getCurrentTools(request.messages).some((tool) => tool.name === "harness__fake")
-				? call("harness__fake", { prompt: `ask ${COMMAND}`, project: "app" })
-				: call("tool_search", { query: "fake coding agent", limit: 3 });
-			if (last?.role === "toolResult") return last.toolName === "tool_search" ? work : fauxAssistantMessage("done");
-			const said = JSON.stringify(last?.content ?? "");
-			if (said.includes("harness-result")) return fauxAssistantMessage("done");
-			return /your routine/i.test(said) ? work : call("message_user", { text: "Hello." });
-		}),
-	);
-	return made;
-}
-
-/** A daemon whose lead's routine was run now and whose coding session asks, and the app served against it. */
+/** The daemon whose routine's session asks, and the app served against it. */
 async function scene() {
-	const home = await tempHome();
-	const folder = await mkdtemp(join(tmpdir(), "banda-test-code-"));
-	// a project is a git repository in the code folder
-	execFileSync("git", ["init", "-q", join(folder, "app")]);
-	await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
-	const kept = { harnesses: process.env.BANDA_HARNESSES, port: process.env.BANDA_PORT };
-	process.env.BANDA_HARNESSES = JSON.stringify({ fake: `${process.execPath} ${FAKE}` });
-	const daemon = await startDaemon({ home, port: 0, models: models(), log: () => {}, box: hostBox(home) });
+	const daemon = await routineSession(`ask ${COMMAND}`);
+	const kept = process.env.BANDA_PORT;
 	process.env.BANDA_PORT = String(daemon.port);
 	const web = await webServer();
-	const token = (await readDaemonFile(home))?.token ?? "";
-	const owner = async <T>(path: string, body?: object): Promise<T> => {
-		const response = await fetch(`http://127.0.0.1:${daemon.port}/api${path}`, {
-			method: body === undefined ? "GET" : "POST",
-			headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "x-banda-api": String(API) },
-			...(body === undefined ? {} : { body: JSON.stringify(body) }),
-		});
-		if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
-		return response.json() as Promise<T>;
-	};
-	const restore = (name: "BANDA_HARNESSES" | "BANDA_PORT", value: string | undefined) => {
-		if (value === undefined) delete process.env[name];
-		else process.env[name] = value;
-	};
 	return {
+		...daemon,
 		web,
-		token,
-		owner,
 		close: async () => {
 			await web.close();
 			await daemon.close();
-			restore("BANDA_HARNESSES", kept.harnesses);
-			restore("BANDA_PORT", kept.port);
-			await rm(folder, { recursive: true, force: true });
-		},
-		/** The lead has a chat, may use the fake coding agent, and its routine runs now; resolves once its session asks. */
-		ask: async () => {
-			await owner("/messages", { id: crypto.randomUUID(), text: "hello", agent: "sancho" });
-			await until(async () => (await owner<ChatRow[]>("/chats")).some((row) => row.agent === "sancho" && row.main));
-			await owner("/harnesses/fake/connect", { folder, agent: "sancho" });
-			const { id } = await owner<{ id: string }>("/routines", {
-				agent: "sancho",
-				description: "Daily digest",
-				when: "cron 0 9 * * *",
-				ask: "Run the digest.",
-			});
-			await owner(`/routines/${id}/run`, { key: crypto.randomUUID() });
-			let session: HarnessesView["sessions"][number] | undefined;
-			await until(async () => {
-				session = (await owner<HarnessesView>("/harnesses")).sessions.find((one) => (one.asks?.length ?? 0) > 0);
-				return session !== undefined;
-			});
-			const chat = (await owner<ChatRow[]>("/chats")).find((row) => row.agent === "sancho" && row.main);
-			return { session, chat };
+			if (kept === undefined) delete process.env.BANDA_PORT;
+			else process.env.BANDA_PORT = kept;
 		},
 	};
 }
@@ -108,6 +41,9 @@ const visible = (selector: string, test: string) =>
 const row = (name: string) =>
 	visible("button[aria-label]", `el.getAttribute("aria-label").startsWith(${JSON.stringify(name)})`);
 const button = (label: string) => visible("button", `el.textContent.trim() === ${JSON.stringify(label)}`);
+const line = visible("button[data-run-toggle]", `el.getAttribute("aria-label").startsWith(${JSON.stringify(LINE)})`);
+const record = visible("[data-routine-run]", "true");
+const card = visible("[data-harness-card]", "true");
 
 for (const [width, height, scheme] of [
 	[1440, 900, "light"],
@@ -147,6 +83,10 @@ for (const [width, height, scheme] of [
 					await page.click(row("Sancho"));
 					await page.until(button("Run a command"));
 					expect(await page.run("location.hash")).toBe("#/a/sancho");
+					// the routine's line says whose it is, above the card
+					await page.until(
+						`(${line})?.compareDocumentPosition(${button("Run a command")}) & Node.DOCUMENT_POSITION_FOLLOWING`,
+					);
 					await page.click(button("Run a command"));
 					await page.until(`document.body.innerText.includes(${JSON.stringify(COMMAND)})`);
 					await page.until(`(${button("Run")})?.disabled === false`);
@@ -161,6 +101,22 @@ for (const [width, height, scheme] of [
 							false,
 						);
 					await shoot("3-answered");
+					// the session ends: its card leaves the chat, and the routine's line stays, after a reload too
+					await until(async () =>
+						(await owner<HarnessesView>("/harnesses")).sessions.every((one) => one.ended !== undefined),
+					);
+					await page.until(`!(${card})`);
+					await page.reload();
+					await page.until(line);
+					expect(await page.run(`Boolean(${card})`)).toBe(false);
+					await shoot("4-ended");
+					// the line opens the run, where the session's record is: the routine's words, and the session's card as it ended
+					// the routine's name lies over the line's middle and opens the routine: the line's own button is pressed
+					await page.run(`(${line}).click()`);
+					await page.until(`(${record})?.querySelector("[data-harness-card]") !== null`);
+					expect(await page.run(`(${record}).innerText`)).toContain("Run the digest.");
+					expect(await page.run(`(${record}).innerText`)).toContain("Ended its turn");
+					await shoot("5-run");
 					expect(page.errors()).toEqual([]);
 				});
 			} finally {

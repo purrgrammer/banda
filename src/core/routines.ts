@@ -36,7 +36,7 @@ import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
 import { inputKind } from "./inputs.ts";
-import { RoutineRuns } from "./routine-runs.ts";
+import { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
 import {
 	hostZone,
 	isZone,
@@ -418,6 +418,19 @@ export type WakeData = {
 export const WAKE = inputKind("banda.routine-wake");
 
 export { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
+
+/**
+ * A run's line in its chat, drawn the first time the run speaks to the owner: it sends something, it fails, or a coding
+ * session it started asks them. Once: a run that speaks again has its line already.
+ */
+export async function runLine(tx: Tx, run: RoutineRun): Promise<void> {
+	if (run.line !== undefined) return;
+	const line = await tx.appendEntry(run.chat as ConversationId, {
+		kind: WAKE,
+		data: run.wake as unknown as JsonObject,
+	});
+	run.line = Number(line.id);
+}
 
 /** What a run sent, said in its agent's chat: the chat draws it as the agent's message, and its model reads it. */
 export type RoutineSaidData = {

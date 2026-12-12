@@ -160,7 +160,7 @@ one that gives them one more thing to manage stays out.
   (on the phone, by a long press). Unread rows get a
   bold name, an ink excerpt and an ink count on a neutral pill; read rows are muted. When an ask is open in a chat,
   its excerpt reads the ask in ink ("Waiting: send the email to Ana?"), a dot marks its face, and
-  the tab's title counts asks before unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
+  the tab's title counts the chats with an ask, then unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
   no vendor, while a routine's message only badges. A harness's ask notifies with the harness and the kind of thing asked, never the
   command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face says what it does: it works, looks up at the owner while something waits
   on the owner, stops on a failure the owner must act on, celebrates a routine's word until it is read, and dims while
@@ -873,7 +873,8 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   as the agent's message, which the chat's model also reads at its next turn. The line opens its run beneath it, in a
   box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
   message, read only when the owner opens it and as it is then. A wake draws its line only when the run
-  sent something or failed, so a quiet run leaves no trace in the chat. A run that failed, stalled or ran the most it
+  spoke to the owner (it sent something, it failed, or a coding session it started asked them), so a quiet run leaves
+  no trace in the chat, and what the owner answered leads to what it did. A run that failed, stalled or ran the most it
   may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
   marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").

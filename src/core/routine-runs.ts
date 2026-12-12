@@ -15,7 +15,7 @@ export type RoutineRun = {
 	readonly routine: string;
 	readonly chat: number;
 	readonly wake: WakeData;
-	/** Its line's entry in the chat, once it sent something. */
+	/** Its line's entry in the chat, once it spoke to the owner (`runLine`). */
 	line?: number;
 };
 export const RoutineRuns = defineDoc<{ runs: { [run: string]: RoutineRun } }>({

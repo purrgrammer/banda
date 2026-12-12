@@ -100,7 +100,7 @@ export function sameFailure(segment: Segment, at?: number): string | undefined {
 	return undefined;
 }
 
-/** Kinds that end a routine's run, as `quietRuns` reads them. */
+/** Kinds that end what a routine's line leads to: the owner's words, another line, a routine's end. */
 const RUN_ENDS: ReadonlySet<string> = new Set(["owner", "owner-message", "wake", "watch", "ended"]);
 
 /**

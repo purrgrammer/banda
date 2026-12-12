@@ -10,7 +10,7 @@
 
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
-import { defineExtension, defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
+import { defineExtension, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { AgentChats } from "../../core/agents.ts";
 import {
@@ -54,7 +54,8 @@ import {
 	shippedHarnesses,
 	words,
 } from "../../core/harness-files.ts";
-import { sessionShownIn } from "../../core/status.ts";
+import { RoutineRuns, runLine } from "../../core/routines.ts";
+import { runShownIn, sessionShownIn } from "../../core/status.ts";
 import { context } from "../../core/store.ts";
 import type { HarnessesView, HarnessSessionView } from "../api.ts";
 import { BadRequest } from "../http.ts";
@@ -331,6 +332,16 @@ export function sessionView(
 	};
 }
 
+/**
+ * A session of conversation `chat` asks the owner. A routine's run whose session asks has spoken to them: its line is
+ * drawn in the chat that shows the ask, so what they answer there leads to the run, where the session's record is.
+ */
+export async function sessionAsked(tx: Tx, chat: number): Promise<void> {
+	if ((await runShownIn(tx, chat)) === undefined) return;
+	const run = (await tx.doc(RoutineRuns)).runs[chat];
+	if (run !== undefined) await runLine(tx, run);
+}
+
 export const harnessesArea: AreaModule = {
 	install: (boot) => {
 		const files = shippedHarnesses(SHIPPED_HARNESSES, boot.log);
@@ -341,6 +352,7 @@ export const harnessesArea: AreaModule = {
 			home: boot.home,
 			definitions,
 			followUp: (tx, chat, input) => boot.core.wake(tx, chat, input),
+			asked: sessionAsked,
 			log: boot.log,
 		});
 		made = harnesses;

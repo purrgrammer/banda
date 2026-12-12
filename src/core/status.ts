@@ -95,7 +95,7 @@ async function nodes(harness: Harness, ctx: Context): Promise<TaskGraphNode[]> {
  * The chat whose row shows what conversation `chat` asks the owner, when `chat` is a routine's run: the chat the run
  * speaks in, while that chat and the run are its agent's and neither is a group's. Undefined for any other conversation.
  */
-async function runShownIn(tx: Tx, chat: number): Promise<number | undefined> {
+export async function runShownIn(tx: Tx, chat: number): Promise<number | undefined> {
 	const run = (await tx.doc(RoutineRuns)).runs[chat];
 	if (run === undefined) return undefined;
 	const routes = (await tx.doc(Routes)).chats;

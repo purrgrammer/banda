@@ -343,16 +343,15 @@ describe("a routine's events", () => {
 	const shownOf = (items: Item[], live = IDLE) =>
 		view(items, [], live).map((segment) => [segment.kind, "text" in segment ? segment.text : ""]);
 
-	it("draws a wake only when the agent replied or the run failed: a quiet run leaves no trace", () => {
+	it("draws every routine's line the chat holds: the daemon draws one only for a run that spoke", () => {
 		const items: Item[] = [
+			// a run whose coding session asked the owner, and has ended: its line alone, which leads to what it did
 			wake(1),
-			{ id: 2, role: "assistant", text: "nothing worth saying" },
 			{ id: 3, role: "user", text: "hi" },
 			wake(4, true),
 			called(5, "c5", "message_user", { text: "Drink tea" }),
 			answered(6, "c5", "message_user"),
 			wake(7),
-			{ id: 8, role: "assistant", text: "", error: "overloaded" },
 			{
 				id: 9,
 				role: "notice",
@@ -367,18 +366,14 @@ describe("a routine's events", () => {
 			},
 		];
 		expect(shownOf(items)).toEqual([
+			["wake", "Tea time ran"],
 			["owner-message", "hi"],
 			["wake", "You ran Tea time"],
 			["companion", "Drink tea"],
-			// the failure is said once, as the routine's
 			["wake", "Tea time ran"],
 			["notice", "Tea time failed: the model is down"],
 			["notice", "Tea time paused: it ran 4 times today, the most it may. Resume it in the panel"],
 		]);
-	});
-
-	it("a run still going shows nothing of its wake until it says something", () => {
-		expect(shownOf([wake(1)], { busy: true, running: [], thinking: true })).toEqual([["working", "Thinking…"]]);
 	});
 });
 

@@ -15,6 +15,7 @@ import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
+import { Harnesses } from "../src/core/harness.ts";
 import {
 	MINTED,
 	parseRoutine,
@@ -484,6 +485,18 @@ describe("run now", () => {
 		const graph = await harness.watchTaskGraph(context);
 		expect(stateOf(Object.values(graph.value.tasks), chat)).toBe("idle");
 		await graph.stop();
+		// what waits on the owner comes before what the routine does: the run's coding session asks while the run goes
+		await harness.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[1] = {
+				...{ chat: Number(run[0]), agent: run[1].agent, harness: "fake", folder: "/tmp", prompt: "x", at: 1 },
+				...{ steps: [], dropped: 0, notes: [], state: "waiting", asks: [{ id: "a1", kind: "execute", command: "ls" }] },
+			};
+		}, context);
+		expect(await row()).toMatchObject({ state: "waiting", asks: 1 });
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(Harnesses)).sessions[1];
+		}, context);
+		expect(await row()).toMatchObject({ state: "running", asks: 0 });
 		release();
 		await until(() => gateway.sent.length === 1);
 		await until(async () => (await row())?.state === "idle");

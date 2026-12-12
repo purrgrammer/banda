@@ -1,19 +1,22 @@
 /** A coding session that waits on the owner counts as a wait in the chat that shows it: the chat says so, and counts it once. */
-import { type ConversationId, createRegistry, type TaskId } from "@earendil-works/pi-durable";
+import { type ConversationId, createRegistry, type TaskId, type Tx } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { Accepted, AgentChats, agentPath, LEAD_TEXT } from "../src/core/agents.ts";
+import { Groups } from "../src/core/groups.ts";
 import { Harnesses, type HarnessSession } from "../src/core/harness.ts";
-import { RoutineRuns } from "../src/core/routines.ts";
+import { RoutineRuns, WAKE } from "../src/core/routines.ts";
 import { sessionShownIn, status } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { Watches } from "../src/core/watches.ts";
+import type { HarnessesView, Item, ItemPage, RoutineLineRun } from "../src/server/api.ts";
 import { groupRows } from "../src/server/routes/groups.ts";
-import { sessionView } from "../src/server/routes/harnesses.ts";
+import { sessionAsked, sessionView } from "../src/server/routes/harnesses.ts";
 import { Faults } from "./fault/faults.ts";
 import { watchScenario } from "./fault/watch-scenario.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome } from "./helpers.ts";
+import { routineSession } from "./fixtures/routine-session.ts";
+import { tempHome, until } from "./helpers.ts";
 
 const ASK = { id: "a1", kind: "execute", command: "npm test" };
 const BASE: HarnessSession = {
@@ -132,6 +135,84 @@ describe("a coding session waiting on the owner", () => {
 		await s.harness.close(context);
 	});
 
+	it.each([
+		[
+			"the chat the run speaks in is routed to another agent",
+			async (tx: Tx, chat: number) => {
+				const home = (await tx.doc(Routes)).chats[chat];
+				if (home !== undefined) (await tx.doc(Routes)).chats[chat] = { ...home, agent: "mara" };
+			},
+		],
+		[
+			"the run's conversation is a chat with a row of its own",
+			async (tx: Tx, _chat: number, run: number) => {
+				(await tx.doc(Routes)).chats[run] = {
+					origin: { gateway: "web", peer: "owner", thread: "run" },
+					agent: "sancho",
+				};
+			},
+		],
+		[
+			"the run's conversation is a group member's",
+			async (tx: Tx, _chat: number, run: number) => {
+				(await tx.doc(Groups)).byExecution[run] = { room: 1, agent: "sancho" };
+			},
+		],
+		[
+			"the chat the run speaks in is a group member's",
+			async (tx: Tx, chat: number) => {
+				(await tx.doc(Groups)).byExecution[chat] = { room: 1, agent: "sancho" };
+			},
+		],
+	])("started in a run's conversation, stays there when %s", async (_why, change) => {
+		const s = await store();
+		await s.put({ 1: s.session({ chat: s.run, state: "waiting", asks: [ASK] }) });
+		expect(await s.shownIn(s.run)).toBe(s.chat);
+		await s.harness.commit(async (tx) => {
+			await change(tx, s.chat, s.run);
+			return undefined;
+		}, context);
+		expect(await s.shownIn(s.run)).toBe(s.run);
+		expect((await status(s.harness)).asks).toEqual({ [s.run]: 1 });
+		await s.harness.close(context);
+	});
+
+	it("asking from a routine's run, draws the run's line in the chat that shows it, once; from any other conversation, none", async () => {
+		const s = await store();
+		const lines = async () =>
+			(
+				await (await s.harness.conversation(s.chat as ConversationId, context))!.entries(
+					{ order: "ascending" },
+					100,
+					undefined,
+					context,
+				)
+			).items.filter((entry) => entry.kind === WAKE);
+		const asked = (chat: number) => s.harness.commit((tx) => sessionAsked(tx, chat), context);
+		// a session the chat itself started: no routine spoke
+		await asked(s.chat);
+		expect(await lines()).toEqual([]);
+		// a run its chat does not show: nothing of it is drawn there
+		await s.harness.commit(async (tx) => {
+			(await tx.doc(AgentChats)).chats[s.run] = "mara";
+			return undefined;
+		}, context);
+		await asked(s.run);
+		expect(await lines()).toEqual([]);
+		await s.harness.commit(async (tx) => {
+			delete (await tx.doc(AgentChats)).chats[s.run];
+			return undefined;
+		}, context);
+		// the run's session asks, twice: one line, the run's, which is how the chat finds the run
+		await asked(s.run);
+		await asked(s.run);
+		const drawn = await lines();
+		expect(drawn).toHaveLength(1);
+		expect(drawn[0]?.data).toEqual({ routine: "ci", due: 1, description: "Watch CI" });
+		expect((await s.harness.snapshot(RoutineRuns, context))?.runs[s.run]?.line).toBe(Number(drawn[0]?.id));
+		await s.harness.close(context);
+	});
+
 	it("started in a watch's wake, is shown and counted in the chat the wake runs in: its agent's own, which has a row", async () => {
 		const seen: { conversation: number; shownIn: number; row: unknown }[] = [];
 		await watchScenario(await tempHome(), new Faults(), {
@@ -194,4 +275,40 @@ describe("a coding session waiting on the owner", () => {
 		// where it is shown is what it is given, beside the conversation it started in
 		expect(sessionView(1, BASE, new Map(), 7)).toMatchObject({ chat: 1, shownIn: 7 });
 	});
+});
+
+describe("a routine's run whose coding session asks, in a running daemon", () => {
+	it("is shown in the run's chat with the routine's line, which stays once the session ended and leads to its record", async () => {
+		const { owner, ask, close } = await routineSession("asks2 lint test");
+		try {
+			const { chat } = await ask();
+			const sessions = async () => (await owner<HarnessesView>("/harnesses")).sessions;
+			const lines = async () =>
+				(await owner<ItemPage>(`/chats/${chat.chat}/items`)).items.filter((item) => item.role === "wake");
+			// both asks open: the daemon says the chat that shows them, which is not the conversation that started it
+			const [session] = await until(async () => {
+				const all = await sessions();
+				return all[0]?.asks?.length === 2 ? all : undefined;
+			});
+			expect(session?.chat).not.toBe(chat.chat);
+			expect(session?.shownIn).toBe(chat.chat);
+			// two asks, one line: the routine's, as the owner ran it
+			expect(await lines()).toMatchObject([{ role: "wake", text: "Daily digest", owner: true }]);
+			for (const one of session?.asks ?? [])
+				await owner(`/harnesses/sessions/${session?.task}/answer`, { ask: one.id, allow: true });
+			await until(async () => (await sessions()).every((one) => one.ended !== undefined));
+			await until(async () => (await owner<{ asks: number }[]>("/chats")).every((row) => row.asks === 0));
+			// ended, the line is still the chat's, and names the run, whose conversation holds the session's call
+			const [line] = await lines();
+			expect(await lines()).toHaveLength(1);
+			const { run } = await owner<RoutineLineRun>(`/chats/${chat.chat}/items/${line?.id}/run`);
+			expect(run).toBe(session?.chat);
+			const calls = (await owner<ItemPage>(`/chats/${run}/items`)).items.flatMap((item: Item) =>
+				"calls" in item ? (item.calls ?? []).map((call) => call.id) : [],
+			);
+			expect(calls).toContain(session?.call);
+		} finally {
+			await close();
+		}
+	}, 120_000);
 });
