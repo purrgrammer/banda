@@ -53,6 +53,7 @@ import { GIT_HOSTS, proxyKnows, sweepReceipts } from "./core/egress.ts";
 import { dropEmptyReplies } from "./core/empty-replies.ts";
 import { backupBeforeUpgrade, migrateHome } from "./core/format.ts";
 import { type Gateway, INLINE_IMAGES, mimeOf, OWNER, routeKey } from "./core/gateway.ts";
+import { homeIdentity } from "./core/home-identity.ts";
 import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
@@ -636,11 +637,15 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			known: (model) => models.getModel(model.provider, model.modelId) !== undefined,
 		};
 		let capabilitiesChanged = () => {};
+		// this home's identity, in the form its store decided (decided now if not yet, in a commit on the store, whose
+		// files are in the folder by then): read once, for what this daemon records and sweeps on this computer
+		const identity = await open.commit((tx) => homeIdentity(tx, home), context);
 		// a local server a daemon killed outright left running is stopped before any is started again
-		sweepLocalServers(home, log);
+		sweepLocalServers(home, identity, log);
 		// connections: what is in effect is installed before anything resumes
 		const capabilities = openCapabilities({
 			home,
+			identity,
 			blobs,
 			harness: open,
 			workspace,
