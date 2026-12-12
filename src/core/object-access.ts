@@ -34,6 +34,7 @@ export const offWords = ({ tool, words, why, service }: OffRead): string =>
 export type Listing = {
 	readonly version: string;
 	readonly tools: { readonly [tool: string]: { readonly schema?: JsonObject } };
+	readonly due?: true;
 };
 
 /**
@@ -63,14 +64,16 @@ export const listedNone = (connection: { readonly version: string }, listing: Li
 /**
  * Whether `connection`, as its server lists `listing` now, can read an object of `kind`: it offers each of the kind's
  * required reads (`offersRead`), as the kind declares them. Undefined when the listing is of another version (or none):
- * then it is not connected yet, which is not this; and when it lists no tool at all (`listedNone`).
+ * then it is not connected yet, which is not this; when it is due to be listed again (carried over from an earlier
+ * build, whose tools this one may list differently); and when it lists no tool at all (`listedNone`).
  */
 export function kindReadable(
 	connection: Connection & { readonly version: string },
 	listing: Listing | undefined,
 	kind: ObjectKind,
 ): boolean | undefined {
-	if (listing?.version !== connection.version || listedNone(connection, listing)) return undefined;
+	if (listing?.version !== connection.version || listing.due === true || listedNone(connection, listing))
+		return undefined;
 	return Object.values(kind.reads).every(
 		(read) => read.optional === true || offersRead(connection, listing, read.tool, read.args),
 	);

@@ -1427,6 +1427,8 @@ export function openCapabilities(options: CapabilityOptions) {
 				version,
 				tools,
 				...(kept === undefined || on === undefined ? {} : { notes: kept, notesOn: on }),
+				// a listing of no tools says nothing of what the connection offers: due, so it is asked again on its own
+				...(Object.keys(tools).length === 0 ? { due: true as const } : {}),
 				at: now(),
 			};
 			await retireInvalidPermissions(tx, now());
@@ -1468,7 +1470,7 @@ export function openCapabilities(options: CapabilityOptions) {
 
 	/**
 	 * List remote connection `name`'s tools now, with an account's credentials, and keep them; a failure is its problem,
-	 * and it is tried again on its own while still due. Whether it failed.
+	 * and it is tried again on its own while still due, as a listing of no tools is. Whether it is still due so.
 	 */
 	async function connect(name: string, ctx: Context = context): Promise<boolean> {
 		const connection = await harness.commit((tx) => acceptedConnection(tx, name), ctx);
@@ -1495,7 +1497,9 @@ export function openCapabilities(options: CapabilityOptions) {
 			fault("connect:listed");
 			problems.delete(name);
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);
-			return false;
+			if (listed.tools.length > 0) return false;
+			retryListing(name);
+			return true;
 		} catch (error) {
 			problems.set(name, await serviceWords(notListed(connection.service), error, used));
 			options.changed?.();

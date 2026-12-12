@@ -1199,3 +1199,7 @@ export async function prunePending(home: string, now: number): Promise<void> {
 
 /** A connection whose server listed no tools, in the owner's words: the listing failed, or came back with none. */
 export const notListed = (service: string): string => `${service} didn't list its tools.`;
+
+/** Why a look found nothing to read with: `service` listed no tools, which banda asks for again on its own. */
+export const listedNoTools = (service: string): string =>
+	`${notListed(service)} banda asks it again on its own; try again in a few minutes.`;

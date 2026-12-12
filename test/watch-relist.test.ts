@@ -7,7 +7,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, expect, it } from "vitest";
-import { Connected } from "../src/core/connections.ts";
+import { acceptedConnection, Connected } from "../src/core/connections.ts";
+import { kindReadable } from "../src/core/object-access.ts";
 import { context } from "../src/core/store.ts";
 import { openConnected, signInAsOwner } from "./fixtures/connected.ts";
 import { githubObjectDefinition, startGithubObjects } from "./fixtures/github-objects.ts";
@@ -19,18 +20,37 @@ afterEach(async () => {
 });
 
 /** GitHub, faked, added and signed in; `listings` counts each time its tools are listed from here on. */
-async function setUp() {
+async function setUp(retryDelays: readonly number[] = [60_000]) {
 	const fake = await startGithubObjects();
 	cleanup.push(() => fake.close());
 	const home = await tempHome();
 	const shipped = join(home, "shipped");
 	await mkdir(shipped, { recursive: true });
 	await writeFile(join(shipped, "github.json"), githubObjectDefinition(fake.url));
-	const s = await openConnected({ home, respond: () => fauxAssistantMessage("done"), shipped, retryDelays: [60_000] });
-	cleanup.push(() => s.close());
+	const s = await openConnected({ home, respond: () => fauxAssistantMessage("done"), shipped, retryDelays });
+	let open = true;
+	cleanup.push(() => (open ? s.close() : Promise.resolve()));
 	await s.capabilities.addShipped("github");
 	expect(await signInAsOwner(s.capabilities, "github")).toMatchObject({ ok: true });
-	return { fake, capabilities: s.capabilities, harness: s.harness };
+	/** The daemon stops and starts again on the same home. */
+	const restart = async () => {
+		open = false;
+		await s.close();
+		const again = await openConnected({ home, respond: () => fauxAssistantMessage("done"), shipped, retryDelays });
+		cleanup.push(() => again.close());
+		return again;
+	};
+	return { fake, capabilities: s.capabilities, harness: s.harness, restart };
+}
+
+/** Whether GitHub, as `harness` holds its listing now, can read a pull request: what Follow and Allow judge by. */
+async function readsPulls(harness: Awaited<ReturnType<typeof setUp>>["harness"]) {
+	return harness.commit(async (tx) => {
+		const connection = await acceptedConnection(tx, "github");
+		const kind = connection?.objects?.pull_request;
+		if (connection === undefined || kind === undefined) throw new Error("no pull requests");
+		return kindReadable(connection, (await tx.doc(Connected)).connections.github, kind);
+	}, context);
 }
 
 // kills: a listing for every press (no merging of the ones in flight)
@@ -86,4 +106,39 @@ it("keeps a listing that comes back with no tools, in place of the one before, w
 	const shown = (await capabilities.view()).connections.find((each) => each.name === "github");
 	expect(shown?.state).toBe("connected");
 	expect(shown?.problem).toBeUndefined();
+}, 60_000);
+
+// kills: a listing of no tools not due, which nothing asks again for: GitHub listing again went unseen until the
+// owner pressed something
+it("asks a server that listed no tools again on its own, until it lists them", async () => {
+	const { fake, capabilities, harness } = await setUp([20]);
+	const all = fake.tools;
+	let listings = 0;
+	fake.onList = async () => {
+		listings++;
+	};
+	fake.tools = [];
+	await capabilities.relist("github");
+	expect(await readsPulls(harness)).toBeUndefined();
+	await until(() => listings >= 3);
+	fake.tools = all;
+	await until(async () => (await readsPulls(harness)) === true);
+	const listing = (await harness.snapshot(Connected, context))?.connections.github;
+	expect(listing?.due).toBeUndefined();
+	// listed, it is asked nothing more
+	const after = listings;
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(listings).toBe(after);
+}, 60_000);
+
+// kills: the start sweep skipping a listing of no tools kept at the version in effect
+it("asks a server that listed no tools again at start", async () => {
+	const { fake, capabilities, harness, restart } = await setUp();
+	const all = fake.tools;
+	fake.tools = [];
+	await capabilities.relist("github");
+	expect(await readsPulls(harness)).toBeUndefined();
+	fake.tools = all;
+	const again = await restart();
+	expect(await readsPulls(again.harness)).toBe(true);
 }, 60_000);

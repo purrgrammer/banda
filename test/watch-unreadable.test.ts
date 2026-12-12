@@ -421,7 +421,7 @@ describe("a watch on a kind its connection cannot read", () => {
 		const { harness, workspace, core, watchAs, look, refusal, openChat, troubles, close, old } = await setUp(
 			await tempHome(),
 		);
-		const NONE = "GitHub didn't list its tools.";
+		const NONE = "GitHub didn't list its tools. banda asks it again on its own; try again in a few minutes.";
 		try {
 			await openChat();
 			await harness.commit(async (tx) => {
@@ -455,6 +455,98 @@ describe("a watch on a kind its connection cannot read", () => {
 			const listedAgain: string[] = [];
 			expect(await relistUnreadable(harness, "old", "k1", async (name) => void listedAgain.push(name))).toBe(true);
 			expect(listedAgain).toEqual(["github"]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a look that could not be made leaving the click untaken, so each press of it lists GitHub again
+	it("Check now on a listing of no tools lists GitHub once for each click, however often it is pressed", async () => {
+		const { harness, core, close } = await setUp(await tempHome());
+		const NONE = "GitHub didn't list its tools. banda asks it again on its own; try again in a few minutes.";
+		try {
+			await harness.commit(async (tx) => {
+				const listing = (await tx.doc(Connected)).connections.github;
+				if (listing !== undefined) listing.tools = {};
+			}, context);
+			const asked: string[] = [];
+			const press = (key: string) =>
+				checkNow(
+					async (watch, click) => {
+						await relistUnreadable(harness, watch, click, async (name) => void asked.push(name));
+						return core.checkWatch(harness, watch, click);
+					},
+					"old",
+					key,
+				);
+			expect(await press("k1")).toEqual({ outcome: "failed", why: NONE });
+			for (let again = 0; again < 2; again++) expect(await press("k1")).toEqual({ outcome: "already" });
+			expect(asked).toEqual(["github"]);
+			await press("k2");
+			expect(asked).toEqual(["github", "github"]);
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a listing due to be listed again judged on (the reviewer's R1): one carried over from an earlier build
+	// told a watch the new build may read to stop
+	it("a listing due to be listed again decides nothing: a standing watch is not told to stop", async () => {
+		const { harness, workspace, look, openChat, troubles, close, old } = await setUp(await tempHome());
+		try {
+			await openChat();
+			await harness.commit(async (tx) => {
+				const listing = (await tx.doc(Connected)).connections.github;
+				if (listing !== undefined) listing.due = true;
+			}, context);
+			expect(await look(harness, "old", context)).not.toEqual({ outcome: "failed", why: WHY });
+			expect((await harness.snapshot(Watches, context))?.watches.old?.unreadable).toBeUndefined();
+			expect(await troubles()).toEqual([]);
+			expect(
+				(await watches(harness, workspace, context)).find((each) => each.path === old)?.unreadable,
+			).toBeUndefined();
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: a look saying GitHub listed no tools when it is not connected at all, whether or not the listing it holds
+	// (for another version) is empty
+	it("a listing of another version says the connection is not connected, never that it listed no tools", async () => {
+		const { harness, look, close } = await setUp(await tempHome());
+		const NOT = "GitHub is not connected for Sancho";
+		try {
+			for (const empty of [false, true]) {
+				await harness.commit(async (tx) => {
+					const listing = (await tx.doc(Connected)).connections.github;
+					if (listing === undefined) return;
+					listing.version = "an older one";
+					if (empty) listing.tools = {};
+				}, context);
+				const looked = await look(harness, "old", context);
+				expect(looked).toMatchObject({ outcome: "failed" });
+				expect("why" in looked ? looked.why : "").toMatch(new RegExp(`^${NOT}`));
+			}
+		} finally {
+			await close();
+		}
+	}, 60_000);
+
+	// kills: the "can't reach" line naming a watch no look resolved by its id, not as its row names it
+	it("one no look resolved, failing an hour, is named in its chat's line by its file's link", async () => {
+		const { harness, look, openChat, troubles, close } = await setUp(await tempHome());
+		try {
+			await openChat();
+			await harness.commit(async (tx) => {
+				const connected = await tx.doc(Connected);
+				const listing = connected.connections.github;
+				if (listing !== undefined) listing.tools = {};
+				const record = (await tx.doc(Watches)).watches.old;
+				if (record !== undefined) record.failed = { at: NOW - HOUR, why: "it did not answer", since: NOW - HOUR };
+			}, context);
+			await look(harness, "old", context);
+			const [line] = await troubles();
+			expect(line).toMatchObject({ watch: "old", name: RUN });
 		} finally {
 			await close();
 		}

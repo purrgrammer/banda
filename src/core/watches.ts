@@ -44,8 +44,8 @@ import {
 	type ConnectedValue,
 	type Connection,
 	connectionIn,
+	listedNoTools,
 	namesIn,
-	notListed,
 	signsIn,
 } from "./connections.ts";
 import {
@@ -1313,7 +1313,7 @@ export function defineWatches(options: WatchesOptions) {
 		if (access === undefined) {
 			// connected, and its server listed no tools at all: that is what holds the read back, not a missing sign-in
 			if (listedNone(connection, (await tx.doc(Connected)).connections[connection.name]))
-				return { why: notListed(connection.service) };
+				return { why: listedNoTools(connection.service) };
 			return { why: `${connection.service} is not connected for ${await agentWords(tx, agent)}` };
 		}
 		if (access.off !== undefined) return { off: access.off };
@@ -1493,6 +1493,11 @@ export function defineWatches(options: WatchesOptions) {
 					await unable(tx, name, record, found.why, now);
 					record.looked = now;
 					record.next = now + lookEvery({}, {});
+					// the owner's click is taken: the same click again would find the same, and list nothing again
+					if (click !== undefined) {
+						record.checked = [...(record.checked ?? []).slice(-(CHECKED_KEPT - 1)), click];
+						await log(tx, { at: now, watch: name, what: "You checked it now" });
+					}
 				}
 				return;
 			}
