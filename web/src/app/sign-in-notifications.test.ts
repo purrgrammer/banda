@@ -10,6 +10,9 @@ import type { ChatRow } from "../../../src/server/api.ts";
 const kept = new Map<string, string>();
 const shown: { title: string; options: NotificationOptions }[] = [];
 const page = { visibilityState: "hidden", hasFocus: () => false };
+/** The notifications made, to click, and what a click did. */
+const notices: { onclick: (() => void) | undefined }[] = [];
+const done: string[] = [];
 Object.assign(globalThis, {
 	localStorage: {
 		getItem: (key: string) => kept.get(key) ?? null,
@@ -21,8 +24,13 @@ Object.assign(globalThis, {
 		onclick: (() => void) | undefined;
 		constructor(title: string, options: NotificationOptions) {
 			shown.push({ title, options });
+			notices.push(this);
+		}
+		close() {
+			done.push("closed");
 		}
 	},
+	window: { focus: () => done.push("focused") },
 });
 
 /** The notify module as a page that just (re)loaded finds it. */
@@ -39,6 +47,8 @@ const open = () => {};
 beforeEach(() => {
 	kept.clear();
 	shown.length = 0;
+	notices.length = 0;
+	done.length = 0;
 	page.visibilityState = "hidden";
 	page.hasFocus = () => false;
 });
@@ -58,6 +68,12 @@ describe("the notification for a sign-in that expired", () => {
 		// another provider is its own
 		notice([anthropic, expired("OpenAI", "openai", 1000)], true, open);
 		expect(shown.map(({ title }) => title)).toEqual(["Your Anthropic sign-in expired", "Your OpenAI sign-in expired"]);
+	});
+
+	it("opens banda where the owner signs in again when clicked, and goes", async () => {
+		(await loaded())([anthropic], true, () => done.push("opened"));
+		notices[0]?.onclick?.();
+		expect(done).toEqual(["focused", "opened", "closed"]);
 	});
 
 	it("says a second outage of the same provider, once it renewed and expired again", async () => {

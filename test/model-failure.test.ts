@@ -12,6 +12,7 @@ import {
 	fauxAssistantMessage,
 	fauxProvider,
 	fauxToolCall,
+	type JsonObject,
 	type OAuthCredential,
 } from "@earendil-works/pi-ai";
 import type { EntryRecord, SubmissionRecord, Tx } from "@earendil-works/pi-durable";
@@ -28,6 +29,7 @@ import {
 	SIGN_IN_FAILING,
 	sentence,
 	settledFailure,
+	signInFailingExtension,
 	signInOutage,
 	submittedFailure,
 } from "../src/core/model-failure.ts";
@@ -112,8 +114,39 @@ describe("a model's failure in banda's words", () => {
 				diagnostics: [{ type: SIGN_IN_FAILING, timestamp: 0, details: { provider: "anthropic", since: 5 } }],
 			}),
 		).toEqual({ provider: "anthropic", since: 5 });
+		// details of another shape name no outage: a client never relabels a reply from a guess
+		for (const details of [
+			{ provider: "anthropic", since: "5" },
+			{ since: 5 },
+			{ provider: 1, since: 5 },
+		] as JsonObject[])
+			expect(
+				signInOutage({ ...answer("x"), diagnostics: [{ type: SIGN_IN_FAILING, timestamp: 0, details }] }),
+				JSON.stringify(details),
+			).toBeUndefined();
 		// no credential at all when it failed says that, recorded the same way
 		expect(answerWords(answer("x", [NO_CREDENTIAL, SIGN_IN_FAILING]))).toBe(`${MODEL_WORDS.none} ${MODEL_REMEDY.none}`);
+	});
+
+	it("records, on an answer that failed while its sign-in failed to renew, which outage: the provider and the mark's since", async () => {
+		// the mark as the store holds it: failing since 5, last at 20 minutes on; the feed relabels by `since` alone
+		const failing = { since: 5, last: 20 * 60_000, expires: 1, check: 2 };
+		const api = { snapshot: async () => ({ providers: { faux: failing } }) };
+		type Hook = (message: AssistantMessage, api: object, ctx: undefined) => Promise<void>;
+		const extension = signInFailingExtension as unknown as { hooks: [{ handlers: { afterResponse: Hook } }] };
+		const record = extension.hooks[0].handlers.afterResponse;
+		const failed = fauxAssistantMessage("", { stopReason: "error", errorMessage: "socket hang up" });
+		await record(failed, api, undefined);
+		expect(failed.diagnostics).toEqual([
+			{ type: SIGN_IN_FAILING, timestamp: failed.timestamp, details: { provider: FAUX_MODEL.provider, since: 5 } },
+		]);
+		expect(signInOutage(failed)).toEqual({ provider: FAUX_MODEL.provider, since: 5 });
+		// an answer that did not fail, or failed on a provider whose renewal works, records nothing
+		const answered = fauxAssistantMessage("hi");
+		await record(answered, api, undefined);
+		const other = { ...fauxAssistantMessage("", { stopReason: "error" }), provider: "openai" };
+		await record(other, api, undefined);
+		expect([answered.diagnostics, other.diagnostics]).toEqual([undefined, undefined]);
 	});
 
 	it("reads how an input failed from how the store says it settled and the answer it failed on, never from a sentence", async () => {

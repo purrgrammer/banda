@@ -39,6 +39,14 @@ vi.mock("./Bring.tsx", async (original) => ({
 	...(await original()),
 	useBring: () => [{ view: { chosen: true } }, () => {}],
 }));
+// the daemon's rows, as the shell last took them: one chat whose provider's sign-in expired
+const rows = vi.hoisted(() => [
+	{ chat: 7, waits: { provider: "Anthropic", expired: true, outage: { provider: "anthropic", since: 5 } } },
+]);
+vi.mock("../lib/shell.ts", async (original) => {
+	const shell = (await original()) as typeof import("../lib/shell.ts");
+	return { ...shell, useShell: () => ({ ...shell.useShell(), rows }) };
+});
 vi.mock("./notify.ts", async (original) => ({
 	...(await original()),
 	useSignInNotifications: (rows: unknown, on: boolean, open: () => void) => void asked.push([rows, on, open]),
@@ -48,9 +56,9 @@ it("asks for the sign-in notifications from the shell's rows, and one opens Sett
 	const { Shell } = await import("./Shell.tsx");
 	renderToStaticMarkup(createElement(Shell));
 	expect(asked).toHaveLength(1);
-	const [rows, on, open] = asked[0] ?? [];
+	const [given, on, open] = asked[0] ?? [];
 	// the shell has not loaded here: its rows as they are, never held back, since an outage is said once whenever seen
-	expect(rows).toEqual([]);
+	expect(given).toBe(rows);
 	expect(on).toBe(false);
 	open?.();
 	expect(location.hash).toBe("#/settings");
