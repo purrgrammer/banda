@@ -8,11 +8,12 @@
 	"git": { "deploymentEnabled": { "main": true, "**": false } },
 	"headers": [
 		{
-			"source": "/(.*)",
+			"source": "/((?!page/).*)",
+			"missing": [{ "type": "header", "key": "sec-fetch-dest", "value": "i?frame" }],
 			"headers": [
 				{
 					"key": "content-security-policy",
-					"value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' blob: https://*.iroh.link wss://*.iroh.link; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'"
+					"value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' blob: https://*.iroh.link wss://*.iroh.link; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'self'; frame-ancestors 'none'"
 				},
 				{
 					"key": "x-content-type-options",
@@ -21,11 +22,63 @@
 				{
 					"key": "referrer-policy",
 					"value": "no-referrer"
+				},
+				{
+					"key": "vary",
+					"value": "sec-fetch-dest"
+				}
+			]
+		},
+		{
+			"source": "/((?!page/).*)",
+			"has": [{ "type": "header", "key": "sec-fetch-dest", "value": "i?frame" }],
+			"headers": [
+				{
+					"key": "content-security-policy",
+					"value": "sandbox; default-src 'none'"
+				},
+				{
+					"key": "x-content-type-options",
+					"value": "nosniff"
+				},
+				{
+					"key": "referrer-policy",
+					"value": "no-referrer"
+				},
+				{
+					"key": "cache-control",
+					"value": "no-store"
+				},
+				{
+					"key": "vary",
+					"value": "sec-fetch-dest"
+				}
+			]
+		},
+		{
+			"source": "/page/(.*)",
+			"headers": [
+				{
+					"key": "content-security-policy",
+					"value": "sandbox; default-src 'none'"
+				},
+				{
+					"key": "x-content-type-options",
+					"value": "nosniff"
+				},
+				{
+					"key": "referrer-policy",
+					"value": "no-referrer"
+				},
+				{
+					"key": "cache-control",
+					"value": "no-store"
 				}
 			]
 		},
 		{
 			"source": "/assets/(.*)",
+			"missing": [{ "type": "header", "key": "sec-fetch-dest", "value": "i?frame" }],
 			"headers": [
 				{
 					"key": "cache-control",

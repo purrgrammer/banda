@@ -37,7 +37,7 @@ import type {
 	Posted,
 	ShellEvent,
 } from "../src/server/api.ts";
-import { APP_POLICY, HOSTED_POLICY, HOSTED_SERVED_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, HOSTED_POLICY, HOSTED_SERVED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { plain } from "../src/server/transcript.ts";
 import { demoEffects, type Ran } from "./fixtures/effects.ts";
 import { hostBox } from "./fixtures/host-box.ts";
@@ -1298,9 +1298,36 @@ describe("web", () => {
 			expect(worker.headers.get("content-type")).toContain("text/javascript");
 			expect(worker.headers.get("cache-control")).toBe("no-cache");
 			expect(worker.headers.get("content-security-policy")).toBe(index.headers.get("content-security-policy"));
-			expect(index.headers.get("content-security-policy")).toBe(
-				"default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'",
+			// what the policy does: the app's scripts are its own files alone, it frames its own origin alone, nothing frames it
+			const policy = new Map(
+				(index.headers.get("content-security-policy") ?? "").split("; ").map((directive) => {
+					const [name = "", ...sources] = directive.split(" ");
+					return [name, sources] as const;
+				}),
 			);
+			expect(policy.get("script-src") ?? policy.get("default-src")).toEqual(["'self'"]);
+			expect(policy.get("frame-src")).toEqual(["'self'"]);
+			expect(policy.get("frame-ancestors")).toEqual(["'none'"]);
+			expect(policy.get("object-src")).toEqual(["'none'"]);
+			// a page is the service worker's to answer: here, whatever the path says, an inert document, never the app
+			for (const path of ["/page", "/page/a1b2/1", "/page/a1b2/1.html", "/%70age/a1b2/1"]) {
+				const inert = await fetch(`${url}${path}`);
+				expect(inert.status, path).toBe(404);
+				expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+				expect(await inert.text(), path).toBe("");
+			}
+			// nothing of the daemon's shows in a frame, whatever it asks for; the app's own window is not one
+			for (const destination of ["iframe", "frame"])
+				for (const path of ["/", "/icon.svg", "/api/chats", "/oauth/callback?state=a&code=b", "/?state=a&error=b"]) {
+					const inert = await fetch(`${url}${path}`, { headers: { "sec-fetch-dest": destination } });
+					expect(inert.status, path).toBe(404);
+					expect(inert.headers.get("content-security-policy"), path).toBe("sandbox; default-src 'none'");
+					// never kept: a browser must not answer the app's own window with it later
+					expect(inert.headers.get("cache-control"), path).toBe("no-store");
+					expect(await inert.text(), path).toBe("");
+				}
+			const top = await fetch(`${url}/`, { headers: { "sec-fetch-dest": "document" } });
+			expect(await top.text()).toContain("<title>banda</title>");
 			expect((await fetch(`${url}/api/companion`)).status).toBe(401);
 			expect((await fetch(`${url}/`, { method: "POST" })).status).toBe(405);
 			const { stdout } = await run(process.execPath, ["src/cli/index.ts", "status", "--home", home]);
@@ -1316,27 +1343,61 @@ describe("web", () => {
 		try {
 			const { headers: rules, buildCommand: build } = JSON.parse(
 				await readFile(new URL("../web/vercel.json", import.meta.url), "utf8"),
-			) as { buildCommand: string; headers: { source: string; headers: { key: string; value: string }[] }[] };
-			// a source matches a whole path; the two written there mean the same as patterns and as regular expressions.
-			// No two rules that match one path name the same header: which would win is not Vercel's to say
-			const hosted = (path: string) =>
-				rules
+			) as {
+				buildCommand: string;
+				headers: {
+					source: string;
+					has?: { type: string; key: string; value: string }[];
+					missing?: { type: string; key: string; value: string }[];
+					headers: { key: string; value: string }[];
+				}[];
+			};
+			// a source matches a whole path, and a condition a request header's whole value; those written there mean the
+			// same as patterns and as regular expressions. A rule holds when every `has` matches and no `missing` does.
+			// No two rules that match one request name the same header: which would win is not Vercel's to say
+			const hosted = (path: string, destination?: string) => {
+				const matches = (one: { type: string; key: string; value: string }) =>
+					one.type === "header" &&
+					one.key === "sec-fetch-dest" &&
+					destination !== undefined &&
+					new RegExp(`^${one.value}$`).test(destination);
+				return rules
 					.filter((rule) => new RegExp(`^${rule.source}$`).test(path))
+					.filter((rule) => (rule.has ?? []).every(matches) && !(rule.missing ?? []).some(matches))
 					.flatMap((rule) => rule.headers.map(({ key, value }) => [key, value] as const));
+			};
 			const guards = ["content-security-policy", "referrer-policy", "x-content-type-options"];
+			// a file's answer and a frame's differ for one address, so each says what it varies by, and a frame's is never
+			// kept: Vercel answers a frame with the file's bytes and tag, and its 304 carries no policy
+			const file = [...guards, "vary"];
+			const inert = ["cache-control", ...guards];
 			// what is not a build's own file is left to Vercel, which has a browser ask again before each use
-			for (const [path, keys] of [
-				["/", guards],
-				["/sw.js", guards],
-				["/assets/app.js", ["cache-control", ...guards]],
+			for (const [path, keys, policy, destination] of [
+				["/", file, HOSTED_SERVED_POLICY, undefined],
+				["/", file, HOSTED_SERVED_POLICY, "document"],
+				["/sw.js", file, HOSTED_SERVED_POLICY, "serviceworker"],
+				["/assets/app.js", ["cache-control", ...file], HOSTED_SERVED_POLICY, "script"],
+				// a page is the service worker's to answer: where none does, the origin's answer runs and loads nothing
+				["/page/a1b2/1", inert, INERT_POLICY, undefined],
+				["/page/a1b2/1", inert, INERT_POLICY, "iframe"],
+				// and only a page: a path that begins like one is the app's
+				["/pages", file, HOSTED_SERVED_POLICY, "document"],
+				// and nothing of the origin's runs in a frame: its bytes, under the policy the daemon's empty answer has
+				["/", [...inert, "vary"], INERT_POLICY, "iframe"],
+				["/", [...inert, "vary"], INERT_POLICY, "frame"],
+				["/icon.svg", [...inert, "vary"], INERT_POLICY, "iframe"],
+				["/assets/app.js", [...inert, "vary"], INERT_POLICY, "iframe"],
 			] as const) {
-				const served = await fetch(`${url}${path}`);
-				const sent = hosted(path);
-				expect(sent.map(([key]) => key).sort(), path).toEqual(keys);
+				const served = await fetch(
+					`${url}${path}`,
+					destination === undefined ? {} : { headers: { "sec-fetch-dest": destination } },
+				);
+				const sent = hosted(path, destination);
+				expect(sent.map(([key]) => key).sort(), `${path} as ${destination}`).toEqual([...keys].sort());
 				// its policy is the app's with what a browser's endpoint needs (src/server/policy.ts); the rest is the daemon's
 				for (const [key, value] of sent)
-					expect(value, `${key} of ${path}`).toBe(
-						key === "content-security-policy" ? HOSTED_SERVED_POLICY : served.headers.get(key),
+					expect(value, `${key} of ${path} as ${destination}`).toBe(
+						key === "content-security-policy" ? policy : key === "vary" ? "sec-fetch-dest" : served.headers.get(key),
 					);
 			}
 			// the build it serves is the one made as a device: no other build is

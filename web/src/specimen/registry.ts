@@ -672,6 +672,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: [LOADING, "web/src/chat/Search.tsx", SETTINGS],
 	},
+	{
+		id: "page-scripts",
+		title: "A page whose scripts cannot run here",
+		group: "states",
+		status: "app",
+		sources: ["web/src/app/ArtifactPage.tsx", "web/src/lib/artifacts.ts"],
+	},
 	// Explorations
 	{
 		id: "avatar-icon",

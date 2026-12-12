@@ -311,9 +311,30 @@ one that gives them one more thing to manage stays out.
     writing or telling. The chat is told at its run's next boundary: what the owner changed reaches the agent as their
     words; everything else as data, quoted, and a restore names the version, never its bytes, which the box wrote. A
     title or path is one plain line: no control or invisible characters.
-  - A page renders in a sandboxed frame with an opaque origin and no network. Its own inline interactions may run, but
-    it loads no outside code or data and cannot navigate the app or open another window: what the box wrote never
-    runs on the daemon's origin, reaches the token or the API, or calls out.
+  - A page renders in a sandboxed frame with an opaque origin, sealed from banda: the app, the token, cookies,
+    storage, the daemon's API and the window around it. Its own scripts may run, but it loads no outside code, keeps
+    nothing between visits (it has no storage of its own) and cannot navigate the app or open another window: what the
+    box wrote never runs on the daemon's origin or reaches the token or the API. It is not sealed from the internet: a
+    page shows images from any https address, and its scripts can send what the page holds that way or over WebRTC,
+    which banda cannot stop in a browser. The app's own policy is never widened for it: a frame inherits the policy of
+    the document that made it, so the page is a document of its own that isolates itself. The app writes it into its service worker's cache
+    at `/page/<artifact>/<version>` and frames that path; the worker answers it with a policy that sandboxes it
+    (scripts, nothing else) and holds the page's limits. Where banda cannot vouch for that isolation it says so rather
+    than show a hole, through four closures:
+    - the daemon answers `/page/*`, and any request a frame makes, with an empty, sandboxed 404 that is never
+      kept, never the app or a route of its own. The app's own origin cannot answer with nothing: a frame gets the
+      file it asked for under that same sandboxing policy, so it runs and loads nothing, never kept either. A browser
+      that does not say what a request is for (no `sec-fetch-dest`) is answered as a window, so there a frame can load
+      the daemon's tokenless routes, which hold nothing of the owner's;
+    - the worker answers every other request of a frame the same way, so a page that navigates its frame lands on
+      nothing;
+    - the app does not run inside a frame;
+    - where no worker controls the app (a hard reload, a first load before it took over, a browser or shell without
+      one), the app frames no path: the page is a sandboxed `srcdoc`, where its scripts cannot run, and the app says
+      so over a page that needs them, or in its place when nothing shows without them. A frame whose load cannot
+      have been the page (the browser no longer has a worker for the app, or the worker no longer holds the page)
+      falls back the same way. The app says "Reload banda" exactly when a reload would run the page's scripts: all of
+      them are the page's own, and a reload has a worker serve it.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a
   preview, a take-over, never a workspace that invites supervision. The preview or Open enlarges it for reading and
   take-over, with Give back and Stop. Closing an enlarged view hands control back before hiding it, including when a
