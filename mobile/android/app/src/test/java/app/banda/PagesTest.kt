@@ -20,6 +20,8 @@ class PagesTest {
         assertEquals(200, answer.status)
         assertEquals(page, answer.headers)
         assertArrayEquals("<p>é</p>".toByteArray(Charsets.UTF_8), answer.body)
+        assertEquals("text/html", answer.mimeType)
+        assertEquals("utf-8", answer.encoding)
         assertTrue(pages.served("/page/a1/2"))
     }
 
@@ -41,6 +43,17 @@ class PagesTest {
         assertThrows(IllegalArgumentException::class.java) { pages.store("/a1/2", "<p>a</p>") }
     }
 
+    @Test fun aPageHandedOverButNeverAskedForIsNotServed() {
+        // the web view's client never asked for it (not installed): the app is told, and shows the page inline
+        val pages = Pages(Pages.Frames(page, inert))
+        pages.store("/page/a1/2", "<p>a</p>")
+        assertFalse(pages.served("/page/a1/2"))
+        pages.answer("/page/a1/3")
+        assertFalse(pages.served("/page/a1/2"))
+        pages.answer("/page/a1/2")
+        assertTrue(pages.served("/page/a1/2"))
+    }
+
     @Test fun withoutTheHeadersNoPageIsKeptAndEveryPageIsAnsweredWithNothing() {
         val pages = Pages(null)
         assertThrows(IllegalStateException::class.java) { pages.store("/page/a1/2", "<p>a</p>") }
@@ -56,6 +69,7 @@ class PagesTest {
         // handed over again, the first is among the last
         pages.store("/page/a/1", "1")
         pages.store("/page/a/${Pages.KEPT + 1}", "next")
+        for (n in 0..Pages.KEPT + 1) pages.answer("/page/a/$n")
         assertFalse(pages.served("/page/a/0"))
         assertFalse(pages.served("/page/a/2"))
         assertTrue(pages.served("/page/a/1"))

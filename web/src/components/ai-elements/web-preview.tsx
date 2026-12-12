@@ -14,6 +14,7 @@ import { createContext, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/cn";
+import { shellFrames } from "@/lib/worker";
 
 type WebPreviewContextValue = {
 	readonly url: string;
@@ -75,28 +76,19 @@ export type WebPreviewBodyProps = Omit<ComponentProps<"iframe">, "src" | "sandbo
 				/** The whole document to show, in a sandboxed `srcdoc`. */
 				document: string;
 				page?: never;
-				sandboxed?: never;
 		  }
 		| {
-				/** A page the app's service worker serves (`/page/…`), which sandboxes itself. */
+				/** A page the app's service worker, or the phone's shell, serves (`/page/…`), which sandboxes itself. */
 				page: string;
-				/**
-				 * The frame is sandboxed by its attribute too, which holds for whatever it navigates to. Only where no
-				 * service worker answers it (the phone's shell): Chrome skips the worker for a frame sandboxed so.
-				 */
-				sandboxed?: boolean;
 				document?: never;
 		  }
 	);
 
-export const WebPreviewBody = ({
-	className,
-	document,
-	page,
-	sandboxed = false,
-	title = "Preview",
-	...props
-}: WebPreviewBodyProps) => {
+/**
+ * A page's frame is sandboxed by its attribute too, which holds for whatever it navigates to, where no service worker
+ * answers it (the phone's shell): Chrome skips the worker for a frame sandboxed so. The frame decides it, not a caller.
+ */
+export const WebPreviewBody = ({ className, document, page, title = "Preview", ...props }: WebPreviewBodyProps) => {
 	if (page !== undefined && !page.startsWith("/page/")) throw new Error("a page's frame loads a page alone");
 	return (
 		<div className="min-h-0 flex-1">
@@ -108,7 +100,7 @@ export const WebPreviewBody = ({
 				// after the caller's props: no caller widens what the frame may do
 				{...(page === undefined
 					? { sandbox: "allow-scripts", srcDoc: document }
-					: { src: page, sandbox: sandboxed ? "allow-scripts" : undefined })}
+					: { sandbox: shellFrames() ? "allow-scripts" : undefined, src: page })}
 			/>
 		</div>
 	);

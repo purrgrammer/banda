@@ -51,7 +51,7 @@ import {
 } from "./api.ts";
 import type { BringPick, BringView } from "./bring.ts";
 import type { ObjectAsk, ObjectShown } from "./objects.ts";
-import { INERT_POLICY, SERVED_POLICY } from "./policy.ts";
+import { frameHeaders, INERT_POLICY, SERVED_POLICY } from "./policy.ts";
 import { endpointOf } from "./remote.ts";
 import type { Area, AreaReply, AreaRequest } from "./routes/area.ts";
 import type { SkillView } from "./skills.ts";
@@ -1153,13 +1153,7 @@ function ownerInput(body: Record<string, unknown>): OwnerInput {
 
 /** An inert document: sandboxed, running and loading nothing. */
 function inert(res: ServerResponse): void {
-	res.writeHead(404, {
-		"content-security-policy": INERT_POLICY,
-		"x-content-type-options": "nosniff",
-		"referrer-policy": "no-referrer",
-		"content-type": "text/plain; charset=utf-8",
-		"cache-control": "no-store",
-	});
+	res.writeHead(404, frameHeaders(INERT_POLICY));
 	res.end();
 }
 

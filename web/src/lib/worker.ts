@@ -93,6 +93,13 @@ export function useWorkerOnReload(): boolean {
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */
 const KEPT = 32;
 
+/**
+ * What a page's frame shows: the page inline where nothing answers its frames, or a load of the frame could not have
+ * been the page; nothing until the page is stored where its frame is answered from; then the frame, never before.
+ */
+export const pageShown = (answered: boolean, stored: boolean, inline: boolean): "inline" | "nothing" | "frame" =>
+	!answered || inline ? "inline" : stored ? "frame" : "nothing";
+
 /** Write a page's document where the worker answers `path` from, and let go of the oldest beyond `KEPT`. */
 export async function storePage(path: string, document: string): Promise<void> {
 	const shell = nativeShell();

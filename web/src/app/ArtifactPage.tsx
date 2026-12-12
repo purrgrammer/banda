@@ -37,7 +37,7 @@ import {
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
-import { pageServed, shellFrames, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
+import { pageServed, pageShown, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -390,14 +390,13 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 			gone = true;
 		};
 	}, [served, page, text]);
-	if (!served || inline !== undefined)
-		return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
-	if (!stored) return <div className="min-h-0 flex-1" />;
+	const shown = pageShown(served, stored, inline !== undefined);
+	if (shown === "inline") return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
+	if (shown === "nothing") return <div className="min-h-0 flex-1" />;
 	return (
 		<WebPreviewBody
 			title={title}
 			page={page}
-			sandboxed={shellFrames()}
 			onLoad={(event) => {
 				if (event.currentTarget.contentDocument !== null) return setInline("failed");
 				void pageServed(page).then(

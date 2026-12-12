@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { APP_POLICY, FRAME_POLICY, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, FRAME_POLICY, frameHeaders, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { activityFixture } from "./scripts/activity-fixture.ts";
 import { flatEyes } from "./scripts/flat-eyes.ts";
 import { PAGE_POLICY, PAGES } from "./src/lib/artifacts.ts";
@@ -51,14 +51,10 @@ function buildVersion(): { version: string; commit: string | undefined } {
  * The browser's service worker answers with them (`web/public/sw.js`), and so does the phone's shell, which has no
  * worker (`mobile/android/app/src/main/java/app/banda/Pages.kt`), from `frames.json` in the build.
  */
-const framed = (policy: string) => ({
-	"content-type": "text/html; charset=utf-8",
-	"content-security-policy": policy,
-	"x-content-type-options": "nosniff",
-	"referrer-policy": "no-referrer",
-	"cache-control": "no-store",
-});
-export const FRAMES = { page: framed(`sandbox allow-scripts; ${PAGE_POLICY}`), inert: framed(INERT_POLICY) };
+export const FRAMES = {
+	page: frameHeaders(`sandbox allow-scripts; ${PAGE_POLICY}`),
+	inert: frameHeaders(INERT_POLICY),
+};
 
 /**
  * Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew,

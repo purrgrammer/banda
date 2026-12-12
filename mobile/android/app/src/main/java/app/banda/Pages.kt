@@ -19,9 +19,17 @@ internal class Pages(private val frames: Frames?) {
     /** The headers of a page's answer and of anything else's. */
     class Frames(val page: Map<String, String>, val inert: Map<String, String>)
 
-    class Answer(val status: Int, val headers: Map<String, String>, val body: ByteArray)
+    class Answer(val status: Int, val headers: Map<String, String>, val body: ByteArray) {
+        /** What the web view is told the body is, whatever it makes of the headers: a document, in UTF-8. */
+        val mimeType = "text/html"
+        val encoding = "utf-8"
+    }
 
-    private val held = LinkedHashMap<String, ByteArray>()
+    private class Held(val document: ByteArray) {
+        var answered = false
+    }
+
+    private val held = LinkedHashMap<String, Held>()
 
     /** Keep the document for `path`, as the app wrote it, and let go of the oldest beyond `KEPT`. */
     @Synchronized
@@ -29,12 +37,16 @@ internal class Pages(private val frames: Frames?) {
         require(isPage(path)) { "not a page's path: $path" }
         checkNotNull(frames) { "this build has no headers to seal a page with" }
         held.remove(path)
-        held[path] = document.toByteArray(Charsets.UTF_8)
+        held[path] = Held(document.toByteArray(Charsets.UTF_8))
         while (held.size > KEPT) held.remove(held.keys.first())
     }
 
+    /**
+     * Whether a frame at `path` was answered with the page the app handed over: only what answers says so, so a web
+     * view whose client never asks (`PageClient` not installed) serves nothing, and the app says so.
+     */
     @Synchronized
-    fun served(path: String): Boolean = frames != null && path in held
+    fun served(path: String): Boolean = frames != null && held[path]?.answered == true
 
     /**
      * What answers a request for `path` on the app's own origin (`encoded` as the request wrote it): a page the app
@@ -44,7 +56,10 @@ internal class Pages(private val frames: Frames?) {
     fun answer(path: String, encoded: String = path): Answer? {
         if (!isPage(path)) return null
         val page = held[encoded]
-        if (frames != null && page != null) return Answer(200, frames.page, page)
+        if (frames != null && page != null) {
+            page.answered = true
+            return Answer(200, frames.page, page.document)
+        }
         return Answer(404, frames?.inert.orEmpty(), ByteArray(0))
     }
 
@@ -66,7 +81,7 @@ internal class PageClient(bridge: Bridge, private val pages: Pages) : BridgeWebV
             val answer = pages.answer(url.path.orEmpty(), url.encodedPath.orEmpty())
             if (answer != null) {
                 val reason = if (answer.status == 200) "OK" else "Not Found"
-                return WebResourceResponse(null, null, answer.status, reason, answer.headers, ByteArrayInputStream(answer.body))
+                return WebResourceResponse(answer.mimeType, answer.encoding, answer.status, reason, answer.headers, ByteArrayInputStream(answer.body))
             }
         }
         return super.shouldInterceptRequest(view, request)
