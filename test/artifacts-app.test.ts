@@ -1,7 +1,7 @@
 /**
  * Artifacts in the app (DESIGN.md "The app"): a published version as its card after the message, named by the
  * Library and never by the model's words alone; the owner's version as their own card; a table from its CSV; a page's
- * document, its policy first, so inline interactions can run without reaching anything outside the page.
+ * document, its policy first, so inline interactions can run without loading outside code or reaching banda.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -296,7 +296,7 @@ describe("artifacts in the app", () => {
 		expect(parseCsv("")).toEqual([]);
 	});
 
-	it("a page's policy comes before anything of its own: inline interactions run, but nothing loads or leaves", () => {
+	it("a page's policy and its guard come before anything of its own: inline interactions run, no outside code loads", () => {
 		const page = pageDocument(
 			'<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="default-src *"><script>1</script>',
 		);
@@ -304,8 +304,12 @@ describe("artifacts in the app", () => {
 			true,
 		);
 		expect(page.match(/<!doctype/gi)).toHaveLength(1);
-		// before anything of the page's: a document that is not sandboxed after all shows and runs none of it
-		expect(page.indexOf('self.origin !== "null"')).toBeLessThan(page.indexOf("<script>1</script>"));
+		// the guard is there, right after the policy and before anything of the page's: a document that is not sandboxed
+		// after all shows and runs none of it
+		const guard = `<script>if (self.origin !== "null") document.write("<plaintext hidden>");</script>`;
+		expect(page).toBe(
+			`<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">${guard}<meta http-equiv="Content-Security-Policy" content="default-src *"><script>1</script>`,
+		);
 		expect(PAGE_POLICY).toMatch(/default-src 'none'/);
 		expect(PAGE_POLICY).toMatch(/script-src 'unsafe-inline'/);
 		expect(PAGE_POLICY).not.toMatch(/'unsafe-eval'|'self'|http:/);
@@ -353,6 +357,42 @@ describe("whether a page needs scripts", () => {
 			),
 		];
 		for (const one of scripted) expect(pageScripts(one)).toBe("parts");
+	});
+
+	it("a script is one a browser runs: by its type, its language when it has none, and never a nomodule one", () => {
+		const typed = (attributes: Record<string, string>) =>
+			pageScripts(page([], [element("P", {}, text("Recipe")), element("SCRIPT", attributes, text("{}"))]));
+		const run: Record<string, string>[] = [
+			{},
+			{ type: "" },
+			{ type: " Text/JavaScript\n" },
+			{ TYPE: "application/ecmascript" },
+			{ type: "module" },
+			{ type: "MODULE", nomodule: "" },
+			{ language: "" },
+			{ language: "JavaScript1.5" },
+			{ type: "text/javascript", language: "vbscript" },
+		];
+		for (const one of run) expect(typed(one), JSON.stringify(one)).toBe("parts");
+		const data: Record<string, string>[] = [
+			{ type: "application/ld+json" },
+			{ type: "application/json" },
+			{ type: "importmap" },
+			{ type: "speculationrules" },
+			{ type: "text/template" },
+			{ type: "text/javascript; charset=utf-8" },
+			{ type: " " },
+			{ type: "text/plain", language: "javascript" },
+			{ language: "vbscript" },
+			{ nomodule: "" },
+		];
+		for (const one of data) expect(typed(one), JSON.stringify(one)).toBe("none");
+		// what a browser does not run does not show either
+		expect(
+			pageScripts(
+				page([], [element("SCRIPT", { type: "application/ld+json" }, text("{}")), element("P", { onclick: "x()" })]),
+			),
+		).toBe("all");
 	});
 
 	it("a page that shows nothing once its scripts are gone needs them all", () => {

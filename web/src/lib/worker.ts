@@ -9,7 +9,7 @@
  * and only while a worker controls the app.
  */
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { PAGES } from "./artifacts.ts";
 import { nativeShell } from "./transport.ts";
 
@@ -62,6 +62,27 @@ function onControl(changed: () => void): () => void {
  */
 export const useWorkerControl = () => useSyncExternalStore(onControl, controlled, () => false);
 
+/**
+ * Whether a worker is ready for this app without controlling this window: what a hard reload leaves, and a plain
+ * reload ends. Asked of the browser, which alone tells it from a browser or a shell that has no worker.
+ */
+export function useWorkerWaiting(): boolean {
+	const served = useWorkerControl();
+	const [ready, setReady] = useState(false);
+	useEffect(() => {
+		if (served || !("serviceWorker" in navigator)) return;
+		let gone = false;
+		void navigator.serviceWorker.getRegistration().then(
+			(registration) => !gone && setReady(registration?.active != null),
+			() => undefined,
+		);
+		return () => {
+			gone = true;
+		};
+	}, [served]);
+	return !served && ready;
+}
+
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */
 const KEPT = 32;
 
@@ -71,4 +92,16 @@ export async function storePage(path: string, document: string): Promise<void> {
 	await pages.put(path, new Response(document, { headers: { "content-type": "text/html; charset=utf-8" } }));
 	const stored = await pages.keys();
 	await Promise.all(stored.slice(0, -KEPT).map((old) => pages.delete(old)));
+}
+
+/**
+ * Whether the worker can have answered a frame with the page at `path`: one is active for this app, and the page is
+ * in its cache. Asked of the browser each time a frame loads, never remembered: a worker that was unregistered still
+ * controls the app while the daemon answers its frames, and a page that reloads itself is answered from the cache
+ * as it is by then.
+ */
+export async function pageServed(path: string): Promise<boolean> {
+	const registration = await navigator.serviceWorker.getRegistration();
+	if (registration?.active == null) return false;
+	return (await (await caches.open(PAGES)).match(path)) !== undefined;
 }

@@ -41,7 +41,9 @@ export function parseCsv(text: string): string[][] {
 /**
  * A page may run its own inline interactions (buttons, charts and hash routes), but cannot fetch code or data,
  * submit forms, or load any resource beyond embedded fonts and images, and images from an https address. The frame
- * has an opaque origin and cannot navigate the app; its CSP is first so the page cannot relax it.
+ * has an opaque origin and cannot navigate the app; its CSP is first so the page cannot relax it. It seals the page
+ * from banda, not from the internet: a script can still send what the page holds in an image's address or over
+ * WebRTC, which no policy stops.
  */
 export const PAGE_POLICY =
 	"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'";
@@ -88,10 +90,53 @@ function runs(url: string): boolean {
 	return kept.slice(start, start + 11).toLowerCase() === "javascript:";
 }
 
+/** The types a browser runs a `<script>` as (the MIME Sniffing standard's JavaScript types), and a module. */
+const RUN = new Set([
+	"application/ecmascript",
+	"application/javascript",
+	"application/x-ecmascript",
+	"application/x-javascript",
+	"text/ecmascript",
+	"text/javascript",
+	"text/javascript1.0",
+	"text/javascript1.1",
+	"text/javascript1.2",
+	"text/javascript1.3",
+	"text/javascript1.4",
+	"text/javascript1.5",
+	"text/jscript",
+	"text/livescript",
+	"text/x-ecmascript",
+	"text/x-javascript",
+	"module",
+]);
+
+/**
+ * Whether a browser runs a `<script>`, as HTML's "prepare the script element" decides it: by its `type`, by its
+ * `language` when it has no type, and never a `nomodule` one. Any other type is data (JSON-LD, an import map, a
+ * template), which runs nothing.
+ */
+function runsScript(node: PageNode): boolean {
+	const attributes = new Map(Array.from(node.attributes ?? [], ({ name, value }) => [name.toLowerCase(), value]));
+	const type = attributes.get("type");
+	const language = attributes.get("language");
+	// an empty type, or no type and no language, is JavaScript; a type is compared without the ASCII space around it
+	const named =
+		type !== undefined
+			? type === ""
+				? "text/javascript"
+				: type.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "")
+			: language
+				? `text/${language}`
+				: "text/javascript";
+	const kind = named.toLowerCase();
+	return RUN.has(kind) && !(kind !== "module" && attributes.has("nomodule"));
+}
+
 /**
  * Whether a page needs scripts, read from its parsed document (`documentElement`): "none"; "parts", when it shows
  * something without them (text, an image, a drawing, a video); "all", when nothing is left. A script is a `<script>`
- * element of any type, an `on…` attribute or a `javascript:` URL.
+ * a browser would run, an `on…` attribute or a `javascript:` URL.
  */
 export function pageScripts(root: PageNode): "none" | "parts" | "all" {
 	let scripts = false;
@@ -100,7 +145,7 @@ export function pageScripts(root: PageNode): "none" | "parts" | "all" {
 		if (node.nodeType === 3 && !unshown && node.nodeValue?.trim()) shown = true;
 		if (node.nodeType !== 1) return;
 		const name = node.nodeName.toUpperCase();
-		if (name === "SCRIPT") scripts = true;
+		if (name === "SCRIPT" && runsScript(node)) scripts = true;
 		if (!unshown && SHOWN.has(name)) shown = true;
 		for (const { name: attribute, value } of Array.from(node.attributes ?? []))
 			if (/^on/i.test(attribute) || runs(value)) scripts = true;

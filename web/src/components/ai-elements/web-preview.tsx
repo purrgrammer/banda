@@ -2,9 +2,10 @@
  * ai-elements' web-preview (https://elements.ai-sdk.dev/components/web-preview), for an artifact rendered as a page.
  * Adapted to banda, as AGENTS.md requires of anything showing what the box wrote: the frame shows a document given
  * whole (`srcdoc`, sandboxed here), or the page the app's service worker serves at `/page/…` as a document whose own
- * policy sandboxes it; never another URL. Its CSP permits inline interactions but no fetch or external resources; the
- * sandbox permits scripts, never same origin, forms, popups or navigation of the app. No caller can widen the sandbox,
- * and the opaque origin cannot read the token or API. The address bar and console stay behind the raw setting.
+ * policy sandboxes it; never another URL. Its CSP permits inline interactions and images from an https address, no fetch
+ * and no outside code; the sandbox permits scripts, never same origin, forms, popups or navigation of the app. No caller
+ * can widen the sandbox, and the opaque origin cannot read the token or API. The address bar and console stay behind
+ * the raw setting.
  */
 
 import { ChevronDownIcon } from "lucide-react";

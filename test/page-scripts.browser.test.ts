@@ -2,7 +2,8 @@
  * A page's scripts in the built app (DESIGN.md "The app"): the app as it is built, under its own policy, served by a
  * real daemon, and by a server that sends no header and answers any other path with the app, as the phone's shell does.
  * A page an agent published runs its scripts and reaches nothing of banda's, wherever its frame goes; where no service
- * worker controls the app, the frame is a sandboxed `srcdoc` and the app says what cannot run.
+ * worker controls the app, or a frame's load cannot have been the page, the frame is a sandboxed `srcdoc` and the app
+ * says what cannot run.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -53,11 +54,15 @@ const PAGES = {
 	"to-data.html": leave(`'data:text/html,<scr' + 'ipt>parent.postMessage("escaped", "*")</scr' + 'ipt>'`),
 	"script-only.html": `<div id="count"></div><script>parent.postMessage('ran', '*'); count.textContent = 1;</script>`,
 	"parts.html": `<h1>Plan</h1><script>parent.postMessage('ran', '*')</script>`,
+	// reloads its own frame when told to
+	"again.html": `<h1>Plan</h1><script>parent.postMessage('ran', '*'); addEventListener('message', () => location.reload());</script>`,
 };
 type Name = keyof typeof PAGES;
 
 const FULL = "This page uses scripts, which banda can't run here.";
 const PARTS = "Parts of this page need scripts, which banda can't run here.";
+const FULL_RELOAD = "This page uses scripts. Reload banda to run them.";
+const PARTS_RELOAD = "Parts of this page need scripts. Reload banda to run them.";
 
 /** A model that publishes the file a message names (`publish <path>`). */
 function publishing() {
@@ -251,7 +256,69 @@ async function escapes(page: Page) {
 	}
 }
 
-/** With no worker in the page's path (a hard reload): no page is framed by path, and what cannot run is said. */
+/** The page's frame is the sandboxed `srcdoc` now, under `notice`, and nothing of the page ran in it. */
+async function inline(page: Page, notice: string) {
+	await page.until(`document.body.innerText.includes(${JSON.stringify(notice)}) && ${frame}?.hasAttribute('srcdoc')`);
+	expect(await page.run(`${frame}.hasAttribute('src')`)).toBe(false);
+	expect(await page.run(`${frame}.getAttribute('sandbox')`)).toBe("allow-scripts");
+	expect(await page.run(`${frame}.contentDocument === null`)).toBe(true);
+}
+
+/** A new build's worker takes over and clears the build before it: the pages the app wrote stay. */
+async function updated(page: Page) {
+	const stored = `/page/${ids.get("probe.html")}/1`;
+	const worker = await readFile(join(dist, "sw.js"), "utf8");
+	const build = /"(banda-[0-9a-f]{12}[^"]*)"/.exec(worker)?.[1] ?? "";
+	const next = `${build}-next`;
+	expect(await page.run("caches.keys().then((keys) => keys.sort())")).toEqual(["banda-pages", build].sort());
+	await writeFile(join(dist, "sw.js"), worker.replace(`"${build}"`, `"${next}"`));
+	await page.run(
+		"navigator.serviceWorker.getRegistration().then((registration) => registration.update()).then(() => true)",
+	);
+	await page.until(
+		`caches.keys().then((keys) => keys.includes(${JSON.stringify(next)}) && !keys.includes(${JSON.stringify(build)}))`,
+	);
+	expect(await page.run("caches.keys().then((keys) => keys.sort())")).toEqual(["banda-pages", next].sort());
+	expect(
+		await page.run(
+			"caches.open('banda-pages').then((pages) => pages.keys()).then((keys) => keys.map((key) => new URL(key.url).pathname))",
+		),
+	).toContain(stored);
+}
+
+/** A page that reloads its frame once the worker no longer holds it: that load was not the page, and the app says so. */
+async function vanished(page: Page) {
+	await show(page, "again.html");
+	await page.until("window.said.includes('ran')");
+	const stored = `/page/${ids.get("again.html")}/1`;
+	expect(await page.run(`${frame}.getAttribute('src')`)).toBe(stored);
+	expect(await page.run(`caches.open('banda-pages').then((pages) => pages.delete(${JSON.stringify(stored)}))`)).toBe(
+		true,
+	);
+	await page.run(`(() => { ${frame}.contentWindow.postMessage('again', '*'); return true; })()`);
+	await inline(page, PARTS);
+	expect(await page.run("window.said.filter((one) => one === 'ran').length")).toBe(1);
+}
+
+/** A worker that was unregistered still controls the app, but answers no frame: the app sees it, and says so. */
+async function unregistered(page: Page) {
+	expect(
+		await page.run("navigator.serviceWorker.getRegistration().then((registration) => registration.unregister())"),
+	).toBe(true);
+	expect(await page.run("navigator.serviceWorker.controller !== null")).toBe(true);
+	await page.run("(() => { window.said = []; return true; })()");
+	await show(page, "script-only.html");
+	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+	expect(await page.run(`${frame} === null`)).toBe(true);
+	await show(page, "parts.html");
+	await inline(page, PARTS);
+	expect(await page.run("window.said.includes('ran')")).toBe(false);
+}
+
+/**
+ * With no worker in the page's path (a hard reload): no page is framed by path, and what cannot run is said, with
+ * what ends it.
+ */
 async function unserved(page: Page) {
 	await page.input("Network.enable", {});
 	await page.input("Network.setBypassServiceWorker", { bypass: true });
@@ -259,10 +326,10 @@ async function unserved(page: Page) {
 	expect(await page.run("navigator.serviceWorker.controller")).toBeNull();
 	await page.run(LISTEN);
 	await show(page, "script-only.html");
-	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL_RELOAD)})`);
 	expect(await page.run(`${frame} === null`)).toBe(true);
 	await show(page, "parts.html");
-	await page.until(`document.body.innerText.includes(${JSON.stringify(PARTS)}) && ${frame} !== null`);
+	await page.until(`document.body.innerText.includes(${JSON.stringify(PARTS_RELOAD)}) && ${frame} !== null`);
 	await show(page, "probe.html");
 	await page.until(`${frame}?.hasAttribute('srcdoc')`);
 	expect(await page.run(`${frame}.hasAttribute('src')`)).toBe(false);
@@ -278,7 +345,16 @@ it.skipIf(!hasChrome())(
 			await controlled(page);
 			await probe(page);
 			await escapes(page);
+			await updated(page);
+			await vanished(page);
 			await unserved(page);
+			// a plain reload ends it, as the notice said
+			await page.input("Network.setBypassServiceWorker", { bypass: false });
+			await page.reload();
+			await controlled(page);
+			await show(page, "again.html");
+			await page.until("window.said.includes('ran')");
+			await unregistered(page);
 		});
 	},
 	120_000,
@@ -296,6 +372,16 @@ it.skipIf(!hasChrome())(
 				await controlled(page);
 				await probe(page);
 				await escapes(page);
+				await updated(page);
+				await vanished(page);
+				// the worker in control and holding the page, but out of its frame's path: this server answers the frame
+				// with the app, which the app can read from here, and which is not the page
+				await page.input("Network.enable", {});
+				await page.input("Network.setBypassServiceWorker", { bypass: true });
+				await page.run("(() => { window.said = []; return true; })()");
+				await show(page, "script-only.html");
+				await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
+				expect(await page.run("window.said.includes('ran')")).toBe(false);
 				await unserved(page);
 				// the app framed by its own origin, as a page that navigated its frame to it would have it: it stops at once
 				await page.run(

@@ -25,7 +25,7 @@ import { boxNote, byWords, pageDocument, pagePath, pageScripts, parseCsv, versio
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
-import { storePage, useWorkerControl } from "../lib/worker.ts";
+import { pageServed, storePage, useWorkerControl, useWorkerWaiting } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -358,10 +358,12 @@ function PagePreview({
 /**
  * A page's frame. Where a service worker controls the app, the page is written for it and framed at its path, which
  * the worker answers as a document that sandboxes itself, so its scripts run. Where none does, or the page could not
- * be written, or its document came back readable from here (a browser that ignored its sandbox), it is `InlinePage`.
+ * be written, it is `InlinePage`; and so it is once a load of the frame cannot have been the page: its document is
+ * readable from here (a browser that ignored its sandbox), or no worker holds the page any more (`pageServed`).
  */
 function PageBody({ page, title, text }: { page: string; title: string; text: string }) {
 	const served = useWorkerControl();
+	const waiting = useWorkerWaiting();
 	const [inline, setInline] = useState(false);
 	const [stored, setStored] = useState(false);
 	useEffect(() => {
@@ -375,22 +377,29 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 			gone = true;
 		};
 	}, [served, page, text]);
-	if (!served || inline) return <InlinePage title={title} text={text} />;
+	if (!served || inline) return <InlinePage title={title} text={text} reload={waiting} />;
 	if (!stored) return <div className="min-h-0 flex-1" />;
 	return (
 		<WebPreviewBody
 			title={title}
 			page={page}
-			onLoad={(event) => event.currentTarget.contentDocument !== null && setInline(true)}
+			onLoad={(event) => {
+				if (event.currentTarget.contentDocument !== null) return setInline(true);
+				void pageServed(page).then(
+					(held) => held || setInline(true),
+					() => setInline(true),
+				);
+			}}
 		/>
 	);
 }
 
 /**
  * A page in a sandboxed `srcdoc`, where its scripts cannot run: it says so over a page that needs them (read by
- * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them.
+ * `DOMParser`, which runs and loads nothing), and in place of one that shows nothing without them. Where reloading
+ * the app runs them (`reload`), it says that instead.
  */
-export function InlinePage({ title, text }: { title: string; text: string }) {
+export function InlinePage({ title, text, reload = false }: { title: string; text: string; reload?: boolean }) {
 	// a server's render (the specimen's test) has no parser, and nothing to run a page in
 	const scripts = useMemo(
 		() =>
@@ -402,14 +411,18 @@ export function InlinePage({ title, text }: { title: string; text: string }) {
 	if (scripts === "all")
 		return (
 			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">
-				This page uses scripts, which banda can't run here.
+				{reload
+					? "This page uses scripts. Reload banda to run them."
+					: "This page uses scripts, which banda can't run here."}
 			</p>
 		);
 	return (
 		<>
 			{scripts === "parts" ? (
 				<p className="border-b border-line-soft bg-paper-2 px-4 py-2 text-meta text-ink-2">
-					Parts of this page need scripts, which banda can't run here.
+					{reload
+						? "Parts of this page need scripts. Reload banda to run them."
+						: "Parts of this page need scripts, which banda can't run here."}
 				</p>
 			) : null}
 			<WebPreviewBody title={title} document={pageDocument(text)} />

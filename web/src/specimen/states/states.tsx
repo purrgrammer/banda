@@ -295,6 +295,18 @@ export function States() {
 						/>
 					</div>
 				</Group>
+				<Group label="After a hard reload, where reloading runs them" className="items-start">
+					<div className="flex h-48 w-[30rem] max-w-full flex-col rounded-tile border border-line-soft bg-paper">
+						<InlinePage title="Counter" text={`<div id="count"></div><script>count.textContent = 1</script>`} reload />
+					</div>
+					<div className="flex h-48 w-[30rem] max-w-full flex-col rounded-tile border border-line-soft bg-paper">
+						<InlinePage
+							title="Trip plan"
+							text={`<h1>Trip plan</h1><p>Three days in Porto.</p><button onclick="this.textContent = 'Saved'">Save</button>`}
+							reload
+						/>
+					</div>
+				</Group>
 			</Section>
 		</>
 	);
