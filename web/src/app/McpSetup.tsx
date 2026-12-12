@@ -485,6 +485,7 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 									url: again.url,
 									service: again.service ?? again.name,
 									signedIn: again.signedIn === true,
+									own: again.behind !== undefined,
 								},
 							})}
 				/>

@@ -2027,8 +2027,11 @@ export function openCapabilities(options: CapabilityOptions) {
 		const ended = await withCredentials(home, name, async (locked) => {
 			const ended = await harness.commit(async (tx) => {
 				const server = (await tx.doc(Connected)).servers[name];
-				if (!(await endEarlier(tx, name, `you forgot ${name}, a server from an earlier version`))) return undefined;
-				await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
+				const earlier = await earlierIn(tx, name);
+				if (earlier === undefined) return undefined;
+				const what = `${earlier.service ?? name}, ${earlier.behind === undefined ? "a server from an earlier version" : "a server you added"}`;
+				await endEarlier(tx, name, `you forgot ${what}`);
+				await log(tx, { at: now(), what: `You forgot ${what}` });
 				return { local: server !== undefined && "local" in server };
 			}, ctx);
 			if (ended === undefined) throw noEarlier(name);

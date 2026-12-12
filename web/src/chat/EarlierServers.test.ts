@@ -225,6 +225,15 @@ describe("servers not carried over", () => {
 			}),
 		);
 		expect(text(html)).toContain("Check server signs you out of the earlier Drive.");
+		// the owner's record a shipped name stands in front of: the Drive they added, as its tile and dialog say
+		const own = renderToStaticMarkup(
+			createElement(McpServerForm, {
+				busy: false,
+				onSubmit: () => {},
+				again: { url: "https://drive.example/mcp", service: "Drive", signedIn: true, own: true },
+			}),
+		);
+		expect(text(own)).toContain("Check server signs you out of the Drive you added.");
 	});
 
 	it("take at most 64 agents from a link", () => {

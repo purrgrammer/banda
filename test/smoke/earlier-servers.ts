@@ -338,7 +338,7 @@ for (const [width, scheme] of [
 			await page.until(`document.querySelector('input[type=url]')?.value === "https://drive.example/mcp"`, 30_000);
 			const ownForm = await page.run<string>("document.body.innerText");
 			check(
-				ownForm.includes("Check server signs you out of the earlier Drive."),
+				ownForm.includes("Check server signs you out of the Drive you added."),
 				`Drive's form: ${ownForm.slice(0, 600)}`,
 			);
 			check(!refused.some((url) => url.includes("drive.example")), "sent to Drive before the owner confirmed");

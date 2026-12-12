@@ -176,8 +176,8 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(connected.accounts.github).toEqual({ ana: { id: "ana", at: 1_700_000_000_000 } });
 		expect(activity).toEqual(
 			expect.arrayContaining([
-				"You forgot charts, a server from an earlier version",
-				"You forgot almanac, a server from an earlier version",
+				"You forgot Charts, a server from an earlier version",
+				"You forgot Almanac, a server from an earlier version",
 			]),
 		);
 	});
@@ -228,9 +228,11 @@ describe("a server an earlier version had, not carried over", () => {
 		).rejects.toMatchObject({ status: 404 });
 		await daemon.close();
 		open.length = 0;
-		const { files, connected } = await stored(home);
+		const { files, connected, activity } = await stored(home);
 		expect(files["connections/charts.md"]).toBeUndefined();
 		expect(Object.keys(connected.accounts.charts ?? {})).toEqual([account?.account]);
+		// said in the activity: the earlier file it removed
+		expect(activity).toContain("You removed the earlier Charts");
 	});
 
 	it("is refused if it was forgotten while its server was checked, and nothing is added", async () => {
@@ -415,9 +417,11 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(sent.filter((url) => url.includes("slack.example"))).toEqual([]);
 		await daemon.close();
 		open.length = 0;
-		const { files, connected } = await stored(home);
+		const { files, connected, activity } = await stored(home);
 		expect(files["connections/slack.md"]).toBeUndefined();
 		expect(connected.added.slack).toBeDefined();
+		// said in the activity: the earlier file it removed
+		expect(activity).toContain("You removed the earlier Slack");
 		expect(connected.accounts.slack).toBeUndefined();
 		expect(connected.on.sancho).toEqual({ charts: ["ana"], github: ["ana"] });
 	});
@@ -537,7 +541,10 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(forgotten.earlier?.some((each) => each.name === "slack")).toBe(false);
 		expect(forgotten.shipped?.find((each) => each.name === "slack")?.ends).toBeUndefined();
 		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
-		expect(Object.keys((await stored(home)).connected.servers)).toEqual([]);
+		const { connected, activity } = await stored(home);
+		expect(Object.keys(connected.servers)).toEqual([]);
+		// said in the activity as the server the owner added, by its own name
+		expect(activity.at(-1)).toBe("You forgot Slack, a server you added");
 	});
 
 	it("adds the owner's server again under a name of its own, and its record and key go", async () => {
