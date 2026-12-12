@@ -696,8 +696,9 @@ naming one that is not there answers with those that are.
   the harness and the kind of thing asked, never the command, the path or the project's name.
 - **A session is live in the chat.** One chat shows a session, and the daemon says which: the chat a routine's run
   speaks in when a run started it (as the run's approvals are shown there), else the conversation it started in. That
-  chat's row counts its asks, its header counts it, and its feed draws its card; a live session whose call the feed
-  does not hold (a run's, or one on an earlier page) is drawn last, still answerable.
+  chat's row counts its asks, its header counts it, and its feed draws its card, once: a run's session under the run's
+  line, never again in the run's box; one whose call or line the feed does not hold (on an earlier page) last, still
+  answerable.
   It is drawn in the call's place: one line for its current step, in the owner's
   words where they exist, and only a single plain command earns them (a command loses its `cd … &&` throat-clearing,
   a simple search or read is said as such, a path reads from the project only when anchored at the project's own
@@ -906,11 +907,12 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   that ends after it (a coding agent's session) is told to the run, which takes another turn in its own conversation
   while its agent still runs it.
 - **A wake is an event in the chat**: a line with the routine's name and when it fired, and then what the run sent
-  as the agent's message, which the chat's model also reads at its next turn. The line opens its run beneath it, in a
-  box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
-  message, read only when the owner opens it and as it is then. A wake draws its line only when the run
+  as the agent's message, which the chat's model also reads at its next turn. The whole line opens its run beneath it,
+  in a box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
+  message, read only when the owner opens it and as it is then, and a way to the routine itself. A wake draws its line only when the run
   spoke to the owner (it sent something, it failed, or a coding session it started asked them), so a quiet run leaves
-  no trace in the chat, and what the owner answered leads to what it did. A run that failed, stalled or ran the most it
+  no trace in the chat, and what the owner answered leads to what it did (a home from before runs had conversations of
+  their own holds a line for each run in the chat: one followed by nothing the owner reads is not drawn). A run that failed, stalled or ran the most it
   may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
   marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").

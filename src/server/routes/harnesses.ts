@@ -299,6 +299,7 @@ export function sessionView(
 	session: HarnessSession,
 	known: ReadonlyMap<string, HarnessDefinition>,
 	shownIn: number,
+	line?: number,
 ): HarnessSessionView {
 	return {
 		task,
@@ -306,6 +307,7 @@ export function sessionView(
 		...(folderPath(session.folder) === undefined ? {} : { root: folderPath(session.folder) }),
 		chat: session.chat,
 		shownIn,
+		...(line === undefined ? {} : { line }),
 		...(session.call === undefined ? {} : { call: session.call }),
 		agent: session.agent,
 		harness: session.harness,
@@ -387,9 +389,14 @@ export const harnessesArea: AreaModule = {
 			const known = definitions();
 			// where each is shown, as `status` counts it
 			const sessions = await harness.commit(async (tx) => {
+				const runs = (await tx.doc(RoutineRuns)).runs;
 				const views: HarnessSessionView[] = [];
-				for (const [task, session] of Object.entries(doc.sessions))
-					views.push(sessionView(Number(task), session, known, await sessionShownIn(tx, session)));
+				for (const [task, session] of Object.entries(doc.sessions)) {
+					const shownIn = await sessionShownIn(tx, session);
+					// a run's session goes under the run's line, in the chat that shows it
+					const line = shownIn === session.chat ? undefined : runs[session.chat]?.line;
+					views.push(sessionView(Number(task), session, known, shownIn, line));
+				}
 				return views;
 			}, context);
 			return {

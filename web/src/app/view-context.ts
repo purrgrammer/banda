@@ -15,9 +15,10 @@ export function useViewContext(chat: number): ViewContext {
 	// this chat's own tab, while it runs
 	const view = browserOf(shell, chat);
 	const browser = view !== undefined && (view.running || view.preparing) && view.chat === chat ? view : undefined;
-	// the live sessions this chat shows: a session's card is drawn here whichever conversation's call started it
+	// every live session: one this chat shows is drawn here whichever conversation's call started it, and one shown
+	// elsewhere is not drawn in its call's place here
 	const all = shell.harnesses?.sessions;
-	const sessions = useMemo(() => harnessActivity(all ?? [], [chat]).sessions, [all, chat]);
+	const sessions = useMemo(() => harnessActivity(all ?? []).sessions, [all]);
 	return useMemo(
 		(): ViewContext => ({
 			agents,

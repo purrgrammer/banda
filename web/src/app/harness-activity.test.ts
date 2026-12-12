@@ -114,6 +114,21 @@ it("draws a session the chat shows whose call is not read here last, once, above
 		view([], [], { busy: false, running: [], thinking: false }, { harness: { chat: 3, sessions: [own] } }),
 	).toEqual([{ kind: "harness", key: "open:harness:7", task: 7 }]);
 });
+it("draws a live session once, in the chat that shows it: a run's box leaves its call's card to the run's chat", () => {
+	const items: Item[] = [
+		{ id: 1, role: "assistant", text: "", calls: [{ id: "c1", name: "harness__claude_code", args: {} }], at: 1000 },
+		{ id: 2, role: "tool", call: "c1", name: "harness__claude_code", text: "Started session 8.", error: false },
+	];
+	// the run's own conversation is 9; its session is shown in its chat, 3
+	const session = { ...one, task: 8, chat: 9, shownIn: 3, call: "c1" };
+	const cards = (sessions: readonly HarnessSessionView[]) =>
+		view(items, [], { busy: false, running: [], thinking: false }, { run: true, harness: { chat: 9, sessions } })
+			.filter((segment) => segment.kind === "harness")
+			.map((segment) => segment.key);
+	expect(cards([session])).toEqual([]);
+	// once it ended it is no live session: the run's box draws it as it ended, in its call's place
+	expect(cards([])).toEqual(["1:c1:harness"]);
+});
 it("labels an ask's buttons by its kind, never by the harness's own option names", () => {
 	expect(askWords("execute")).toEqual({ what: "Run a command", verb: "Run", no: "Don't run" });
 	expect(askWords("edit")).toEqual({ what: "Change a file", verb: "Allow", no: "Don't change" });

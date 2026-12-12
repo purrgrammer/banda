@@ -314,6 +314,8 @@ export type Item =
 			readonly owner?: true;
 			/** In the run's own conversation: the routine's words, as the run read them. */
 			readonly ask?: string;
+			/** Its run worked in this conversation: its own, or (alpha.1–12) the agent's chat itself. */
+			readonly worked?: true;
 			readonly at?: number;
 	  }
 	/**

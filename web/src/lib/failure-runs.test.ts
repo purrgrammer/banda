@@ -108,15 +108,22 @@ describe("failures one after another", () => {
 		expect(shape(fold([wake(1), answer(2), wake(3), failed(4)]))).toEqual(["1", "2:m2", "3", "4:error"]);
 	});
 
-	it("leaves a routine's line whose run's coding session asked beside a run, with the session's card last, and alone once it ended", () => {
-		const items = [wake(1), failed(2), wake(3), failed(4), wake(5, "digest")];
-		const session = { task: 9, chat: 8, shownIn: 3, state: "waiting" } as HarnessSessionView;
+	it("draws a run's live coding session under the run's line, so the failures around them still fold", () => {
+		const items = [wake(1), failed(2), wake(3), failed(4), wake(5, "digest"), wake(6), failed(7), wake(8), failed(9)];
+		const session = { task: 9, chat: 10, shownIn: 3, line: 5, state: "waiting" } as HarnessSessionView;
 		expect(shape(fold(items, IDLE, { harness: { chat: 3, sessions: [session] } }))).toEqual([
 			"[1,2:error]|[3,4:error](1)",
 			"5",
 			"open:harness:9",
+			"[6,7:error]|[8,9:error](1)",
 		]);
-		expect(shape(fold(items))).toEqual(["[1,2:error]|[3,4:error](1)", "5"]);
+		// its line not read (an earlier page): last, still answerable
+		const { line: _, ...unread } = session;
+		expect(shape(fold(items.slice(5), IDLE, { harness: { chat: 3, sessions: [unread] } }))).toEqual([
+			"[6,7:error]|[8,9:error](1)",
+			"open:harness:9",
+		]);
+		expect(shape(fold(items))).toEqual(["[1,2:error]|[3,4:error](1)", "5", "[6,7:error]|[8,9:error](1)"]);
 	});
 
 	it("never folds a different failure under another: each fix stays in sight", () => {

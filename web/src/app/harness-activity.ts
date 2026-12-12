@@ -96,11 +96,13 @@ export function callSession(
 	return seen.sessions.find((one) => one.task === named) ?? "gone";
 }
 
-/** The live sessions the chats `chats` show (a chat's own, or a group's members'), those that ask first. */
-export function harnessActivity(sessions: readonly HarnessSessionView[], chats: readonly number[]) {
+/** The live sessions the chats `chats` show (a chat's own, or a group's members'; every chat when none are named), those that ask first. */
+export function harnessActivity(sessions: readonly HarnessSessionView[], chats?: readonly number[]) {
 	// live until it ended, whatever its state says (starting, working, waiting, settling): a list of states here would
 	// drop the next one the daemon adds
-	const active = sessions.filter((session) => chats.includes(session.shownIn) && session.ended === undefined);
+	const active = sessions.filter(
+		(session) => (chats === undefined || chats.includes(session.shownIn)) && session.ended === undefined,
+	);
 	const waiting = active.some((session) => (session.asks?.length ?? 0) > 0);
 	active.sort((a, b) => Number((b.asks?.length ?? 0) > 0) - Number((a.asks?.length ?? 0) > 0) || b.at - a.at);
 	return { sessions: active, waiting };

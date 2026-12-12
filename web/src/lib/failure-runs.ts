@@ -8,7 +8,7 @@
  */
 
 import type { GroupNoticeView } from "./api.ts";
-import { day, failureWords, type Segment } from "./chat.ts";
+import { day, failureWords, RUN_ENDS, type Segment } from "./chat.ts";
 
 /**
  * What an entry is to a run: a failure, with what the owner reads in it (`same`); a lead (a routine's line whose run did
@@ -100,9 +100,6 @@ export function sameFailure(segment: Segment, at?: number): string | undefined {
 	return undefined;
 }
 
-/** Kinds that end what a routine's line leads to: the owner's words, another line, a routine's end. */
-const RUN_ENDS: ReadonlySet<string> = new Set(["owner", "owner-message", "wake", "watch", "ended"]);
-
 /**
  * Each of an agent chat's segments' part in a run; a wake is a lead when its run showed failures and nothing else, and
  * reads as its routine and its words. An entry stands under the day of the newest time up to it, as the feed's day
@@ -117,7 +114,10 @@ export function segmentRoles(segments: readonly Segment[]): RunRole[] {
 		if (segment.kind !== "wake") return "other";
 		let end = index + 1;
 		while (end < segments.length && !RUN_ENDS.has((segments[end] as Segment).kind)) end++;
-		const run = segments.slice(index + 1, end).filter((each) => each.kind !== "working");
+		// the working line, and a session's card drawn apart from its call (its line is on an earlier page), are no part of it
+		const run = segments
+			.slice(index + 1, end)
+			.filter((each) => each.kind !== "working" && !(each.kind === "harness" && "task" in each));
 		return run.length > 0 && run.every((each) => sameFailure(each) !== undefined)
 			? { lead: same(at, "routine", segment.routine, segment.text) }
 			: "other";

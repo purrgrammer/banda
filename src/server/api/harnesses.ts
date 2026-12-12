@@ -22,6 +22,8 @@ export type HarnessSessionView = {
 	 * a run started it, else `chat`.
 	 */
 	readonly shownIn: number;
+	/** Started by a routine's run whose line is drawn: that line's entry in `shownIn`, where its card goes. */
+	readonly line?: number;
 	/** The tool call that asked for it. */
 	readonly call?: string;
 	readonly agent: string;

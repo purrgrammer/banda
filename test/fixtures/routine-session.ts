@@ -84,7 +84,7 @@ export async function routineSession(prompt: string) {
 			);
 			const chat = (await owner<ChatRow[]>("/chats")).find((row) => row.agent === "sancho" && row.main);
 			if (chat === undefined) throw new Error("the lead has no chat");
-			return { session, chat };
+			return { session, chat, routine: id };
 		},
 	};
 }

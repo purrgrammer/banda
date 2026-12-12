@@ -91,6 +91,21 @@ for (const [width, height, scheme] of [
 					await page.until(`document.body.innerText.includes(${JSON.stringify(COMMAND)})`);
 					await page.until(`(${button("Run")})?.disabled === false`);
 					await shoot("2-chat");
+					// a pointer at the line's middle opens the run; the ask stays drawn once, under the line, not again in it
+					await page.click(line);
+					await page.until(`(${line})?.getAttribute("aria-expanded") === "true"`);
+					await page.until(`(${record})?.innerText.includes("Run the digest.")`);
+					expect(await page.run(`(${record}).querySelector("[data-harness-card]") === null`)).toBe(true);
+					expect(
+						await page.run(
+							`[...document.querySelectorAll("[data-harness-card]")].filter((el) => el.getClientRects().length > 0).length`,
+						),
+					).toBe(1);
+					// the routine itself is reached from the opened run
+					await page.until(button("Open Daily digest"));
+					await shoot("2b-line-open");
+					await page.click(line);
+					await page.until(`(${line})?.getAttribute("aria-expanded") === "false"`);
 					// answered, the row and the title stop saying it waits, with no reload
 					await page.click(button("Run"));
 					await page.until(`!document.title.includes("waiting")`);
@@ -111,8 +126,7 @@ for (const [width, height, scheme] of [
 					expect(await page.run(`Boolean(${card})`)).toBe(false);
 					await shoot("4-ended");
 					// the line opens the run, where the session's record is: the routine's words, and the session's card as it ended
-					// the routine's name lies over the line's middle and opens the routine: the line's own button is pressed
-					await page.run(`(${line}).click()`);
+					await page.click(line);
 					await page.until(`(${record})?.querySelector("[data-harness-card]") !== null`);
 					expect(await page.run(`(${record}).innerText`)).toContain("Run the digest.");
 					expect(await page.run(`(${record}).innerText`)).toContain("Ended its turn");

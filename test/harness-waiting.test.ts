@@ -9,7 +9,7 @@ import { sessionShownIn, status } from "../src/core/status.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { Watches } from "../src/core/watches.ts";
-import type { HarnessesView, Item, ItemPage, RoutineLineRun } from "../src/server/api.ts";
+import type { HarnessesView, Item, ItemPage, RoutineLineRun, RoutineRunsPage } from "../src/server/api.ts";
 import { groupRows } from "../src/server/routes/groups.ts";
 import { sessionAsked, sessionView } from "../src/server/routes/harnesses.ts";
 import { Faults } from "./fault/faults.ts";
@@ -281,7 +281,8 @@ describe("a routine's run whose coding session asks, in a running daemon", () =>
 	it("is shown in the run's chat with the routine's line, which stays once the session ended and leads to its record", async () => {
 		const { owner, ask, close } = await routineSession("asks2 lint test");
 		try {
-			const { chat } = await ask();
+			const { chat, routine } = await ask();
+			const history = async () => (await owner<RoutineRunsPage>(`/routines/${routine}/runs`)).runs;
 			const sessions = async () => (await owner<HarnessesView>("/harnesses")).sessions;
 			const lines = async () =>
 				(await owner<ItemPage>(`/chats/${chat.chat}/items`)).items.filter((item) => item.role === "wake");
@@ -292,8 +293,12 @@ describe("a routine's run whose coding session asks, in a running daemon", () =>
 			});
 			expect(session?.chat).not.toBe(chat.chat);
 			expect(session?.shownIn).toBe(chat.chat);
-			// two asks, one line: the routine's, as the owner ran it
+			// two asks, one line: the routine's, as the owner ran it; the session goes under it
 			expect(await lines()).toMatchObject([{ role: "wake", text: "Daily digest", owner: true }]);
+			const [drawn] = await lines();
+			expect(session?.line).toBe(drawn?.id);
+			// its runs say it asked, and its row opens its line
+			expect(await history()).toMatchObject([{ state: "asked", line: { chat: chat.chat, entry: drawn?.id } }]);
 			for (const one of session?.asks ?? [])
 				await owner(`/harnesses/sessions/${session?.task}/answer`, { ask: one.id, allow: true });
 			await until(async () => (await sessions()).every((one) => one.ended !== undefined));
@@ -307,6 +312,7 @@ describe("a routine's run whose coding session asks, in a running daemon", () =>
 				"calls" in item ? (item.calls ?? []).map((call) => call.id) : [],
 			);
 			expect(calls).toContain(session?.call);
+			expect(await history()).toMatchObject([{ state: "asked", line: { chat: chat.chat, entry: line?.id } }]);
 		} finally {
 			await close();
 		}
