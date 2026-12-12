@@ -17,7 +17,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
-import { AgainRefused, EarlierServers } from "../chat/EarlierServers.tsx";
+import { AgainRefused, againOf, EarlierServers, tileEnds } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -921,10 +921,7 @@ function Main() {
 				capabilities?.connections.find((each) => each.name === where.connection)?.accepted?.connection?.service ??
 				capabilities?.shipped?.find((each) => each.name === where.connection)?.connection.service;
 			// a server an earlier version had, added again: the form opens filled in with it, and sends nothing on its own
-			const again =
-				where.connection === undefined
-					? capabilities?.earlier?.find((each) => each.name === where.again && each.url !== undefined)
-					: undefined;
+			const again = againOf(capabilities?.earlier, where);
 			// adding keeps the setup, its route and its phases, through to the review; a connection there is one that is added
 			if (where.add)
 				return (
@@ -999,8 +996,7 @@ function Main() {
 					url: view?.accepted?.connection?.url ?? shipped?.connection.url,
 					// what banda says the service is for, else where an added server is
 					does: shipped?.about ?? view?.accepted?.connection?.where ?? "",
-					// an earlier version's server says it on its own row, above
-					ends: capabilities?.earlier?.some((each) => each.name === name) ? undefined : shipped?.ends,
+					ends: tileEnds(capabilities?.earlier, name, shipped?.ends),
 					choices: shipped?.access !== undefined,
 					accounts: freshAccounts(view).map((account) => account.label),
 					// a search provider keeps one key and no agent's switch: its tile shows the key and its details

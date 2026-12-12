@@ -480,7 +480,14 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 					{...(kind === undefined ? {} : { kind })}
 					{...(again?.url === undefined
 						? {}
-						: { again: { url: again.url, service: again.service ?? again.name, signedIn: again.signedIn === true } })}
+						: {
+								again: {
+									url: again.url,
+									service: again.service ?? again.name,
+									signedIn: again.signedIn === true,
+									key: again.key === true,
+								},
+							})}
 				/>
 			) : !view ? (
 				<p role="status" className="text-ui text-ink-2">

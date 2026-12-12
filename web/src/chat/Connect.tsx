@@ -185,6 +185,9 @@ export function ConnectDialog({
 	const [name, setName] = useState("");
 	const [key, setKey] = useState("");
 	const keyProblem = useId();
+	// what the button that adds removes is said above it, and read with it
+	const removesId = useId();
+	const removesIt = removes === undefined ? {} : { "aria-describedby": removesId };
 	const close = () => onOpenChange(false);
 	const copy = (code: string) => {
 		void navigator.clipboard?.writeText(code).then(
@@ -349,14 +352,14 @@ export function ConnectDialog({
 						</span>
 					</>
 				) : null}
-				<ConnectRemoves step={step.kind} removes={removes} />
+				<ConnectRemoves id={removesId} step={step.kind} removes={removes} />
 				<DialogFooter>
 					{step.kind === "permissions" ? (
 						<>
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button disabled={busy || scopesReadonly} onClick={onSignIn}>
+							<Button disabled={busy || scopesReadonly} onClick={onSignIn} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								{scopesChanged ? "Save and sign in" : "Sign in"}
 							</Button>
@@ -366,7 +369,7 @@ export function ConnectDialog({
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button disabled={busy} onClick={onSignIn}>
+							<Button disabled={busy} onClick={onSignIn} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								Sign in
 							</Button>
@@ -392,7 +395,7 @@ export function ConnectDialog({
 							<Button variant="ghost" disabled={busy} onClick={close}>
 								Cancel
 							</Button>
-							<Button type="submit" form="connect-key" disabled={busy || key.trim() === ""}>
+							<Button type="submit" form="connect-key" disabled={busy || key.trim() === ""} {...removesIt}>
 								{busy ? <Spinner className="size-3.5" /> : null}
 								Connect
 							</Button>
@@ -404,7 +407,7 @@ export function ConnectDialog({
 							<Button variant="ghost" onClick={close}>
 								Not now
 							</Button>
-							<Button disabled={busy} onClick={again}>
+							<Button disabled={busy} onClick={again} {...removesIt}>
 								Try again
 							</Button>
 						</>
@@ -440,11 +443,19 @@ export function ConnectDialog({
 }
 
 /** What the step's button removes, said just above it: only on a step whose button adds the connection. */
-export function ConnectRemoves({ step, removes }: { step: ConnectStep["kind"]; removes?: string | undefined }) {
+export function ConnectRemoves({
+	id,
+	step,
+	removes,
+}: {
+	id?: string;
+	step: ConnectStep["kind"];
+	removes?: string | undefined;
+}) {
 	if (removes === undefined || !(step === "permissions" || step === "connect" || step === "key" || step === "failed"))
 		return null;
 	return (
-		<p data-connect-removes className="break-words text-meta text-ink">
+		<p id={id} data-connect-removes className="break-words text-meta text-ink">
 			{removes}
 		</p>
 	);

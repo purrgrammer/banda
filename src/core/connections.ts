@@ -793,6 +793,10 @@ export type EarlierServer = {
 	readonly service?: string;
 	readonly signedIn?: true;
 	readonly agents?: readonly string[];
+	/** Not a file: a server the owner added, under a name banda now ships as `behind` (its service). */
+	readonly behind?: string;
+	/** Signed in by a key the owner gave, not a sign-in. */
+	readonly key?: true;
 };
 
 const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
@@ -807,7 +811,8 @@ export const earlierPath = (name: string) => `connections/${name}.md`;
  * so a connection in use is never one. Derived, never stored: one goes when its file does. What is true today only
  * says whether one can be added again: not under a name banda now ships (`today.shipped`, its service: whatever the
  * file held, connecting that one ends this server, and `refused` says so), nor at an address a connection already
- * has (`today.at`, its service).
+ * has (`today.at`, its service). With them, the owner's records under a name banda now ships and the home has not
+ * added (`behind`): no file, but shown and ended the same way.
  */
 export function earlierServers(
 	files: { readonly [path: string]: { readonly text?: unknown } },
@@ -828,30 +833,62 @@ export function earlierServers(
 		)
 			continue;
 		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
-		const [url, service] = [values?.get("url"), values?.get("service")];
+		const [url, service, auth] = [values?.get("url"), values?.get("service"), values?.get("auth")];
 		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
-		const signedIn = Object.keys(connected.accounts?.[name] ?? {}).length > 0;
-		const agents = [
-			...Object.entries(connected.on ?? {})
-				.filter(([, on]) => (on[name]?.length ?? 0) > 0)
-				.map(([agent]) => agent),
-			...(connected.public?.[name] ?? []),
-		];
+		const held = heldUnder(connected, name, auth === "key");
+		const named = typeof service === "string" && service.trim() !== "" ? service.trim().slice(0, 80) : undefined;
 		const shipped = today.shipped(name);
 		found.push({
 			name,
 			...(where === undefined ? {} : { where }),
 			...(shipped !== undefined
-				? { refused: endedByShipped(shipped, undefined, signedIn) }
+				? { refused: endedByShipped(shipped, { service: named ?? shipped, own: false, ...held }) }
 				: typeof url === "string" && url !== ""
 					? refusedOrUrl(url, today)
 					: {}),
-			...(typeof service === "string" && service.trim() !== "" ? { service: service.trim().slice(0, 80) } : {}),
-			...(signedIn ? { signedIn: true as const } : {}),
-			...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
+			...(named === undefined ? {} : { service: named }),
+			...held,
+		});
+	}
+	// a definition banda ships stands in front of a record under its name: the record stays, shown as earlier, until the
+	// owner forgets it or adds it again
+	for (const [name, server] of Object.entries(connected.servers ?? {})) {
+		const behind = today.shipped(name);
+		if (behind === undefined || Object.hasOwn(connected.added ?? {}, name)) continue;
+		found.push({
+			name,
+			...("url" in server
+				? {
+						...(hostOf(server.url) === undefined ? {} : { where: hostOf(server.url) as string }),
+						...refusedOrUrl(server.url, today),
+					}
+				: { refused: "To use it again, forget it, then add its command as a new server." }),
+			service: server.service,
+			...heldUnder(connected, name, server.auth === "key"),
+			behind,
 		});
 	}
 	return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What is kept under connection `name`: that it is signed in (by a key, `key`), and the agents it is on for. */
+function heldUnder(
+	connected: Pick<ConnectedValue, "accounts" | "on" | "public">,
+	name: string,
+	key: boolean,
+): { signedIn?: true; key?: true; agents?: string[] } {
+	const signedIn = Object.keys(connected.accounts?.[name] ?? {}).length > 0;
+	const agents = [
+		...Object.entries(connected.on ?? {})
+			.filter(([, on]) => (on[name]?.length ?? 0) > 0)
+			.map(([agent]) => agent),
+		...(connected.public?.[name] ?? []),
+	];
+	return {
+		...(signedIn ? { signedIn: true as const } : {}),
+		...(signedIn && key ? { key: true as const } : {}),
+		...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
+	};
 }
 
 const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string } | { refused: string } => {
@@ -861,12 +898,16 @@ const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string }
 
 /**
  * What connecting `service`, which banda now ships, does to what its name held before, in banda's words: an earlier
- * version's server, or a server the owner added themselves before banda shipped the name (`own`, what they called
- * it). Said wherever the add is still ahead: on the row or the tile, in the dialog whose button adds the shipped one,
- * and where a link to add the earlier one again lands. `signedIn`, that it has a sign-in to lose.
+ * version's server, or a server the owner added themselves before banda shipped the name. Said wherever the add is
+ * still ahead: on the row or the tile, in the dialog whose button adds the shipped one, and where a link to add the
+ * earlier one again lands. `held`: what it was called, whether it was the owner's own record (`own`), and the sign-in
+ * (or key) it has to lose.
  */
-export const endedByShipped = (service: string, own: string | undefined, signedIn: boolean) =>
-	`${service} now comes with banda. Connecting it removes the ${own === undefined ? `earlier ${service}` : `${own} you added`}${signedIn ? " and its sign-in" : ""}.`;
+export const endedByShipped = (
+	service: string,
+	held: { readonly service: string; readonly own: boolean; readonly signedIn?: true; readonly key?: true },
+) =>
+	`${service} now comes with banda. Connecting it removes the ${held.own ? `${held.service} you added` : `earlier ${held.service}`}${held.signedIn === undefined ? "" : held.key === undefined ? " and its sign-in" : " and its key"}.`;
 
 /** Why a server at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
 function refusedAgain(

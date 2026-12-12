@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, createSession, defineDoc, type JsonObject } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityLog } from "../src/core/activity.ts";
 import { Accepted } from "../src/core/agents.ts";
 import { ADDRESS_REFUSED, Connected, withCredentials } from "../src/core/connections.ts";
@@ -27,6 +27,7 @@ import { tempHome } from "./helpers.ts";
 
 const FIXTURE = join(import.meta.dirname, "fixtures/homes/0.1.0-alpha.8");
 const SHIPPED = join(import.meta.dirname, "../shipped/connections");
+const STDIO = join(import.meta.dirname, "fixtures/stdio-mcp-server.ts");
 const CHARTS = "https://charts.example";
 const OLD_KEY = "charts-key-from-alpha-8";
 
@@ -135,6 +136,7 @@ describe("a server an earlier version had, not carried over", () => {
 				url: `${CHARTS}/mcp`,
 				service: "Charts",
 				signedIn: true,
+				key: true,
 				agents: ["sancho"],
 			},
 		]);
@@ -495,7 +497,7 @@ describe("a server an earlier version had, not carried over", () => {
 		const ends = (view: CapabilitiesView, name: string) => view.shipped?.find((each) => each.name === name)?.ends;
 		const before = await call("/capabilities");
 		expect(ends(before, "slack")).toBe(
-			"Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.",
+			"Slack now comes with banda. Connecting it removes the Slack you added and its key.",
 		);
 		expect(before.shipped?.filter((each) => each.ends !== undefined).map((each) => each.name)).toEqual(["slack"]);
 		const after = await call("/capabilities/connections/slack/add", {});
@@ -516,6 +518,101 @@ describe("a server an earlier version had, not carried over", () => {
 		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
 		await call("/capabilities/connections/slack/add", {});
 		await onlyShippedSlack(home, daemon);
+	});
+
+	it("shows the owner's server banda's name stands in front of as earlier, until it is forgotten", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const { home, call } = await namedBeforeShipped(fake);
+		const view = await call("/capabilities");
+		expect(view.earlier?.find((each) => each.name === "slack")).toEqual({
+			name: "slack",
+			where: new URL(fake.url).host,
+			url: fake.url,
+			service: "Slack",
+			signedIn: true,
+			key: true,
+			agents: ["sancho"],
+			behind: "Slack",
+		});
+		const forgotten = await call("/capabilities/earlier/slack/forget", {});
+		expect(forgotten.earlier?.some((each) => each.name === "slack")).toBe(false);
+		expect(forgotten.shipped?.find((each) => each.name === "slack")?.ends).toBeUndefined();
+		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
+		expect(Object.keys((await stored(home)).connected.servers)).toEqual([]);
+	});
+
+	it("adds the owner's server again under a name of its own, and its record and key go", async () => {
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const { home, call } = await namedBeforeShipped(fake);
+		const added = await call<{ name: string; capabilities: CapabilitiesView }>("/capabilities/earlier/slack/again", {
+			url: fake.url,
+			service: "Slack",
+		});
+		expect(added.name).toBe("slack-2");
+		expect(added.capabilities.earlier?.some((each) => each.name === "slack")).toBe(false);
+		expect(existsSync(join(home, "auth", "connections", "slack"))).toBe(false);
+		expect(Object.keys((await stored(home)).connected.servers)).toEqual(["slack-2"]);
+	});
+
+	it("says a sign-in, not a key, for the owner's server signed in by OAuth", async () => {
+		// the record as an OAuth server keeps it, its account in place: what connecting Slack ends is said in those words
+		const fake = await startFakeMcp({ auth: "key", key: OLD_KEY });
+		open.push({ fake });
+		const { home, daemon } = await namedBeforeShipped(fake);
+		await daemon.close();
+		open.length = 0;
+		const store = await openStore(home, { models: createModels(), registry: createRegistry() });
+		await store.commit(async (tx) => {
+			const server = (await tx.doc(Connected)).servers.slack;
+			if (server !== undefined && "url" in server) server.auth = "oauth";
+		}, context);
+		await store.close(context);
+		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
+		expect((await call("/capabilities")).shipped?.find((each) => each.name === "slack")?.ends).toBe(
+			"Slack now comes with banda. Connecting it removes the Slack you added and its sign-in.",
+		);
+	});
+
+	it("stops the owner's server run by its command, under a name banda came to ship, when that one is added", async () => {
+		const without = await tempHome();
+		for (const file of await readdir(SHIPPED))
+			if (file !== "slack.json") await cp(join(SHIPPED, file), join(without, file));
+		const home = await oldHome();
+		const before = await serve(home, { shipped: without });
+		const added = await before.call<{ name: string }>("/capabilities/mcp", {
+			mcpServers: { slack: { command: process.execPath, args: [STDIO], env: { TOKEN: "local-token-1234" } } },
+		});
+		expect(added.name).toBe("slack");
+		await before.daemon.close();
+		open.length = 0;
+		const env = join(home, "auth", "servers", "slack", "env.json");
+		expect(existsSync(env)).toBe(true);
+		const { call } = await serve(home, { fetch: () => Promise.reject(new TypeError("no network in a test")) });
+		expect((await call("/capabilities")).earlier?.find((each) => each.name === "slack")).toMatchObject({
+			refused: "To use it again, forget it, then add its command as a new server.",
+			behind: "Slack",
+		});
+		await call("/capabilities/connections/slack/add", {});
+		expect(existsSync(env)).toBe(false);
+	});
+
+	it("reads what the view shows in one commit beside the view's own: no commit of its own per read", async () => {
+		const { call } = await serve(await oldHome());
+		await call("/capabilities");
+		// every session's commits, the daemon's included; the fewest of a few reads, so a commit something else made
+		// meanwhile does not count
+		const storage = await openNodeSqliteStorage(join(await tempHome(), "count.db"));
+		const counting = vi.spyOn(Object.getPrototypeOf(createSession(storage)), "commit");
+		const counts: number[] = [];
+		for (let read = 0; read < 5; read++) {
+			counting.mockClear();
+			await call("/capabilities");
+			counts.push(counting.mock.calls.length);
+		}
+		counting.mockRestore();
+		expect(Math.min(...counts)).toBe(2);
 	});
 
 	it("names a server after a connection the home added whose definition does not load, apart from it", async () => {
@@ -543,7 +640,7 @@ describe("a server an earlier version had, not carried over", () => {
 		expect((await call("/capabilities")).earlier?.find((each) => each.name === "brave")).toEqual({
 			name: "brave",
 			service: "Brave",
-			refused: "Brave Search now comes with banda. Connecting it removes the earlier Brave Search.",
+			refused: "Brave Search now comes with banda. Connecting it removes the earlier Brave.",
 		});
 		expect((await call("/capabilities")).earlier?.find((each) => each.name === "sneaky")).toEqual({
 			name: "sneaky",

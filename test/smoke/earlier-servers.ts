@@ -9,8 +9,10 @@
  * is gone; Forget taking Almanac; Slack as banda ships it connected from its tile, whose dialog says what that removes
  * beside its button, with a sign-in that then fails (the page's request for it is answered 502 here, and no tab is
  * opened: the real one would leave this computer), which leaves Slack added with no account; and a server of the
- * owner's under a name banda came to ship (Drive), removed and then connected. At 1280 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build
- * the app first: `npm run build:web`.
+ * owner's under a name banda came to ship (Drive): its row, Add again's form filled in, the dialog of Google Drive's
+ * tile saying what connecting removes, read with its button, and Forget, all by keyboard; then Google Drive connected.
+ * At 1280 light and 390 dark; screenshots go to BANDA_SHOTS (a folder under /tmp unless said). Build the app first:
+ * `npm run build:web`.
  */
 import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -45,6 +47,19 @@ const switched = (name: string) =>
 	`(() => { const label = [...document.querySelectorAll('label')].find(el => el.textContent.trim() === ${JSON.stringify(name)}); return document.getElementById(label?.htmlFor ?? '')?.getAttribute('aria-checked') ?? null; })()`;
 const on = (name: string) => `${switched(name)} === "true"`;
 const off = (name: string) => `${switched(name)} === "false"`;
+/** Whether a key the owner presses: down, then up. */
+const press = (page: Page, key: string, code: string, virtual: number) =>
+	(async () => {
+		for (const type of ["keyDown", "keyUp"])
+			await page.input("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: virtual });
+	})();
+/** Tab until `expression` has the focus, as a person with a keyboard gets there; then Enter. */
+async function byKeyboard(page: Page, expression: string): Promise<void> {
+	for (let n = 0; n < 300 && !(await page.run(`document.activeElement === (${expression})`)); n++)
+		await press(page, "Tab", "Tab", 9);
+	check(await page.run(`document.activeElement === (${expression})`), `Tab never reaches ${expression}`);
+	await press(page, "Enter", "Enter", 13);
+}
 function check(ok: unknown, what: string): void {
 	if (!ok) throw new Error(what);
 }
@@ -256,7 +271,7 @@ for (const [width, scheme] of [
 			await page.until(`!${row("almanac")}`, 30_000);
 			check(
 				JSON.stringify((await capabilities()).earlier?.map((each) => each.name)) ===
-					JSON.stringify(["maps", "slack", "sneaky"]),
+					JSON.stringify(["drive", "maps", "slack", "sneaky"]),
 				"Almanac's row stayed after Forget",
 			);
 
@@ -294,31 +309,53 @@ for (const [width, scheme] of [
 			const shown = await page.run<string>(`${tile("Slack")}.innerText`);
 			check(shown.includes("Connect") && !shown.includes("ana"), `Slack's tile: ${shown}`);
 
-			// 8. Drive, a server of the owner's under a name banda came to ship: its tile and the dialog whose button adds
-			// Google Drive say what connecting removes; then it is removed and Google Drive connected from its tile, and
-			// one connection is left, with nothing of the owner's server
-			const OWN_SAYS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its sign-in.";
+			// 8. Drive, a server of the owner's under a name banda came to ship: no longer in use, its row says why, to add
+			// again under a name of its own or forget; Google Drive's tile and dialog say what connecting removes, the
+			// sentence read with the button that adds; all by keyboard
+			const OWN_SAYS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its key.";
+			const OWN_ROW =
+				"No longer in use. You added this server at drive.example, and banda’s own Google Drive now has its name. Add it again under a new name to use it, or forget it.";
 			const drive = tile("Google Drive");
-			await page.until(`${drive}?.querySelector('[data-ends]')`, 30_000);
+			await page.until(`${row("drive")} && ${drive}?.querySelector('[data-ends]')`, 30_000);
+			const ownRow = await page.run<string>(`${row("drive")}.innerText`);
+			check(
+				ownRow.includes(OWN_ROW) && ownRow.includes("Add again") && ownRow.includes("Forget"),
+				`Drive's row: ${ownRow}`,
+			);
 			const onTile = await page.run<string>(`${drive}.querySelector('[data-ends]').innerText`);
 			check(onTile === OWN_SAYS, `Drive's tile says: ${onTile}`);
-			await page.run(`${drive}.scrollIntoView({ block: "center" })`);
-			await shoot(page, "own-tile");
-			await page.click(button("Connect", drive));
+			await page.run(`${row("drive")}.scrollIntoView({ block: "center" })`);
+			await shoot(page, "own-row");
+			await byKeyboard(page, button("Add again", row("drive")));
+			await page.until(`document.querySelector('input[type=url]')?.value === "https://drive.example/mcp"`, 30_000);
+			const ownForm = await page.run<string>("document.body.innerText");
+			check(
+				ownForm.includes("Check server removes your earlier key for Drive."),
+				`Drive's form: ${ownForm.slice(0, 600)}`,
+			);
+			check(!refused.some((url) => url.includes("drive.example")), "sent to Drive before the owner confirmed");
+			await shoot(page, "own-again");
+			await page.run("location.hash = '#/connections'");
+			await page.until(`${row("drive")} && ${button("Connect", drive)}`, 30_000);
+			await byKeyboard(page, button("Connect", drive));
 			await page.until(`${dialog}?.querySelector('[data-connect-removes]')`, 30_000);
 			const inDialog = await page.run<string>(`${dialog}.querySelector('[data-connect-removes]').innerText`);
 			check(inDialog === OWN_SAYS, `Drive's dialog says: ${inDialog}`);
+			check(
+				await page.run(
+					`${button("Sign in", dialog)}.getAttribute('aria-describedby') === ${dialog}.querySelector('[data-connect-removes]').id`,
+				),
+				"the dialog's Sign in is not described by what it removes",
+			);
 			await shoot(page, "own-dialog");
-			await page.click(button("Cancel", dialog));
+			await press(page, "Escape", "Escape", 27);
 			await page.until(`!${dialog}`, 30_000);
-			// the app draws no page for it, so no Remove button: the request Remove makes
-			const removed = await fetch(`${base}/api/capabilities/connections/drive/remove`, {
-				method: "POST",
-				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-				body: "{}",
-			});
-			check(removed.ok, `removing Drive: ${removed.status}`);
-			check(!existsSync(driveCredentials), "the removed server's credentials stayed");
+			await byKeyboard(page, button("Forget", row("drive")));
+			await page.until("document.querySelector('[role=alertdialog]')", 30_000);
+			await byKeyboard(page, button("Forget", "document.querySelector('[role=alertdialog]')"));
+			await page.until(`!${row("drive")}`, 30_000);
+			check(!existsSync(driveCredentials), "the forgotten server's credentials stayed");
+			check(!(await capabilities()).earlier?.some((each) => each.name === "drive"), "Drive's row stayed");
 			await page.until(`${drive} && !${drive}.querySelector('[data-ends]')`, 30_000);
 			await page.until(`${button("Connect", tile("Google Drive"))}`, 30_000);
 			await page.click(button("Connect", tile("Google Drive")));

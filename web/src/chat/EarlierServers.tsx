@@ -49,8 +49,23 @@ function EarlierRow({
 		<div className="flex flex-col gap-2 px-3.5 py-3" data-earlier={server.name}>
 			<span className="text-ui font-semibold text-ink break-words">{title}</span>
 			<p className="text-ui text-ink-2">
-				<strong className="font-semibold text-ink">Not carried over.</strong>{" "}
-				{server.where === undefined && server.refused === undefined ? (
+				<strong className="font-semibold text-ink">
+					{server.behind === undefined ? "Not carried over." : "No longer in use."}
+				</strong>{" "}
+				{server.behind !== undefined ? (
+					// the owner's own server, under a name banda now ships: added again, it takes a name of its own
+					<>
+						You added this server
+						{server.where === undefined ? null : (
+							<>
+								{" "}
+								at <span className="text-ink [overflow-wrap:anywhere]">{server.where}</span>
+							</>
+						)}
+						, and banda’s own {server.behind} now has its name.{" "}
+						{server.url === undefined ? server.refused : "Add it again under a new name to use it, or forget it."}
+					</>
+				) : server.where === undefined && server.refused === undefined ? (
 					"Your agent’s own server from an earlier version. banda no longer runs a server an agent wrote."
 				) : (
 					<>
@@ -74,9 +89,11 @@ function EarlierRow({
 				<Confirm
 					title={`Forget ${title}?`}
 					body={
-						server.where === undefined
-							? "Its file goes, with any account and credentials banda kept for it."
-							: "Its file goes, with its accounts and their credentials. To use it later, add it as a new server."
+						server.behind !== undefined
+							? "It goes, with its accounts and their credentials. To use it later, add it as a new server."
+							: server.where === undefined
+								? "Its file goes, with any account and credentials banda kept for it."
+								: "Its file goes, with its accounts and their credentials. To use it later, add it as a new server."
 					}
 					action="Forget"
 					keep="Keep it"
@@ -109,6 +126,25 @@ export function AgainRefused({ servers, name }: { servers: readonly EarlierServe
 		</p>
 	);
 }
+
+/**
+ * What a shipped connection's tile says adding it ends (`ends`): nothing when an earlier version's file under its name
+ * says it on its own row; the owner's own server's row says why it is not in use, so the tile still says it.
+ */
+export const tileEnds = (earlier: readonly EarlierServer[] | undefined, name: string, ends: string | undefined) =>
+	earlier?.some((each) => each.name === name && each.behind === undefined) ? undefined : ends;
+
+/**
+ * The server a link adds again (`again=`), its form filled in: only while no connection is added yet, and only one with
+ * an address.
+ */
+export const againOf = (
+	earlier: readonly EarlierServer[] | undefined,
+	where: { readonly again?: string | undefined; readonly connection?: string | undefined },
+): EarlierServer | undefined =>
+	where.connection === undefined
+		? earlier?.find((each) => each.name === where.again && each.url !== undefined)
+		: undefined;
 
 /**
  * Whether a setup met its connection untouched, as one just added is: with no account and on for no agent. Latched

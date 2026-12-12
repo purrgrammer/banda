@@ -1926,7 +1926,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		}
 		return {
 			connections,
-			shipped: await shippedView(ctx),
+			shipped: shippedView(connected.added, earlier),
 			...(earlier.length === 0 ? {} : { earlier: JSON.parse(JSON.stringify(earlier)) as EarlierServer[] }),
 		};
 	}
@@ -2005,8 +2005,10 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * delete after the commit; a kill between leaves credentials no account names, which the next start forgets.
 	 */
 	async function endEarlier(tx: Tx, name: string, why: string): Promise<boolean> {
-		if ((await earlierIn(tx, name)) === undefined) return false;
-		await unaccept(tx, earlierPath(name), now());
+		const earlier = await earlierIn(tx, name);
+		if (earlier === undefined) return false;
+		if (earlier.behind === undefined) await unaccept(tx, earlierPath(name), now());
+		else delete (await tx.doc(Connected)).servers[name];
 		await endHeld(tx, name, why);
 		return true;
 	}
@@ -2014,21 +2016,30 @@ export function openCapabilities(options: CapabilityOptions) {
 	const noEarlier = (name: string) => new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
 
 	/**
-	 * The owner forgets server `name` from an earlier version: its accepted file, its accounts with all they hold, and
-	 * their credentials, in one commit, said in the activity. A server it no longer is (one added since, or forgotten
-	 * meanwhile) is refused. A kill after the commit leaves credentials no account names, which the next start forgets.
+	 * The owner forgets server `name` from an earlier version: its accepted file (or the owner's record), its accounts
+	 * with all they hold, and their credentials, in one commit, said in the activity. A server it no longer is (one added
+	 * since, or forgotten meanwhile) is refused. A kill after the commit leaves credentials no account names, which the
+	 * next start forgets. `again`, the owner's record added again under another name: it ends, and is refused nothing.
 	 */
-	async function forgetEarlier(name: string, ctx: Context = context): Promise<void> {
-		await withCredentials(home, name, async (locked) => {
-			const forgotten = await harness.commit(async (tx) => {
-				if (!(await endEarlier(tx, name, `you forgot ${name}, a server from an earlier version`))) return false;
-				await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
-				return true;
+	async function forgetEarlier(name: string, ctx: Context = context, again = false): Promise<void> {
+		const ended = await withCredentials(home, name, async (locked) => {
+			const why = again ? "you added it again" : `you forgot ${name}, a server from an earlier version`;
+			const ended = await harness.commit(async (tx) => {
+				const server = (await tx.doc(Connected)).servers[name];
+				if (!(await endEarlier(tx, name, why))) return undefined;
+				if (!again) await log(tx, { at: now(), what: `You forgot ${name}, a server from an earlier version` });
+				return { local: server !== undefined && "local" in server };
 			}, ctx);
-			if (!forgotten) throw noEarlier(name);
+			if (ended === undefined) {
+				if (again) return undefined;
+				throw noEarlier(name);
+			}
 			fault("earlier:forgotten");
 			await locked.forget();
+			return ended;
 		});
+		// a record's local process and the values of its environment go with it
+		if (ended?.local) await forgetLocal(name, ctx);
 		problems.delete(name);
 		await endGone(ctx);
 		await install(ctx);
@@ -2039,10 +2050,11 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * The owner adds server `name` from an earlier version again, from the form it opened filled in: by its address alone
 	 * (an agent's own server is never added again), under the same name. It replaces what the earlier version kept: in
 	 * the commit that adds it, its file and its accounts go, and their credentials after, so the owner signs in again.
-	 * Only when the owner confirmed the form: nothing calls this on its own.
+	 * Only when the owner confirmed the form: nothing calls this on its own. The owner's record a shipped name stands in
+	 * front of is added under a free name, and the record ends after, as Forget ends it.
 	 */
 	async function addAgain(name: string, input: unknown, ctx: Context = context): Promise<string> {
-		return serialized(async () => {
+		const [added, behind] = await serialized(async () => {
 			const earlier = await harness.commit((tx) => earlierIn(tx, name), ctx);
 			if (earlier === undefined) throw noEarlier(name);
 			if (earlier.url === undefined)
@@ -2057,8 +2069,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				throw new BadRequest((error as Error).message);
 			}
 			if ("command" in config) throw new BadRequest("Add it again by its address.", 400);
-			return addServer(config, ctx, name, true);
+			const behind = earlier.behind !== undefined;
+			return [await (behind ? addServer(config, ctx) : addServer(config, ctx, name, true)), behind] as const;
 		});
+		if (behind) await forgetEarlier(name, ctx, true);
+		return added;
 	}
 
 	/** Remove what the owner no longer wants. */
@@ -2818,32 +2833,27 @@ export function openCapabilities(options: CapabilityOptions) {
 			: { ok: false, words: `Signed in, but ${connection.service} did not answer: ${problem}` };
 	}
 
-	async function shippedView(ctx: Context): Promise<ShippedView[]> {
-		// what `addUnder` would end under each name, said before the add: the earlier server's row has the words
-		const { added, ends } = await harness.commit(async (tx) => {
-			const doc = await tx.doc(Connected);
-			const earlier = await earlierOf(tx);
-			const ends: { [name: string]: string } = {};
-			for (const [name, connection] of definitions) {
-				const own = doc.servers[name];
-				const words =
-					earlier.find((each) => each.name === name)?.refused ??
-					(own === undefined
-						? undefined
-						: endedByShipped(connection.service, own.service, Object.keys(doc.accounts?.[name] ?? {}).length > 0));
-				if (words !== undefined) ends[name] = words;
-			}
-			return { added: Object.keys(doc.added), ends };
-		}, ctx);
-		return [...definitions].map(([name, connection]) => ({
-			name,
-			connection: summaryOf(connection),
-			about: connection.about ?? "",
-			...(connection.access === undefined ? {} : { access: connection.access }),
-			reads: connection.reads.length,
-			added: added.includes(name),
-			...(ends[name] === undefined ? {} : { ends: ends[name] }),
-		}));
+	/**
+	 * What banda ships, from what the view read in its one commit: the switches the home `added` and the `earlier`
+	 * servers, whose row under a shipped name is what `addUnder` would end there, said before the add.
+	 */
+	function shippedView(added: { readonly [name: string]: unknown }, earlier: readonly EarlierServer[]): ShippedView[] {
+		return [...definitions].map(([name, connection]) => {
+			const held = earlier.find((each) => each.name === name);
+			const ends =
+				held?.behind === undefined
+					? held?.refused
+					: endedByShipped(connection.service, { ...held, service: held.service ?? name, own: true });
+			return {
+				name,
+				connection: summaryOf(connection),
+				about: connection.about ?? "",
+				...(connection.access === undefined ? {} : { access: connection.access }),
+				reads: connection.reads.length,
+				added: Object.hasOwn(added, name),
+				...(ends === undefined ? {} : { ends }),
+			};
+		});
 	}
 
 	/**
@@ -2886,16 +2896,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				const doc = await tx.doc(Connected);
 				if (Object.hasOwn(doc.added, name)) return "taken";
 				const why = `you added ${service}${again ? " again" : ""}`;
+				// an earlier version's server, or a record the owner made before banda shipped the name
 				const earlier = await endEarlier(tx, name, why);
 				if (again && !earlier) return "gone";
-				// a record under the name is one the owner made before banda shipped it: it goes as the earlier one does
-				const record = Object.hasOwn(doc.servers, name);
-				if (record) {
-					delete doc.servers[name];
-					await endHeld(tx, name, why);
-				}
 				await put(tx);
-				return earlier || record ? "replaced" : "added";
+				return earlier ? "replaced" : "added";
 			}, ctx);
 			if (outcome === "taken") throw new BadRequest(`there is a connection named ${name} already`, 409);
 			if (outcome === "gone") throw noEarlier(name);

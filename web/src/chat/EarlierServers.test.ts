@@ -11,7 +11,15 @@ import { ADDRESS_REFUSED, type EarlierServer } from "../../../src/core/connectio
 import { hrefOf, parse } from "../app/where.ts";
 import { Catalogue } from "./Catalogue.tsx";
 import { ConnectRemoves } from "./Connect.tsx";
-import { AgainRefused, chosenAtFirst, EarlierServers, earlierChoice, metUntouched } from "./EarlierServers.tsx";
+import {
+	AgainRefused,
+	againOf,
+	chosenAtFirst,
+	EarlierServers,
+	earlierChoice,
+	metUntouched,
+	tileEnds,
+} from "./EarlierServers.tsx";
 import { McpServerForm } from "./McpConnection.tsx";
 
 const CHARTS: EarlierServer = {
@@ -25,6 +33,17 @@ const CHARTS: EarlierServer = {
 const ALMANAC: EarlierServer = { name: "almanac", service: "Almanac" };
 // an address the add form refuses: what it reaches is evil.example, whatever it starts with
 const SNEAKY: EarlierServer = { name: "sneaky", service: "Sneaky", where: "evil.example", refused: ADDRESS_REFUSED };
+
+// the owner's own server, under a name banda came to ship
+const DRIVE: EarlierServer = {
+	name: "drive",
+	where: "drive.example",
+	url: "https://drive.example/mcp",
+	service: "Drive",
+	signedIn: true,
+	key: true,
+	behind: "Google Drive",
+};
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "’");
 
@@ -167,6 +186,45 @@ describe("servers not carried over", () => {
 		// past the add, or with nothing to end, nothing is said
 		for (const step of ["starting", "code", "agents", "done"] as const) expect(above(step, OWN)).toBe("");
 		expect(above("permissions")).toBe("");
+	});
+
+	it("show the owner's server banda's name stands in front of: why it is not in use, to add again or forget", () => {
+		const html = renderToStaticMarkup(
+			createElement(EarlierServers, { servers: [DRIVE], onAgain: () => {}, onForget: () => Promise.resolve() }),
+		);
+		expect(text(html)).toContain(
+			"No longer in use. You added this server at drive.example, and banda’s own Google Drive now has its name. Add it again under a new name to use it, or forget it.",
+		);
+		expect(text(html)).not.toContain("Not carried over");
+		expect(text(html)).toContain("Add again");
+		expect(text(html)).toContain("Forget");
+	});
+
+	it("say on the tile what connecting ends, unless an earlier version's file says it on its own row", () => {
+		const ENDS = "Google Drive now comes with banda. Connecting it removes the Drive you added and its key.";
+		// the owner's own server's row says why it is not in use, not what connecting does: the tile says that
+		expect(tileEnds([DRIVE], "drive", ENDS)).toBe(ENDS);
+		// an earlier version's file under the name says it on its row: the tile does not repeat it
+		expect(tileEnds([{ name: "drive", service: "Drive", refused: ENDS }], "drive", ENDS)).toBeUndefined();
+		expect(tileEnds([CHARTS], "drive", ENDS)).toBe(ENDS);
+	});
+
+	it("fill the form from a link to add one again only while nothing is added yet", () => {
+		expect(againOf([CHARTS, ALMANAC], { again: "charts" })).toBe(CHARTS);
+		// once added, the route names the connection: the form is not filled in again
+		expect(againOf([CHARTS], { again: "charts", connection: "charts" })).toBeUndefined();
+		expect(againOf([ALMANAC], { again: "almanac" })).toBeUndefined();
+	});
+
+	it("say the key form's words for a server signed in by a key", () => {
+		const html = renderToStaticMarkup(
+			createElement(McpServerForm, {
+				busy: false,
+				onSubmit: () => {},
+				again: { url: "https://drive.example/mcp", service: "Drive", signedIn: true, key: true },
+			}),
+		);
+		expect(text(html)).toContain("Check server removes your earlier key for Drive.");
 	});
 
 	it("take at most 64 agents from a link", () => {
