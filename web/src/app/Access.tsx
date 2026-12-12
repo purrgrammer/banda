@@ -4,8 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { CapabilitiesView, ControlView, PermissionView } from "../../../src/server/api.ts";
-import { Confirm } from "../chat/Confirm.tsx";
-import { Block, type ConnectionRow, Connections, Permissions, RowOf, Rows } from "../chat/Settings.tsx";
+import { Block, type ConnectionRow, Connections, PermissionRow, Permissions, Rows } from "../chat/Settings.tsx";
 import { allowHost, revokePermission, switchAccount, switchPublicConnection } from "../lib/api.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { showCapabilities, showControl, useShell } from "../lib/shell.ts";
@@ -167,12 +166,7 @@ export function AccessTab({
 			<Permissions
 				agent={agent.name}
 				permissions={permissions}
-				onRevoke={(id) =>
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					void revokePermission(id)
-						.then(showControl)
-						.catch(() => {})
-				}
+				onRevoke={(id) => revokePermission(id).then(showControl)}
 			/>
 			<AllowHost agent={agent} hosts={hosts} />
 		</>
@@ -184,7 +178,7 @@ export function AccessTab({
  * WebSockets included (a relay, a live API), a credential its command set with it; but for one carrying its own to a
  * host banda sets the owner's for. `*.example.com` covers every name under it, `*` every host.
  */
-function AllowHost({
+export function AllowHost({
 	agent,
 	hosts,
 }: {
@@ -203,30 +197,19 @@ function AllowHost({
 				</p>
 			) : (
 				<Rows>
-					{hosts.map(({ id, host: allowed }) => (
-						<RowOf
-							key={id}
-							title={allowed === "*" ? "Every host" : allowed}
-							detail="Always"
-							end={
-								<Confirm
-									title="Take this back?"
-									body={`${agent.name} will ask you again before sending to ${allowed === "*" ? "any host" : allowed}.`}
-									action="Revoke"
-									keep="Keep it"
-									onConfirm={() =>
-										void revokePermission(id)
-											.then(showControl)
-											.catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
-									}
-								>
-									<Button variant="destructive" size="xs">
-										Revoke
-									</Button>
-								</Confirm>
-							}
-						/>
-					))}
+					{hosts.map(({ id, host: allowed }) => {
+						const where = allowed === "*" ? "any host" : allowed;
+						return (
+							<PermissionRow
+								key={id}
+								title={allowed === "*" ? "Every host" : allowed}
+								detail="Always"
+								body={`${agent.name} will ask you again before sending to ${where}.`}
+								what={`take back ${agent.name}'s permission to send to ${where}`}
+								onRevoke={() => revokePermission(id).then(showControl)}
+							/>
+						);
+					})}
 				</Rows>
 			)}
 			<form

@@ -48,6 +48,7 @@ import { useStartComputer } from "@/lib/use-start-computer";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
+import { type Act, ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ConnectionIcon } from "./ConnectionIcon.tsx";
 import { Face, FaceStack } from "./Face.tsx";
@@ -150,14 +151,17 @@ export function RowOf({
 	detail,
 	end,
 	className,
+	act,
 }: {
 	lead?: ReactNode;
 	title: ReactNode;
 	detail?: ReactNode;
 	end?: ReactNode;
 	className?: string;
+	/** The answer given on the row: a refusal shows under it, the row and its buttons kept, so the focus stays. */
+	act?: Act | undefined;
 }) {
-	return (
+	const row = (
 		<div className={cn("flex min-h-12 items-center gap-3 px-3.5 py-2.5", className)}>
 			{lead}
 			<span className="flex min-w-0 flex-1 flex-col">
@@ -165,6 +169,22 @@ export function RowOf({
 				{detail === undefined ? null : <span className="text-meta text-ink-2">{detail}</span>}
 			</span>
 			{end}
+		</div>
+	);
+	if (act === undefined) return row;
+	return (
+		<div className="flex flex-col">
+			{row}
+			<RowProblem act={act} />
+		</div>
+	);
+}
+
+/** A refusal under a row of Settings, in from its edge as the row's words are. */
+export function RowProblem({ act }: { act: Act }) {
+	return act.problem === undefined ? null : (
+		<div className="px-3.5 pb-2.5">
+			<ActProblem act={act} />
 		</div>
 	);
 }
@@ -458,8 +478,8 @@ export function Permissions({
 }: {
 	agent: string;
 	permissions: readonly { readonly id?: string; readonly what: string; readonly scope: string }[];
-	/** Take one back: it covers nothing from then on. */
-	onRevoke?: ((id: string) => void) | undefined;
+	/** Take one back: it covers nothing from then on; a refusal rejects with why. */
+	onRevoke?: ((id: string) => Promise<unknown>) | undefined;
 }) {
 	return (
 		<Block title="Permissions">
@@ -467,33 +487,61 @@ export function Permissions({
 				<p className="rounded-field bg-paper-2 px-3.5 py-3 text-ui text-ink-2">Nothing yet: {agent} asks every time.</p>
 			) : (
 				<Rows>
-					{permissions.map((permission) => (
-						<RowOf
-							key={permission.id ?? permission.what}
-							title={permission.what}
-							detail={permission.scope}
-							end={
-								<Confirm
-									title="Take this back?"
-									body={`${agent} will ask you again before it does this: ${permission.what}.`}
-									action="Revoke"
-									keep="Keep it"
-									onConfirm={
-										permission.id === undefined || onRevoke === undefined
-											? undefined
-											: () => onRevoke(permission.id as string)
-									}
-								>
-									<Button variant="destructive" size="xs">
-										Revoke
-									</Button>
-								</Confirm>
-							}
+					{permissions.map(({ id, what, scope }) => (
+						<PermissionRow
+							key={id ?? what}
+							title={what}
+							detail={scope}
+							body={`${agent} will ask you again before it does this: ${what}.`}
+							what={`take back “${what}” from ${agent}`}
+							onRevoke={id === undefined || onRevoke === undefined ? undefined : () => onRevoke(id)}
 						/>
 					))}
 				</Rows>
 			)}
 		</Block>
+	);
+}
+
+/**
+ * One standing permission (`title`, `detail`): Revoke, after a confirm saying what changes (`body`); while it goes and
+ * when it is refused, the row says what it was doing (`what`), its refusal under it.
+ */
+export function PermissionRow({
+	title,
+	detail,
+	body,
+	what,
+	onRevoke,
+}: {
+	title: string;
+	detail: string;
+	body: string;
+	what: string;
+	/** Take it back; a refusal rejects with why. */
+	onRevoke?: (() => Promise<unknown>) | undefined;
+}) {
+	const act = useAct();
+	return (
+		<RowOf
+			title={title}
+			detail={detail}
+			act={act}
+			end={
+				<Confirm
+					title="Take this back?"
+					body={body}
+					action="Revoke"
+					keep="Keep it"
+					onConfirm={onRevoke === undefined ? undefined : () => act.run(what, onRevoke)}
+				>
+					<Button variant="destructive" size="xs" {...answering(act, what)}>
+						<Going act={act} what={what} />
+						Revoke
+					</Button>
+				</Confirm>
+			}
+		/>
 	);
 }
 
@@ -664,6 +712,37 @@ export function Builds({ builds }: { builds: NonNullable<SettingsData["builds"]>
 	);
 }
 
+/** What pausing every routine, or resuming them, does, as a switch says while it goes and when it is refused. */
+export const pauseAllWords = (paused: boolean) => (paused ? "pause all routines" : "resume routines");
+
+/** Settings' Routines: the switch that pauses every routine; a refusal shows under it, the switch as it was. */
+export function PauseAll({ paused, onPause }: { paused: boolean; onPause?: SettingsActions["onPause"] | undefined }) {
+	const act = useAct();
+	const what = pauseAllWords(!paused);
+	return (
+		<Block title="Routines">
+			<Rows>
+				<div className="flex flex-col">
+					{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
+					<label className="flex min-h-12 items-center gap-3 px-3.5">
+						<span className="flex flex-1 flex-col">
+							<span className="text-ui text-ink">Pause all routines</span>
+							<span className="text-meta text-ink-2">The band still answers you; nothing wakes on its own.</span>
+						</span>
+						<Going act={act} what={what} />
+						<Switch
+							checked={paused}
+							{...answering(act, what)}
+							onCheckedChange={(on) => act.run(what, onPause === undefined ? undefined : () => onPause(on))}
+						/>
+					</label>
+					<RowProblem act={act} />
+				</div>
+			</Rows>
+		</Block>
+	);
+}
+
 export type SettingsActions = {
 	readonly onPrepareBrowser?: () => Promise<unknown>;
 	/** Start the band's computer, when it is off: the computer as that attempt left it; rejects with why it could not ask. */
@@ -671,11 +750,12 @@ export type SettingsActions = {
 	readonly onTheme?: (theme: SettingsData["theme"]) => void;
 	readonly onFinish?: (finish: NonNullable<SettingsData["finish"]>) => void;
 	readonly onCentred?: (centred: boolean) => void;
-	readonly onPause?: (paused: boolean) => void;
+	/** Pause every routine, or resume them; a refusal rejects with why. */
+	readonly onPause?: (paused: boolean) => Promise<unknown>;
 	readonly onConnect?: () => void;
 	readonly onNotify?: (on: boolean) => void;
-	/** Sign an agent's browser out of a site. */
-	readonly onSignOut?: (agent: string, site: string) => void;
+	/** Sign an agent's browser out of a site; a refusal rejects with why. */
+	readonly onSignOut?: (agent: string, site: string) => Promise<unknown>;
 	/** Open a connection's details. */
 	readonly onDetails?: (connection: string) => void;
 	/** Restore an archived agent; a refusal rejects with why. */
@@ -1036,18 +1116,7 @@ export function AppSettings({
 						</Rows>
 					</Block>
 				)}
-				<Block title="Routines">
-					<Rows>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
-						<label className="flex min-h-12 items-center gap-3 px-3.5">
-							<span className="flex flex-1 flex-col">
-								<span className="text-ui text-ink">Pause all routines</span>
-								<span className="text-meta text-ink-2">The band still answers you; nothing wakes on its own.</span>
-							</span>
-							<Switch checked={data.paused} onCheckedChange={(on) => act.onPause?.(on)} />
-						</label>
-					</Rows>
-				</Block>
+				<PauseAll paused={data.paused} onPause={act.onPause} />
 				{data.computer === undefined ? null : (
 					<Computer
 						computer={data.computer}
@@ -1240,7 +1309,8 @@ export function ModelProviders({
 	onUse?: ((id: string) => void) | undefined;
 	onConnect?: ((id: string) => void) | undefined;
 	onKey?: ((id: string, key: string) => void) | undefined;
-	onSignOut?: ((id: string) => void) | undefined;
+	/** Sign out of an account, or remove one that never connected; a refusal rejects with why. */
+	onSignOut?: ((id: string) => Promise<unknown>) | undefined;
 	/** A sign-in's pasted code or address; another way to sign in; ending the sign-in under way. */
 	onAnswer?: ((id: string, value: string) => void) | undefined;
 	onWay?: ((id: string, way: string) => void) | undefined;
@@ -1278,206 +1348,220 @@ export function ModelProviders({
 					shown.length === 0 && servers === undefined && "hidden",
 				)}
 			>
-				{shown.map((provider, n) => {
-					const name = title(provider);
-					const using = provider.id === current;
-					const next = connected.find((each) => each.id !== provider.id);
-					// an ambient credential is connected but never ours: connecting over it is still a sign-in
-					const ambient = provider.ambient === true;
-					// an account beyond the provider's first, not connected: added and failed, or signed out of elsewhere
-					const extra = provider.provider !== undefined && provider.provider !== provider.id;
-					const expired = provider.connected && provider.expired !== undefined;
-					const signing =
-						provider.by === "sign-in" &&
-						(!provider.connected || ambient || expired) &&
-						(provider.id === waiting || provider.connecting === true);
-					const from = ambient ? (provider.source ?? "your environment") : undefined;
-					const actions = accountMenu(provider, shown, {
-						here,
-						rename: onRename !== undefined,
-						add: onAdd !== undefined,
-					});
-					const renamable = actions.includes("rename");
-					const leave = !using
-						? "Its sign-in is forgotten. You can connect it again any time."
-						: next === undefined
-							? "It is the only provider connected: the band stops thinking until you connect one."
-							: `The band thinks with ${title(next)} from its next answer on.`;
-					const last = shown[n + 1] === undefined || backend(shown[n + 1] as ProviderRow) !== backend(provider);
-					// another account of the provider is offered from each of its rows' menu, its form under the last
-					const addable = actions.includes("another");
-					/** Rename, another account and sign out: one menu, the same on a phone and a desktop. */
-					const menu =
-						actions.length > 0 ? (
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										variant="ghost"
-										size="icon-xs"
-										className="pointer-coarse:size-11"
-										aria-label={`More for ${name}`}
-									>
-										<EllipsisIcon />
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									{renamable ? (
-										<DropdownMenuItem onSelect={() => setRenaming(provider.id)}>Rename</DropdownMenuItem>
-									) : null}
-									{addable ? (
-										<DropdownMenuItem onSelect={() => setAdding(backend(provider))}>
-											<PlusIcon />
-											Add account
-										</DropdownMenuItem>
-									) : null}
-									{actions.includes("sign out") ? (
-										<DropdownMenuItem variant="destructive" onSelect={() => setLeaving(provider.id)}>
-											Sign out
-										</DropdownMenuItem>
-									) : null}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						) : null;
-					const detail =
-						provider.id === waiting || provider.connecting === true
-							? provider.by === "sign-in"
-								? "Finish signing in in the other tab…"
-								: "Connecting…"
-							: provider.error !== undefined
-								? `Didn't connect: ${provider.error}`
-								: from !== undefined
-									? using
-										? `In use · from ${from}, outside banda`
-										: `From ${from}, outside banda`
-									: expired
-										? using
-											? `In use · ${signInExpired(provider.expired as number, Date.now())}`
-											: sentence(signInExpired(provider.expired as number, Date.now()))
-										: using
-											? "In use"
-											: provider.connected
-												? provider.signedIn === true
-													? "Signed in"
-													: "Key saved, not yet used"
-												: provider.by === "sign-in"
-													? "Sign in with your account"
-													: "Use a key";
-					return (
-						<div key={provider.id} className="flex flex-col">
-							<RowOf
-								lead={<ProviderMark provider={backend(provider)} className="size-5" />}
-								title={name}
-								detail={detail}
-								end={
-									<span className="flex shrink-0 gap-1.5">
-										{expired ? (
-											// a sign-in comes back to the computer banda runs on: a device only says it expired
-											here && !signing ? (
-												<Button
-													variant="outline"
-													size="xs"
-													aria-label={`Sign in to ${name} again`}
-													onClick={() => onConnect?.(provider.id)}
-												>
-													Sign in again
-												</Button>
-											) : null
-										) : provider.connected && !using ? (
+				{shown.map((provider, n) => (
+					// each row signs out on its own: the daemon signs out of each account by itself, so no row waits on
+					// another, and a refusal is said under the row it was given on
+					<WithAct key={provider.id}>
+						{(act) => {
+							const name = title(provider);
+							const using = provider.id === current;
+							const next = connected.find((each) => each.id !== provider.id);
+							// an ambient credential is connected but never ours: connecting over it is still a sign-in
+							const ambient = provider.ambient === true;
+							// an account beyond the provider's first, not connected: added and failed, or signed out of elsewhere
+							const extra = provider.provider !== undefined && provider.provider !== provider.id;
+							const expired = provider.connected && provider.expired !== undefined;
+							const signing =
+								provider.by === "sign-in" &&
+								(!provider.connected || ambient || expired) &&
+								(provider.id === waiting || provider.connecting === true);
+							const from = ambient ? (provider.source ?? "your environment") : undefined;
+							const actions = accountMenu(provider, shown, {
+								here,
+								rename: onRename !== undefined,
+								add: onAdd !== undefined,
+							});
+							const renamable = actions.includes("rename");
+							const leave = !using
+								? "Its sign-in is forgotten. You can connect it again any time."
+								: next === undefined
+									? "It is the only provider connected: the band stops thinking until you connect one."
+									: `The band thinks with ${title(next)} from its next answer on.`;
+							const out = `sign out of ${name}`;
+							const remove = `remove ${name}`;
+							const signOut = (what: string) =>
+								act.run(what, onSignOut === undefined ? undefined : () => onSignOut(provider.id));
+							const last = shown[n + 1] === undefined || backend(shown[n + 1] as ProviderRow) !== backend(provider);
+							// another account of the provider is offered from each of its rows' menu, its form under the last
+							const addable = actions.includes("another");
+							/** Rename, another account and sign out: one menu, the same on a phone and a desktop. */
+							const menu =
+								actions.length > 0 ? (
+									<DropdownMenu>
+										<DropdownMenuTrigger asChild>
 											<Button
-												variant="outline"
-												size="xs"
-												aria-label={`Use ${name}`}
-												onClick={() => onUse?.(provider.id)}
+												variant="ghost"
+												size="icon-xs"
+												{...answering(act, out)}
+												className={cn("pointer-coarse:size-11", answering(act, out).className)}
+												aria-label={`More for ${name}`}
 											>
-												Use
+												{act.busy === out ? <Going act={act} what={out} /> : <EllipsisIcon />}
 											</Button>
-										) : null}
-										{provider.connected && !ambient ? (
-											<>
-												{menu}
-												<Confirm
-													title={`Sign out of ${name}?`}
-													body={leave}
-													action="Sign out"
-													keep="Stay connected"
-													onConfirm={onSignOut === undefined ? undefined : () => onSignOut(provider.id)}
-													open={leaving === provider.id}
-													onOpenChange={(open) => setLeaving(open ? provider.id : undefined)}
-												/>
-											</>
-										) : !offersConnect(provider, here) ? null : (
-											<>
-												<Button
-													variant="outline"
-													size="xs"
-													aria-label={`Connect ${name}`}
-													aria-expanded={provider.by === "key" ? provider.id === open : undefined}
-													disabled={provider.by === "key" && provider.id === waiting}
-													onClick={() => onConnect?.(provider.id)}
-												>
-													Connect
-												</Button>
-												{menu}
-												{extra && !signing ? (
+										</DropdownMenuTrigger>
+										<DropdownMenuContent align="end">
+											{renamable ? (
+												<DropdownMenuItem onSelect={() => setRenaming(provider.id)}>Rename</DropdownMenuItem>
+											) : null}
+											{addable ? (
+												<DropdownMenuItem onSelect={() => setAdding(backend(provider))}>
+													<PlusIcon />
+													Add account
+												</DropdownMenuItem>
+											) : null}
+											{actions.includes("sign out") ? (
+												<DropdownMenuItem variant="destructive" onSelect={() => setLeaving(provider.id)}>
+													Sign out
+												</DropdownMenuItem>
+											) : null}
+										</DropdownMenuContent>
+									</DropdownMenu>
+								) : null;
+							const detail =
+								provider.id === waiting || provider.connecting === true
+									? provider.by === "sign-in"
+										? "Finish signing in in the other tab…"
+										: "Connecting…"
+									: provider.error !== undefined
+										? `Didn't connect: ${provider.error}`
+										: from !== undefined
+											? using
+												? `In use · from ${from}, outside banda`
+												: `From ${from}, outside banda`
+											: expired
+												? using
+													? `In use · ${signInExpired(provider.expired as number, Date.now())}`
+													: sentence(signInExpired(provider.expired as number, Date.now()))
+												: using
+													? "In use"
+													: provider.connected
+														? provider.signedIn === true
+															? "Signed in"
+															: "Key saved, not yet used"
+														: provider.by === "sign-in"
+															? "Sign in with your account"
+															: "Use a key";
+							return (
+								<div key={provider.id} className="flex flex-col">
+									<RowOf
+										lead={<ProviderMark provider={backend(provider)} className="size-5" />}
+										title={name}
+										detail={detail}
+										act={act}
+										end={
+											<span className="flex shrink-0 gap-1.5">
+												{expired ? (
+													// a sign-in comes back to the computer banda runs on: a device only says it expired
+													here && !signing ? (
+														<Button
+															variant="outline"
+															size="xs"
+															aria-label={`Sign in to ${name} again`}
+															onClick={() => onConnect?.(provider.id)}
+														>
+															Sign in again
+														</Button>
+													) : null
+												) : provider.connected && !using ? (
 													<Button
-														variant="destructive"
+														variant="outline"
 														size="xs"
-														aria-label={`Remove ${name}`}
-														onClick={() => onSignOut?.(provider.id)}
+														aria-label={`Use ${name}`}
+														onClick={() => onUse?.(provider.id)}
 													>
-														Remove
+														Use
 													</Button>
 												) : null}
-											</>
-										)}
-									</span>
-								}
-							/>
-							{renaming === provider.id ? (
-								<ProviderAccountRename
-									account={{ id: provider.id, title: name, label: provider.label ?? provider.name }}
-									className="border-t border-line-soft p-3"
-									onRename={onRename}
-									onClose={() => setRenaming(undefined)}
-								/>
-							) : null}
-							{here && provider.id === open && (!provider.connected || ambient) ? (
-								<ProviderKeyForm
-									provider={{ ...provider, name }}
-									action="Connect"
-									busy={provider.id === waiting}
-									className="border-t border-line-soft p-3"
-									onKey={onKey}
-								/>
-							) : null}
-							{here && signing ? (
-								<ProviderSignIn
-									provider={{ ...provider, name }}
-									asks={provider.asks}
-									ways={provider.ways}
-									way={provider.way}
-									className="border-t border-line-soft p-3"
-									onAnswer={onAnswer}
-									onWay={onWay}
-									onCancel={onCancel}
-								/>
-							) : null}
-							{last && adding === backend(provider) ? (
-								<ProviderAccountForm
-									provider={{ id: backend(provider), name: provider.name }}
-									by={provider.by}
-									busy={waiting === backend(provider)}
-									className="border-t border-line-soft p-3"
-									onAdd={(id, label, key) => {
-										setAdding(undefined);
-										onAdd?.(id, label, key);
-									}}
-									onClose={() => setAdding(undefined)}
-								/>
-							) : null}
-						</div>
-					);
-				})}
+												{provider.connected && !ambient ? (
+													<>
+														{menu}
+														<Confirm
+															title={`Sign out of ${name}?`}
+															body={leave}
+															action="Sign out"
+															keep="Stay connected"
+															onConfirm={onSignOut === undefined ? undefined : () => signOut(out)}
+															open={leaving === provider.id}
+															onOpenChange={(open) => setLeaving(open ? provider.id : undefined)}
+														/>
+													</>
+												) : !offersConnect(provider, here) ? null : (
+													<>
+														<Button
+															variant="outline"
+															size="xs"
+															aria-label={`Connect ${name}`}
+															aria-expanded={provider.by === "key" ? provider.id === open : undefined}
+															disabled={provider.by === "key" && provider.id === waiting}
+															onClick={() => onConnect?.(provider.id)}
+														>
+															Connect
+														</Button>
+														{menu}
+														{extra && !signing ? (
+															<Button
+																variant="destructive"
+																size="xs"
+																aria-label={`Remove ${name}`}
+																{...answering(act, remove)}
+																onClick={() => signOut(remove)}
+															>
+																<Going act={act} what={remove} />
+																Remove
+															</Button>
+														) : null}
+													</>
+												)}
+											</span>
+										}
+									/>
+									{renaming === provider.id ? (
+										<ProviderAccountRename
+											account={{ id: provider.id, title: name, label: provider.label ?? provider.name }}
+											className="border-t border-line-soft p-3"
+											onRename={onRename}
+											onClose={() => setRenaming(undefined)}
+										/>
+									) : null}
+									{here && provider.id === open && (!provider.connected || ambient) ? (
+										<ProviderKeyForm
+											provider={{ ...provider, name }}
+											action="Connect"
+											busy={provider.id === waiting}
+											className="border-t border-line-soft p-3"
+											onKey={onKey}
+										/>
+									) : null}
+									{here && signing ? (
+										<ProviderSignIn
+											provider={{ ...provider, name }}
+											asks={provider.asks}
+											ways={provider.ways}
+											way={provider.way}
+											className="border-t border-line-soft p-3"
+											onAnswer={onAnswer}
+											onWay={onWay}
+											onCancel={onCancel}
+										/>
+									) : null}
+									{last && adding === backend(provider) ? (
+										<ProviderAccountForm
+											provider={{ id: backend(provider), name: provider.name }}
+											by={provider.by}
+											busy={waiting === backend(provider)}
+											className="border-t border-line-soft p-3"
+											onAdd={(id, label, key) => {
+												setAdding(undefined);
+												onAdd?.(id, label, key);
+											}}
+											onClose={() => setAdding(undefined)}
+										/>
+									) : null}
+								</div>
+							);
+						}}
+					</WithAct>
+				))}
 				{servers}
 			</Rows>
 			{add}
@@ -1488,6 +1572,11 @@ export function ModelProviders({
 			)}
 		</Block>
 	);
+}
+
+/** A row's own answer: its act, kept for as long as the row shows. */
+function WithAct({ children }: { children: (act: Act) => ReactNode }) {
+	return children(useAct());
 }
 
 /**
@@ -1716,7 +1805,7 @@ function ComputerBrowser({
 }
 
 /** Sites an agent's browser is signed in to as the owner: each its own credential, each to sign out. */
-function SignedIn({
+export function SignedIn({
 	sites,
 	onSignOut,
 }: {
@@ -1734,29 +1823,45 @@ function SignedIn({
 				</p>
 			) : (
 				<Rows>
-					{sites.map(({ agent, site, when }) => (
-						<RowOf
-							key={`${agent.id}/${site}`}
-							lead={<Face face={agent.face} name={agent.name} size="message" />}
-							title={site}
-							detail={`${agent.name}'s browser · since ${when}`}
-							end={
-								<Confirm
-									title={`Sign out of ${site}?`}
-									body={`${agent.name}'s browser forgets your session there; you would sign in again for it.`}
-									action="Sign out"
-									keep="Stay signed in"
-									onConfirm={() => onSignOut?.(agent.id, site)}
-								>
-									<Button variant="destructive" size="xs">
-										Sign out
-									</Button>
-								</Confirm>
-							}
-						/>
+					{sites.map((signedIn) => (
+						<SignedInRow key={`${signedIn.agent.id}/${signedIn.site}`} signedIn={signedIn} onSignOut={onSignOut} />
 					))}
 				</Rows>
 			)}
 		</Block>
+	);
+}
+
+/** A site an agent's browser is signed in to: Sign out, after a confirm; a refusal shows under it. */
+function SignedInRow({
+	signedIn: { agent, site, when },
+	onSignOut,
+}: {
+	signedIn: NonNullable<SettingsData["signedIn"]>[number];
+	onSignOut?: SettingsActions["onSignOut"] | undefined;
+}) {
+	const act = useAct();
+	const what = `sign out of ${site}`;
+	return (
+		<RowOf
+			lead={<Face face={agent.face} name={agent.name} size="message" />}
+			title={site}
+			detail={`${agent.name}'s browser · since ${when}`}
+			act={act}
+			end={
+				<Confirm
+					title={`Sign out of ${site}?`}
+					body={`${agent.name}'s browser forgets your session there; you would sign in again for it.`}
+					action="Sign out"
+					keep="Stay signed in"
+					onConfirm={onSignOut === undefined ? undefined : () => act.run(what, () => onSignOut(agent.id, site))}
+				>
+					<Button variant="destructive" size="xs" {...answering(act, what)}>
+						<Going act={act} what={what} />
+						Sign out
+					</Button>
+				</Confirm>
+			}
+		/>
 	);
 }

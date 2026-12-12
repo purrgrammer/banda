@@ -114,7 +114,7 @@ export function SettingsProviders({
 				onUse={(id) => void use(id)}
 				onConnect={(id) => void pick(id)}
 				onKey={(id, value) => void key(id, value)}
-				onSignOut={(id) => void signOut(id)}
+				onSignOut={signOut}
 				onAnswer={(id, value) => void answer(id, value)}
 				onWay={(id, way) => void pick(id, way)}
 				onCancel={(id) => void cancel(id)}

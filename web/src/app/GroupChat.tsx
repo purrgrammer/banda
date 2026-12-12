@@ -163,8 +163,9 @@ export function GroupChat({
 	const others = agents
 		.filter((agent) => !all.some((member) => member.id === agent.id))
 		.map((agent) => ({ id: agent.id, face: agent.face, name: agent.name }));
+	// a change the daemon refuses rejects with why, for the panel to say where it was asked for
 	const change = (body: { name?: string; add?: string[]; remove?: string[] }) =>
-		void api<GroupView>(`/groups/${room}`, { method: "PUT", body: JSON.stringify(body) }).then(setGroup, () => {});
+		api<GroupView>(`/groups/${room}`, { method: "PUT", body: JSON.stringify(body) }).then(setGroup);
 	const panelView = (
 		<Panel name={name} phone={!panelBeside} onClose={() => setPanel(false)}>
 			<GroupPanel
@@ -172,11 +173,10 @@ export function GroupChat({
 				members={all}
 				others={others}
 				onRename={(next) => change({ name: next })}
-				onAdd={(who) => (who.id === undefined ? undefined : change({ add: [who.id] }))}
-				onRemove={(who) => (who.id === undefined ? undefined : change({ remove: [who.id] }))}
+				onAdd={(who) => change({ add: [who.id] })}
+				onRemove={(who) => change({ remove: [who.id] })}
 				most={shell.groupLimits?.members}
-				// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-				onArchive={() => void archiveGroup(room, true).then(onArchived, () => {})}
+				onArchive={() => archiveGroup(room, true).then(onArchived)}
 			/>
 		</Panel>
 	);

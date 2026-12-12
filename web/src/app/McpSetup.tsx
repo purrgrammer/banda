@@ -612,7 +612,8 @@ export function McpSetupView({ state, actions }: { state: McpSetupState; actions
 						agents={agents}
 						busy={busy || view.state !== "connected"}
 						accountsBusy={busy}
-						onSignOut={phase === "done" && !anonymous ? (each) => actions.signOut(each.account) : undefined}
+						// the setup says its own refusals (its `run`), above the details
+						onSignOut={phase === "done" && !anonymous ? async (each) => actions.signOut(each.account) : undefined}
 						onAddAccount={phase === "done" && !anonymous ? actions.signInAnother : undefined}
 						agentsFor={
 							anonymous || (accounts.length > 0 && account !== "")

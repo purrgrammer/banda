@@ -157,9 +157,7 @@ export function ConnectionPage({
 					if (summary.auth === "key") setSetup(true);
 					else setChanging(account);
 				}}
-				onSignOut={(account) =>
-					void run(async () => showCapabilities(await signOutAccount(connection, account.account)))
-				}
+				onSignOut={(account) => signOutAccount(connection, account.account).then(showCapabilities)}
 				onAddAccount={
 					anonymous
 						? undefined

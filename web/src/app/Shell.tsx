@@ -614,8 +614,7 @@ function Main() {
 												routines={routines}
 												allPaused={shell.control?.paused !== undefined}
 												watching={watches.length > 0}
-												// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-												onAllPaused={(paused) => void setPaused(paused).then(showControl)}
+												onAllPaused={(paused) => setPaused(paused).then(showControl)}
 												onAdd={() => setEditing({ agent: where.id })}
 												onOpen={(id) => setEditing({ agent: where.id, routine: id })}
 												onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
@@ -897,13 +896,11 @@ function Main() {
 						onTheme={setTheme}
 						onFinish={setFinish}
 						onCentred={centreBand}
-						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-						onPause={(paused) => void setPaused(paused)}
+						onPause={(paused) => setPaused(paused).then(showControl)}
 						onPrepareBrowser={prepareBrowser}
 						onStartComputer={startComputer}
 						onConnect={() => go({ name: "connections" })}
-						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-						onSignOut={(agent, site) => void signOutSite(agent, site).then(showCapabilities)}
+						onSignOut={(agent, site) => signOutSite(agent, site).then(showCapabilities)}
 						onDetails={(connection) => go({ name: "connections", connection })}
 						onRestore={(who) => (who.id === undefined ? undefined : restore(who.id))}
 						onRestoreGroup={(room) => archiveGroup(room, false)}

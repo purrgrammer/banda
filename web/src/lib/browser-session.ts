@@ -1,5 +1,6 @@
 /** The enlarged browser's control lifecycle. A close waits for pending take-over and acknowledged hand-back. */
 import type { BrowserView } from "../../../src/server/api.ts";
+import { Unsent } from "./refusals.ts";
 
 type BrowserEffects = {
 	current: () => BrowserView | undefined;
@@ -35,7 +36,7 @@ export class BrowserSession {
 	}
 
 	control(hold: boolean): Promise<void> {
-		if (this.closing !== undefined || this.closed) return Promise.reject(new Error("The browser view is closing."));
+		if (this.closing !== undefined || this.closed) return Promise.reject(new Unsent("The browser view is closing."));
 		return this.enqueue(() => this.hold(hold));
 	}
 
