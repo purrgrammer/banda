@@ -6,7 +6,8 @@
  * A lazy chunk of an older build that is gone (`vite:preloadError`) reloads it too, once.
  *
  * The worker also serves the app's pages (DESIGN.md "The app"): the app writes a page into `PAGES` before framing it,
- * and only while a worker controls the app.
+ * and only while a worker controls the app. The phone's shell has no worker: its web view answers the pages itself,
+ * the same way, from what the app hands it (`storePage` and `pageServed` of `BandaPlugin`).
  */
 
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -48,7 +49,12 @@ export function checkForUpdate(): void {
 		.catch(() => undefined);
 }
 
-const controlled = () => "serviceWorker" in navigator && navigator.serviceWorker.controller !== null;
+/** Whether the phone's shell answers this page's frames, which it does with no service worker. */
+export const shellFrames = () => nativeShell() !== undefined;
+
+/** Whether something answers this page's frames right now: the phone's shell, or a service worker that controls it. */
+export const framesAnswered = () =>
+	shellFrames() || ("serviceWorker" in navigator && navigator.serviceWorker.controller !== null);
 
 function onControl(changed: () => void): () => void {
 	if (!("serviceWorker" in navigator)) return () => undefined;
@@ -57,10 +63,10 @@ function onControl(changed: () => void): () => void {
 }
 
 /**
- * Whether a service worker controls this page right now, and so answers its frames. A hard reload, a first load before
- * the worker took over, a browser without one and the phone's shell have none.
+ * `framesAnswered`, as it changes. A hard reload, a first load before the worker took over and a browser without one
+ * have neither.
  */
-export const useWorkerControl = () => useSyncExternalStore(onControl, controlled, () => false);
+export const useWorkerControl = () => useSyncExternalStore(onControl, framesAnswered, () => false);
 
 /**
  * Whether a plain reload would have a worker serve the app's pages: one controls this window (were it unregistered
@@ -87,8 +93,17 @@ export function useWorkerOnReload(): boolean {
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */
 const KEPT = 32;
 
+/**
+ * What a page's frame shows: the page inline where nothing answers its frames, or a load of the frame could not have
+ * been the page; nothing until the page is stored where its frame is answered from; then the frame, never before.
+ */
+export const pageShown = (answered: boolean, stored: boolean, inline: boolean): "inline" | "nothing" | "frame" =>
+	!answered || inline ? "inline" : stored ? "frame" : "nothing";
+
 /** Write a page's document where the worker answers `path` from, and let go of the oldest beyond `KEPT`. */
 export async function storePage(path: string, document: string): Promise<void> {
+	const shell = nativeShell();
+	if (shell !== undefined) return shell.storePage({ path, document });
 	const pages = await caches.open(PAGES);
 	await pages.put(path, new Response(document, { headers: { "content-type": "text/html; charset=utf-8" } }));
 	const stored = await pages.keys();
@@ -102,6 +117,8 @@ export async function storePage(path: string, document: string): Promise<void> {
  * as it is by then.
  */
 export async function pageServed(path: string): Promise<boolean> {
+	const shell = nativeShell();
+	if (shell !== undefined) return (await shell.pageServed({ path })).served;
 	const registration = await navigator.serviceWorker.getRegistration();
 	if (registration?.active == null) return false;
 	return (await (await caches.open(PAGES)).match(path)) !== undefined;

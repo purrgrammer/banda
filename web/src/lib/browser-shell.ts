@@ -60,7 +60,7 @@ const headersOf = (response: Response): HeaderMap => Object.fromEntries(response
 /** How long a dial may take before the daemon counts as not reached. */
 const DIAL_MS = 30_000;
 
-export type BrowserShell = Omit<BandaPlugin, "saveFile"> & {
+export type BrowserShell = Omit<BandaPlugin, "saveFile" | "storePage" | "pageServed"> & {
 	/** A pairing link reached the page while it ran. */
 	opened(link: string): void;
 };
