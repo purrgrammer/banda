@@ -18,8 +18,7 @@ import { FirstRun } from "../chat/FirstRun.tsx";
 import { ProviderMark, ServerMark } from "../chat/ProviderMark.tsx";
 import { runsOnDevice } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { failureWords } from "../lib/chat.ts";
-import { keptWords, remedyWords } from "../lib/first-run-words.ts";
+import { keptWords, whyWords } from "../lib/first-run-words.ts";
 import { useShellPart, useShellPick } from "../lib/shell.ts";
 import { computerLine, greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
@@ -28,7 +27,7 @@ import { useAddProviderActions } from "./SettingsProviders.tsx";
 const FIRST = ["anthropic", "openai", "github-copilot", "google"];
 
 export function Onboarding() {
-	const { providers, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
+	const { providers, unread, open, waiting, error, pick, answer, cancel, key, use } = useProviderConnect();
 	const actions = useAddProviderActions();
 	const tiers = useTiers();
 	const greeting = useGreeting();
@@ -90,6 +89,7 @@ export function Onboarding() {
 				ways: account.methods?.map((way) => ({ id: way.id, label: wayLabel(way) })),
 				way: account.method,
 			}))}
+			unread={unread}
 			open={open}
 			waiting={waiting}
 			error={error}
@@ -116,10 +116,8 @@ export function Onboarding() {
 					: greeting?.state === "failed"
 						? {
 								state: "failed",
-								why: failureWords(greeting.why, (fix) =>
-									remedyWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id, fix),
-								),
-								kept: keptWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
+								why: whyWords(greeting, accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id),
+								kept: keptWords(accountIn(providers, tiers?.provider.id)?.account, tiers?.provider.id, greeting.fix),
 							}
 						: undefined
 			}

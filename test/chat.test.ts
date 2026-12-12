@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { modelWords } from "../src/core/model-failure.ts";
 import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { Item, ShownWait } from "../src/server/api.ts";
-import { argList, failureWords, type Live, type Segment, shown, view } from "../web/src/lib/chat.ts";
+import { argList, type Live, type Segment, shown, tryAgainAfter, view } from "../web/src/lib/chat.ts";
 import { pbtRuns } from "./pbt.ts";
 
 const IDLE: Live = { busy: false, running: [], thinking: false };
@@ -60,9 +60,7 @@ describe("the chat, derived", () => {
 		).toMatchObject([{ kind: "notice", text: `Couldn't get a reply: ${MODEL_WORDS.dropped}` }]);
 		// a provider's words are never shown (the daemon words them, `modelWords`): a refused key says what to do
 		const google = `{"error":{"message":"{\\n \\"error\\": {\\n \\"code\\": 400,\\n \\"message\\": \\"API key not valid. Please pass a valid API key.\\",\\n \\"status\\": \\"INVALID_ARGUMENT\\"}}","code":400}}`;
-		expect(failureWords(modelWords(google))).toBe(
-			"the model provider refused its key. Sign in again or change the key in Settings.",
-		);
+		expect(modelWords(google)).toBe("the model provider refused its key. Sign in again or change the key in Settings.");
 		expect(
 			modelWords(
 				'OAuth refresh failed for anthropic@personal: Anthropic token refresh request failed. url=https://platform.claude.com/v1/oauth/token; details=Error: HTTP request failed. status=400; body={"error": "invalid_grant", "error_description": "Refresh token expired"}; stack=Error: at postJson (file:///x/anthropic.js:81:15)',
@@ -73,6 +71,15 @@ describe("the chat, derived", () => {
 		expect(view([{ id: 3, role: "assistant", text: "", error: "interrupted" }], [], IDLE)).toEqual([
 			{ kind: "notice", key: "3:stopped", text: "Stopped" },
 		]);
+		// a run that ended leaving no item to say why (a model banda does not have): the daemon's words after the owner's
+		// message, with Try again; nothing of it while a run works
+		const gone = "banda doesn't have the model claude-x. Choose one in Settings.";
+		const unanswered = view([user(1, "hi")], [], { ...IDLE, failed: gone });
+		expect(unanswered.at(-1)).toEqual({ kind: "notice", key: "run:error", text: `Couldn't get a reply: ${gone}` });
+		expect(tryAgainAfter(unanswered)).toBe("run:error");
+		expect(
+			view([user(1, "hi")], [], { ...IDLE, busy: true, failed: gone }).some((each) => each.kind === "notice"),
+		).toBe(false);
 	});
 	it("the owner's words and the companion's messages, in order; notes, results and relays are not shown", () => {
 		const items: Item[] = [

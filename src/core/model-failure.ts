@@ -19,7 +19,7 @@ import {
 	hook,
 	type Tx,
 } from "@earendil-works/pi-durable";
-import { MODEL_REMEDY, MODEL_WORDS } from "./model-words.ts";
+import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
 
 /**
  * Whether a provider has a key or a sign-in in banda's credentials, as Settings reads it (`checkAuth`). Unknown reads as
@@ -59,9 +59,10 @@ export const noCredentialExtension = defineExtension({
 export const hadNoCredential = (message: AssistantMessage): boolean =>
 	message.diagnostics?.some((diagnostic) => diagnostic.type === NO_CREDENTIAL) === true;
 
-/** A failed answer in banda's words: what its provider said, and what was recorded beside it as it failed. */
-export const answerWords = (message: AssistantMessage): string =>
-	modelWords(message.errorMessage, !hadNoCredential(message));
+/** A failed answer as banda says it: what its provider said, and what was recorded beside it as it failed. */
+export const answerFailure = (message: AssistantMessage): Failure =>
+	modelFailure(message.errorMessage, !hadNoCredential(message));
+export const answerWords = (message: AssistantMessage): string => failureWords(answerFailure(message));
 
 /**
  * The newest failed answer in conversation `chat`, from entry `from` on (a run's input): the answer a run's model error
@@ -93,45 +94,61 @@ export async function modelOf(tx: Tx, chat: number): Promise<string | undefined>
 }
 
 /**
- * What a provider said, in banda's words: a provider with no key or sign-in when it failed (`credentialed`, recorded
+ * What a provider said, as banda says it: a provider with no key or sign-in when it failed (`credentialed`, recorded
  * then) as that; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds
  * it worth retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is
  * worse than none. Never the provider's text.
  */
-export function modelWords(said: string | undefined, credentialed = true): string {
-	if (!credentialed) return `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
-	if (said === undefined || said.trim() === "") return MODEL_WORDS.failed;
+export function modelFailure(said: string | undefined, credentialed = true): Failure {
+	if (!credentialed) return { failed: MODEL_WORDS.none, fix: "none" };
+	if (said === undefined || said.trim() === "") return { failed: MODEL_WORDS.failed };
 	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(said))
-		return `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`;
+		return { failed: MODEL_WORDS.signIn, fix: "signIn" };
 	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(said))
-		return MODEL_WORDS.dropped;
+		return { failed: MODEL_WORDS.dropped };
 	if (
 		/API[_ ]?KEY[_ ]?INVALID|api key not valid|invalid (x-)?api[- ]key|incorrect api key|\b401\b|unauthori[sz]ed/i.test(
 			said,
 		)
 	)
-		return `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
+		return { failed: MODEL_WORDS.key, fix: "key" };
 	const failed = { role: "assistant", stopReason: "error", errorMessage: said } as AssistantMessage;
-	return isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.failed;
+	return { failed: isRetryableAssistantError(failed) ? MODEL_WORDS.busy : MODEL_WORDS.failed };
 }
+export const modelWords = (said: string | undefined, credentialed = true): string =>
+	failureWords(modelFailure(said, credentialed));
 
 /** A model banda does not have (pi-durable's `no_model`, its catalog lacks it), by id when one was set, and the fix. */
-export const noModelWords = (model: string | undefined): string =>
-	`${model === undefined ? MODEL_WORDS.noModel : `banda doesn't have the model ${model}.`} ${MODEL_REMEDY.model}`;
+export const noModel = (model: string | undefined): Failure => ({
+	failed: model === undefined ? MODEL_WORDS.noModel : `banda doesn't have the model ${model}.`,
+	fix: "model",
+});
+export const noModelWords = (model: string | undefined): string => failureWords(noModel(model));
 
 /**
- * Why a run ended unanswered (pi-durable's `RunFailureReason`), in words: a model's error as its failed answer says
- * (`answerWords`), else as `modelWords` says the detail; a model banda does not have by its id (`model`); any other
- * reason named, never its detail, which is the daemon's own.
+ * The model a `no_model` run did not find, by id, from what the run recorded as it ended (pi-durable's `detail` names
+ * it `provider/id` in a sentence): never the chat's model as it is today, which Settings may have changed since.
+ * Undefined when none was set.
  */
-export function runFailureWords(
+export function missingModel(detail: string | undefined): string | undefined {
+	const ref = detail?.split(" ").find((word) => word.includes("/"));
+	return ref?.slice(ref.indexOf("/") + 1);
+}
+
+/**
+ * Why a run ended unanswered (pi-durable's `RunFailureReason`): a model's error as its failed answer says
+ * (`answerFailure`), else as `modelFailure` says the detail; a model banda does not have by its id (`model`); any
+ * other reason named, never its detail, which is the daemon's own.
+ */
+export function runFailure(
 	reason: string,
 	{ detail, answer, model }: { detail?: string; answer?: AssistantMessage; model?: string } = {},
-): string {
-	if (reason === "model_error") return answer === undefined ? modelWords(detail) : answerWords(answer);
-	if (reason === "no_model") return noModelWords(model);
-	return `the request failed: ${reason.replaceAll("_", " ")}.`;
+): Failure {
+	if (reason === "model_error") return answer === undefined ? modelFailure(detail) : answerFailure(answer);
+	if (reason === "no_model") return noModel(model);
+	return { failed: `the request failed: ${reason.replaceAll("_", " ")}.` };
 }
+export const runFailureWords = (...args: Parameters<typeof runFailure>): string => failureWords(runFailure(...args));
 
 /** `words` as a sentence of its own: its first letter capital. */
 export const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;

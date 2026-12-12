@@ -15,10 +15,25 @@ export const MODEL_WORDS = {
 	noModel: "no model is chosen yet.",
 } as const;
 
-/** The fix a chat names, where it is: Settings. A screen that offers its own way replaces it (`failureWords`). */
+/** The fix a chat names, where it is: Settings. A screen that offers its own way says that instead (`failureWords`). */
 export const MODEL_REMEDY = {
 	signIn: "Sign in again in Settings.",
 	key: "Sign in again or change the key in Settings.",
 	none: "Connect it in Settings.",
 	model: "Choose one in Settings.",
 } as const;
+
+/** Which of banda's fixes a failure names. */
+export type Fix = keyof typeof MODEL_REMEDY;
+
+/**
+ * A failure as it is kept and sent: what happened, and the fix it names, when banda knows one. The fix is a field of
+ * its own, so a screen with its own way (first run) picks its words by it and never reads the sentence.
+ */
+export type Failure = { readonly failed: string; readonly fix?: Fix };
+
+/** A failure as the owner reads it: what happened, then its fix, in Settings unless `remedy` says a screen's own way. */
+export const failureWords = (
+	{ failed, fix }: Failure,
+	remedy: (fix: Fix) => string = (named) => MODEL_REMEDY[named],
+): string => (fix === undefined ? failed : `${failed} ${remedy(fix)}`);

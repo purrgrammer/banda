@@ -4,7 +4,6 @@
  */
 import type { RoutineRunView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
-import { failureWords } from "./chat.ts";
 
 /** One run as its line shows it. */
 export type RunRowView = {
@@ -49,7 +48,7 @@ export function runWords(run: RoutineRunView, agent: string): Pick<RunRowView, "
 				words:
 					run.why === undefined
 						? "Failed"
-						: `Failed: ${failureWords(run.why.replace(/^[a-z]+(?:_[a-z]+)+: /, "")).replace(/\.$/, "")}`,
+						: `Failed: ${run.why.replace(/^[a-z]+(?:_[a-z]+)+: /, "").replace(/\.$/, "")}`,
 				tone: "trouble",
 			};
 		case "stopped":

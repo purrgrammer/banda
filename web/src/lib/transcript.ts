@@ -25,6 +25,8 @@ export type Transcript = {
 	readonly queued: readonly Queued[];
 	readonly busy: boolean;
 	readonly input: number | undefined;
+	/** Why the newest run ended with no answer, in the daemon's words, when no item says it. */
+	readonly unanswered?: string | undefined;
 	/** The tool calls running now, oldest first. */
 	readonly running: readonly RunningTool[];
 	/** The answer being generated, by block: thinking and notes the raw transcript shows as they come. */
@@ -65,6 +67,7 @@ export function useTranscript(chat: number): Transcript {
 	const [queued, setQueued] = useState<readonly Queued[]>([]);
 	const [busy, setBusy] = useState(false);
 	const [input, setInput] = useState<number>();
+	const [unanswered, setUnanswered] = useState<string>();
 	const [running, setRunning] = useState<readonly RunningTool[]>([]);
 	const [partial, setPartial] = useState<readonly Block[]>([]);
 	const [next, setNext] = useState<number>();
@@ -103,6 +106,7 @@ export function useTranscript(chat: number): Transcript {
 							if (event.type === "ready") {
 								setBusy(event.busy);
 								setInput(event.input);
+								setUnanswered(event.failed);
 								setPartial(event.partial);
 								setRunning(event.running);
 								// events after `ready` wait for its fetch, so they land on a whole transcript
@@ -145,6 +149,7 @@ export function useTranscript(chat: number): Transcript {
 							else if (event.type === "busy") {
 								setBusy(event.busy);
 								setInput(event.input);
+								setUnanswered(event.failed);
 								if (!event.busy) {
 									setPartial([]);
 									setRunning([]);
@@ -185,6 +190,7 @@ export function useTranscript(chat: number): Transcript {
 		queued,
 		busy,
 		input,
+		unanswered,
 		running,
 		partial,
 		thinking: partial.some((block) => block.type === "thinking" && block.endedAt === undefined),

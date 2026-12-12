@@ -245,6 +245,7 @@ function Timeline({
 					busy: transcript.busy,
 					running: transcript.running,
 					thinking: transcript.thinking,
+					...(transcript.unanswered === undefined ? {} : { failed: transcript.unanswered }),
 					// the owner's messages waiting for the run (a steer, or a follow-up), shown as any message until the agent takes them
 					queued: transcript.queued,
 				},
@@ -256,6 +257,7 @@ function Timeline({
 			transcript.busy,
 			transcript.running,
 			transcript.thinking,
+			transcript.unanswered,
 			transcript.queued,
 			context,
 		],

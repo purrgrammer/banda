@@ -60,6 +60,7 @@ const TOUCH = "pointer-coarse:h-11";
 
 export function FirstRun({
 	providers,
+	unread,
 	open,
 	waiting,
 	error,
@@ -89,6 +90,8 @@ export function FirstRun({
 	/** Every other provider, and servers of the owner's: Add a provider. */
 	more?: ReactNode;
 	providers: readonly ProviderChoice[];
+	/** While the providers are not read: that they are being read, or why they could not be, in words. */
+	unread?: string | undefined;
 	/** The provider whose key form is open. */
 	open?: string | undefined;
 	/** A sign-in under way at this provider, in its own tab. */
@@ -212,9 +215,9 @@ export function FirstRun({
 					</li>
 				))}
 			</ul>
-			{shown.length + found.length === 0 ? (
+			{unread !== undefined || (needle !== "" && shown.length + found.length === 0) ? (
 				<p role="status" className="mt-3 max-w-sm text-center text-ui text-ink-2">
-					Nothing called “{search.trim()}”. A server of your own can be added by its address.
+					{unread ?? `Nothing called “${search.trim()}”. A server of your own can be added by its address.`}
 				</p>
 			) : null}
 			{greeting === undefined ? null : greeting.state === "running" ? (

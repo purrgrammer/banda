@@ -356,7 +356,10 @@ answered by a control, never by typing its id.
   A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
   the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
   sign-in is banda's own fact, recorded with the failed answer as it fails, so later credentials never reword it; a
-  provider's text is never read for advice it cannot be sure of).
+  provider's text is never read for advice it cannot be sure of). The fix travels as a field of its own beside the
+  words, so a screen with its own way for it (first run) never reads the sentence. A run that ended with nothing in
+  the chat to say why (a model banda does not have) is said from the store's record of that run, as it ends and to a
+  page opened later, until the next run starts.
   The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says

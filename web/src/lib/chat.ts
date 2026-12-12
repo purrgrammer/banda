@@ -7,7 +7,6 @@
  * Pure, so it is unit-tested beside the server's tests; it imports types alone.
  */
 
-import { MODEL_REMEDY } from "../../../src/core/model-words.ts";
 import { endedWords } from "../../../src/core/routine-title.ts";
 import type { TroubleData } from "../../../src/core/routines.ts";
 import { isOwnerMessage, MESSAGE_AGENT, messageArgs, PROPOSE_AVATAR } from "../../../src/core/toolsets.ts";
@@ -213,6 +212,8 @@ export type Live = {
 	readonly running: readonly Pick<RunningTool, "call" | "doing">[];
 	readonly thinking: boolean;
 	readonly queued?: readonly Queued[];
+	/** Why the newest run ended with no answer, in the daemon's words, when no item says it (`LiveEvent`'s `failed`). */
+	readonly failed?: string;
 };
 
 export const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -323,21 +324,6 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 		),
 		details: argList(Object.fromEntries(full.map((name) => [name, ask.args[name]]))),
 	};
-}
-
-/** Which of banda's fixes a failure names (`MODEL_REMEDY`): the one a screen with its own way replaces. */
-export type Fix = keyof typeof MODEL_REMEDY;
-
-/**
- * A failed turn in the owner's words: the daemon's own (`modelWords`), never a provider's, which is the log's. A fix
- * it names (Settings, from a chat) becomes the way the screen that shows it offers, when `remedy` gives one for it
- * (first run, for the credential the band thinks with).
- */
-export function failureWords(words: string, remedy?: (fix: Fix) => string): string {
-	if (remedy === undefined) return words;
-	for (const fix of Object.keys(MODEL_REMEDY) as Fix[])
-		if (words.endsWith(` ${MODEL_REMEDY[fix]}`)) return `${words.slice(0, -MODEL_REMEDY[fix].length)}${remedy(fix)}`;
-	return words;
 }
 
 /**
@@ -501,7 +487,7 @@ export function view(
 				segments.push(
 					item.error === "interrupted"
 						? { kind: "notice", key: `${item.id}:stopped`, text: "Stopped" }
-						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${failureWords(item.error)}` },
+						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${item.error}` },
 				);
 			for (const [index, made] of (item.calls ?? []).entries()) {
 				const key = `${item.id}:${made.id}`;
@@ -707,6 +693,9 @@ export function view(
 			segments.push(askSegment(`open:${wait.key}`, { ask: wait.ask, wait, label: wait.label }));
 	const line = workingLine(live, waits, requests);
 	if (line !== undefined) segments.push({ kind: "working", key: "working", text: line });
+	// a run that ended leaving no item to say why (a model banda does not have): said as a reply that failed is
+	if (live.failed !== undefined && !live.busy)
+		segments.push({ kind: "notice", key: "run:error", text: `Couldn't get a reply: ${live.failed}` });
 	const unanswered = unansweredAfter(items, segments, live, waits.length > 0);
 	if (unanswered !== undefined)
 		segments.push({ kind: "notice", key: `${unanswered}:unanswered`, text: "No answer to this" });
@@ -800,7 +789,7 @@ function titleOf(routines: readonly RoutineView[] | undefined, id: string, descr
 /** A routine in trouble, in the owner's words: which, and what went wrong. */
 export function troubleWords(data: TroubleData, routines?: readonly RoutineView[]): string {
 	const title = titleOf(routines, data.routine, data.description);
-	if (data.trouble === "failed") return `${title} failed: ${failureWords(data.why)}`;
+	if (data.trouble === "failed") return `${title} failed: ${data.why}`;
 	if (data.trouble === "stalled") {
 		const time = new Date(data.due).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 		return `${title} skipped its ${time} run: the last one is still going`;

@@ -1,48 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { noModelWords } from "../../../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../../../src/core/model-words.ts";
-import { failureWords } from "./chat.ts";
-import { keptWords, remedyWords } from "./first-run-words.ts";
+import { keptWords, whyWords } from "./first-run-words.ts";
 
 const byKey = { connected: true };
-const firstRun = (account: Parameters<typeof remedyWords>[0]) => (fix: Parameters<typeof remedyWords>[2]) =>
-	remedyWords(account, "anthropic", fix);
 
-describe("a failed turn in the owner's words", () => {
-	it("says what to do as the screen offers it: Settings from a chat, the screen's own way at first run", () => {
-		const refused = `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
-		expect(failureWords(refused)).toBe(refused);
-		expect(failureWords(refused, firstRun(byKey))).toBe(
+describe("a failed greeting in first run's words", () => {
+	it("says the screen's own way for the fix the daemon names", () => {
+		expect(whyWords({ why: MODEL_WORDS.key, fix: "key" }, byKey, "anthropic")).toBe(
 			"the model provider refused its key. Change the key above, or pick another provider.",
 		);
-		const expired = `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}`;
-		expect(failureWords(expired, firstRun({ connected: true, signedIn: true }))).toBe(
+		expect(whyWords({ why: MODEL_WORDS.signIn, fix: "signIn" }, { connected: true, signedIn: true }, "anthropic")).toBe(
 			"the sign-in to the model provider expired. Sign in again above, or pick another provider.",
 		);
-		expect(failureWords(expired)).toBe(expired);
+		expect(whyWords({ why: "banda doesn't have the model claude-x.", fix: "model" }, byKey, "anthropic")).toBe(
+			"banda doesn't have the model claude-x. Pick another provider above.",
+		);
 	});
 
-	it("says a provider with no key or sign-in yet as that, with no key said to be kept", () => {
-		const none = `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
-		expect(none).toBe("the model provider has no key or sign-in yet. Connect it in Settings.");
-		expect(failureWords(none, firstRun({ connected: false }))).toBe(
+	it("picks the way by the fix alone, never by the words: a daemon of another build may word them otherwise", () => {
+		expect(whyWords({ why: "its key was turned down.", fix: "key" }, byKey, "anthropic")).toBe(
+			"its key was turned down. Change the key above, or pick another provider.",
+		);
+		// no fix named: the words as they came, even when they end as one of banda's fixes does
+		const worded = `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`;
+		expect(whyWords({ why: worded }, byKey, "anthropic")).toBe(worded);
+		expect(whyWords({ why: MODEL_WORDS.busy }, byKey, "anthropic")).toBe(MODEL_WORDS.busy);
+	});
+
+	it("says a provider with no key or sign-in yet as that, with nothing said to be kept", () => {
+		expect(whyWords({ why: MODEL_WORDS.none, fix: "none" }, { connected: false }, "anthropic")).toBe(
 			"the model provider has no key or sign-in yet. Connect it above, or pick another provider.",
 		);
 		expect(keptWords({ connected: false }, "anthropic")).toBeUndefined();
 		expect(keptWords(undefined, "anthropic")).toBeUndefined();
 		expect(keptWords(byKey, "anthropic")).toBe("Your key is kept.");
-	});
-
-	it("names a model banda does not have, and the screen's way past it", () => {
-		const words = noModelWords("claude-x");
-		expect(words).toBe("banda doesn't have the model claude-x. Choose one in Settings.");
-		expect(failureWords(words, firstRun(byKey))).toBe(
-			"banda doesn't have the model claude-x. Pick another provider above.",
+		// a credential connected since is not what that greeting ran with: it is not said to be kept
+		expect(keptWords(byKey, "anthropic", "none")).toBeUndefined();
+		expect(keptWords({ connected: true, ambient: true }, "anthropic", "none")).toBeUndefined();
+		expect(keptWords({ connected: true, ambient: true }, "anthropic", "key")).toBe(
+			"The credential from your environment is kept.",
 		);
-	});
-
-	it("leaves banda's other words as they are", () => {
-		expect(failureWords(MODEL_WORDS.busy, firstRun(byKey))).toBe(MODEL_WORDS.busy);
-		expect(failureWords(MODEL_WORDS.failed, firstRun(byKey))).toBe(MODEL_WORDS.failed);
 	});
 });

@@ -133,10 +133,11 @@ describe("the lead's greeting", () => {
 				const state = await s.call("GET", "/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			// banda's words for the provider's refusal, never what the provider said (the app's `failureWords` names its fix)
+			// banda's words for the provider's refusal, never what the provider said; its fix a field of its own, for the screen's own way
 			expect(failed).toEqual({
 				state: "failed",
-				why: `${MODEL_WORDS.key} ${MODEL_REMEDY.key}`,
+				why: MODEL_WORDS.key,
+				fix: "key",
 				provider: FAUX_MODEL.provider,
 			});
 			// the owner's move: asked again, a second try, in the same chat

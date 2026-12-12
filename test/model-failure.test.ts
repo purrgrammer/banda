@@ -16,12 +16,20 @@ import {
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { LEAD } from "../src/core/agent-id.ts";
-import { answerWords, modelWords, NO_CREDENTIAL, runFailureWords, sentence } from "../src/core/model-failure.ts";
+import {
+	answerWords,
+	missingModel,
+	modelWords,
+	NO_CREDENTIAL,
+	runFailure,
+	runFailureWords,
+	sentence,
+} from "../src/core/model-failure.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
-import type { GreetingView } from "../src/server/api.ts";
+import type { GreetingView, LiveEvent } from "../src/server/api.ts";
 import { infer } from "../src/server/inference.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { FAUX_MODEL, tempHome, until } from "./helpers.ts";
@@ -68,6 +76,29 @@ describe("a model's failure in banda's words", () => {
 		expect(runFailureWords("turn_limit")).toBe("the request failed: turn limit.");
 	});
 
+	it("names its fix as a field of its own, beside what happened, and only where banda knows one", () => {
+		expect(runFailure("model_error", { detail: "401 invalid x-api-key" })).toEqual({
+			failed: MODEL_WORDS.key,
+			fix: "key",
+		});
+		expect(runFailure("model_error", { detail: "invalid_grant" })).toEqual({
+			failed: MODEL_WORDS.signIn,
+			fix: "signIn",
+		});
+		expect(runFailure("no_model", { model: "claude-x" })).toEqual({
+			failed: "banda doesn't have the model claude-x.",
+			fix: "model",
+		});
+		expect(runFailure("model_error", { detail: "529 overloaded" })).toEqual({ failed: MODEL_WORDS.busy });
+	});
+
+	it("reads the model a run did not find from what the run recorded, whatever the id holds", () => {
+		expect(missingModel("Model faux/claude-x is not available")).toBe("claude-x");
+		expect(missingModel("Model openrouter/anthropic/claude-x is not available")).toBe("anthropic/claude-x");
+		expect(missingModel("No model is configured")).toBeUndefined();
+		expect(missingModel(undefined)).toBeUndefined();
+	});
+
 	it("is one noun, never asks to try again, and ends on one full stop", () => {
 		for (const words of [...Object.values(MODEL_WORDS), ...Object.values(MODEL_REMEDY)]) {
 			expect(words).not.toMatch(/try again/i);
@@ -105,6 +136,16 @@ describe("a model's failure in banda's words", () => {
 	});
 });
 
+const SECOND = "faux-2";
+/** A key from banda's credentials alone: with none stored, pi-ai finds the provider not configured. */
+const STORED = {
+	apiKey: {
+		name: "Faux",
+		resolve: async ({ credential }: { credential?: { key?: string } }) =>
+			credential?.key === undefined ? undefined : { auth: { apiKey: credential.key } },
+	},
+};
+
 type Reply = (request: {
 	messages: readonly { role: string; content: unknown }[];
 	systemPrompt?: string;
@@ -118,6 +159,8 @@ async function daemon(
 		oauth?: boolean;
 		stored?: boolean;
 		model?: { provider: string; modelId: string };
+		/** A second provider, `faux-2`, whose key comes from banda's credentials alone: none is stored. */
+		second?: boolean;
 	} = {},
 ) {
 	const home = await tempHome();
@@ -153,17 +196,7 @@ async function daemon(
 					},
 				}
 			: options.stored === true
-				? // a key from banda's credentials alone: with none stored, pi-ai finds the provider not configured
-					{
-						...faux.provider,
-						auth: {
-							apiKey: {
-								name: "Faux",
-								resolve: async ({ credential }: { credential?: { key?: string } }) =>
-									credential?.key === undefined ? undefined : { auth: { apiKey: credential.key } },
-							},
-						},
-					}
+				? { ...faux.provider, auth: STORED }
 				: faux.provider;
 	let made: ReturnType<typeof createModels> | undefined;
 	const started = await startDaemon({
@@ -172,6 +205,11 @@ async function daemon(
 		models: (credentials) => {
 			const models = createModels({ credentials });
 			models.setProvider(provider as typeof faux.provider);
+			if (options.second === true) {
+				const other = fauxProvider({ provider: SECOND });
+				other.setResponses(Array.from({ length: 50 }, () => reply));
+				models.setProvider({ ...other.provider, auth: STORED } as typeof faux.provider);
+			}
 			made = models;
 			return models;
 		},
@@ -207,6 +245,28 @@ async function daemon(
 			method: "POST",
 			body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text }),
 		});
+	/** The chat's live events from now on, as its stream sends them, until `stop`. */
+	const events = async (chat: number) => {
+		const seen: LiveEvent[] = [];
+		const stop = new AbortController();
+		const response = await fetch(`http://127.0.0.1:${started.port}/api/chats/${chat}/events`, {
+			headers: { authorization: `Bearer ${token}` },
+			signal: stop.signal,
+		});
+		const reader = response.body!.getReader();
+		const decoder = new TextDecoder();
+		void (async () => {
+			let buffered = "";
+			for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+				buffered += decoder.decode(chunk.value, { stream: true });
+				for (let end = buffered.indexOf("\n\n"); end !== -1; end = buffered.indexOf("\n\n")) {
+					seen.push(JSON.parse(buffered.slice(0, end).replace(/^data: /, "")) as LiveEvent);
+					buffered = buffered.slice(end + 2);
+				}
+			}
+		})().catch(() => {});
+		return { seen, stop: () => stop.abort() };
+	};
 	const key = async (value: string | undefined) => {
 		const store = new FileCredentialStore(home);
 		if (value === undefined) await store.delete("faux");
@@ -218,6 +278,7 @@ async function daemon(
 		log,
 		greeted,
 		errorIn,
+		events,
 		say,
 		key,
 		models: () => made!,
@@ -308,7 +369,7 @@ describe("a model's failure through the daemon", () => {
 		}));
 		try {
 			const failed = await d.greeted();
-			expect(failed).toMatchObject({ state: "failed", why: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` });
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.signIn, fix: "signIn" });
 			expect(JSON.stringify(failed)).not.toMatch(/invalid_grant|bob@example|sk-faux/);
 			const lines = await until(async () => {
 				const found = d.log.filter((line) => line.includes("OAuth refresh failed"));
@@ -353,7 +414,7 @@ describe("a model's failure through the daemon", () => {
 		const d = await daemon(() => hello, { stored: true });
 		try {
 			const none = `${MODEL_WORDS.none} ${MODEL_REMEDY.none}`;
-			expect(await d.greeted()).toMatchObject({ state: "failed", why: none });
+			expect(await d.greeted()).toMatchObject({ state: "failed", why: MODEL_WORDS.none, fix: "none" });
 			expect(d.requests()).toBe(0);
 			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
 			const { chat } = await d.say("hi");
@@ -395,13 +456,72 @@ describe("a model's failure through the daemon", () => {
 	it("names a model banda does not have, by pi-durable's own reason, with the fix", async () => {
 		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
 		try {
-			expect(await d.greeted()).toMatchObject({
+			expect(await d.greeted()).toEqual({
 				state: "failed",
-				why: `banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`,
+				why: "banda doesn't have the model claude-x.",
+				fix: "model",
+				provider: "faux",
 			});
 			expect(d.requests()).toBe(0);
 		} finally {
 			await d.close();
+		}
+	});
+
+	it("says in the chat that its model is not there, as the run ends and to a page opened later, until a run starts", async () => {
+		const d = await daemon(() => hello, { model: { provider: "faux", modelId: "claude-x" } });
+		const words = `banda doesn't have the model claude-x. ${MODEL_REMEDY.model}`;
+		try {
+			await d.greeted();
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			const { chat } = await d.say("hi");
+			// the run stores no failed answer: the chat's items hold the owner's message alone
+			const ended = (event: LiveEvent) => event.type === "busy" && !event.busy;
+			const first = await d.events(chat);
+			await until(async () => first.seen.find((event) => event.type === "ready" && !event.busy));
+			await d.say("again");
+			// live: the event that ends the run says why
+			expect(await until(async () => first.seen.find(ended))).toEqual({ type: "busy", busy: false, failed: words });
+			// while the next run works nothing is said of the one before it
+			expect(first.seen.find((event) => event.type === "busy" && event.busy)).not.toHaveProperty("failed");
+			first.stop();
+			const page = await d.api<{ items: { role: string; error?: string }[] }>(`/chats/${chat}/items`);
+			expect(page.items.filter((item) => item.role === "assistant")).toEqual([]);
+			// a page opened later reads it from the store
+			const later = await d.events(chat);
+			expect(await until(async () => later.seen.find((event) => event.type === "ready"))).toMatchObject({
+				busy: false,
+				failed: words,
+			});
+			later.stop();
+			expect(d.requests()).toBe(0);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("records no key for the provider that failed, whatever another provider holds", async () => {
+		// the failing provider has no key and another has one: the fact is the failing provider's
+		const without = await daemon(() => hello, { second: true, model: { provider: SECOND, modelId: "faux-1" } });
+		try {
+			expect(await without.models().checkAuth("faux")).toBeDefined();
+			expect(await without.models().checkAuth(SECOND)).toBeUndefined();
+			expect(await without.greeted()).toMatchObject({ state: "failed", why: MODEL_WORDS.none, fix: "none" });
+		} finally {
+			await without.close();
+		}
+		// the failing provider has a key and another has none: nothing is recorded
+		const held = await daemon(
+			() => fauxAssistantMessage("", { stopReason: "error", errorMessage: "404 no such model" }),
+			{
+				second: true,
+			},
+		);
+		try {
+			expect(await held.models().checkAuth(SECOND)).toBeUndefined();
+			expect(await held.greeted()).toEqual({ state: "failed", why: MODEL_WORDS.failed, provider: "faux" });
+		} finally {
+			await held.close();
 		}
 	});
 

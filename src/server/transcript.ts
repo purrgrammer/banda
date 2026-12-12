@@ -46,7 +46,7 @@ import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
 import { GREETING, isInputKind } from "../core/inputs.ts";
-import { answerWords, modelWords } from "../core/model-failure.ts";
+import { answerWords, missingModel, modelWords, noModelWords } from "../core/model-failure.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -1252,11 +1252,26 @@ type Snapshot = {
 	readonly generation?: LiveState["generation"];
 	readonly tools: readonly ToolSlot[];
 	readonly entries: readonly EntryRecord[];
+	/** Why the newest run ended with no answer and nothing in the transcript to say so (`failedOf`), in banda's words. */
+	readonly failed?: string;
 };
+
+/**
+ * A run that ended leaving no entry to say why, in banda's words: one whose model banda does not have (`no_model`
+ * stores no failed answer), named as the run recorded it. pi-durable keeps it in the chat's live doc from the commit
+ * that ends the run until the next run starts, so a page opened later reads the same; a model's error is its failed
+ * answer's to say (`itemOf`).
+ */
+const failedOf = (live: LiveState): string | undefined =>
+	live.run === undefined && live.runFailure?.reason === "no_model"
+		? noModelWords(missingModel(live.runFailure.detail))
+		: undefined;
 
 const snapshotOf = (view: ConversationView): Snapshot => {
 	const live = (view.docs[LiveDoc.definition.kind] ?? {}) as LiveState;
+	const failed = failedOf(live);
 	return {
+		...(failed === undefined ? {} : { failed }),
 		...(live.run === undefined ? {} : { run: live.run }),
 		...(live.generation === undefined ? {} : { generation: live.generation }),
 		tools: live.tools ?? [],
@@ -1336,6 +1351,7 @@ export function follow(
 			tail,
 			busy: snapshot.run !== undefined,
 			...(input === undefined ? {} : { input }),
+			...(snapshot.failed === undefined ? {} : { failed: snapshot.failed }),
 			partial,
 			running,
 		});
@@ -1397,7 +1413,8 @@ export function follow(
 			if (item !== undefined) write({ type: "entry", item });
 		}
 		if (runOf(now) !== runOf(was)) {
-			if (now.run === undefined) write({ type: "busy", busy: false });
+			if (now.run === undefined)
+				write({ type: "busy", busy: false, ...(now.failed === undefined ? {} : { failed: now.failed }) });
 			else {
 				const input = await inputEntry(now.run.inputs);
 				write({ type: "busy", busy: true, ...(input === undefined ? {} : { input }) });

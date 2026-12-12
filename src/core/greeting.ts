@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { LEAD } from "./agent-id.ts";
 import { GREETING } from "./inputs.ts";
+import type { Fix } from "./model-words.ts";
 import { context } from "./store.ts";
 import { isMessageTool } from "./toolsets.ts";
 import { Routes, rowOf, type TurnResult } from "./turn.ts";
@@ -56,13 +57,15 @@ export const Greeting = defineDoc<GreetingDoc>({
 /**
  * The greeting as the app sees it: none yet; running; answered (the lead spoke to the owner: the greeting, or, in a
  * home that already has any chat, whoever it ran and whichever way it came, so first run was over before greetings);
- * failed, with the turn's words and the provider it tried; or skipped (the owner's word, or a lead that cannot greet).
+ * failed, with what happened in the turn's words, the fix it names as a field of its own (the first-run screen says
+ * its own way for it, and never reads the words to find it) and the provider it tried; or skipped (the owner's word, or
+ * a lead that cannot greet).
  */
 export type GreetingState =
 	| { readonly state: "none" }
 	| { readonly state: "running" }
 	| { readonly state: "answered" }
-	| { readonly state: "failed"; readonly why: string; readonly provider?: string }
+	| { readonly state: "failed"; readonly why: string; readonly fix?: Fix; readonly provider?: string }
 	| { readonly state: "skipped" };
 
 /** What the greeting needs of the core (`turn.ts`): the lead's chat, made if it is not, and a turn queued into it. */
@@ -101,9 +104,10 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	// a home that has any chat (the owner's with any agent, by the web, the CLI or any gateway; an agent's for its
 	// routines) was set up before: first run is over, whatever the lead's web chat holds
 	if (doc?.turn === undefined) return reads.anyChat ? { state: "answered" } : { state: "none" };
-	const failed = (why: string): GreetingState => ({
+	const failed = (why: string, fix?: Fix): GreetingState => ({
 		state: "failed",
 		why,
+		...(fix === undefined ? {} : { fix }),
 		...(doc.provider === undefined ? {} : { provider: doc.provider }),
 	});
 	const task = await reads.task(doc.turn);
@@ -114,7 +118,7 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	// failed, faulted (it threw) or orphaned: the task broke, and why is the daemon's log
 	if (outcome.status !== "completed") return failed(BROKE);
 	const result = outcome.result as TurnResult;
-	if ("failed" in result) return failed(result.failed);
+	if ("failed" in result) return failed(result.failed, result.fix);
 	if (result.ended === "stopped") return failed(STOPPED);
 	// its run ended: whether it spoke to the owner is the chat's to say
 	const chat = (task.input as { chat: number }).chat;

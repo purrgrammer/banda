@@ -87,7 +87,8 @@ import {
 } from "./gateway.ts";
 import { defineGroups, Groups, groupSection } from "./groups.ts";
 import { GREETING, INBOUND, type InputKind, inputKind } from "./inputs.ts";
-import { answerWords, failedAnswer, modelOf, runFailureWords } from "./model-failure.ts";
+import { answerFailure, failedAnswer, modelOf, runFailure } from "./model-failure.ts";
+import { type Failure, failureWords } from "./model-words.ts";
 import { agentOfChat, FLOOR_WORDS } from "./permissions.ts";
 import { decidedText, PROPOSAL_DECIDED, type Proposal } from "./proposals.ts";
 import { defineReleases, RELEASED, stoppable } from "./release.ts";
@@ -248,8 +249,11 @@ type AdmitInput = Input & { readonly after?: number };
 
 type TurnState = { phase: "answer"; invocation: number };
 
-/** How the run answering a Turn's input ended: `failed` was told to the input's sender. */
-export type TurnResult = { readonly ended: "answered" | "stopped" } | { readonly failed: string };
+/**
+ * How the run answering a Turn's input ended: a failure was told to the input's sender, as `failureWords` says it; the
+ * fix it names is kept beside it, for a screen that offers its own way (first run).
+ */
+export type TurnResult = { readonly ended: "answered" | "stopped" } | Failure;
 
 /**
  * A message to `origin`, sent after the one before it there (`after`). `wait`: it carries that Wait's ask, and is not
@@ -1250,7 +1254,7 @@ export function defineCore(options: CoreOptions) {
 				if (settled?.status === "done" && settled.type === "input") {
 					const message = (await runtime.entry(AssistantEntry, settled.answer, ctx))?.model?.[0];
 					const stop = message?.role === "assistant" ? message.stopReason : undefined;
-					if (message?.role === "assistant" && stop === "error") result = { failed: answerWords(message) };
+					if (message?.role === "assistant" && stop === "error") result = answerFailure(message);
 					else if (message?.role === "assistant" && cutOff(message)) result = { failed: CUT_OFF };
 					else if (stop !== "aborted") {
 						result = { ended: "answered" };
@@ -1262,7 +1266,7 @@ export function defineCore(options: CoreOptions) {
 					if (reason !== "model_error" && typeof detail === "string" && detail !== "")
 						options.log?.(`turn ${task.id} ended unanswered: ${reason}: ${detail}`);
 					// the answer a model error ended on, with what was recorded beside it as it failed; the model a run did not find
-					let failure: Parameters<typeof runFailureWords>[1] = {};
+					let failure: Parameters<typeof runFailure>[1] = {};
 					if (reason === "model_error" || reason === "no_model")
 						await runtime.commit(async (tx) => {
 							const answer =
@@ -1271,12 +1275,7 @@ export function defineCore(options: CoreOptions) {
 							failure = { ...(answer === undefined ? {} : { answer }), ...(model === undefined ? {} : { model }) };
 							return undefined;
 						}, ctx);
-					result = {
-						failed: runFailureWords(reason, {
-							...(typeof detail === "string" ? { detail } : {}),
-							...failure,
-						}),
-					};
+					result = runFailure(reason, { ...(typeof detail === "string" ? { detail } : {}), ...failure });
 				}
 				options.fault?.("run:end");
 				await runtime.commit(async (tx) => {
@@ -1318,7 +1317,7 @@ export function defineCore(options: CoreOptions) {
 						run.ended = runtime.now();
 						run.result = "failed" in result ? "failed" : result.ended === "answered" ? "answered" : "stopped";
 						// the daemon's words, kept short: a provider's raw error can be pages long
-						if ("failed" in result) run.why = result.failed.slice(0, 1000);
+						if ("failed" in result) run.why = failureWords(result).slice(0, 1000);
 						if (settled?.entry !== undefined) run.entry = Number(settled.entry);
 						if (answer !== undefined) run.answer = answer;
 					}
@@ -1327,7 +1326,8 @@ export function defineCore(options: CoreOptions) {
 						delete routine.failing;
 					// the run failed: its sender is told, as nothing else would tell them
 					if ("failed" in result) {
-						const why = failureKey(result.failed);
+						const said = failureWords(result);
+						const why = failureKey(said);
 						// a routine failing the same way again was already told: its row still says when it last failed
 						const told = routine?.failing === why;
 						if (routine !== undefined) {
@@ -1338,7 +1338,7 @@ export function defineCore(options: CoreOptions) {
 							await enqueueMessage(tx, {
 								chat,
 								origin: task.input.replyTo ?? task.input.origin,
-								out: { text: `The run failed: ${result.failed}` },
+								out: { text: `The run failed: ${said}` },
 								notify: true,
 							});
 						// a routine whose run fails says so on its row, and in its chat as trouble, which counts as unread
@@ -1353,7 +1353,7 @@ export function defineCore(options: CoreOptions) {
 								description: wake.description,
 								at: runtime.now(),
 								trouble: "failed",
-								why: result.failed,
+								why: said,
 							});
 						// a watch whose run fails says so on its row
 						if (internal?.kind === WATCH_WAKE) {
@@ -1362,7 +1362,7 @@ export function defineCore(options: CoreOptions) {
 							if (record !== undefined)
 								record.failed = {
 									at: runtime.now(),
-									why: `its run failed: ${result.failed}`,
+									why: `its run failed: ${said}`,
 									since: runtime.now(),
 									run: true,
 								};
