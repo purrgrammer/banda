@@ -458,8 +458,9 @@ describe("tiers in the app", () => {
 			await s.api("/providers/openai", { method: "POST", body: JSON.stringify({ type: "api_key", key: "test-key" }) });
 			expect((await s.api<TiersView>("/tiers")).provider.id).toBe("openai");
 			await s.send(thread, "again");
-			await until(() => s.requests.length >= 4);
-			expect(s.requests.slice(2)).toEqual([OPENAI.models.quick, OPENAI.models.quick]);
+			// the key's check, on OpenAI's Quick model, comes before the turn's requests
+			await until(() => s.requests.length >= 5);
+			expect(s.requests.slice(2)).toEqual([OPENAI.models.quick, OPENAI.models.quick, OPENAI.models.quick]);
 		} finally {
 			await s.daemon.close();
 		}
@@ -472,15 +473,16 @@ describe("tiers in the app", () => {
 			await s.api("/providers/openai", { method: "POST", body: JSON.stringify({ type: "api_key", key: "test-key" }) });
 			expect((await s.api<TiersView>("/tiers")).provider.id).toBe("openai");
 			await s.send(thread, "hi");
-			await until(() => s.requests.length >= 2);
-			expect(s.requests.slice(0, 2)).toEqual([OPENAI.models.quick, OPENAI.models.quick]);
+			// the key's check, on OpenAI's Quick model, comes before the turn's requests
+			await until(() => s.requests.length >= 3);
+			expect(s.requests.slice(0, 3)).toEqual([OPENAI.models.quick, OPENAI.models.quick, OPENAI.models.quick]);
 			await s.api("/providers/openai", { method: "DELETE" });
 			const after = await s.api<TiersView>("/tiers");
 			expect(after.provider.id).toBe("anthropic");
 			expect(after.providers.map((p) => p.id)).toEqual(["anthropic"]);
 			await s.send(thread, "again");
-			await until(() => s.requests.length >= 4);
-			expect(s.requests.slice(2)).toEqual([ANTHROPIC.models.quick, ANTHROPIC.models.quick]);
+			await until(() => s.requests.length >= 5);
+			expect(s.requests.slice(3)).toEqual([ANTHROPIC.models.quick, ANTHROPIC.models.quick]);
 			await s.api("/providers/openai", { method: "POST", body: JSON.stringify({ type: "api_key", key: "test-key" }) });
 			await s.api("/tiers", { method: "PUT", body: JSON.stringify({ provider: "anthropic" }) });
 			await s.api("/providers/openai", { method: "DELETE" });

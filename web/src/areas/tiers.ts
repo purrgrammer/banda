@@ -3,6 +3,7 @@
  * opens, and after each change), and a chat's own tier.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { KeyCheck } from "../../../src/core/key-check-words.ts";
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
@@ -113,7 +114,7 @@ export const readProviders = () => api<ProviderView[]>("/providers");
  * false leaves what the band thinks with as it is (a sign-in again).
  */
 export const connectProvider = (id: string, type: "oauth" | "api_key", key?: string, method?: string, use?: false) =>
-	api<{ url?: string }>(`/providers/${encodeURIComponent(id)}`, {
+	api<{ url?: string; checked?: KeyCheck }>(`/providers/${encodeURIComponent(id)}`, {
 		method: "POST",
 		body: JSON.stringify({
 			type,
@@ -125,10 +126,14 @@ export const connectProvider = (id: string, type: "oauth" | "api_key", key?: str
 
 /** Add another account to `provider`, named `label`: with a key, or a sign-in whose link comes back. */
 export const addProviderAccount = (provider: string, label: string, type: "oauth" | "api_key", key?: string) =>
-	api<{ id: string; url?: string }>(`/providers/${encodeURIComponent(provider)}/accounts`, {
+	api<{ id: string; url?: string; checked?: KeyCheck }>(`/providers/${encodeURIComponent(provider)}/accounts`, {
 		method: "POST",
 		body: JSON.stringify({ label, type, ...(key === undefined ? {} : { key }) }),
 	});
+
+/** Check the key saved for account `id` with its provider, as saving it did: one short request. */
+export const checkProviderKey = (id: string) =>
+	api<{ checked: KeyCheck }>(`/providers/${encodeURIComponent(id)}/check`, { method: "POST" });
 
 /** Name a provider account in the owner's words; unique among its provider's accounts. */
 export const renameProviderAccount = (id: string, label: string) =>
@@ -163,8 +168,8 @@ export const disconnectProvider = (id: string) =>
  * Connecting providers, for first run and Settings alike: the providers as the daemon sees them (read again every two
  * seconds while shown, so a sign-in finished in another tab shows); `pick` opens a provider's sign-in in a tab of its
  * own (opened from the tap, so it is not blocked; picked again, or another `method`, it replaces the one under way) or
- * toggles its key form; `answer` finishes a sign-in with a pasted code; `cancel` ends one; `key` connects with a key;
- * `use` thinks with a connected one; `signOut` forgets one; `rename` names one; `add` adds another account to a provider, named by the
+ * toggles its key form; `answer` finishes a sign-in with a pasted code; `cancel` ends one; `key` connects with a key,
+ * which the daemon checks as it saves it (`checked`, how it went), and `check` checks a saved one again; `use` thinks with a connected one; `signOut` forgets one; `rename` names one; `add` adds another account to a provider, named by the
  * owner, with a key or a sign-in. Each takes an account's id. A connected account becomes the band's.
  */
 export function useProviderConnect() {
@@ -174,6 +179,10 @@ export function useProviderConnect() {
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [waiting, setWaiting] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
+	// the account (or the provider adding one) whose key the daemon is checking, and how the key last saved or checked
+	// here was found, as it answered: one account at a time
+	const [checking, setChecking] = useState<string | undefined>(undefined);
+	const [checked, setChecked] = useState<{ readonly id: string; readonly check: KeyCheck } | undefined>(undefined);
 	const pending = useRef<string | undefined>(undefined);
 	// a sign-in again of an account already connected: once it ends, what the band thinks with stays as it was
 	const again = useRef(false);
@@ -276,9 +285,13 @@ export function useProviderConnect() {
 	};
 	const key = async (id: string, value: string) => {
 		setError(undefined);
+		setChecked(undefined);
 		setWaiting(id);
+		setChecking(id);
 		try {
-			await connectProvider(id, "api_key", value);
+			const saved = await connectProvider(id, "api_key", value);
+			setChecking(undefined);
+			if (saved.checked !== undefined) setChecked({ id, check: saved.checked });
 			await changeModels({ provider: id });
 			setOpen(undefined);
 			await readTiers();
@@ -287,6 +300,22 @@ export function useProviderConnect() {
 			failed(reason);
 		} finally {
 			setWaiting(undefined);
+			setChecking(undefined);
+		}
+	};
+	/** Check account `id`'s saved key again, as saving it did. */
+	const check = async (id: string) => {
+		setError(undefined);
+		setChecked(undefined);
+		setWaiting(id);
+		setChecking(id);
+		try {
+			setChecked({ id, check: (await checkProviderKey(id)).checked });
+		} catch (reason) {
+			failed(reason);
+		} finally {
+			setWaiting(undefined);
+			setChecking(undefined);
 		}
 	};
 	const signOut = async (id: string) => {
@@ -307,8 +336,12 @@ export function useProviderConnect() {
 		setError(undefined);
 		if (value !== undefined) {
 			setWaiting(provider);
+			setChecking(provider);
+			setChecked(undefined);
 			try {
-				const { id } = await addProviderAccount(provider, label, "api_key", value);
+				const { id, checked: check } = await addProviderAccount(provider, label, "api_key", value);
+				setChecking(undefined);
+				if (check !== undefined) setChecked({ id, check });
 				await changeModels({ provider: id });
 				await readTiers();
 				await refresh();
@@ -317,6 +350,7 @@ export function useProviderConnect() {
 				await refresh();
 			} finally {
 				setWaiting(undefined);
+				setChecking(undefined);
 			}
 			return;
 		}
@@ -338,7 +372,24 @@ export function useProviderConnect() {
 			failed(reason);
 		}
 	};
-	return { providers, unread, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename };
+	return {
+		providers,
+		unread,
+		open,
+		waiting,
+		error,
+		checking,
+		checked,
+		pick,
+		answer,
+		cancel,
+		key,
+		check,
+		use,
+		signOut,
+		add,
+		rename,
+	};
 }
 
 /** Put a chat on `tier`, from its next run on; rejects with why not. */

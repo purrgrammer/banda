@@ -172,15 +172,23 @@ export const sentence = (words: string): string => `${words.charAt(0).toUpperCas
 
 /**
  * `models`, whose every failed request `told` hears, as the provider said it: an error response, a stream or a call
- * that threw, and a credential that failed before any provider was asked (`Models.stream` resolves auth first).
+ * that threw, and a credential that failed before any provider was asked (`Models.stream` resolves auth first). `used`
+ * is the key the request carried itself (a key being checked, saved nowhere yet), for whoever tells it to scrub.
  * Nothing it hands on changes.
  */
-export function heard(models: MutableModels, told: (provider: string, said: string) => void): MutableModels {
-	const failed = (provider: string) => (message: AssistantMessage) => {
-		if (message.stopReason === "error") told(provider, message.errorMessage ?? "");
+export function heard(
+	models: MutableModels,
+	told: (provider: string, said: string, used: readonly string[]) => void,
+): MutableModels {
+	const keyIn = (options: unknown): readonly string[] => {
+		const key = (options as { apiKey?: unknown } | undefined)?.apiKey;
+		return typeof key === "string" && key !== "" ? [key] : [];
 	};
-	const threw = (provider: string) => (error: unknown) => {
-		told(provider, error instanceof Error ? error.message : String(error));
+	const failed = (provider: string, used: readonly string[]) => (message: AssistantMessage) => {
+		if (message.stopReason === "error") told(provider, message.errorMessage ?? "", used);
+	};
+	const threw = (provider: string, used: readonly string[]) => (error: unknown) => {
+		told(provider, error instanceof Error ? error.message : String(error), used);
 		throw error;
 	};
 	return new Proxy(models, {
@@ -189,21 +197,27 @@ export function heard(models: MutableModels, told: (provider: string, said: stri
 			if (typeof value !== "function") return value;
 			if (key === "stream" || key === "streamSimple" || key === "streamDeferred")
 				return (model: { provider: string }, ...rest: unknown[]) => {
+					const used = keyIn(rest[1]);
 					let stream: AssistantMessageEventStream;
 					try {
 						stream = value.call(target, model, ...rest);
 					} catch (error) {
-						return threw(model.provider)(error);
+						return threw(model.provider, used)(error);
 					}
-					void stream.result().then(failed(model.provider), () => {});
+					void stream.result().then(failed(model.provider, used), () => {});
 					return stream;
 				};
 			if (key === "complete" || key === "completeSimple" || key === "fetchDeferred")
-				return (model: { provider: string }, ...rest: unknown[]) =>
-					(value.call(target, model, ...rest) as Promise<AssistantMessage>).then((message) => {
-						failed(model.provider)(message);
-						return message;
-					}, threw(model.provider));
+				return (model: { provider: string }, ...rest: unknown[]) => {
+					const used = keyIn(rest[1]);
+					return (value.call(target, model, ...rest) as Promise<AssistantMessage>).then(
+						(message) => {
+							failed(model.provider, used)(message);
+							return message;
+						},
+						threw(model.provider, used),
+					);
+				};
 			return value.bind(target);
 		},
 	});

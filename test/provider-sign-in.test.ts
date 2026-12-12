@@ -35,6 +35,10 @@ async function start(timeoutMs?: number) {
 		harness: { snapshot: async () => undefined },
 		changed: () => {},
 		log: (line: string) => logs.push(line),
+		// a key's check reaches no provider: the network is out of reach, so a key is saved unchecked
+		fetch: async () => {
+			throw new TypeError("fetch failed");
+		},
 	} as unknown as Deps);
 	const call = async <T>(method: string, path: string, body: Record<string, unknown> = {}): Promise<T> => {
 		const reply = await area.route!({

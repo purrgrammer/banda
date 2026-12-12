@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { CustomProvider, ServerKind } from "../../../src/core/custom-providers.ts";
+import type { KeyCheck } from "../../../src/core/key-check-words.ts";
 import { knowServerKinds } from "../chat/ProviderMark.tsx";
 import { api, type Checked, type CustomProvidersView, type ListingView, type ModelsListView } from "../lib/api.ts";
 import { changeModels, connectProvider, type ProviderView, readProviders, readTiers } from "./tiers.ts";
@@ -65,7 +66,10 @@ export type Connecting =
 
 /** Connect a built-in provider without using it: the owner picks Use after. A sign-in's link comes back. */
 export const connectOnly = (provider: string, how: Connecting) =>
-	api<{ url?: string }>(`/providers/${encodeURIComponent(provider)}`, json("POST", { ...how, use: false }));
+	api<{ url?: string; checked?: KeyCheck }>(
+		`/providers/${encodeURIComponent(provider)}`,
+		json("POST", { ...how, use: false }),
+	);
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

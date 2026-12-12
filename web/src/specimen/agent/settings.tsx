@@ -27,6 +27,7 @@ const FIXTURE_ACTIONS: AddProviderActions = {
 	catalog: async () => TOGETHER_CATALOG,
 	refresh: async () => TOGETHER_CATALOG,
 	connect: async () => ({}),
+	check: async () => "answered",
 	providers: async () => ADD_PROVIDERS,
 	answer: async () => undefined,
 	cancel: async () => undefined,
@@ -280,6 +281,33 @@ export function SettingsSections() {
 						adding="mistral"
 					/>
 				</SettingsPage>
+				<SettingsPage title="Settings, a key being checked as it is saved" phone={phone}>
+					<ModelProviders
+						current="anthropic"
+						providers={[{ id: "mistral", name: "Mistral", by: "key", connected: false }]}
+						open="mistral"
+						waiting="mistral"
+						checking="mistral"
+					/>
+				</SettingsPage>
+				<SettingsPage title="Settings, a key its provider refused: not saved" phone={phone}>
+					<ModelProviders
+						current="anthropic"
+						providers={[{ id: "mistral", name: "Mistral", by: "key", connected: false }]}
+						open="mistral"
+						error="Mistral refused this key. Copy it whole, or make a new one."
+					/>
+				</SettingsPage>
+				{(["answered", "declined", "unreachable"] as const).map((check) => (
+					<SettingsPage key={check} title={`Settings, a key saved: its check ${check}`} phone={phone}>
+						<ModelProviders
+							current="anthropic"
+							providers={[{ id: "mistral", name: "Mistral", by: "key", connected: true }]}
+							checked={{ id: "mistral", check }}
+							onCheck={() => {}}
+						/>
+					</SettingsPage>
+				))}
 				<SettingsPage title="Settings, on a device" phone={phone}>
 					<ModelProviders current="anthropic" providers={SETTINGS_PROVIDERS} here={false} />
 				</SettingsPage>
@@ -313,6 +341,16 @@ export function SettingsSections() {
 						onDone={() => {}}
 					/>
 				</SettingsPage>
+				{(["answered", "declined", "unreachable"] as const).map((checked) => (
+					<SettingsPage key={checked} title={`A key saved: its check ${checked}`} phone={phone}>
+						<AddProviderSteps
+							providers={ADD_PROVIDERS}
+							actions={FIXTURE_ACTIONS}
+							step={{ kind: "builtin", id: "together", checked }}
+							onDone={() => {}}
+						/>
+					</SettingsPage>
+				))}
 				<SettingsPage title="A server's models, found" phone={phone}>
 					<ServerSetup kind="ollama" listing={SERVER_LISTING} list={FIXTURE_ACTIONS.list} />
 				</SettingsPage>

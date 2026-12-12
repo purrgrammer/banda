@@ -12,6 +12,10 @@
  * so it is harmless meanwhile); it outlives the daemon only once a credential is stored for it. Signing out of an
  * account forgets it, label and all.
  *
+ * A key is checked as it is saved, before anything is stored (`../../core/key-check.ts`): one short request with the
+ * key in it. A key the provider refuses is not saved, and the one saved before it stays; any other end saves it and
+ * says how the check went, one that reached nobody offering Check (`POST /providers/:id/check`) for later.
+ *
  * A sign-in is one attempt per account, held in memory and ended through pi-ai's own signal: the latest attempt
  * replaces an earlier one, the owner may cancel it, it times out, and the daemon stopping ends it. Ending it closes
  * what the provider's flow opened (a loopback callback server among them), so nothing outlives the attempt.
@@ -20,6 +24,8 @@ import type { AuthPrompt } from "@earendil-works/pi-ai";
 import { accountsOf, registerAccount } from "../../core/account-provider.ts";
 import { redact } from "../../core/custom-provider.ts";
 import { isCustomProvider } from "../../core/custom-providers.ts";
+import { askOnce, keyCheckOf } from "../../core/key-check.ts";
+import { type KeyCheck, keyCheckWords } from "../../core/key-check-words.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import {
 	accountSlug,
@@ -33,6 +39,7 @@ import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { answersOf, PROVIDER_FORMS } from "../../core/provider-forms.ts";
 import { expiredSince, SignInTrouble } from "../../core/sign-in-trouble.ts";
 import { context } from "../../core/store.ts";
+import { usageRecorder } from "../../core/system-usage.ts";
 import { PRESETS, presetOf } from "../../core/tiers.ts";
 import { deviceId } from "../../home.ts";
 import type { ModelsListView } from "../api/custom-providers.ts";
@@ -234,6 +241,28 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			const failures = new Map<string, string>();
 			const adding = new Map<string, string>();
 			const store = new FileCredentialStore(deps.home);
+			const record = usageRecorder(deps.harness, "check.provider", deps.log);
+			/**
+			 * Check account `id`'s key with its provider: `key`, a key being given, in the request alone, else the one saved
+			 * for it. Its Quick model, else its first, answers. A call that throws, rather than answering, reached nobody.
+			 */
+			const checkKey = async (id: string, key?: string): Promise<KeyCheck> => {
+				const model =
+					deps.models.getModel(id, presetOf(backendOf(id))?.models.quick ?? "") ?? deps.models.getModels(id)[0];
+				if (model === undefined) return "unreachable";
+				try {
+					const asked = await askOnce(deps.models, model, {
+						...(key === undefined ? {} : { apiKey: key }),
+						...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+					});
+					await record(asked.answer);
+					return keyCheckOf(asked);
+				} catch (error) {
+					const said = error instanceof Error ? error.message : String(error);
+					deps.log(`${model.provider} key check: ${redact(said, key === undefined ? [] : [key])}`);
+					return "unreachable";
+				}
+			};
 			/** End `id`'s attempt, if any, quietly, and wait until its flow has let go of what it opened. */
 			const end = async (id: string, why: string) => {
 				const attempt = pending.get(id);
@@ -287,6 +316,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					const already = await holding(deps, id, key);
 					if (already !== undefined) throw new BadRequest(`that key is connected already, as ${already}`, 409);
 				}
+				// a key is checked before anything is saved, with the key in the request: one its provider refuses is never
+				// stored, and the key saved before it stays. A cloud's form is not checked here.
+				const checked =
+					type === "api_key" && form === undefined && key !== undefined ? await checkKey(id, key) : undefined;
+				if (checked === "refused") throw new BadRequest(keyCheckWords(provider.name, checked));
 				// connecting from Add a provider says nothing about using it: the owner picks Use after
 				const use = body.use !== false;
 				// the latest attempt wins: the earlier one ends, and its callback server with it, before this one binds
@@ -392,7 +426,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				if (type === "api_key") {
 					void link.catch(() => undefined);
 					await attempt.ended;
-					return {};
+					return checked === undefined ? {} : { checked };
 				}
 				return { url: await link };
 			};
@@ -466,7 +500,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						}
 						return undefined;
 					}
-					const matched = /^\/providers\/([^/]+)(?:\/(answer|sign-in|accounts|label))?$/.exec(request.path);
+					const matched = /^\/providers\/([^/]+)(?:\/(answer|sign-in|accounts|label|check))?$/.exec(request.path);
 					if (matched === null) return undefined;
 					const id = decodeURIComponent(matched[1] ?? "");
 					if (request.method === "DELETE" && matched[2] === "sign-in") {
@@ -506,6 +540,17 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						return { body: {} };
 					}
 					if (matched[2] === "accounts") return { body: await add(id, await request.json()) };
+					if (matched[2] === "check") {
+						// the key saved here for it, checked again as it was when saved: one a cloud's form or a sign-in gave, or
+						// one from outside banda, is not checked here
+						const provider = deps.models.getProvider(id);
+						if (provider === undefined || !supportedIn(deps, backendOf(id)))
+							throw new BadRequest("there is no such account", 404);
+						const { connected, ambient, signedIn } = await credentialOf(deps.models, id);
+						if (!connected || ambient || signedIn || PROVIDER_FORMS[backendOf(id)] !== undefined)
+							throw new BadRequest(`${provider.name} has no key saved here to check`);
+						return { body: { checked: await checkKey(id) } };
+					}
 					if (matched[2] !== undefined) return undefined;
 					return { body: await connect(id, await request.json()) };
 				},
