@@ -8,6 +8,7 @@ import type { Extension, Harness, ModelRef, Registry, SessionDocToken } from "@e
 import type { BoxKind } from "../../box/box.ts";
 import type { BlobStore } from "../../core/blobs.ts";
 import type { searchService } from "../../core/search-service.ts";
+import type { SignInWaits } from "../../core/sign-in-waits.ts";
 import type { defineCore } from "../../core/turn.ts";
 import type { Config } from "../../home.ts";
 import type { Workspace } from "../agents.ts";
@@ -53,6 +54,8 @@ export type Deps = Boot & {
 	readonly chats: () => Promise<ChatRow[]>;
 	readonly companion: () => Promise<CompanionView>;
 	readonly control: () => Promise<ControlView>;
+	/** What the lists read to say what waits for a provider's sign-in; without it, none says so. */
+	readonly signIns?: SignInWaits;
 	readonly agents: () => Promise<AgentView[]>;
 	readonly memory: () => Promise<MemoryView>;
 	readonly capabilities: () => Promise<CapabilitiesView>;

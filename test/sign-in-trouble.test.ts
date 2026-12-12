@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { ModelsError } from "@earendil-works/pi-ai/models";
 import { createRegistry, defineExtension, type Harness, type SetTimer, type TaskId } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
-import { FileCredentialStore, type SignInSaid } from "../src/core/provider-credentials.ts";
+import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import {
 	CONFIRMED_MS,
 	defineSignInTrouble,
 	expiredSince,
 	nextCheck,
+	type SignInSaid,
 	SignInTrouble,
 } from "../src/core/sign-in-trouble.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -239,7 +240,7 @@ describe("a sign-in that stops renewing, in the store", () => {
 		await s.harness.close(context);
 	});
 
-	it("a check that ended without clearing it (a crash loop ends a task) is started again: by a failure, and at a start", async () => {
+	it("a check that ended without clearing it (a crash loop ends a task) is started again: by a failure, and at a start, which also replaces one alive", async () => {
 		const s = await setup();
 		await expect(s.models.getAuth(PROVIDER)).rejects.toThrow();
 		const ended = async () => {
@@ -258,9 +259,12 @@ describe("a sign-in that stops renewing, in the store", () => {
 		const third = (await s.failing())?.check;
 		expect([first, second]).not.toContain(third);
 		await until(async () => (await s.status(third)) === "sleeping");
-		// a start with its check alive starts none
+		// a start with its check alive asleep checks at once: on a new check, the one asleep ended
 		await s.signIns.reconcile(s.harness);
-		expect((await s.failing())?.check).toBe(third);
+		const fourth = (await s.failing())?.check;
+		expect(fourth).not.toBe(third);
+		await until(async () => (await s.status(third)) === "terminal");
+		await until(async () => (await s.status(fourth)) === "sleeping");
 		await s.harness.close(context);
 	});
 

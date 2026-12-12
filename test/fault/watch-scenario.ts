@@ -12,6 +12,7 @@ import { join } from "node:path";
 import {
 	type ConversationId,
 	createRegistry,
+	defineExtension,
 	type Harness,
 	type JsonObject,
 	type SetTimer,
@@ -28,6 +29,7 @@ import { type Gateway, OWNER } from "../../src/core/gateway.ts";
 import type { McpTool } from "../../src/core/mcp.ts";
 import { Readings } from "../../src/core/objects.ts";
 import { Control } from "../../src/core/routines.ts";
+import type { defineSignInTrouble } from "../../src/core/sign-in-trouble.ts";
 import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes, type TurnResult } from "../../src/core/turn.ts";
@@ -269,6 +271,8 @@ export type ScenarioOptions = {
 	 * so no look happens but the act's, whatever the clock does. Clicks make tasks, so a scenario without tasks has none.
 	 */
 	readonly tasks?: false;
+	/** A provider's sign-in trouble, checked as the daemon checks it: its checks run, and a held wake keeps one alive. */
+	readonly signIns?: ReturnType<typeof defineSignInTrouble>;
 };
 
 export async function watchScenario(
@@ -329,11 +333,14 @@ export async function watchScenario(
 			return isFailure(answer) ? answer : { text: JSON.stringify(answer) };
 		},
 		fault: (point) => faults.hit(point as "watch:read"),
+		...(options.signIns === undefined ? {} : { signInHeld: options.signIns.held }),
 	});
 	const { models } = echoModels(faults, undefined, options.gate);
 	const registry = createRegistry();
 	registry.install(core.extension);
 	registry.install(boxTools({ box }));
+	if (options.signIns !== undefined)
+		registry.install(defineExtension({ name: "banda.sign-in", tasks: [options.signIns.SignInCheck] }));
 	const harness = await openStore(home, {
 		models,
 		registry,

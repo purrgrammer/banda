@@ -452,6 +452,18 @@ export function Screens() {
 				</div>
 			</Section>
 			<Section
+				id="first-run-unread"
+				note="The providers could not be read: why, where the list would be. While they are being read it says so; “Nothing called …” answers a search alone."
+				bleed
+			>
+				<div className="flex-1">
+					<FirstRun
+						providers={[]}
+						unread="The providers could not be read: banda on this computer didn't answer. Check it's still running."
+					/>
+				</div>
+			</Section>
+			<Section
 				id="first-run-greeting"
 				note="A provider picked: the greeting is on its way, the real check of the credential. Cancel goes in without it."
 				bleed

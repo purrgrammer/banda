@@ -3,7 +3,7 @@
  * pi-ai's faux provider, the host box and the built app (`npm run build:web` first), through first run as the owner
  * meets it, and screenshots of what it shows at desktop and phone width, light and dark, into the home. `GREETING`
  * picks the scene: `answer` (the lead answers; the chat opens on its message), `slow` (the lead takes its time while its computer is still starting, with Cancel), `fail` (the provider refuses the key), `nomodel` (the model is not there), `silent` (a run with no word),
- * `net` (no network), `retry` (refused, then Try again, then the chat) and
+ * `net` (no network), `empty` (the provider says something of its own: faux with no responses queued), `retry` (refused, then Try again, then the chat) and
  * `skip` (refused, then in without a greeting, then the chat). No key, no real provider: `node test/smoke/greeting.ts`.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -16,7 +16,7 @@ import { WEB } from "../../src/server/http.ts";
 import { hostBox } from "../fixtures/host-box.ts";
 import { hasChrome, type Page, withPage } from "./chrome.ts";
 
-const MODES = ["answer", "slow", "fail", "nomodel", "silent", "net", "retry", "skip"] as const;
+const MODES = ["answer", "slow", "fail", "nomodel", "silent", "net", "empty", "retry", "skip"] as const;
 type Mode = (typeof MODES)[number];
 const mode = (process.env.GREETING ?? "answer") as Mode;
 if (!MODES.includes(mode)) throw new Error(`GREETING is one of ${MODES.join(", ")}`);
@@ -38,22 +38,25 @@ async function open(name: string) {
 	models.setProvider(faux.provider);
 	let inputs = 0;
 	faux.setResponses(
-		Array.from({ length: 100 }, () => async (request: { messages: readonly { role: string }[] }) => {
-			if (request.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("done");
-			inputs++;
-			const refused = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
-			if (mode === "fail") return refused();
-			if ((mode === "retry" || mode === "skip") && inputs === 1) return refused();
-			if (mode === "nomodel")
-				return fauxAssistantMessage("", {
-					stopReason: "error",
-					errorMessage: '404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}',
-				});
-			if (mode === "net") return fauxAssistantMessage("", { stopReason: "error", errorMessage: "fetch failed" });
-			if (mode === "silent") return fauxAssistantMessage("(thinking to myself)");
-			if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 120_000));
-			return fauxAssistantMessage([fauxToolCall("message_user", { text: HELLO })], { stopReason: "toolUse" });
-		}),
+		Array.from(
+			{ length: mode === "empty" ? 0 : 100 },
+			() => async (request: { messages: readonly { role: string }[] }) => {
+				if (request.messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("done");
+				inputs++;
+				const refused = () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
+				if (mode === "fail") return refused();
+				if ((mode === "retry" || mode === "skip") && inputs === 1) return refused();
+				if (mode === "nomodel")
+					return fauxAssistantMessage("", {
+						stopReason: "error",
+						errorMessage: '404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-x"}}',
+					});
+				if (mode === "net") return fauxAssistantMessage("", { stopReason: "error", errorMessage: "fetch failed" });
+				if (mode === "silent") return fauxAssistantMessage("(thinking to myself)");
+				if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 120_000));
+				return fauxAssistantMessage([fauxToolCall("message_user", { text: HELLO })], { stopReason: "toolUse" });
+			},
+		),
 	);
 	// the slow scene: the computer is still starting while the lead takes its time, as on a first run
 	const box = hostBox(home);
@@ -87,6 +90,7 @@ const SHOWS: Record<Mode, string> = {
 	nomodel: "couldn't greet you",
 	silent: "couldn't greet you",
 	net: "couldn't greet you",
+	empty: "couldn't greet you",
 	retry: "couldn't greet you",
 	skip: "couldn't greet you",
 };

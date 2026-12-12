@@ -23,6 +23,8 @@ import { shippedDefinition } from "../core/definitions.ts";
 import { type OffRead, offWords } from "../core/object-access.ts";
 import { readingKey, refKey } from "../core/objects.ts";
 import { withAsk } from "../core/routines.ts";
+import { SignInTrouble } from "../core/sign-in-trouble.ts";
+import { type SignInWaits, signInWait } from "../core/sign-in-waits.ts";
 import { context } from "../core/store.ts";
 import {
 	ALLOWED_KEPT,
@@ -63,7 +65,7 @@ import {
 	withWakesADay,
 } from "../core/watches.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
-import type { WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
+import type { SignInWait, WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
 import { BadRequest } from "./http.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
@@ -210,7 +212,12 @@ function offRead(
  * Every watch, accepted or only in the box, with the change the box holds and its state: each agent's own and the
  * shared ones, by the id the store holds for each, a name shared by several being several watches.
  */
-export async function watches(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<WatchView[]> {
+export async function watches(
+	harness: Harness,
+	workspace: Workspace,
+	ctx: Context = context,
+	signIns?: SignInWaits,
+): Promise<WatchView[]> {
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	const readings = (await harness.snapshot(Followed, ctx))?.objects ?? {};
 	const offNow = (await harness.snapshot(Connected, ctx))?.off ?? {};
@@ -235,6 +242,16 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		const at = JSON.stringify([watchAgent(record), record.key]);
 		following.set(at, [...(following.get(at) ?? []), id]);
 	}
+	// the provider each agent's chat thinks with, by agent, when its sign-in fails to renew: waking that agent waits
+	const failing = (await harness.snapshot(SignInTrouble, ctx))?.providers ?? {};
+	const signInWaiting = new Map<string, SignInWait>();
+	if (signIns !== undefined && Object.keys(failing).length > 0)
+		for (const agent of new Set(ids.map((id) => watchAgent(records[id] as WatchRecord)))) {
+			const provider = await signIns.chat(agent);
+			const fails = provider === undefined ? undefined : failing[provider];
+			if (provider !== undefined && fails !== undefined)
+				signInWaiting.set(agent, signInWait(provider, fails, signIns.name));
+		}
 	const views = ids.map((id): WatchView => {
 		const record = records[id] as WatchRecord;
 		const place = watchRef(record);
@@ -284,6 +301,10 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 			record.done !== undefined || record.connection === undefined || ref === undefined
 				? undefined
 				: offRead(offNow, record.connection, ref);
+		const waits =
+			file === undefined || record.done !== undefined || record.paused !== undefined
+				? undefined
+				: signInWaiting.get(watchAgent(record));
 		const twins =
 			record.key === undefined
 				? []
@@ -329,6 +350,7 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 				? {}
 				: { pages: { since: Math.min(...Object.values(record.pages).map((walk) => walk.since)) } }),
 			...(record.paused === undefined ? {} : { paused: record.paused }),
+			...(waits === undefined ? {} : { waits }),
 			...(record.done === undefined ? {} : { done: { ...record.done } }),
 			...(record.allowed?.length ? { allowed: [...record.allowed] } : {}),
 		};

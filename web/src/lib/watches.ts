@@ -6,7 +6,7 @@
 
 import { MAX_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
 import { watchName } from "../../../src/core/watch-name.ts";
-import type { WatchView } from "../../../src/server/api.ts";
+import type { SignInWait, WatchView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
 
 /** A watch as a row of the panel's Watching list shows it. */
@@ -25,6 +25,8 @@ export type WatchRowView = {
 	/** What it last saw, or why it cannot look, in words. */
 	readonly saw?: string | undefined;
 	readonly paused?: boolean | undefined;
+	/** Waking its agent waits for this provider, whose sign-in fails to renew, as the daemon says it. It goes on looking. */
+	readonly waits?: SignInWait | undefined;
 	readonly done?: boolean | undefined;
 	/** Done because its account or connection was taken away, not by one of its ends. */
 	readonly ended?: boolean | undefined;
@@ -166,6 +168,7 @@ export function watchRows(
 						: {}),
 					...(saw === undefined ? {} : { saw }),
 					paused: watch.paused !== undefined,
+					...(watch.waits === undefined ? {} : { waits: watch.waits }),
 					done: watch.done !== undefined,
 					ended: watch.done?.authority === true,
 					failing: watch.done === undefined && (watch.failed !== undefined || watch.unreadable !== undefined),
