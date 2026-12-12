@@ -1,3 +1,5 @@
+// first: the app stops here when it is inside a frame, before anything reads its storage
+import "./lib/unframed.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { TooltipProvider } from "@/components/ui/tooltip";

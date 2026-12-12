@@ -21,10 +21,23 @@ import { ChatLoading } from "../chat/Loading.tsx";
 import { FileBody } from "../chat/Viewer.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { type ArtifactView, api, blobFile, blobPreview, type Preview } from "../lib/api.ts";
-import { boxNote, byWords, pageDocument, parseCsv, versionNote } from "../lib/artifacts.ts";
+import {
+	boxNote,
+	byWords,
+	elementHandlers,
+	type Handlers,
+	type PageScripts,
+	pageDocument,
+	pageNotice,
+	pagePath,
+	parseCsv,
+	UNREAD_NOTICE,
+	versionNote,
+} from "../lib/artifacts.ts";
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
+import { pageServed, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
 const TEXT = new Set(["markdown", "text", "table", "page"]);
@@ -245,7 +258,7 @@ export function ArtifactPage({
 							{error}
 						</p>
 					)}
-					<PagePreview title={artifact.title} path={artifact.path} text={text} />
+					<PagePreview id={artifact.id} n={version.n} title={artifact.title} path={artifact.path} text={text} />
 				</>
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto">
@@ -309,7 +322,19 @@ export function ArtifactPage({
  * A page, the whole pane: ai-elements' web-preview, its bar naming the file (never a location the frame loads), and
  * full screen on request. The frame is the component's: sandboxed, its own policy first, never the daemon's origin.
  */
-function PagePreview({ title, path, text }: { title: string; path: string; text: string }) {
+function PagePreview({
+	id,
+	n,
+	title,
+	path,
+	text,
+}: {
+	id: string;
+	n: number;
+	title: string;
+	path: string;
+	text: string;
+}) {
 	const [whole, setWhole] = useState(false);
 	const shown = useRef<HTMLDivElement>(null);
 	useEffect(() => {
@@ -337,8 +362,104 @@ function PagePreview({ title, path, text }: { title: string; path: string; text:
 					</Button>
 				) : null}
 			</WebPreviewNavigation>
-			<WebPreviewBody title={title} document={pageDocument(text)} />
+			<PageBody key={pagePath(id, n)} page={pagePath(id, n)} title={title} text={text} />
 		</WebPreview>
+	);
+}
+
+/**
+ * A page's frame. Where a service worker controls the app, the page is written for it and framed at its path, which
+ * the worker answers as a document that sandboxes itself, so its scripts run. Where none does, or the page could not
+ * be written, it is `InlinePage`; and so it is once a load of the frame cannot have been the page: its document is
+ * readable from here (a browser that ignored its sandbox), or no worker holds the page any more (`pageServed`). Only
+ * the last is "unserved", which a reload ends; the others are "failed" with a worker in control, which it would not.
+ */
+function PageBody({ page, title, text }: { page: string; title: string; text: string }) {
+	const served = useWorkerControl();
+	const reload = useWorkerOnReload();
+	const [inline, setInline] = useState<"unserved" | "failed" | undefined>(undefined);
+	const [stored, setStored] = useState(false);
+	useEffect(() => {
+		if (!served) return;
+		let gone = false;
+		void storePage(page, pageDocument(text)).then(
+			() => !gone && setStored(true),
+			() => !gone && setInline("failed"),
+		);
+		return () => {
+			gone = true;
+		};
+	}, [served, page, text]);
+	if (!served || inline !== undefined)
+		return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
+	if (!stored) return <div className="min-h-0 flex-1" />;
+	return (
+		<WebPreviewBody
+			title={title}
+			page={page}
+			onLoad={(event) => {
+				if (event.currentTarget.contentDocument !== null) return setInline("failed");
+				void pageServed(page).then(
+					(held) => held || setInline("unserved"),
+					() => setInline("failed"),
+				);
+			}}
+		/>
+	);
+}
+
+/** How long the app waits for a page's scripts to be read before it says only what holds whatever they are. */
+const READING = 3000;
+let handlers: Handlers | undefined;
+
+/**
+ * A page's scripts, read by a worker of its own (`page-scripts.worker.ts`), so the app never waits on a page however
+ * deep it is: "reading" until it answers, "unread" when it cannot (no worker, an error, or `READING` gone by).
+ */
+function usePageScripts(text: string): PageScripts | "reading" | "unread" {
+	const [read, setRead] = useState<{ text: string; scripts: PageScripts | "unread" }>();
+	useEffect(() => {
+		// a server's render (the specimen's test) has no worker, and nothing to run a page in
+		if (typeof Worker === "undefined") return;
+		const worker = new Worker(new URL("../lib/page-scripts.worker.ts", import.meta.url), { type: "module" });
+		const end = (scripts: PageScripts | "unread") => {
+			clearTimeout(timer);
+			worker.terminate();
+			setRead({ text, scripts });
+		};
+		const timer = setTimeout(() => end("unread"), READING);
+		worker.onmessage = ({ data }: MessageEvent<PageScripts>) => end(data);
+		worker.onerror = () => end("unread");
+		handlers ??= elementHandlers(document);
+		worker.postMessage({ page: text, handlers });
+		return () => {
+			clearTimeout(timer);
+			worker.terminate();
+		};
+	}, [text]);
+	return read?.text === text ? read.scripts : "reading";
+}
+
+/**
+ * A page in a sandboxed `srcdoc`, where its scripts cannot run, shown at once: it says so over a page that needs them,
+ * and in place of one that shows nothing without them, in `pageNotice`'s words, once its scripts are read; over any
+ * page whose scripts could not be read, in words that hold whatever they are (`UNREAD_NOTICE`). `reload` says that a
+ * reload would have a worker serve the page.
+ */
+export function InlinePage({ title, text, reload = false }: { title: string; text: string; reload?: boolean }) {
+	const scripts = usePageScripts(text);
+	const notice = scripts === "reading" ? undefined : scripts === "unread" ? UNREAD_NOTICE : pageNotice(scripts, reload);
+	if (typeof scripts === "object" && scripts.needs === "all")
+		return (
+			<p className="flex min-h-0 flex-1 items-center justify-center p-6 text-center text-ui text-ink-2">{notice}</p>
+		);
+	return (
+		<>
+			{notice === undefined ? null : (
+				<p className="border-b border-line-soft bg-paper-2 px-4 py-2 text-meta text-ink-2">{notice}</p>
+			)}
+			<WebPreviewBody title={title} document={pageDocument(text)} />
+		</>
 	);
 }
 

@@ -96,6 +96,7 @@ import {
 } from "./objects.ts";
 import { Control } from "./routines.ts";
 import { localTime, parseEvery } from "./schedule.ts";
+import type { SignInHeld } from "./sign-in-waits.ts";
 import { context } from "./store.ts";
 import { missed, newestWithin, readTail } from "./tail.ts";
 import { newKey } from "./wait.ts";
@@ -909,6 +910,13 @@ export type WatchesOptions = {
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		ctx: Context,
 	) => Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }>;
+	/**
+	 * The provider chat `chat` thinks with, while it cannot renew its sign-in (`failingFor`): waking it waits. Reads only;
+	 * none, and nothing waits.
+	 */
+	readonly signInFails?: (tx: Tx, chat: number) => Promise<string | undefined>;
+	/** What keeps the check of a provider a wake waits for alive (`held` in ./sign-in-trouble.ts). */
+	readonly signInHeld?: SignInHeld;
 	/** A fault point, for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/** The clock, read again once a look's reads end; `Date.now` unless given. */
@@ -1005,6 +1013,11 @@ export function decide(look: {
 	readonly click: boolean;
 	/** Whether the last wake's run still goes. */
 	readonly running: boolean;
+	/**
+	 * Whether the provider its agent's chat thinks with cannot renew its sign-in: a wake waits for it, as for a run still
+	 * going, and the watch goes on looking at its cadence, so the wake once it works is one.
+	 */
+	readonly signIn?: boolean;
 	/** The cadence this look set: how far off the next look is. */
 	readonly every: number;
 	/** A walk of pages that could not reach the window in time was merged as far as it read: changes may be missing. */
@@ -1046,12 +1059,17 @@ export function decide(look: {
 	if ((wakes || ended !== undefined) && !click) {
 		const first = record.burst ?? now;
 		const settled = first + settleOf(follow);
-		if (look.running || now < settled)
+		if (look.signIn === true || look.running || now < settled)
 			return {
 				does: "hold",
 				burst: first,
 				held,
-				next: look.running ? now + Math.min(look.every, BUSY_EVERY) : Math.min(settled, now + look.every),
+				next:
+					look.signIn === true
+						? now + look.every
+						: look.running
+							? now + Math.min(look.every, BUSY_EVERY)
+							: Math.min(settled, now + look.every),
 			};
 	}
 	// past its wakes a day it pauses alone: its cursor stays and what it saw is kept, so the resume wakes once
@@ -1841,6 +1859,8 @@ export function defineWatches(options: WatchesOptions) {
 			};
 			// the last wake's run, if it still goes: what changes meanwhile joins that wake
 			const last = record.turn === undefined ? undefined : await tx.task(record.turn as TaskId);
+			// and while the chat's provider cannot renew its sign-in, what changes waits for it too
+			const signIn = await options.signInFails?.(tx, chat);
 			const decision = decide({
 				seen,
 				record,
@@ -1855,6 +1875,7 @@ export function defineWatches(options: WatchesOptions) {
 				now,
 				click: click !== undefined,
 				running: last !== undefined && last.state.status !== "terminal",
+				signIn: signIn !== undefined,
 				every,
 				gapped: gapped || missing,
 			});
@@ -1873,6 +1894,8 @@ export function defineWatches(options: WatchesOptions) {
 					record.burst = decision.burst;
 					record.held = copy(decision.held);
 					record.next = Math.max(decision.next, retry ?? 0);
+					// a wake held for a sign-in is freed only by its check: one is kept alive
+					if (signIn !== undefined) await options.signInHeld?.(tx, signIn);
 					outcome = { outcome: "held", why: "burst" };
 					return;
 				case "limit": {
