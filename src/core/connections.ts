@@ -833,9 +833,10 @@ export function earlierServers(
 		)
 			continue;
 		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
-		const [url, service, auth] = [values?.get("url"), values?.get("service"), values?.get("auth")];
+		const [url, service] = [values?.get("url"), values?.get("service")];
 		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
-		const held = heldUnder(connected, name, auth === "key");
+		// a key is told apart only on a record, where how it signs in is the owner's typed choice
+		const held = heldUnder(connected, name, false);
 		const named = typeof service === "string" && service.trim() !== "" ? service.trim().slice(0, 80) : undefined;
 		const shipped = today.shipped(name);
 		found.push({

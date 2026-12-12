@@ -136,7 +136,6 @@ describe("a server an earlier version had, not carried over", () => {
 				url: `${CHARTS}/mcp`,
 				service: "Charts",
 				signedIn: true,
-				key: true,
 				agents: ["sancho"],
 			},
 		]);
