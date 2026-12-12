@@ -87,11 +87,12 @@ describe("an endpoint that is not a paired device", () => {
 		const { remote, ticket, changes } = await rig(new Set([phone.id]), { ...LIMITS, lifeMs: 120_000 });
 		const strangers = await Promise.all([testDevice(), testDevice(), testDevice()]);
 		try {
-			// one after the other: the first is the one held longest
+			// one after the other: the first is the one held longest. A dial returns before the daemon holds the connection
+			// and an answer only after, so the first is answered before the second dials
 			const first = await strangers[0]!.dial(ticket);
-			const second = await strangers[1]!.dial(ticket);
-			// both held: each answers
 			expect((await exchange(first, GET)).text).toMatch(/^HTTP\/1\.1 200 /);
+			const second = await strangers[1]!.dial(ticket);
+			// both held: the second answers too
 			expect((await exchange(second, GET)).text).toMatch(/^HTTP\/1\.1 200 /);
 			expect(changes).toEqual([]);
 			// a third gets in, and the one held longest makes room: strangers that keep dialing race a phone, never shut it out
