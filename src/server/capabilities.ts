@@ -41,6 +41,7 @@ import {
 	LEAD,
 	parseAgent,
 	shaOf,
+	unaccept,
 	withList,
 } from "../core/agents.ts";
 import { EffectRun, type EffectTool, toolWords } from "../core/ask.ts";
@@ -56,6 +57,7 @@ import {
 	accountLabel,
 	accountNamed,
 	accountsOn,
+	COMMAND_BEHIND,
 	Connected,
 	type Connection,
 	type Credentials,
@@ -69,6 +71,10 @@ import {
 	credentialsOf,
 	defaultAccountLabel,
 	definitionVersion,
+	type EarlierServer,
+	earlierPath,
+	earlierServers,
+	endedByShipped,
 	expiredAt,
 	fits,
 	forgetServerEnv,
@@ -1852,9 +1858,11 @@ export function openCapabilities(options: CapabilityOptions) {
 			inEffectNow,
 			settings,
 			current,
+			earlier,
 		} = await harness.commit(
 			async (tx) => ({
 				names: await acceptedNames(tx),
+				earlier: await earlierOf(tx),
 				connected: JSON.parse(JSON.stringify(await tx.doc(Connected))) as {
 					connections: {
 						[name: string]: { version: string; tools: { [tool: string]: Listed }; notes?: string; notesOn?: string };
@@ -2055,7 +2063,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				draws: drawsOf(connection),
 			});
 		}
-		return { connections, shipped: await shippedView(ctx) };
+		return {
+			connections,
+			shipped: shippedView(connected.added, earlier),
+			...(earlier.length === 0 ? {} : { earlier: JSON.parse(JSON.stringify(earlier)) as EarlierServer[] }),
+		};
 	}
 
 	const isServer = (name: string, ctx: Context) =>
@@ -2068,21 +2080,10 @@ export function openCapabilities(options: CapabilityOptions) {
 			await harness.commit(async (tx) => {
 				const accepted = await acceptedConnection(tx, name);
 				const doc = await tx.doc(Connected);
-				if (definitions.has(name)) delete doc.added[name];
-				else if (server) delete doc.servers[name];
-				delete doc.connections[name];
-				delete doc.public[name];
-				delete doc.reads[name];
-				for (const tool of Object.keys(doc.off)) if (tool.startsWith(`${name}__`)) delete doc.off[tool];
-				const settings = await tx.doc(ToolSettings);
-				for (const tool of Object.keys(settings.set)) if (tool.startsWith(`${name}__`)) delete settings.set[tool];
-				await endAccounts(
-					tx,
-					name,
-					Object.keys(doc.accounts?.[name] ?? {}),
-					`you removed ${accepted?.service ?? name}`,
-				);
-				await retireInvalidPermissions(tx, now());
+				// whichever holds the name: a record made before banda shipped it goes with the definition's switch
+				delete doc.added[name];
+				delete doc.servers[name];
+				await endHeld(tx, name, `you removed ${accepted?.service ?? name}`);
 				await log(tx, { at: now(), what: `You removed ${accepted?.service ?? name}` });
 			}, ctx);
 			if (definitions.has(name)) fault("shipped:removed");
@@ -2097,6 +2098,120 @@ export function openCapabilities(options: CapabilityOptions) {
 		await endGone(ctx);
 		await install(ctx);
 		options.changed?.();
+	}
+
+	/**
+	 * In `tx`: all that is kept under the name `name` beside what names it (a definition's switch, a record, an earlier
+	 * version's file) goes: its listing, its switches, the owner's reads and settings, and its accounts with all they
+	 * hold (`why` said where one is taken back).
+	 */
+	async function endHeld(tx: Tx, name: string, why: string): Promise<void> {
+		const doc = await tx.doc(Connected);
+		delete doc.connections[name];
+		delete doc.public[name];
+		delete doc.reads[name];
+		for (const tool of Object.keys(doc.off)) if (tool.startsWith(`${name}__`)) delete doc.off[tool];
+		const settings = await tx.doc(ToolSettings);
+		for (const tool of Object.keys(settings.set)) if (tool.startsWith(`${name}__`)) delete settings.set[tool];
+		await endAccounts(tx, name, Object.keys(doc.accounts?.[name] ?? {}), why);
+		await retireInvalidPermissions(tx, now());
+	}
+
+	/**
+	 * The servers from an earlier version, not carried over (`earlierServers`), in `tx`, each said against what this
+	 * banda ships and the addresses its connections have; reads only.
+	 */
+	async function earlierOf(tx: Tx): Promise<EarlierServer[]> {
+		const addresses = new Map<string, string>();
+		for (const each of await acceptedNames(tx)) {
+			const connection = await acceptedConnection(tx, each);
+			if (connection?.url !== undefined) addresses.set(connection.url, connection.service);
+		}
+		return earlierServers((await tx.doc(Accepted)).files, await tx.doc(Connected), {
+			shipped: (name) => definitions.get(name)?.service,
+			at: (url) => addresses.get(url),
+		});
+	}
+
+	/** Server `name` from an earlier version, not carried over, in `tx`; reads only. */
+	async function earlierIn(tx: Tx, name: string): Promise<EarlierServer | undefined> {
+		return (await earlierOf(tx)).find((each) => each.name === name);
+	}
+
+	/**
+	 * In `tx`, under `withCredentials(name)`: server `name` from an earlier version goes, its file and its accounts with
+	 * all they hold (`why` said where one is taken back); what it was, or undefined when it is not one. Its credentials
+	 * are the caller's to delete after the commit; a kill between leaves credentials no account names, which the next
+	 * start forgets.
+	 */
+	async function endEarlier(tx: Tx, name: string, why: string): Promise<EarlierServer | undefined> {
+		const earlier = await earlierIn(tx, name);
+		if (earlier === undefined) return undefined;
+		if (earlier.behind === undefined) await unaccept(tx, earlierPath(name), now());
+		else delete (await tx.doc(Connected)).servers[name];
+		await endHeld(tx, name, why);
+		return earlier;
+	}
+
+	const noEarlier = (name: string) => new BadRequest(`There is no server named ${name} from an earlier version.`, 404);
+
+	/**
+	 * The owner forgets server `name` from an earlier version: its accepted file (or the owner's record), its accounts
+	 * with all they hold, and their credentials, in one commit, said in the activity. A server it no longer is (one added
+	 * since, or forgotten meanwhile) is refused. A kill after the commit leaves credentials no account names, which the
+	 * next start forgets.
+	 */
+	async function forgetEarlier(name: string, ctx: Context = context): Promise<void> {
+		const ended = await withCredentials(home, name, async (locked) => {
+			const ended = await harness.commit(async (tx) => {
+				const server = (await tx.doc(Connected)).servers[name];
+				const earlier = await earlierIn(tx, name);
+				if (earlier === undefined) return undefined;
+				const what = `${earlier.service ?? name}, ${earlier.behind === undefined ? "a server from an earlier version" : "a server you added"}`;
+				await endEarlier(tx, name, `you forgot ${what}`);
+				await log(tx, { at: now(), what: `You forgot ${what}` });
+				return { local: server !== undefined && "local" in server };
+			}, ctx);
+			if (ended === undefined) throw noEarlier(name);
+			fault("earlier:forgotten");
+			await locked.forget();
+			return ended;
+		});
+		// a record's local process and the values of its environment go with it
+		if (ended.local) await forgetLocal(name, ctx);
+		problems.delete(name);
+		await endGone(ctx);
+		await install(ctx);
+		options.changed?.();
+	}
+
+	/**
+	 * The owner adds server `name` from an earlier version again, from the form it opened filled in: by its address alone
+	 * (an agent's own server is never added again), under the same name. It replaces what the earlier version kept: in
+	 * the commit that adds it, its file and its accounts go, and their credentials after, so the owner signs in again.
+	 * Only when the owner confirmed the form: nothing calls this on its own. The owner's record a shipped name stands in
+	 * front of is added under a free name, and the record ends in the commit that adds it.
+	 */
+	async function addAgain(name: string, input: unknown, ctx: Context = context): Promise<string> {
+		return serialized(async () => {
+			const earlier = await harness.commit((tx) => earlierIn(tx, name), ctx);
+			if (earlier === undefined) throw noEarlier(name);
+			if (earlier.url === undefined)
+				throw new BadRequest(
+					earlier.refused ?? "banda no longer runs a server an agent wrote: forget it instead.",
+					409,
+				);
+			let config: McpConfig;
+			try {
+				config = mcpConfig(input);
+			} catch (error) {
+				throw new BadRequest((error as Error).message);
+			}
+			if ("command" in config) throw new BadRequest("Add it again by its address.", 400);
+			return earlier.behind === undefined
+				? addServer(config, ctx, name, true)
+				: addServer(config, ctx, undefined, false, name);
+		});
 	}
 
 	/** Remove what the owner no longer wants. */
@@ -2856,16 +2971,27 @@ export function openCapabilities(options: CapabilityOptions) {
 			: { ok: false, words: `Signed in, but ${connection.service} did not answer: ${problem}` };
 	}
 
-	async function shippedView(ctx: Context): Promise<ShippedView[]> {
-		const added = (await harness.snapshot(Connected, ctx))?.added ?? {};
-		return [...definitions].map(([name, connection]) => ({
-			name,
-			connection: summaryOf(connection),
-			about: connection.about ?? "",
-			...(connection.access === undefined ? {} : { access: connection.access }),
-			reads: connection.reads.length,
-			added: Object.hasOwn(added, name),
-		}));
+	/**
+	 * What banda ships, from what the view read in its one commit: the switches the home `added` and the `earlier`
+	 * servers, whose row under a shipped name is what `addUnder` would end there, said before the add.
+	 */
+	function shippedView(added: { readonly [name: string]: unknown }, earlier: readonly EarlierServer[]): ShippedView[] {
+		return [...definitions].map(([name, connection]) => {
+			const held = earlier.find((each) => each.name === name);
+			const ends =
+				held?.behind === undefined
+					? held?.refused
+					: endedByShipped(connection.service, { ...held, service: held.service ?? name, own: true });
+			return {
+				name,
+				connection: summaryOf(connection),
+				about: connection.about ?? "",
+				...(connection.access === undefined ? {} : { access: connection.access }),
+				reads: connection.reads.length,
+				added: Object.hasOwn(added, name),
+				...(ends === undefined ? {} : { ends }),
+			};
+		});
 	}
 
 	/**
@@ -2876,26 +3002,86 @@ export function openCapabilities(options: CapabilityOptions) {
 		const connection = definitions.get(name);
 		if (connection === undefined) throw new BadRequest(`banda ships no connection named ${name}`, 404);
 		fault("shipped:before");
-		const added = await harness.commit(async (tx) => {
-			const doc = await tx.doc(Connected);
-			if (Object.hasOwn(doc.added, name)) return false;
-			doc.added[name] = { at: now() };
+		await addUnder(name, connection.service, "shipped:added", ctx, async (tx) => {
+			(await tx.doc(Connected)).added[name] = { at: now() };
 			await log(tx, { at: now(), what: `You added ${connection.service}` });
-			return true;
-		}, ctx);
-		if (!added) throw new BadRequest(`there is a connection named ${name} already`, 409);
-		fault("shipped:added");
+		});
+		// a record it replaced may have been a command's: its process and environment go with it
+		await forgetLocal(name, ctx);
 		problems.delete(name);
 		await install(ctx);
 		await connect(name, ctx);
 		options.changed?.();
 	}
 
-	/** The connection names in use: banda's own and the owner's servers. */
+	/**
+	 * The one way a connection comes to be under `name`, so no add inherits what the name held before: under the name's
+	 * lock, the commit that `put`s it first ends that (an earlier version's server, or a record the owner made before
+	 * banda shipped the name, which the definition stands in front of: each with its accounts and all they hold), and
+	 * the credentials are deleted after, so the connection starts with no sign-in and on for no agent. Only a name
+	 * the home added already is refused; `again`, so is a name with no earlier server left (forgotten meanwhile). `ends`,
+	 * the owner's record a shipped name stands in front of, added again as `name`: it ends in the same commit, and its
+	 * credentials after, under its lock too. A kill after the commit leaves credentials no account names, which the next
+	 * start forgets.
+	 */
+	async function addUnder(
+		name: string,
+		service: string,
+		added: "shipped:added" | "server:added",
+		ctx: Context,
+		put: (tx: Tx) => Promise<void>,
+		again = false,
+		ends?: string,
+	): Promise<void> {
+		const under = () =>
+			withCredentials(home, name, async (locked) => {
+				const result = await harness.commit(async (tx) => {
+					const doc = await tx.doc(Connected);
+					if (Object.hasOwn(doc.added, name)) return "taken";
+					const why = `you added ${service}${again || ends !== undefined ? " again" : ""}`;
+					// the record added again as this one goes with it; forgotten meanwhile, nothing is added
+					const record = ends === undefined ? undefined : await endEarlier(tx, ends, why);
+					if (ends !== undefined && !record) return "gone";
+					// an earlier version's server, or a record the owner made before banda shipped the name
+					const earlier = await endEarlier(tx, name, why);
+					if (again && !earlier) return "gone";
+					await put(tx);
+					for (const each of [earlier, record])
+						if (each !== undefined)
+							await log(tx, { at: now(), what: `You removed the earlier ${each.service ?? each.name}` });
+					return earlier ? "replaced" : "added";
+				}, ctx);
+				if (result === "taken") throw new BadRequest(`there is a connection named ${name} already`, 409);
+				if (result === "gone") throw noEarlier(ends ?? name);
+				fault(added);
+				if (result === "replaced") await locked.forget();
+			});
+		if (ends === undefined) return under();
+		// the record's name locked first, so no sign-in under it lands between its commit and its credentials going;
+		// only a commit that ended it gets this far
+		await withCredentials(home, ends, async (locked) => {
+			await under();
+			await locked.forget();
+		});
+	}
+
+	/**
+	 * The connection names in use: banda's own, the owner's servers, and every name the home added, one whose
+	 * definition does not load now among them (its accounts and switches are kept under it, never another's).
+	 */
 	async function connectionNames(ctx: Context): Promise<Set<string>> {
 		return new Set([
 			...definitions.keys(),
-			...(await harness.commit(async (tx) => Object.keys((await tx.doc(Connected)).servers), ctx)),
+			// a server from an earlier version keeps its name until it is added again or forgotten
+			...(await harness.commit(async (tx) => {
+				const connected = await tx.doc(Connected);
+				const earlier = earlierServers((await tx.doc(Accepted)).files, connected);
+				return [
+					...Object.keys(connected.added),
+					...Object.keys(connected.servers),
+					...earlier.map((each) => each.name),
+				];
+			}, ctx)),
 		]);
 	}
 
@@ -2967,10 +3153,18 @@ export function openCapabilities(options: CapabilityOptions) {
 	 * came back, and stores it as a record in one commit; nothing goes to the workspace. Every tool asks first, and it is
 	 * on for no agent until the owner says. A retry, or the same address again, finds the connection that has it.
 	 */
-	async function addServer(config: RemoteMcpConfig, ctx: Context, named?: string): Promise<string> {
+	async function addServer(
+		config: RemoteMcpConfig,
+		ctx: Context,
+		named?: string,
+		again = false,
+		/** The owner's record a shipped name stands in front of, added again: it ends in the commit that adds this. */
+		ends?: string,
+	): Promise<string> {
 		const host = new URL(config.url).hostname;
 		const taken = await connectionNames(ctx);
-		if (named !== undefined && (!AGENT_NAME.test(named) || taken.has(named)))
+		// added again, its own earlier name is free to it; a name a connection has makes its commit refuse
+		if (named !== undefined && (!AGENT_NAME.test(named) || (taken.has(named) && !again)))
 			throw new BadRequest(`"${named}" is not a free connection name`);
 		const existing = await harness.commit(async (tx) => {
 			for (const each of await acceptedNames(tx)) {
@@ -2980,6 +3174,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			return undefined;
 		}, ctx);
 		if (existing !== undefined) {
+			// added again, it would only find the other one and leave its row: said, as the row says it
+			if (again) throw new BadRequest(`That address is already connected as ${existing.service}.`, 409);
 			if (
 				(config.auth !== "auto" && existing.auth !== config.auth) ||
 				existing.client !== config.client ||
@@ -3043,15 +3239,26 @@ export function openCapabilities(options: CapabilityOptions) {
 		const checked = connectionOf(name, { ...fields, ask: "always", reads: [], floors: {} });
 		if ("errors" in checked) throw new BadRequest(checked.errors.join("\n"));
 		fault("server:before");
-		await harness.commit(async (tx) => {
-			const doc = await tx.doc(Connected);
-			doc.versions++;
-			doc.servers[name] = { ...fields, version: doc.versions, at: now() };
-			doc.public[name] = [];
-			await log(tx, { at: now(), what: `You added ${config.service}` });
-		}, ctx);
-		fault("server:added");
+		await addUnder(
+			name,
+			config.service,
+			"server:added",
+			ctx,
+			async (tx) => {
+				const doc = await tx.doc(Connected);
+				doc.versions++;
+				doc.servers[name] = { ...fields, version: doc.versions, at: now() };
+				doc.public[name] = [];
+				await log(tx, { at: now(), what: `You added ${config.service}` });
+			},
+			again,
+			ends,
+		);
 		problems.delete(name);
+		if (ends !== undefined) {
+			problems.delete(ends);
+			await endGone(ctx);
+		}
 		await install(ctx);
 		await connect(name, ctx);
 		options.changed?.();
@@ -3070,11 +3277,19 @@ export function openCapabilities(options: CapabilityOptions) {
 		const hidden = names.filter((variable) => !config.shown.includes(variable));
 		const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 		const existing = await harness.commit(async (tx) => {
-			for (const [each, server] of Object.entries((await tx.doc(Connected)).servers))
+			const doc = await tx.doc(Connected);
+			for (const [each, server] of Object.entries(doc.servers))
 				if ("local" in server && server.local.command === config.command && same(server.local.args, config.args))
-					return { name: each, env: [...server.local.env], shown: { ...server.local.shown } };
+					return {
+						name: each,
+						env: [...server.local.env],
+						shown: { ...server.local.shown },
+						// a record a shipped name stands in front of is no connection: its row says what to do
+						behind: definitions.has(each) && !Object.hasOwn(doc.added, each),
+					};
 			return undefined;
 		}, ctx);
+		if (existing?.behind) throw new BadRequest(COMMAND_BEHIND, 409);
 		if (existing !== undefined) {
 			const kept = (await serverEnvOf(home, existing.name)) ?? {};
 			if (
@@ -3126,15 +3341,15 @@ export function openCapabilities(options: CapabilityOptions) {
 			);
 		}
 		fault("local:started");
-		const version = await harness.commit(async (tx) => {
+		let version = 0;
+		await addUnder(name, config.service, "server:added", ctx, async (tx) => {
 			const doc = await tx.doc(Connected);
 			doc.versions++;
 			doc.servers[name] = { service: config.service, auth: "none", local: command, version: doc.versions, at: now() };
 			doc.public[name] = [];
 			await log(tx, { at: now(), what: `You added ${config.service}, run on this computer` });
-			return doc.versions;
-		}, ctx);
-		fault("server:added");
+			version = doc.versions;
+		});
 		// the process that answered is the record's from now on
 		local.adopt(name, probe, `s${version}`);
 		problems.delete(name);
@@ -3607,6 +3822,8 @@ export function openCapabilities(options: CapabilityOptions) {
 		reconcile,
 		view,
 		remove,
+		forgetEarlier,
+		addAgain,
 		disconnect,
 		signIn,
 		callback,

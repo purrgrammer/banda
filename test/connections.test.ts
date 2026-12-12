@@ -1336,6 +1336,45 @@ describe("connections banda ships", () => {
 		expect(await switches(s)).toEqual({ create_event: false, list_events: true, send_payment: false, whoami: true });
 	});
 
+	it("the owner's server added again from behind a name banda came to ship ends its ask and takes back its permission", async () => {
+		const keyed = await startFakeMcp({ auth: "key" });
+		const other = await startFakeMcp({ auth: "oauth" });
+		fakes.push(keyed, other);
+		const none = join(await tempHome(), "shipped");
+		mkdirSync(none, { recursive: true });
+		const first = await open(keyed, none);
+		const name = await first.capabilities.addMcp({ url: keyed.url, service: "Calendar" });
+		await first.capabilities.setKey(name, "fake-key-0123456789", context, "sancho");
+		first.model.plan([{ tool: `${name}__create_event`, args: { title: "Tea", day: "mon" } }]);
+		await first.say("tea");
+		await until(async () => (await openWaits(first.harness)).find((w) => w.ask.type === "approval"));
+		await first.harness.commit(async (tx) => {
+			const doc = await tx.doc(Permissions);
+			doc.permissions.held = {
+				tool: `${name}__create_event`,
+				match: {},
+				what: "add events",
+				scope: "always",
+				agent: "sancho",
+				at: 1,
+				wait: 0,
+			};
+		}, context);
+		// a build that ships a connection under the record's name
+		const shipped = join(await tempHome(), "shipped");
+		mkdirSync(shipped, { recursive: true });
+		writeFileSync(join(shipped, `${name}.json`), calDefinition(other));
+		const s = await restart(first, shipped);
+		expect((await s.capabilities.view()).earlier?.find((each) => each.name === name)?.behind).toBe("Calendar");
+		expect((await openWaits(s.harness)).some((w) => w.ask.type === "approval")).toBe(true);
+		await s.capabilities.addAgain(name, { url: keyed.url, service: "Calendar" });
+		// the record's sign-in is gone, and so is the ask for a draft acting as it (A12)
+		expect((await openWaits(s.harness)).filter((w) => w.ask.type === "approval")).toEqual([]);
+		// its permission taken back in the words of an add again (A13)
+		const activity = ((await s.harness.snapshot(ActivityLog, context))?.events ?? []).map((event) => event.what);
+		expect(activity).toContain("You took back: add events (you added Calendar again)");
+	});
+
 	it("a shipped connection signed in for no agent is on for the lead; signing in again keeps the owner's switch", async () => {
 		const fake = await startFakeMcp({ auth: "oauth", registeredClient: "banda-app", device: true });
 		fakes.push(fake);
