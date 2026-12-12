@@ -581,10 +581,14 @@ export function endedText(item: { readonly name: string; readonly text: string; 
 	return endedWords(routineTitle(item.name, item.text), item.why);
 }
 
-/** A watch unable to look for an hour, or paused alone at its wakes a day, in the daemon's words. */
+/**
+ * A watch unable to look for an hour, paused alone at its wakes a day, or reading nothing since its connection cannot
+ * read its kind, in the daemon's words.
+ */
 export function watchTroubleText(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
 		return `${data.name}: paused: it woke ${data.wakesADay} times today, the most it may`;
+	if (data.unreadable === true) return `${data.name}: ${data.why}`;
 	return `${data.name}: can't reach ${data.service ?? "it"} since ${localTime(data.since)}: ${data.why}`;
 }
 

@@ -63,6 +63,14 @@ export const MIGRATIONS: readonly Migration[] = [
 		what: "the connections a home made by 0.1.0-alpha.8 or earlier had in effect are added",
 		run: (home, log) => connectionsAdded(home, log),
 	},
+	{
+		// nothing to convert: a watch's record may now say when its chat was told that its connection cannot read its
+		// kind (Watches version 2, a version 1 doc read as it is), and that line is a `banda.watch-trouble` entry marked
+		// `unreadable`. The format moves so that a build from before it refuses the home at its start instead of failing
+		// on the doc, or drawing that line as a service it cannot reach.
+		what: "a watch says once that its connection cannot read its kind",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */

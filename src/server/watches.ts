@@ -40,7 +40,11 @@ import {
 	MINTED_WATCH,
 	onlyFoundWatch,
 	parseWatch,
+	relistsIn,
 	targetOf,
+	type Unreadable,
+	unreadableIn,
+	unreadableNow,
 	type Watch,
 	Watches,
 	type WatchRecord,
@@ -342,17 +346,74 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		}),
 		ctx,
 	);
+	// a watch whose connection, as listed now, cannot read its kind says so, whatever its last look was: it reads
+	// nothing. Its row judges the file in effect; a change waiting is judged on its own, and says why none can allow it
+	const texts = (text: (view: (typeof views)[number]) => string | undefined) =>
+		views.flatMap((view) => {
+			const found = view.done === undefined ? text(view) : undefined;
+			return found === undefined ? [] : [{ id: view.id, name: view.name, text: found }];
+		});
+	const standing = await unreadables(
+		harness,
+		texts((view) => accepted[view.path]?.text),
+		ctx,
+	);
+	const waiting = await unreadables(
+		harness,
+		texts((view) => {
+			const box = boxed?.get(view.id);
+			return view.change !== undefined && view.change.kind !== "removed" && box !== undefined && "text" in box
+				? box.text
+				: undefined;
+		}),
+		ctx,
+	);
 	return (
 		views
 			.map((view) => {
 				const retarget = moving.get(view.id);
-				return retarget === undefined || view.change === undefined || view.change.kind === "removed"
-					? view
-					: { ...view, change: { ...view.change, retarget } };
+				const why = standing.get(view.id)?.why;
+				const refused = waiting.get(view.id)?.refused;
+				const shown =
+					why === undefined
+						? view
+						: { ...view, unreadable: why, state: view.state === "active" ? ("failing" as const) : view.state };
+				return shown.change === undefined || shown.change.kind === "removed"
+					? shown
+					: {
+							...shown,
+							change: {
+								...shown.change,
+								...(retarget === undefined ? {} : { retarget }),
+								...(refused === undefined ? {} : { unreadable: refused }),
+							},
+						};
 			})
 			// an id says nothing to order by: among watches of one name, by where their files are
 			.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
 	);
+}
+
+/**
+ * For each of `files`, a watch's file by its id, why it would read nothing: its connection, with the tools its server
+ * lists now, cannot read what it follows (`cannotRead`); none for one it can, or that resolves to nothing. From a
+ * snapshot: a list writes nothing.
+ */
+async function unreadables(
+	harness: Harness,
+	files: readonly { id: string; name: string; text: string }[],
+	ctx: Context,
+): Promise<Map<string, Unreadable>> {
+	const out = new Map<string, Unreadable>();
+	if (files.length === 0) return out;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (doc === undefined) return out;
+	for (const { id, name, text } of files) {
+		const parsed = parseWatch(name, text);
+		const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
+		if (unreadable !== undefined) out.set(id, unreadable);
+	}
+	return out;
 }
 
 /**
@@ -444,6 +505,10 @@ export async function accept(
 			const owner = ref.agent;
 			if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
 				throw new BadRequest(`${agentPath(owner)} is no agent: a watch in its folder has no one to wake`, 409);
+			// what it would follow, new or changed, its connection as listed now cannot read: refused in words, so the
+			// owner never allows what reads nothing (a change is not looked at first, as a new watch is)
+			const unreadable = await unreadableNow(tx, parsed.watch.object);
+			if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 			const files = (await tx.doc(Accepted)).files;
 			const before = files[path] !== undefined;
 			files[path] = { sha, text: box.text, at: now };
@@ -707,6 +772,9 @@ export async function createWatch(
 			throw new BadRequest(`${await agentWords(tx, made.agent)} is archived: restore it first`, 409);
 		const found = await followed(tx, object);
 		if (found === undefined) throw new BadRequest(await cannotFollow(tx, object), 404);
+		// a kind its connection, as listed now, cannot read is never followed: refused in words, nothing kept
+		const unreadable = await unreadableNow(tx, object);
+		if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 		const ends = Object.keys(found.kind.follow.ends);
 		if (made.until !== undefined && !ends.includes(made.until))
 			throw new BadRequest(
@@ -778,6 +846,32 @@ export async function createWatch(
 	await finishEdit(harness, workspace, id, ctx);
 	await reconcile(harness, ctx);
 	return { id, name };
+}
+
+/**
+ * Before the owner's Check now on watch `id`, click `key`: when its connection, as listed, cannot read what it follows,
+ * or listed no tools at all, list that connection's tools again first (`relist`), so a server that came to offer them (with no new version, which
+ * nothing else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more,
+ * a click already taken asks for nothing at all, and no look ever relists on its own. A listing that fails throws the
+ * connection's problem, in its words, and nothing looks. Whether it relisted.
+ */
+export async function relistUnreadable(
+	harness: Harness,
+	id: string,
+	key: string,
+	relist: (connection: string) => Promise<void>,
+	ctx: Context = context,
+): Promise<boolean> {
+	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
+	const text = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path]?.text;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (record === undefined || record.done !== undefined || text === undefined || doc === undefined) return false;
+	if (record.checked?.includes(key)) return false;
+	const parsed = parseWatch(watchRef(record).name, text);
+	const connection = "watch" in parsed ? relistsIn(doc, parsed.watch.object) : undefined;
+	if (connection === undefined) return false;
+	await relist(connection);
+	return true;
 }
 
 /** Look now at watch `id`'s object, as the owner; once per click `key`. */

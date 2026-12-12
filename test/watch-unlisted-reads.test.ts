@@ -34,9 +34,12 @@ describe("a watch on a kind whose required read the connection's server does not
 				looked = await record(harness);
 			},
 		});
-		expect(looked?.failed?.why).toBe(
-			'GitHub here has no "get discussion" tool, so a discussion cannot be followed through it',
-		);
+		// a known state, not a failure to reach it; the comments read alone follows no kind, so none is offered instead
+		expect(looked?.failed).toBeUndefined();
+		expect(looked?.unreadable).toBeTypeOf("number");
+		expect(summary.troubles.map((line) => line.why)).toEqual([
+			"GitHub, as you connected it, can't read a discussion. Stop this watch.",
+		]);
 		expect(looked?.done).toBeUndefined();
 		expect(summary.reads).toBe(0);
 		expect(summary.wakes).toEqual([]);
