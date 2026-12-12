@@ -75,16 +75,15 @@ it("throws the connection's problem when the listing fails, to each press that w
 	}
 }, 60_000);
 
-// kills: a listing of no tools kept, which would stand in for what the server offers until something listed it again
-it("takes a listing of no tools as one that failed: the tools listed before stay", async () => {
+// kills: a listing of no tools taken as one that failed here: what a connection does with it is as on main
+it("keeps a listing that comes back with no tools, in place of the one before, with no problem", async () => {
 	const { fake, capabilities, harness } = await setUp();
 	const listed = async () => Object.keys((await harness.snapshot(Connected, context))?.connections.github?.tools ?? {});
-	const before = await listed();
-	expect(before.length).toBeGreaterThan(0);
+	expect((await listed()).length).toBeGreaterThan(0);
 	fake.tools = [];
-	await expect(capabilities.relist("github")).rejects.toMatchObject({
-		status: 502,
-		message: "GitHub didn't list its tools: it listed none",
-	});
-	expect(await listed()).toEqual(before);
+	await capabilities.relist("github");
+	expect(await listed()).toEqual([]);
+	const shown = (await capabilities.view()).connections.find((each) => each.name === "github");
+	expect(shown?.state).toBe("connected");
+	expect(shown?.problem).toBeUndefined();
 }, 60_000);

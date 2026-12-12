@@ -415,26 +415,46 @@ describe("a watch on a kind its connection cannot read", () => {
 		}
 	}, 60_000);
 
-	// kills: a listing of no tools judged on, which refused every kind and told a good watch to stop
-	it("a listing of no tools refuses no kind: it is one that failed, and nothing is judged on it", async () => {
-		const { harness, workspace, core, look, refusal, openChat, troubles, close, old } = await setUp(await tempHome());
+	// kills: a listing of no tools judged on, which refused every kind and told a good watch to stop; a look that says
+	// GitHub is not connected, which it is; Check now listing nothing again for it
+	it("a listing of no tools decides nothing: no door refuses on it, and the look says GitHub didn't list its tools", async () => {
+		const { harness, workspace, core, watchAs, look, refusal, openChat, troubles, close, old } = await setUp(
+			await tempHome(),
+		);
+		const NONE = "GitHub didn't list its tools.";
 		try {
 			await openChat();
 			await harness.commit(async (tx) => {
 				const listing = (await tx.doc(Connected)).connections.github;
 				if (listing !== undefined) listing.tools = {};
 			}, context);
-			// the owner's follow of a pull request is not told GitHub can't read one: its first look says it is not connected
-			const said = await refusal(() =>
-				createWatch(harness, workspace, core.reconcile, look, { agent: "sancho", object: PR }, NOW),
-			);
-			expect(said).toEqual([502, "it could not be read: GitHub is not connected for Sancho"]);
-			// one that stands is not told to stop, on its row or in its chat, and Check now has nothing to list for it
-			const view = (await watches(harness, workspace, context)).find((each) => each.path === old);
-			expect(view?.unreadable).toBeUndefined();
-			await look(harness, "old", context);
-			expect((await harness.snapshot(Watches, context))?.watches.old?.unreadable).toBeUndefined();
+			// the owner's follow goes on to its first look, which says what holds the read back; nothing is kept
+			const follow = () => createWatch(harness, workspace, core.reconcile, look, { agent: "sancho", object: PR }, NOW);
+			expect(await refusal(follow)).toEqual([502, `it could not be read: ${NONE}`]);
+			// the watch tool writes it, and allowing it goes on to the same first look: no watch
+			const asked = await watchAs({ object: PR, ask });
+			expect(asked.isError).toBeUndefined();
+			const id = asked.details?.receipt?.id ?? "";
+			const proposed = (await watches(harness, workspace, context)).find((each) => each.id === id);
+			expect(proposed?.change).not.toHaveProperty("unreadable");
+			const sha = proposed?.change?.kind === "added" ? (proposed.change.sha ?? "") : "";
+			expect(await refusal(() => accept(harness, workspace, core.reconcile, look, id, sha, NOW))).toEqual([
+				502,
+				`it could not be read: ${NONE}`,
+			]);
+			// one that stands is not told to stop, on its row or in its chat: its look could not be made, and says why
+			expect(
+				(await watches(harness, workspace, context)).find((each) => each.path === old)?.unreadable,
+			).toBeUndefined();
+			expect(await look(harness, "old", context)).toEqual({ outcome: "failed", why: NONE });
+			const record = (await harness.snapshot(Watches, context))?.watches.old;
+			expect(record?.unreadable).toBeUndefined();
+			expect(record?.failed?.why).toBe(NONE);
 			expect(await troubles()).toEqual([]);
+			// Check now lists GitHub again first, once for the click
+			const listedAgain: string[] = [];
+			expect(await relistUnreadable(harness, "old", "k1", async (name) => void listedAgain.push(name))).toBe(true);
+			expect(listedAgain).toEqual(["github"]);
 		} finally {
 			await close();
 		}

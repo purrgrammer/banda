@@ -54,17 +54,23 @@ export function offersRead(
 }
 
 /**
+ * Whether `listing` is `connection`'s, at its version, and holds no tool at all: it says nothing of what the connection
+ * can read, so nothing is judged on it.
+ */
+export const listedNone = (connection: { readonly version: string }, listing: Listing | undefined): boolean =>
+	listing?.version === connection.version && Object.keys(listing.tools).length === 0;
+
+/**
  * Whether `connection`, as its server lists `listing` now, can read an object of `kind`: it offers each of the kind's
  * required reads (`offersRead`), as the kind declares them. Undefined when the listing is of another version (or none):
- * then it is not connected yet, which is not this; and when it lists no tool at all, which says nothing of what the
- * connection can read: a listing that came back empty is one that failed, never judged on.
+ * then it is not connected yet, which is not this; and when it lists no tool at all (`listedNone`).
  */
 export function kindReadable(
 	connection: Connection & { readonly version: string },
 	listing: Listing | undefined,
 	kind: ObjectKind,
 ): boolean | undefined {
-	if (listing?.version !== connection.version || Object.keys(listing.tools).length === 0) return undefined;
+	if (listing?.version !== connection.version || listedNone(connection, listing)) return undefined;
 	return Object.values(kind.reads).every(
 		(read) => read.optional === true || offersRead(connection, listing, read.tool, read.args),
 	);

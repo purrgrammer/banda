@@ -1196,3 +1196,6 @@ export async function prunePending(home: string, now: number): Promise<void> {
 			await rm(join(pendingDir(home), file), { force: true });
 	}
 }
+
+/** A connection whose server listed no tools, in the owner's words: the listing failed, or came back with none. */
+export const notListed = (service: string): string => `${service} didn't list its tools.`;

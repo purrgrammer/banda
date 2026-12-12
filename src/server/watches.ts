@@ -40,6 +40,7 @@ import {
 	MINTED_WATCH,
 	onlyFoundWatch,
 	parseWatch,
+	relistsIn,
 	targetOf,
 	type Unreadable,
 	unreadableIn,
@@ -849,7 +850,7 @@ export async function createWatch(
 
 /**
  * Before the owner's Check now on watch `id`, click `key`: when its connection, as listed, cannot read what it follows,
- * list that connection's tools again first (`relist`), so a server that came to offer them (with no new version, which
+ * or listed no tools at all, list that connection's tools again first (`relist`), so a server that came to offer them (with no new version, which
  * nothing else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more,
  * a click already taken asks for nothing at all, and no look ever relists on its own. A listing that fails throws the
  * connection's problem, in its words, and nothing looks. Whether it relisted.
@@ -867,9 +868,9 @@ export async function relistUnreadable(
 	if (record === undefined || record.done !== undefined || text === undefined || doc === undefined) return false;
 	if (record.checked?.includes(key)) return false;
 	const parsed = parseWatch(watchRef(record).name, text);
-	const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
-	if (unreadable === undefined) return false;
-	await relist(unreadable.connection);
+	const connection = "watch" in parsed ? relistsIn(doc, parsed.watch.object) : undefined;
+	if (connection === undefined) return false;
+	await relist(connection);
 	return true;
 }
 

@@ -45,6 +45,7 @@ import {
 	type Connection,
 	connectionIn,
 	namesIn,
+	notListed,
 	signsIn,
 } from "./connections.ts";
 import {
@@ -71,7 +72,15 @@ import {
 } from "./follow.ts";
 import { type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
-import { kindReadable, type Listing, type OffRead, objectAccess, objectStanding, offWords } from "./object-access.ts";
+import {
+	kindReadable,
+	type Listing,
+	listedNone,
+	type OffRead,
+	objectAccess,
+	objectStanding,
+	offWords,
+} from "./object-access.ts";
 import {
 	cardOf,
 	keepReading,
@@ -801,6 +810,23 @@ export function cannotRead(
 }
 
 /**
+ * The connection the owner's Check now lists again before a look at `object`, as `doc` holds it: the one that cannot
+ * read it as listed now (`unreadableIn`), or whose listing holds no tools, which decides nothing either way.
+ */
+export function relistsIn(doc: ConnectedValue, object: string): string | undefined {
+	const found = followedIn(
+		object,
+		namesIn(doc).flatMap((name) => connectionIn(doc, name) ?? []),
+	);
+	if (found === undefined) return undefined;
+	const { connection } = found;
+	const listing = doc.connections[connection.name];
+	return listedNone(connection, listing) || cannotRead(connection, listing, found.ref.kind) !== undefined
+		? connection.name
+		: undefined;
+}
+
+/**
  * In `tx`: why a watch on `object` would read nothing (`unreadableIn`), as the store holds the connections now. The
  * one check every door that makes a watch's object, or changes it, goes through: the `watch` tool, the owner's follow,
  * allowing a file, new or changed, and each look.
@@ -1285,7 +1311,9 @@ export function defineWatches(options: WatchesOptions) {
 		if ("refused" in picked) return { why: picked.refused };
 		const access = await objectStanding(tx, chat, ref, picked.account);
 		if (access === undefined) {
-			// connected, but its server lists none of a tool the kind must read with: said so, not "not connected"
+			// connected, and its server listed no tools at all: that is what holds the read back, not a missing sign-in
+			if (listedNone(connection, (await tx.doc(Connected)).connections[connection.name]))
+				return { why: notListed(connection.service) };
 			return { why: `${connection.service} is not connected for ${await agentWords(tx, agent)}` };
 		}
 		if (access.off !== undefined) return { off: access.off };

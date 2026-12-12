@@ -83,6 +83,7 @@ import {
 	multiAccount,
 	namedTools,
 	nameForm,
+	notListed,
 	numberedAccount,
 	prunePending,
 	publicOn,
@@ -1488,14 +1489,12 @@ export function openCapabilities(options: CapabilityOptions) {
 				undefined,
 				used,
 			);
-			// a listing of no tools is no evidence of what the server offers: it failed, and what was listed before stays
-			if (listed.tools.length === 0) throw new BadRequest("it listed none");
 			fault("connect:listed");
 			problems.delete(name);
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);
 			return false;
 		} catch (error) {
-			problems.set(name, await serviceWords(`${connection.service} didn't list its tools.`, error, used));
+			problems.set(name, await serviceWords(notListed(connection.service), error, used));
 			options.changed?.();
 			retryListing(name);
 			return true;
