@@ -67,6 +67,7 @@ import {
 	SIGN_IN_ROUTINES,
 	SIGN_IN_WATCHES,
 	WATCH_CONTACT_VIEW,
+	WATCH_SIGN_IN_VIEW,
 	WATCH_VIEW,
 	WATCHES,
 } from "../fixtures.ts";
@@ -740,6 +741,17 @@ export function PanelSections() {
 								agent={{ id: "mara", name: "Mara" }}
 								chat={undefined}
 								watch={WATCH_VIEW}
+								now={SPECIMEN_NOW}
+								onDone={() => {}}
+							/>
+						</Panel>
+					</Specimen>
+					<Specimen label="Its account must sign in again">
+						<Panel name="Mara">
+							<WatchDetail
+								agent={{ id: "mara", name: "Mara" }}
+								chat={undefined}
+								watch={WATCH_SIGN_IN_VIEW}
 								now={SPECIMEN_NOW}
 								onDone={() => {}}
 							/>

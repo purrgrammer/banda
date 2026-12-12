@@ -64,8 +64,22 @@ export function scripted() {
 	return { respond, plan, requests };
 }
 
-export async function open(fake?: FakeMcp, shipped?: string, discovery = false, fetcher?: typeof fetch) {
-	const home = await tempHome();
+export async function open(
+	fake?: FakeMcp,
+	shipped?: string,
+	discovery = false,
+	fetcher?: typeof fetch,
+	/**
+	 * `watchReads`: whether a watch looks with the connections' reads, as the daemon's do. `at`: a home a test opens
+	 * again (after an upgrade, say); a new temporary one unless given. `changed`: told when what Connections shows changed.
+	 */
+	{
+		watchReads = false,
+		at,
+		changed,
+	}: { readonly watchReads?: boolean; readonly at?: string; readonly changed?: () => void } = {},
+) {
+	const home = at ?? (await tempHome());
 	const model = scripted();
 	const registry = discovery ? toolRegistry() : undefined;
 	registry?.install(toolSearchExtension);
@@ -76,6 +90,8 @@ export async function open(fake?: FakeMcp, shipped?: string, discovery = false, 
 		respond: model.respond as never,
 		...(shipped === undefined ? {} : { shipped }),
 		...(fetcher === undefined ? {} : { fetch: fetcher }),
+		watchReads,
+		...(changed === undefined ? {} : { changed }),
 	});
 	opened.push(s);
 	const say = async (text: string) => {
