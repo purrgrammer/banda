@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { Inbound } from "../src/core/gateway.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { afterArb, faultsArb, messagesArb, ORIGINS } from "./fault/arbitraries.ts";
 import { drive } from "./fault/drive.ts";
 import { type Fault, type FaultPoint, Faults } from "./fault/faults.ts";
@@ -44,7 +45,7 @@ describe("Turn under faults", () => {
 			["none"],
 			new Faults([{ point: "model", hit: 2, kind: "error" }]),
 		);
-		expect(summary.nudges.owner).toEqual([{ status: "completed", result: { failed: "model_error: model #2" } }]);
+		expect(summary.nudges.owner).toEqual([{ status: "completed", result: { failed: MODEL_WORDS.failed } }]);
 		checkTurnInvariants(messages, sent, summary);
 		// Removing that exact failure notice still violates delivery: an unrelated notice cannot satisfy it.
 		expect(() =>

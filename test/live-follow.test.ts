@@ -1,6 +1,13 @@
 import { type AssistantMessage, fauxAssistantMessage, fauxThinking } from "@earendil-works/pi-ai";
-import type { ConversationView, EntryRecord, LiveState, SubmissionId } from "@earendil-works/pi-durable";
-import { describe, expect, it } from "vitest";
+import type {
+	ConversationView,
+	EntryRecord,
+	LiveState,
+	SubmissionId,
+	SubmissionRecord,
+} from "@earendil-works/pi-durable";
+import { beforeEach, describe, expect, it } from "vitest";
+import { GREETING, INBOUND } from "../src/core/inputs.ts";
 import type { Block, LiveEvent } from "../src/server/api.ts";
 import { follow } from "../src/server/transcript.ts";
 
@@ -39,6 +46,9 @@ function client() {
 	return { apply, partial: () => partial };
 }
 
+/** How each submission settled, as a test's store keeps it. */
+const SETTLED = new Map<number, SubmissionRecord>();
+
 function following() {
 	const events: LiveEvent[] = [];
 	const shown = client();
@@ -49,6 +59,7 @@ function following() {
 		},
 		async (inputs) => (inputs?.[0] === undefined ? undefined : 100 + Number(inputs[0])),
 		() => 1000,
+		async (inputs) => inputs.map((input) => SETTLED.get(Number(input))),
 	);
 	return { ...f, events, shown };
 }
@@ -137,5 +148,70 @@ describe("a chat's live events, from its views", () => {
 		await f.next(view([user(1, "go"), result], { run: run(10), tools: [{ ...slot, status: "done" }] }));
 		const types = f.events.map((event) => event.type);
 		expect(types[0]).toBe("toolEnd");
+	});
+
+	describe("an owner's message whose run had no model", () => {
+		const words = "this agent's model wasn't available. Choose one in Settings.";
+		/** An input's entry: an owner's message, or the daemon's own (`kind`). */
+		const input = (id: number, kind: string = INBOUND) =>
+			({ ...user(id, "hi"), kind, data: { tries: 1 } }) as unknown as EntryRecord;
+		/** Submission `id` settled unanswered for `reason`, its input at `at`. */
+		const unanswered = (id: number, at: number, reason = "no_model") =>
+			SETTLED.set(id, { id, type: "input", status: "unanswered", reason, entry: at } as unknown as SubmissionRecord);
+		// what pi-durable keeps of the newest failed run: which inputs to ask after; its reason and sentence are not read
+		const failure = (inputs: number[]) =>
+			({
+				taskId: 5,
+				inputs,
+				reason: "turn_limit",
+				detail: "Model other/not-this-one is not available",
+			}) as unknown as NonNullable<LiveState["runFailure"]>;
+		const ended = (f: ReturnType<typeof following>) => f.events.filter((event) => event.type === "busy");
+		beforeEach(() => SETTLED.clear());
+
+		it("is said on ready and as the run ends, naming no model", async () => {
+			unanswered(7, 1);
+			const f = following();
+			await f.ready(view([input(1)], { runFailure: failure([7]) }));
+			expect(f.events[0]).toMatchObject({ type: "ready", busy: false, failed: words });
+			const g = following();
+			await g.ready(view([input(1)], { run: run(5) }));
+			await g.next(view([input(1)], { runFailure: failure([7]) }));
+			expect(ended(g)).toEqual([{ type: "busy", busy: false, failed: words }]);
+		});
+
+		it("is said when the run started and ended between two views", async () => {
+			unanswered(7, 1);
+			const f = following();
+			await f.ready(view([], {}));
+			await f.next(view([input(1)], { runFailure: failure([7]) }));
+			expect(ended(f)).toEqual([{ type: "busy", busy: false, failed: words }]);
+		});
+
+		it("is not said while a run works, of another reason, or of an input that is nobody's message", async () => {
+			unanswered(7, 1);
+			const working = following();
+			await working.ready(view([input(1)], { run: run(6), runFailure: failure([7]) }));
+			expect(working.events[0]).not.toHaveProperty("failed");
+			const daemons = following();
+			await daemons.ready(view([input(1, GREETING)], { runFailure: failure([7]) }));
+			expect(daemons.events[0]).not.toHaveProperty("failed");
+			unanswered(7, 1, "turn_limit");
+			const other = following();
+			await other.ready(view([input(1)], { runFailure: failure([7]) }));
+			expect(other.events[0]).not.toHaveProperty("failed");
+		});
+
+		it("ends with a later input: a run started as the failed one ended keeps the failure, and answers", async () => {
+			unanswered(7, 1);
+			const f = following();
+			await f.ready(view([input(1)], { run: run(5) }));
+			await f.next(view([input(1), input(2)], { run: run(6, [8]), runFailure: failure([7]) }));
+			await f.next(view([input(1), input(2), entry(3, answer([text("hello")]))], { runFailure: failure([7]) }));
+			expect(ended(f).at(-1)).toEqual({ type: "busy", busy: false });
+			const later = following();
+			await later.ready(view([input(1), input(2), entry(3, answer([text("hello")]))], { runFailure: failure([7]) }));
+			expect(later.events[0]).not.toHaveProperty("failed");
+		});
 	});
 });

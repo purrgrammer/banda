@@ -44,7 +44,7 @@ import { BlobStore, Blobs, safeName } from "./core/blobs.ts";
 import { ChatReads, readChat } from "./core/chat-reads.ts";
 import { compactionExtension, compactionSettings } from "./core/compaction.ts";
 import { Companion } from "./core/companion.ts";
-import { Connected } from "./core/connections.ts";
+import { Connected, secrets } from "./core/connections.ts";
 import { pause, pauseRoutine, resume } from "./core/control.ts";
 import { registerCustomProviders } from "./core/custom-provider.ts";
 import { isCustomProvider } from "./core/custom-providers.ts";
@@ -57,11 +57,13 @@ import { guardImages } from "./core/images.ts";
 import { cacheLong } from "./core/long-cache.ts";
 import { sweepLocalServers } from "./core/mcp-local.ts";
 import { MemoryLock, memoryExtension } from "./core/memory.ts";
+import { heard, noCredentialExtension } from "./core/model-failure.ts";
 import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
 import { FileCredentialStore } from "./core/provider-credentials.ts";
 import { Control, RoutineRefused, Routines } from "./core/routines.ts";
+import { scrub } from "./core/scrub.ts";
 import { Search } from "./core/search.ts";
 import { searchService } from "./core/search-service.ts";
 import { searchExtension } from "./core/search-tools.ts";
@@ -352,6 +354,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 		registry.install(core.extension);
 		registry.install(core.groupExtension);
 		registry.install(compactionExtension);
+		registry.install(noCredentialExtension);
 		registry.install(avatarInstructionsExtension);
 		registry.install(skillsExtension);
 		// what the proxy holds opens a release in the commit that stores it; only those releases send it
@@ -499,7 +502,14 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			typeof options.models === "function"
 				? options.models(credentials)
 				: (options.models ?? builtinModels({ credentials }));
-		const models = cacheLong(timeThinking(dropEmptyReplies(made)));
+		// the store keeps what a provider said of a failure, and the log hears it once, scrubbed of every credential; the
+		// owner reads banda's words where it leaves the daemon (`modelWords`)
+		const models = heard(cacheLong(timeThinking(dropEmptyReplies(made))), (provider, said) => {
+			void Promise.all([secrets(home), credentials.secrets()])
+				.then((held) => scrub(said, held.flat(), { namedFields: true }))
+				.catch(() => "(its words could not be scrubbed, so they are not logged)")
+				.then((text) => log(`the model provider ${provider} failed: ${text.slice(0, 2000)}`));
+		});
 		// each account beyond a backend's first, cloned from the wrapped backend so it is wrapped the same
 		const stored = await credentials.list().catch((error: unknown) => {
 			log(`provider accounts: ${error instanceof Error ? error.message : String(error)}`);

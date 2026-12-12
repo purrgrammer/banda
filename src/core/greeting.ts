@@ -23,6 +23,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { LEAD } from "./agent-id.ts";
 import { GREETING } from "./inputs.ts";
+import type { Failure, Fix } from "./model-words.ts";
+import { ranFailure } from "./ran-failure.ts";
 import { context } from "./store.ts";
 import { isMessageTool } from "./toolsets.ts";
 import { Routes, rowOf, type TurnResult } from "./turn.ts";
@@ -56,13 +58,15 @@ export const Greeting = defineDoc<GreetingDoc>({
 /**
  * The greeting as the app sees it: none yet; running; answered (the lead spoke to the owner: the greeting, or, in a
  * home that already has any chat, whoever it ran and whichever way it came, so first run was over before greetings);
- * failed, with the turn's words and the provider it tried; or skipped (the owner's word, or a lead that cannot greet).
+ * failed, with what happened in the turn's words, the fix it names as a field of its own (the first-run screen says
+ * its own way for it, and never reads the words to find it) and the provider it tried; or skipped (the owner's word, or
+ * a lead that cannot greet).
  */
 export type GreetingState =
 	| { readonly state: "none" }
 	| { readonly state: "running" }
 	| { readonly state: "answered" }
-	| { readonly state: "failed"; readonly why: string; readonly provider?: string }
+	| { readonly state: "failed"; readonly why: string; readonly fix?: Fix; readonly provider?: string }
 	| { readonly state: "skipped" };
 
 /** What the greeting needs of the core (`turn.ts`): the lead's chat, made if it is not, and a turn queued into it. */
@@ -87,11 +91,18 @@ type Reads = {
 	readonly task: (id: number) => Promise<Task | undefined>;
 	/** A page of `chat`'s entries, oldest first. */
 	readonly entries: (chat: number, cursor: Cursor | undefined) => Promise<Page<EntryRecord, Cursor>>;
+	/**
+	 * How Turn `turn`'s run failed, as the store keeps it (`ranFailure`). Never what its result says: that is a sentence,
+	 * written for the input's sender by the release that ran it, and the screen needs what happened and its fix apart.
+	 */
+	readonly failure: (turn: number) => Promise<Failure | undefined>;
 };
 
 /** The words for a turn the owner stopped before it answered, and for one that ended without a word to them. */
 const STOPPED = "it was stopped before it answered";
 const SILENT = "it ended its turn without saying anything";
+/** The words for a turn that broke before it ended: what broke is the daemon's log, never the screen's. */
+const BROKE = "its turn broke off before it answered";
 
 async function stateOf(reads: Reads): Promise<GreetingState> {
 	const doc = reads.greeting;
@@ -99,9 +110,10 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	// a home that has any chat (the owner's with any agent, by the web, the CLI or any gateway; an agent's for its
 	// routines) was set up before: first run is over, whatever the lead's web chat holds
 	if (doc?.turn === undefined) return reads.anyChat ? { state: "answered" } : { state: "none" };
-	const failed = (why: string): GreetingState => ({
+	const failed = (why: string, fix?: Fix): GreetingState => ({
 		state: "failed",
 		why,
+		...(fix === undefined ? {} : { fix }),
 		...(doc.provider === undefined ? {} : { provider: doc.provider }),
 	});
 	const task = await reads.task(doc.turn);
@@ -109,9 +121,14 @@ async function stateOf(reads: Reads): Promise<GreetingState> {
 	if (task.state.status !== "terminal") return { state: "running" };
 	const { outcome } = task.state;
 	if (outcome.status === "aborted") return failed(STOPPED);
-	if (outcome.status === "failed") return failed(outcome.error.message);
+	// failed, faulted (it threw) or orphaned: the task broke, and why is the daemon's log
+	if (outcome.status !== "completed") return failed(BROKE);
 	const result = outcome.result as TurnResult;
-	if ("failed" in result) return failed(result.failed);
+	if ("failed" in result) {
+		// that it failed is the Turn's to say; what failed and its fix are the store's, and broke when it keeps neither
+		const failure = await reads.failure(doc.turn);
+		return failed(failure?.failed ?? BROKE, failure?.fix);
+	}
 	if (result.ended === "stopped") return failed(STOPPED);
 	// its run ended: whether it spoke to the owner is the chat's to say
 	const chat = (task.input as { chat: number }).chat;
@@ -152,6 +169,7 @@ const readsIn = (tx: Tx, doc: GreetingDoc, anyChat: boolean): Reads => ({
 	anyChat,
 	task: (id) => tx.task(id as TaskId),
 	entries: (id, cursor) => tx.scanEntries({ conversationId: id as ConversationId, order: "ascending" }, 50, cursor),
+	failure: (turn) => ranFailure(tx, turn),
 });
 
 /** The greeting as it stands, read from the store as it is now. */
@@ -164,6 +182,7 @@ export async function greetingOf(harness: Harness, ctx: Context = context): Prom
 			const conversation = await harness.conversation(id as ConversationId, ctx);
 			return conversation === undefined ? { items: [] } : conversation.entries({ order: "ascending" }, 50, cursor, ctx);
 		},
+		failure: (turn) => harness.commit((tx) => ranFailure(tx, turn), ctx),
 	});
 }
 

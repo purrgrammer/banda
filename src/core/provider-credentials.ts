@@ -124,6 +124,13 @@ export class FileCredentialStore implements CredentialStore {
 		}));
 	}
 
+	/** Every secret held, so what a provider echoes of one reaches nobody (`scrub`). */
+	async secrets(): Promise<string[]> {
+		return Object.values((await this.load()).credentials).flatMap((credential) =>
+			credential.type === "api_key" ? [credential.key ?? ""] : [credential.access, credential.refresh],
+		);
+	}
+
 	async modify(
 		providerId: string,
 		fn: (current: Credential | undefined) => Promise<Credential | undefined>,

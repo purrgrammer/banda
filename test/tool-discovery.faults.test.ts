@@ -1,5 +1,6 @@
 import fc from "fast-check";
 import { expect, it } from "vitest";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { Fault } from "./fault/faults.ts";
 import { pool, runWorker } from "./fault/kill.ts";
 import { tempHome } from "./helpers.ts";
@@ -22,7 +23,7 @@ function invariant(state: State) {
 	expect(state.outcome.state.status).toBe("terminal");
 	expect(state.outcome.state.outcome.status).toBe("completed");
 	if (state.outcome.state.outcome.result.failed) {
-		expect(state.outcome.state.outcome.result.failed).toMatch(/^model_error:/);
+		expect(state.outcome.state.outcome.result.failed).toBe(MODEL_WORDS.failed);
 		expect(state.searches).toBeLessThanOrEqual(1);
 		expect(state.calls).toBeLessThanOrEqual(state.searches);
 		expect(state.loaded).toEqual(state.searches === 1 ? { add: ["lookup"] } : undefined);

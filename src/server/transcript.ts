@@ -25,6 +25,7 @@ import {
 	LiveDoc,
 	type LiveState,
 	type SubmissionId,
+	type SubmissionRecord,
 	type TaskGraph,
 	type TaskGraphNode,
 	type ToolSlot,
@@ -45,7 +46,9 @@ import { Connected } from "../core/connections.ts";
 import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
-import { GREETING, isInputKind } from "../core/inputs.ts";
+import { GREETING, INBOUND, isInputKind } from "../core/inputs.ts";
+import { answerWords, modelWords, NO_MODEL } from "../core/model-failure.ts";
+import { failureWords } from "../core/model-words.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
@@ -55,6 +58,7 @@ import {
 	type Proposal,
 	type ProposalEdits,
 } from "../core/proposals.ts";
+import { ranWords } from "../core/ran-failure.ts";
 import { RELEASED } from "../core/release.ts";
 import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
@@ -277,6 +281,17 @@ export function chatRunEntry(entry: EntryRecord): RunEntry | undefined {
 	return { starts: startsRun(item), calls: item.role === "assistant" ? (item.calls ?? []).map((call) => call.id) : [] };
 }
 
+/**
+ * `entry` as the app reads it: a routine's trouble that a run failed says how in banda's words, read from the Turn that
+ * wrote it (`ranWords`), never the words it kept, which a release before this one wrote as the provider said them.
+ */
+async function told(harness: Harness, entry: EntryRecord, ctx: Context): Promise<EntryRecord> {
+	const data = entry.data as unknown as TroubleData | undefined;
+	if (entry.kind !== TROUBLE || data?.trouble !== "failed") return entry;
+	const why = await harness.commit((tx) => ranWords(tx, entry.byTaskId), ctx);
+	return { ...entry, data: { ...data, why } as unknown as NonNullable<EntryRecord["data"]> };
+}
+
 export function itemOf(entry: EntryRecord): Item | undefined {
 	const id = Number(entry.id);
 	if (entry.kind === WAIT) {
@@ -453,7 +468,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			.join("\n\n");
 		const error =
 			message.stopReason === "error"
-				? (message.errorMessage ?? "the model failed")
+				? answerWords(message)
 				: message.stopReason === "aborted"
 					? "interrupted"
 					: undefined;
@@ -528,7 +543,11 @@ export async function chats(harness: Harness, ctx: Context = context): Promise<C
 			const tier = tiers[row.chat];
 			const wait = now.waits.find((open) => (open.displayChat ?? open.chat) === row.chat);
 			const conversation = await harness.conversation(row.chat as ConversationId, ctx);
-			const newest = (await conversation?.entries({ order: "descending" }, 200, undefined, ctx))?.items ?? [];
+			const newest = await Promise.all(
+				((await conversation?.entries({ order: "descending" }, 200, undefined, ctx))?.items ?? []).map((entry) =>
+					told(harness, entry, ctx),
+				),
+			);
 			// each reader stops at what answers it, most often among the newest few: an entry is read once, when first asked
 			const read = new Map<number, Item | undefined>();
 			const itemAt = (index: number) => {
@@ -788,7 +807,7 @@ export async function item(
 	const chat = await harness.conversation(id as ConversationId, ctx);
 	const page = await chat?.entries({ minEntryId: entry as EntryId, maxEntryId: entry as EntryId }, 1, undefined, ctx);
 	const found = page?.items[0];
-	return found === undefined ? undefined : itemOf(found);
+	return found === undefined ? undefined : itemOf(await told(harness, found, ctx));
 }
 
 export async function image(
@@ -1113,7 +1132,7 @@ export async function items(
 	let greeting = first === undefined || isInputKind(first.kind) ? false : await greetingBefore(chat, first, ctx);
 	for (const entry of read) {
 		if (isInputKind(entry.kind)) greeting = entry.kind === GREETING;
-		const item = itemOf(entry);
+		const item = itemOf(await told(harness, entry, ctx));
 		if (item === undefined) continue;
 		if (greeting && item.role === "assistant" && item.error !== undefined) continue;
 		found.push(item);
@@ -1186,7 +1205,8 @@ export async function chatContext(
 			: { budget, ...(policy.backgroundTokens > 0 ? { background: budget - policy.backgroundTokens } : {}) }),
 		...(view.head?.kind === CompactionEntry.kind ? { since: Number(view.head.id) } : {}),
 		compacting: (live?.compactions?.length ?? 0) > 0,
-		...(live?.compactionFailure === undefined ? {} : { failure: live.compactionFailure.error }),
+		// what the provider said is the store's and the log's: the owner reads banda's words
+		...(live?.compactionFailure === undefined ? {} : { failure: modelWords(live.compactionFailure.error) }),
 		spent,
 	};
 }
@@ -1254,11 +1274,38 @@ type Snapshot = {
 	readonly generation?: LiveState["generation"];
 	readonly tools: readonly ToolSlot[];
 	readonly entries: readonly EntryRecord[];
+	/** What the chat says of an owner's message no run answered and no entry explains (`unansweredIn`). */
+	readonly failed?: string;
 };
 
-const snapshotOf = (view: ConversationView): Snapshot => {
+/** How the inputs of a run settled, as the store keeps them (`pi.live.runFailure.inputs`); none for no inputs. */
+type Settled = (inputs: readonly SubmissionId[]) => Promise<readonly (SubmissionRecord | undefined)[]>;
+
+/**
+ * What the chat says of an owner's message no run answered and no entry explains, in banda's words: the chat's newest
+ * input is a message that came in (`INBOUND`: the owner's, never a wake's, a greeting's or a nudge's), its submission settled unanswered because banda did not have the model (pi-durable's
+ * typed `no_model`, which stores no failed answer), and no run is at work. Every part is read from the store, so a
+ * page opened later says the same; a later input, answered or not, ends it, as does a run at work. The newest failed
+ * run's inputs are where pi-durable keeps which submissions to ask (`pi.live.runFailure`); a model's error is its
+ * failed answer's to say (`itemOf`).
+ */
+async function unansweredIn(view: ConversationView, live: LiveState, settled: Settled): Promise<string | undefined> {
+	if (live.run !== undefined || live.runFailure === undefined) return undefined;
+	const newest = [...view.entries].reverse().find((entry) => isInputKind(entry.kind));
+	if (newest?.kind !== INBOUND) return undefined;
+	const records = await settled(live.runFailure.inputs);
+	return records.some(
+		(record) => record?.status === "unanswered" && record.reason === "no_model" && record.entry === newest.id,
+	)
+		? failureWords(NO_MODEL)
+		: undefined;
+}
+
+const snapshotOf = async (view: ConversationView, settled: Settled): Promise<Snapshot> => {
 	const live = (view.docs[LiveDoc.definition.kind] ?? {}) as LiveState;
+	const failed = await unansweredIn(view, live, settled);
 	return {
+		...(failed === undefined ? {} : { failed }),
 		...(live.run === undefined ? {} : { run: live.run }),
 		...(live.generation === undefined ? {} : { generation: live.generation }),
 		tools: live.tools ?? [],
@@ -1275,6 +1322,7 @@ export function follow(
 	write: (event: LiveEvent) => void,
 	inputEntry: (inputs: readonly SubmissionId[] | undefined) => Promise<number | undefined>,
 	clock: () => number = Date.now,
+	settled: Settled = async () => [],
 ) {
 	let partial: Block[] = [];
 	let seen: Snapshot = { tools: [], entries: [] };
@@ -1312,7 +1360,7 @@ export function follow(
 		return block?.type === "toolCall" ? block.arguments : undefined;
 	};
 	const ready = async (view: ConversationView) => {
-		const snapshot = snapshotOf(view);
+		const snapshot = await snapshotOf(view, settled);
 		seen = snapshot;
 		tail = Number(snapshot.entries.at(-1)?.id ?? view.before ?? 0);
 		const input = await inputEntry(snapshot.run?.inputs);
@@ -1338,6 +1386,7 @@ export function follow(
 			tail,
 			busy: snapshot.run !== undefined,
 			...(input === undefined ? {} : { input }),
+			...(snapshot.failed === undefined ? {} : { failed: snapshot.failed }),
 			partial,
 			running,
 		});
@@ -1380,7 +1429,7 @@ export function follow(
 			await ready(view);
 			return "ready";
 		}
-		const now = snapshotOf(view);
+		const now = await snapshotOf(view, settled);
 		const was = seen;
 		seen = now;
 		const slots = new Map(was.tools.map((slot) => [slot.callId, slot]));
@@ -1398,8 +1447,11 @@ export function follow(
 			const item = itemOf(entry);
 			if (item !== undefined) write({ type: "entry", item });
 		}
-		if (runOf(now) !== runOf(was)) {
-			if (now.run === undefined) write({ type: "busy", busy: false });
+		// the run, or what is said of an owner's message none answered: that changes with no run to see when the run
+		// started and ended between two views
+		if (runOf(now) !== runOf(was) || now.failed !== was.failed) {
+			if (now.run === undefined)
+				write({ type: "busy", busy: false, ...(now.failed === undefined ? {} : { failed: now.failed }) });
 			else {
 				const input = await inputEntry(now.run.inputs);
 				write({ type: "busy", busy: true, ...(input === undefined ? {} : { input }) });
@@ -1451,7 +1503,9 @@ export async function live(
 		const submission = await handle?.status(ctx);
 		return submission?.entry === undefined ? undefined : Number(submission.entry);
 	};
-	const following = follow(write, inputEntry);
+	const following = follow(write, inputEntry, Date.now, (inputs) =>
+		Promise.all(inputs.map(async (input) => (await harness.submission(input, ctx))?.status(ctx))),
+	);
 	let inboxSeen = JSON.stringify(stream.value.docs[InboxDoc.definition.kind] ?? null);
 	await following.ready(stream.value);
 	// the open asks, from the task graph: written whole whenever they change

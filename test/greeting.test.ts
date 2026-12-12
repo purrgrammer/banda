@@ -9,6 +9,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type TaskId } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
@@ -17,8 +18,9 @@ import { LEAD } from "../src/core/agent-id.ts";
 import { Accepted, agentPath, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
 import { Companion } from "../src/core/companion.ts";
 import { OWNER } from "../src/core/gateway.ts";
-import { GREETING, GREETING_TEXT, Greeting } from "../src/core/greeting.ts";
+import { GREETING, GREETING_TEXT, Greeting, greetingOf } from "../src/core/greeting.ts";
 import { HARNESS_ENDED } from "../src/core/harness.ts";
+import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, type TurnResult } from "../src/core/turn.ts";
@@ -31,13 +33,27 @@ import { items } from "../src/server/transcript.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { blobStore, echoModels, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
 
-/** A core on `models`, with the greeting's area over it, as the daemon has them; `fault` is the area's point. */
-async function setup(models = echoModels().models, fault?: (point: string) => void) {
+/**
+ * A core on `models`, with the greeting's area over it, as the daemon has them; `fault` is the area's point, `turnFault`
+ * the turn's own (`run:end`).
+ */
+async function setup(
+	models = echoModels().models,
+	fault?: (point: string) => void,
+	turnFault?: (point: string) => void,
+) {
 	const gateway = new FakeGateway();
-	const core = defineCore({ blobs: blobStore(), gateway: () => gateway, model: () => FAUX_MODEL, retryDelay: () => 5 });
+	const core = defineCore({
+		blobs: blobStore(),
+		gateway: () => gateway,
+		model: () => FAUX_MODEL,
+		retryDelay: () => 5,
+		...(turnFault === undefined ? {} : { fault: turnFault }),
+	});
 	const registry = createRegistry();
 	registry.install(core.extension);
-	const harness = await openStore(await tempHome(), { models, registry });
+	const home = await tempHome();
+	const harness = await openStore(home, { models, registry });
 	harness.resume();
 	const area = greetingArea({ ...(fault === undefined ? {} : { fault }) }).start?.({
 		harness,
@@ -76,7 +92,7 @@ async function setup(models = echoModels().models, fault?: (point: string) => vo
 		if (doc?.turn === undefined) throw new Error("no greeting turn");
 		return harness.waitForTask(doc.turn as TaskId<TurnResult>, context);
 	};
-	return { core, gateway, harness, call, greetings, settled, greetingTurns };
+	return { core, gateway, harness, call, greetings, settled, greetingTurns, home };
 }
 
 describe("the lead's greeting", () => {
@@ -114,15 +130,20 @@ describe("the lead's greeting", () => {
 		const s = await setup(models);
 		try {
 			await s.call("POST", "/greeting");
-			await s.settled();
+			// the Turn keeps what every release kept: one sentence, told to the input's sender
+			expect((await s.settled()).state.outcome).toEqual({
+				status: "completed",
+				result: { failed: `${MODEL_WORDS.key} ${MODEL_REMEDY.key}` },
+			});
 			const failed = await until(async () => {
 				const state = await s.call("GET", "/greeting");
 				return state.state === "failed" ? state : undefined;
 			});
-			// the turn's words, as the chat's notice says them (the app's `failureWords` reads the provider's refusal in them)
+			// what failed and its fix come from the store, never that sentence: banda's words for the provider's refusal, never what the provider said; its fix a field of its own, for the screen's own way
 			expect(failed).toEqual({
 				state: "failed",
-				why: "model_error: 401 invalid x-api-key",
+				why: MODEL_WORDS.key,
+				fix: "key",
 				provider: FAUX_MODEL.provider,
 			});
 			// the owner's move: asked again, a second try, in the same chat
@@ -132,6 +153,76 @@ describe("the lead's greeting", () => {
 			expect((await s.greetings()).map((entry) => entry.data)).toEqual([{ tries: 1 }, { tries: 2 }]);
 			// how the greeting ended is the screen's to say: no "The run failed" went to the owner, unlike any other run
 			expect(s.gateway.sent.map(({ out }) => out.text)).toEqual(["hello"]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
+	it("says how its own run failed, never a later run's, and breaks off when the store keeps no word of it", async () => {
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		const said = ["401 invalid x-api-key", "OAuth refresh failed: invalid_grant"];
+		faux.setResponses(
+			said.map((errorMessage) => () => fauxAssistantMessage("", { stopReason: "error", errorMessage })),
+		);
+		const s = await setup(models);
+		const failed = async () =>
+			until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+		try {
+			await s.call("POST", "/greeting");
+			await s.settled();
+			// a later run in the lead's chat fails another way: the greeting still says its own
+			const chat = (await s.core.directChat(s.harness, LEAD))!;
+			const woke = await s.harness.commit(
+				(tx) =>
+					s.core.followUp(tx, chat, {
+						key: "harness:1",
+						text: "Session 1 ended.",
+						entry: { kind: HARNESS_ENDED, data: { task: 1, harness: "codex", state: "done", at: 1 } },
+					}),
+				context,
+			);
+			expect(await s.harness.waitForTask(woke as TaskId<TurnResult>, context)).toMatchObject({
+				state: { outcome: { result: { failed: `${MODEL_WORDS.signIn} ${MODEL_REMEDY.signIn}` } } },
+			});
+			expect(await failed()).toMatchObject({ why: MODEL_WORDS.key, fix: "key" });
+		} finally {
+			await s.harness.close(context);
+		}
+		// the store loses the greeting's submission: its Turn's sentence is never read for it
+		const db = new DatabaseSync(join(s.home, "durable.db"));
+		expect(
+			db.prepare("UPDATE submissions SET request_id = 'gone' WHERE request_id LIKE '%greeting:1'").run().changes,
+		).toBe(1);
+		db.close();
+		const again = await openStore(s.home, { models, registry: createRegistry() });
+		try {
+			expect(await greetingOf(again)).toEqual({
+				state: "failed",
+				why: "its turn broke off before it answered",
+				provider: FAUX_MODEL.provider,
+			});
+		} finally {
+			await again.close(context);
+		}
+	});
+
+	it("fails in its own words when the turn's task broke: what broke is the log's, never the screen's", async () => {
+		const s = await setup(undefined, undefined, (point) => {
+			if (point === "run:end") throw new Error("TypeError at turn.ts:1278 sk-greeting-secret");
+		});
+		try {
+			await s.call("POST", "/greeting");
+			const failed = await until(async () => {
+				const state = await s.call("GET", "/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			expect(failed).toMatchObject({ state: "failed", why: "its turn broke off before it answered" });
+			expect(JSON.stringify(failed)).not.toMatch(/TypeError|sk-greeting-secret/);
 		} finally {
 			await s.harness.close(context);
 		}
@@ -312,7 +403,8 @@ describe("the lead's greeting", () => {
 			const page = await items(s.harness, chat, {});
 			const errored = page?.items.filter((item) => item.role === "assistant" && item.error !== undefined) ?? [];
 			expect(errored.length).toBe(1);
-			expect(errored[0]?.role === "assistant" && errored[0].error).toContain("401");
+			// in banda's words, the provider's "401" the store's and the log's
+			expect(errored[0]?.role === "assistant" && errored[0].error).toBe(`${MODEL_WORDS.key} ${MODEL_REMEDY.key}`);
 		} finally {
 			await s.harness.close(context);
 		}
@@ -355,7 +447,8 @@ describe("the lead's greeting", () => {
  * A daemon on a faux model and the host box; `gate` holds the box's bring-up until released; with `failFirst`, the
  * first input is answered with a refused key, the rest with a message.
  */
-async function daemon(gate?: Promise<void>, failFirst = false) {
+/** A daemon on faux; `failing` makes every request fail with the provider's words `said`, and keeps its log. */
+async function daemon(gate?: Promise<void>, failFirst = false, failing?: { said: string; log: string[] }) {
 	const home = await tempHome();
 	await writeFile(join(home, "config.json"), JSON.stringify({ model: FAUX_MODEL }));
 	const web = join(home, "web");
@@ -374,6 +467,7 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 			if (last?.role !== "user") return fauxAssistantMessage("done");
 			inputs.push(typeof last.content === "string" ? last.content : JSON.stringify(last.content));
 			requests.push({ messages: request.messages, tools: toolsOf(request.messages) });
+			if (failing !== undefined) return fauxAssistantMessage("", { stopReason: "error", errorMessage: failing.said });
 			if (failFirst && inputs.length === 1)
 				return fauxAssistantMessage("", { stopReason: "error", errorMessage: "401 invalid x-api-key" });
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: `re: ${last.content}` })], {
@@ -392,7 +486,7 @@ async function daemon(gate?: Promise<void>, failFirst = false) {
 						return box.ensure(building, shutdown);
 					},
 				};
-	const started = await startDaemon({ home, port: 0, models, log: () => {}, box: held, web });
+	const started = await startDaemon({ home, port: 0, models, log: (line) => failing?.log.push(line), box: held, web });
 	const token = (await readDaemonFile(home))!.token!;
 	const api = async <T>(path: string, init: RequestInit = {}): Promise<T> => {
 		const response = await fetch(`http://127.0.0.1:${started.port}/api${path}`, {
@@ -494,6 +588,50 @@ describe("the greeting through the daemon", () => {
 			const page = await d.api<{ items: { role: string }[] }>(`/chats/${main!.chat}/items`);
 			expect(page.items[0]?.role).toBe("assistant");
 			expect(page.items.some((item) => item.role === "user")).toBe(false);
+		} finally {
+			await d.close();
+		}
+	});
+
+	it("a turn the model fails says so in banda's words, and what the provider said is the log's, scrubbed", async () => {
+		const key = "sk-ant-not-a-real-key";
+		const said = `No more faux responses queued (x-api-key ${key})`;
+		const log: string[] = [];
+		const d = await daemon(undefined, false, { said, log });
+		await new FileCredentialStore(d.home).modify("anthropic", async () => ({ type: "api_key", key }));
+		try {
+			// the greeting, the first minute's turn
+			await d.api<GreetingView>("/greeting", { method: "POST" });
+			const failed = await until(async () => {
+				const state = await d.api<GreetingView>("/greeting");
+				return state.state === "failed" ? state : undefined;
+			});
+			expect(failed).toMatchObject({ state: "failed", why: MODEL_WORDS.failed });
+			// any later turn: its answer's error, as the chat draws it, is the same words
+			await d.api<GreetingView>("/greeting/skip", { method: "POST" });
+			const posted = await d.api<{ chat: number }>("/messages", {
+				method: "POST",
+				body: JSON.stringify({ id: randomUUID(), thread: `agent:${LEAD}`, text: "hi" }),
+			});
+			const items = await until(async () => {
+				const page = await d.api<{ items: { role: string; text?: string; error?: unknown }[] }>(
+					`/chats/${posted.chat}/items`,
+				);
+				return page.items.some((item) => item.role === "assistant" && item.error !== undefined)
+					? page.items
+					: undefined;
+			});
+			expect(items.find((item) => item.role === "assistant" && item.error !== undefined)?.error).toBe(
+				MODEL_WORDS.failed,
+			);
+			expect(JSON.stringify({ failed, items })).not.toContain("No more faux");
+			// the log has what the provider said, its credential hidden
+			const lines = await until(async () => {
+				const found = log.filter((line) => line.includes("No more faux responses queued"));
+				return found.length >= 2 ? found : undefined;
+			});
+			expect(lines.join("\n")).toContain("[a credential, hidden]");
+			expect(log.join("\n")).not.toContain(key);
 		} finally {
 			await d.close();
 		}

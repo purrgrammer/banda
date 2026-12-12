@@ -5,6 +5,7 @@
  */
 import {
 	type ConversationId,
+	type EntryId,
 	type Harness,
 	type TaskId,
 	ToolTask,
@@ -16,6 +17,7 @@ import { type Attachment, safeName } from "../../core/blobs.ts";
 import { GroupReads, readGroup } from "../../core/chat-reads.ts";
 import { mimeOf } from "../../core/gateway.ts";
 import { type GroupLine, type GroupMessage, Groups, runsOf } from "../../core/groups.ts";
+import { ranWords } from "../../core/ran-failure.ts";
 import { status } from "../../core/status.ts";
 import { context } from "../../core/store.ts";
 import type { defineCore } from "../../core/turn.ts";
@@ -213,9 +215,20 @@ export async function groupView(groups: GroupsApi, harness: Harness, room: numbe
 			...(activity === undefined ? {} : { activity }),
 		});
 	}
-	const notices: GroupNoticeView[] = log.flatMap((line) =>
-		"notice" in line ? [{ entry: line.entry, ...line.notice }] : [],
-	);
+	// a member's run that failed says how in banda's words, read from the turn that wrote the notice (`ranWords`), never
+	// the words the notice kept, which a release before this one wrote as the provider said them
+	const notices: GroupNoticeView[] = await harness.commit(async (tx) => {
+		const views: GroupNoticeView[] = [];
+		for (const line of log) {
+			if (!("notice" in line)) continue;
+			if (!("failed" in line.notice)) views.push({ entry: line.entry, ...line.notice });
+			else {
+				const by = (await tx.entry(line.entry as EntryId))?.byTaskId;
+				views.push({ entry: line.entry, ...line.notice, failed: await ranWords(tx, by) });
+			}
+		}
+		return views;
+	}, context);
 	const last = messages.filter((message) => !reactionOnly(message)).at(-1);
 	const asks = await asksOf(row.executions, await openAsks(harness));
 	const read = (await harness.snapshot(GroupReads, context))?.rooms[room] ?? 0;

@@ -39,7 +39,6 @@ import {
 	upload,
 } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { failureWords } from "../lib/chat.ts";
 import { failureRuns, sameGroupFailure } from "../lib/failure-runs.ts";
 import { mentionParts, mentionsIn } from "../lib/mentions.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
@@ -531,7 +530,7 @@ function noticeLine(notice: GroupNoticeView, who: string | undefined) {
 		);
 	return (
 		<Line icon={CircleAlertIcon} tone="danger">
-			{who} couldn't answer: {failureWords(notice.failed ?? "")}
+			{who} couldn't answer: {notice.failed ?? ""}
 		</Line>
 	);
 }

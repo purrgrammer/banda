@@ -8,7 +8,7 @@
  */
 
 import type { GroupNoticeView } from "./api.ts";
-import { day, failureWords, type Segment } from "./chat.ts";
+import { day, type Segment } from "./chat.ts";
 
 /**
  * What an entry is to a run: a failure, with what the owner reads in it (`same`); a lead (a routine's line whose run did
@@ -130,7 +130,7 @@ export function segmentRoles(segments: readonly Segment[]): RunRole[] {
  */
 export function sameGroupFailure(notice: GroupNoticeView): string | undefined {
 	if (notice.unanswered === true) return same(notice.at, "unanswered", notice.agent);
-	if (notice.failed !== undefined) return same(notice.at, "failed", notice.agent, failureWords(notice.failed));
+	if (notice.failed !== undefined) return same(notice.at, "failed", notice.agent, notice.failed);
 	return undefined;
 }
 
