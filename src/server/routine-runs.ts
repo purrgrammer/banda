@@ -5,6 +5,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, Harness, TaskId } from "@earendil-works/pi-durable";
+import { ranWords } from "../core/ran-failure.ts";
 import { type RoutineRunRecord, RoutineRuns, Routines, RUNS_KEPT } from "../core/routines.ts";
 import { context } from "../core/store.ts";
 import { isOwnerMessage, messageArgs } from "../core/toolsets.ts";
@@ -97,8 +98,9 @@ async function runView(
 	const drawn = run.run === undefined ? run.entry : (drawnNow ?? run.line);
 	const shown = left.shown || (run.run !== undefined && drawn !== undefined);
 	const line = shown && run.chat !== undefined && drawn !== undefined ? { line: { chat: run.chat, entry: drawn } } : {};
+	// how it failed is its Turn's, read from the store: never `why`, which a release before this one kept as the provider said it
 	if (run.result === "failed")
-		return { ...base, state: "failed", ...(run.why === undefined ? {} : { why: run.why }), ...line };
+		return { ...base, state: "failed", why: await harness.commit((tx) => ranWords(tx, run.turn), ctx), ...line };
 	if (run.result === "stopped") return { ...base, state: "stopped", ...line };
 	if (left.said !== undefined) return { ...base, state: "said", said: left.said, ...line };
 	// it said nothing, yet its line is drawn: a coding session it started asked the owner

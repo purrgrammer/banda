@@ -27,7 +27,7 @@ export async function designFace({
 	signal,
 	deadlineMs = FACE_DEADLINE_MS,
 }: {
-	models: Pick<MutableModels, "completeSimple">;
+	models: Pick<MutableModels, "completeSimple"> & Partial<Pick<MutableModels, "checkAuth">>;
 	model: Model<Api>;
 	description: string;
 	name?: string | undefined;

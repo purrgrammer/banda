@@ -3,6 +3,7 @@ import { createRegistry, type Harness, type TaskId } from "@earendil-works/pi-du
 import { describe, expect, it } from "vitest";
 import { CUT_OFF } from "../src/core/cut-off.ts";
 import { type Inbound, messageKey, type Origin, OWNER, type Received, routeKey } from "../src/core/gateway.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { defineCore, MessageRefs, Routes, type TurnResult } from "../src/core/turn.ts";
 import { blobStore, echoModels, FAUX_MODEL, FakeGateway, tempHome, until } from "./helpers.ts";
@@ -225,9 +226,9 @@ describe("Turn", () => {
 		harness.resume();
 		const turn = await turnOf(core.receive(harness, msg("m1", "hello")));
 		const { outcome } = (await harness.waitForTask(turn, context)).state;
-		expect(outcome).toMatchObject({ status: "completed", result: { failed: expect.stringContaining("overloaded") } });
+		expect(outcome).toMatchObject({ status: "completed", result: { failed: MODEL_WORDS.busy } });
 		await until(() => gateway.sent.length > 0);
-		expect(gateway.sent.map((sent) => sent.out.text)).toEqual([expect.stringMatching(/^The run failed: .*overloaded/)]);
+		expect(gateway.sent.map((sent) => sent.out.text)).toEqual([`The run failed: ${MODEL_WORDS.busy}`]);
 		await harness.close(context);
 	});
 

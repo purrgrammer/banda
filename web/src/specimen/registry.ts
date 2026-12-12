@@ -248,6 +248,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "first-run", title: "First run", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{ id: "first-run-signing-in", title: "First run, signing in", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{
+		id: "first-run-unread",
+		title: "First run, providers unread",
+		group: "screens",
+		status: "app",
+		sources: [FIRST_RUN],
+	},
+	{
 		id: "first-run-greeting",
 		title: "First run, the greeting on its way",
 		group: "screens",

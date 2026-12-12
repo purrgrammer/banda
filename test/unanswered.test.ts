@@ -17,6 +17,7 @@ import {
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { type Inbound, type Origin, OWNER, type Received, routeKey } from "../src/core/gateway.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { PROPOSAL_DECIDED } from "../src/core/proposals.ts";
 import { WAKE } from "../src/core/routines.ts";
 import { openWaits } from "../src/core/status.ts";
@@ -387,7 +388,7 @@ describe("a run that leaves the owner unanswered", () => {
 		await quiet(harness);
 		expect(await nudges(harness, await chatOf(harness))).toBe(0);
 		expect(texts(s.gateway)).toEqual([
-			expect.stringMatching(/^The run failed: .*overloaded/),
+			`The run failed: ${MODEL_WORDS.busy}`,
 			expect.stringContaining("Do it, then give it back."),
 		]);
 		await harness.close(context);
