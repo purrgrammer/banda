@@ -1,10 +1,11 @@
 /**
  * The daemon's own use of its home's identity (src/daemon.ts, DESIGN.md "A session belongs to the home that opened
  * it"): a new home decides its form once its store's files are in its folder, so the form is the one its file system
- * gives, and a start sweeps the local servers this home recorded, by that identity, and no other home's.
+ * gives, a local server it starts is recorded with that identity, and a start sweeps the local servers this home
+ * recorded, by that identity, and no other home's.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
@@ -14,6 +15,7 @@ import { formOf, HomeIdentity } from "../src/core/home-identity.ts";
 import { treeGroups } from "../src/core/processes.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { startDaemon } from "../src/daemon.ts";
+import { readDaemonFile } from "../src/home.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { echoModels, folderIdentity, supportedForm } from "./helpers.ts";
 
@@ -30,7 +32,9 @@ function sleeper() {
 	return { pid: child.pid as number, exit, gone: () => child.exitCode !== null || child.signalCode !== null };
 }
 
-it("decides a new home's form as its file system gives it, and a start sweeps this home's local servers alone", async () => {
+const SERVER = join(import.meta.dirname, "fixtures/stdio-mcp-server.ts");
+
+it("decides a new home's form as its file system gives it, records its local servers with it, and a start sweeps this home's alone", async () => {
 	const parent = mkdtempSync(join(tmpdir(), "banda-daemon-identity-"));
 	onTestFinished(() => rmSync(parent, { recursive: true, force: true }));
 	// a home that is not there yet: the daemon makes its folder, as at a first start
@@ -41,7 +45,23 @@ it("decides a new home's form as its file system gives it, and a start sweeps th
 	const start = () =>
 		startDaemon({ home, port: 0, models: echoModels().models, log: () => {}, box: hostBox(home), web });
 
-	await (await start()).close();
+	// its first daemon runs a local server the owner adds: what it records under run/mcp names this home
+	const first = await start();
+	const recorded = await (async () => {
+		try {
+			const token = (await readDaemonFile(home))?.token;
+			const added = await fetch(`http://127.0.0.1:${first.port}/api/capabilities/mcp`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+				body: JSON.stringify({ mcpServers: { tides: { command: process.execPath, args: [SERVER] } } }),
+			});
+			expect(added.status).toBe(200);
+			const { name } = (await added.json()) as { name: string };
+			return JSON.parse(readFileSync(join(home, "run", "mcp", `${name}.json`), "utf8")) as { home?: string };
+		} finally {
+			await first.close();
+		}
+	})();
 	const store = await openStore(home, { models: createModels(), registry: createRegistry() });
 	const form = (await store.snapshot(HomeIdentity, context))?.form;
 	await store.close(context);
@@ -49,8 +69,10 @@ it("decides a new home's form as its file system gives it, and a start sweeps th
 	const supported = await supportedForm(home);
 	expect({ form, now: formOf(statSync(home, { bigint: true })) }).toEqual({ form: supported, now: supported });
 	if (form === undefined) throw new Error("no form decided");
+	expect(recorded.home).toBe(folderIdentity(home, form));
 
-	// what a killed daemon leaves under run/mcp: a server of this home, and one a copy's source recorded
+	// what a killed daemon leaves under run/mcp: a server of this home, named as its daemon named it, and one a copy's
+	// source recorded
 	const own = sleeper();
 	const other = sleeper();
 	const record = (name: string, identity: string, pid: number) => {
@@ -60,7 +82,7 @@ it("decides a new home's form as its file system gives it, and a start sweeps th
 			JSON.stringify({ home: identity, marker: `${name}-${process.pid}-${pid}`, groups: treeGroups(pid) }),
 		);
 	};
-	record("own", folderIdentity(home, form), own.pid);
+	record("own", recorded.home ?? "", own.pid);
 	record("other", `${folderIdentity(home, form)}0`, other.pid);
 	const again = await start();
 	try {

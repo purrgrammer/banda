@@ -250,7 +250,7 @@ describe("the processes a forked store remembers", () => {
 		}
 	});
 
-	for (const route of ["resumed", "reconciled"] as const) {
+	for (const route of ["resumed", "reconciled", "aborted"] as const) {
 		it(`kills nothing of its source when a session is ${route} in the fork, and the source's own daemon still does`, async () => {
 			const from = dir("banda-main-");
 			const marker = `fork-test-${route}-${process.pid}-${Date.now()}`;
@@ -266,7 +266,7 @@ describe("the processes a forked store remembers", () => {
 				const chat = await main.chat();
 				const task = await main.harness.commit(async (tx) => {
 					const id =
-						route === "resumed"
+						route !== "reconciled"
 							? await main.made.begin(tx, { chat, agent: "sancho", harness: "fake", folder: from, ask: "say hi" })
 							: 9999;
 					const doc = await tx.doc(Harnesses);
@@ -294,18 +294,21 @@ describe("the processes a forked store remembers", () => {
 
 				const fork = await open(await forkOf(from));
 				try {
+					// stopped in the copy before it runs there (its chat archived, its group changed, or a stop copied with
+					// the store): the one route that ends a session without first asking whose it is
+					if (route === "aborted") await fork.harness.abortTask(task as TaskId, context);
 					await fork.made.reconcile(fork.harness, context);
 					fork.harness.resume();
 					const ended = await until(async () => {
 						const one = (await fork.sessions())[task];
 						return one?.ended === undefined ? undefined : one;
 					});
-					// ended there with its line, its agent not woken to take it up
-					expect({ state: ended.state, outcome: ended.outcome, woken: fork.woken }).toEqual({
-						state: "failed",
-						outcome: HARNESS_ELSEWHERE,
-						woken: [],
-					});
+					// ended there (with its line, unless it was stopped), its agent not woken to take it up
+					expect({ state: ended.state, outcome: ended.outcome, woken: fork.woken }).toEqual(
+						route === "aborted"
+							? { state: "stopped", outcome: undefined, woken: [] }
+							: { state: "failed", outcome: HARNESS_ELSEWHERE, woken: [] },
+					);
 				} finally {
 					await fork.harness.close(context);
 				}
