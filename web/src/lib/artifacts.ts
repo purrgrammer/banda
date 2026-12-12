@@ -71,11 +71,12 @@ export function pageDocument(html: string): string {
 }
 
 /**
- * The event handlers each element takes, as the browser made them (`"onclick" in element`): by `namespace name`
- * where an element takes others than its namespace's, and by `namespace` for any element of it (a custom one too).
- * A worker has no elements to ask, so the app reads them (`elementHandlers`) and hands them over.
+ * The event handlers each element takes, as the browser made them (`"onclick" in element`), by `namespace name`; "any"
+ * for an element the parser makes and the app cannot (a name `createElementNS` refuses, such as `a:`), whose every
+ * attribute beginning "on" may be one. A worker has no elements to ask, so the app reads them (`elementHandlers`) and
+ * hands them over.
  */
-export type Handlers = Readonly<Record<string, readonly string[]>>;
+export type Handlers = Readonly<Record<string, readonly string[] | "any">>;
 
 /**
  * The elements of a page, each its namespace and name (`"<namespace> <name>"`), as the worker that parses it found
@@ -83,17 +84,27 @@ export type Handlers = Readonly<Record<string, readonly string[]>>;
  */
 export type Elements = readonly string[];
 
-/** The handlers of each of `elements`, from `document`'s own element of that namespace and name. */
+/**
+ * The handlers of each of `elements`, from `document`'s own element of that namespace and name; "any" where `document`
+ * refuses to make one, so a handler it may take is never missed.
+ */
 export function elementHandlers(
 	document: { createElementNS(namespace: string, name: string): object },
 	elements: Elements,
 ): Handlers {
-	const table: Record<string, string[]> = {};
+	const table: Record<string, string[] | "any"> = {};
 	for (const at of elements) {
 		const space = at.indexOf(" ");
-		table[at] = [];
-		for (const key in document.createElementNS(at.slice(0, space), at.slice(space + 1)))
-			if (key.startsWith("on")) table[at].push(key);
+		let element: object;
+		try {
+			element = document.createElementNS(at.slice(0, space), at.slice(space + 1));
+		} catch {
+			table[at] = "any";
+			continue;
+		}
+		const keys: string[] = [];
+		for (const key in element) if (key.startsWith("on")) keys.push(key);
+		table[at] = keys;
 	}
 	return table;
 }

@@ -65,6 +65,8 @@ const PAGES = {
 	"handler.html": `<p onclick="parent.postMessage('ran', '*')">Press</p>`,
 	// an element's handler that only its own element takes: an SVG animation's
 	"animate.html": `<h1>Plan</h1><svg><animate attributeName="x" dur="1s" onbegin="parent.postMessage('ran', '*')"/></svg>`,
+	// a handler on an element whose name the parser takes and the app cannot make (no local name after the colon)
+	"unnamed.html": `<style>@keyframes k { to { opacity: 1 } }</style><h1>Plan</h1><a: style="animation: k 1ms" onanimationstart="parent.postMessage('ran', '*')">Go</a:>`,
 	// a template the parser makes its parent's shadow root, whose script runs as the page's own
 	"shadow.html": `<div><template shadowrootmode="open"><p>Plan</p><script>parent.postMessage('ran', '*')</script></template></div>`,
 	// nothing a browser runs, though it reads like it
@@ -378,7 +380,7 @@ async function workerless(page: Page) {
 	await page.until(`document.body.innerText.includes(${JSON.stringify(FULL)})`);
 	await show(page, "parts.html");
 	await inline(page, PARTS);
-	for (const name of ["handler.html", "animate.html", "shadow.html"] as const) {
+	for (const name of ["handler.html", "animate.html", "shadow.html", "unnamed.html"] as const) {
 		await show(page, name);
 		await inline(page, PARTS);
 		expect(await page.run("window.said.includes('ran')"), name).toBe(false);
@@ -461,6 +463,9 @@ it.skipIf(!hasChrome())(
 			// a frame the page makes of its own text runs under the page's policy
 			await show(page, "framing.html");
 			await page.until("window.said.includes('framed')");
+			// an element the app cannot make runs its handler where the page is served
+			await show(page, "unnamed.html");
+			await page.until("window.said.includes('ran')");
 			await unserved(page);
 			// a plain reload ends it, as the notice said
 			await page.input("Network.setBypassServiceWorker", { bypass: false });
@@ -470,6 +475,7 @@ it.skipIf(!hasChrome())(
 			await page.until("window.said.includes('ran')");
 			await unregistered(page);
 			await workerless(page);
+			expect(page.errors()).toEqual([]);
 		});
 	},
 	120_000,

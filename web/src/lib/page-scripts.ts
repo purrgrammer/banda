@@ -127,7 +127,9 @@ export function pageScripts(page: string): { elements: Elements; scripts(handler
 	return {
 		elements: [...new Set(named.map(([at]) => at))],
 		scripts: (handlers) => {
-			const ran = own || named.some(([at, on]) => on.some((attribute) => handlers[at]?.includes(attribute)));
+			const ran =
+				own ||
+				named.some(([at, on]) => on.some((attribute) => handlers[at] === "any" || handlers[at]?.includes(attribute)));
 			return { needs: !ran && !outside ? "none" : shown ? "parts" : "all", outside };
 		},
 	};

@@ -339,15 +339,18 @@ describe("whether a page needs scripts", () => {
 	const MATHML = "http://www.w3.org/1998/Math/MathML";
 	// a browser's elements, cut down to the handlers each takes
 	const document = {
-		createElementNS: (namespace: string, name: string) =>
-			Object.fromEntries(
+		createElementNS: (namespace: string, name: string) => {
+			// as a browser refuses a qualified name with no local name, or the xmlns prefix outside its namespace
+			if (name.endsWith(":") || name.startsWith("xmlns:")) throw new DOMException(name, "InvalidCharacterError");
+			return Object.fromEntries(
 				[
 					"id",
 					...(namespace === HTML ? ["onclick", "onmouseover"] : ["onclick"]),
 					...(namespace === HTML && name === "body" ? ["onafterprint"] : []),
 					...(namespace === SVG && name === "animate" ? ["onbegin"] : []),
 				].map((key) => [key, null]),
-			),
+			);
+		},
 	};
 	const read = (page: string) => {
 		const { elements, scripts } = pageScripts(page);
@@ -375,6 +378,9 @@ describe("whether a page needs scripts", () => {
 			`<svg onclick="go()"></svg>`,
 			`<math onclick="go()"><mi>x</mi></math>`,
 			`<svg><animate attributeName="x" dur="1s" onbegin="go()"/></svg><p>Go</p>`,
+			// an element the parser makes and the browser's document refuses to: any attribute beginning "on" may run
+			`<a: onclick="go()">Go</a:>`,
+			`<svg><xmlns:a onbegin="go()"/></svg><p>Go</p>`,
 			// an SVG animation that sets a link to one
 			`<svg><a><set attributeName="href" to="javascript:go()"/><text>Go</text></a></svg>`,
 			`<svg><a><animate attributeName="xlink:href" values="#a;javascript:go()"/><text>Go</text></a></svg>`,
@@ -459,6 +465,17 @@ describe("whether a page needs scripts", () => {
 		expect(table[`${SVG} animate`]).toEqual(["onclick", "onbegin"]);
 		expect(table[`${MATHML} math`]).toEqual(["onclick"]);
 		expect(table[`${HTML} b`]).toBeUndefined();
+	});
+
+	it("an element the browser's document refuses to make may take any handler, and reading it throws nothing", () => {
+		const { elements, scripts } = pageScripts(`<p>Go</p><a: onfoo="go()">Go</a:><svg><xmlns:a once/></svg>`);
+		expect([...elements].sort()).toEqual([`${HTML} a:`, `${SVG} xmlns:a`]);
+		const table = elementHandlers(document, elements);
+		expect(table).toEqual({ [`${HTML} a:`]: "any", [`${SVG} xmlns:a`]: "any" });
+		expect(scripts(table).needs).toBe("parts");
+		// "once" is an attribute beginning "on", as a handler's name does: no element's handler is safe to rule out
+		expect(scripts({ [`${HTML} a:`]: [], [`${SVG} xmlns:a`]: "any" }).needs).toBe("parts");
+		expect(scripts({ [`${HTML} a:`]: [], [`${SVG} xmlns:a`]: [] }).needs).toBe("none");
 	});
 
 	it("the notice says Reload banda exactly when a reload would run the scripts", () => {
