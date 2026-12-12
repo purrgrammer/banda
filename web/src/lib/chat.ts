@@ -212,6 +212,8 @@ export type Live = {
 	readonly running: readonly Pick<RunningTool, "call" | "doing">[];
 	readonly thinking: boolean;
 	readonly queued?: readonly Queued[];
+	/** Why the newest run ended with no answer, in the daemon's words, when no item says it (`LiveEvent`'s `failed`). */
+	readonly failed?: string;
 };
 
 export const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -322,37 +324,6 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 		),
 		details: argList(Object.fromEntries(full.map((name) => [name, ask.args[name]]))),
 	};
-}
-
-/**
- * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a sign-in that expired says what to do, as the screen that shows it offers: a chat's own words
- * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with); any other failure
- * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
- * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
- */
-export function failureWords(error: string, remedy?: string): string {
-	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return `the sign-in to the model provider expired. ${remedy ?? "Sign in again in Settings."}`;
-	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
-		return "the connection to the model dropped.";
-	if (
-		/API[_ ]?KEY[_ ]?INVALID|api key not valid|invalid (x-)?api[- ]key|incorrect api key|\b401\b|unauthori[sz]ed/i.test(
-			error,
-		)
-	)
-		return `the model provider refused its key. ${remedy ?? "Sign in again or change the key in Settings."}`;
-	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
-		return "the model provider is busy or out of quota. Try again in a moment.";
-	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
-	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
-	// a bare code, as the daemon names a failure to itself (`no_model`, `model_error`): its words, never the code
-	if (/^[a-z][a-z0-9_]*$/i.test(error.trim())) return `the request failed: ${error.trim().replace(/_/g, " ")}.`;
-	if (!/^\s*[{[]/.test(body)) return error;
-	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
-	const words =
-		said === undefined ? "the model provider sent an error it did not explain." : said.replace(/\\(.)/g, "$1");
-	return words.length > 200 ? `${words.slice(0, 199)}…` : words;
 }
 
 /**
@@ -519,7 +490,7 @@ export function view(
 				segments.push(
 					item.error === "interrupted"
 						? { kind: "notice", key: `${item.id}:stopped`, text: "Stopped" }
-						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${failureWords(item.error)}` },
+						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${item.error}` },
 				);
 			for (const [index, made] of (item.calls ?? []).entries()) {
 				const key = `${item.id}:${made.id}`;
@@ -725,6 +696,9 @@ export function view(
 			segments.push(askSegment(`open:${wait.key}`, { ask: wait.ask, wait, label: wait.label }));
 	const line = workingLine(live, waits, requests);
 	if (line !== undefined) segments.push({ kind: "working", key: "working", text: line });
+	// a run that ended leaving no item to say why (a model banda does not have): said as a reply that failed is
+	if (live.failed !== undefined && !live.busy)
+		segments.push({ kind: "notice", key: "run:error", text: `Couldn't get a reply: ${live.failed}` });
 	const unanswered = unansweredAfter(items, segments, live, waits.length > 0);
 	if (unanswered !== undefined)
 		segments.push({ kind: "notice", key: `${unanswered}:unanswered`, text: "No answer to this" });
@@ -820,7 +794,7 @@ function titleOf(routines: readonly RoutineView[] | undefined, id: string, descr
 /** A routine in trouble, in the owner's words: which, and what went wrong. */
 export function troubleWords(data: TroubleData, routines?: readonly RoutineView[]): string {
 	const title = titleOf(routines, data.routine, data.description);
-	if (data.trouble === "failed") return `${title} failed: ${failureWords(data.why)}`;
+	if (data.trouble === "failed") return `${title} failed: ${data.why}`;
 	if (data.trouble === "stalled") {
 		const time = new Date(data.due).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 		return `${title} skipped its ${time} run: the last one is still going`;

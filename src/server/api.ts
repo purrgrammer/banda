@@ -465,6 +465,11 @@ export type LiveEvent =
 			readonly busy: boolean;
 			/** The entry of this run's first input, stable across steering and generation turns. */
 			readonly input?: number;
+			/**
+			 * Why the newest run ended with no answer, in banda's words, when no entry says it (a model banda does not
+			 * have): read from the store, so it is there on every `ready` until the next run starts.
+			 */
+			readonly failed?: string;
 			readonly partial: readonly Block[];
 			readonly running: readonly RunningTool[];
 	  }
@@ -472,7 +477,8 @@ export type LiveEvent =
 	/** The answer being generated, by block: `start` replaces it, `delta` appends to one block. */
 	| { readonly type: "start"; readonly partial: readonly Block[] }
 	| { readonly type: "delta"; readonly index: number; readonly text: string }
-	| { readonly type: "busy"; readonly busy: boolean; readonly input?: number }
+	/** `failed`: as `ready`'s, on the event that ends the run. */
+	| { readonly type: "busy"; readonly busy: boolean; readonly input?: number; readonly failed?: string }
 	/** A tool call started, its output grew (`trim` characters dropped from the front, then `append`), or it ended. */
 	| {
 			readonly type: "tool";
