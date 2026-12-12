@@ -58,7 +58,7 @@ const said = async (run: () => unknown) => {
 describe("allowing a watch whose first look fails", () => {
 	it("is said on the card in the daemon's words, and nothing is shown as done", async () => {
 		expect(await said(() => watchActions.allow("mara%2Frun", "s1"))).toBe(
-			`Couldn't follow it. I${UNREADABLE.slice(1)}`,
+			`Couldn't follow it. I${UNREADABLE.slice(1)}.`,
 		);
 		expect(shown).not.toHaveBeenCalled();
 	});
@@ -67,7 +67,7 @@ describe("allowing a watch whose first look fails", () => {
 		const [row] = watchRows([asked("mara%2Frun")], "mara", 0);
 		expect(row?.waiting).toBe("set up");
 		expect(row?.sha).toBe("s1");
-		expect(await said(() => row?.onAllow?.())).toBe(`Couldn't follow it. I${UNREADABLE.slice(1)}`);
+		expect(await said(() => row?.onAllow?.())).toBe(`Couldn't follow it. I${UNREADABLE.slice(1)}.`);
 	});
 
 	it("never says the daemon's own fault in its words, nor names an answer without words by its status", async () => {

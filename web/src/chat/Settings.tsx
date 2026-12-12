@@ -493,7 +493,7 @@ export function Permissions({
 							title={what}
 							detail={scope}
 							body={`${agent} will ask you again before it does this: ${what}.`}
-							what={`take back ${agent}'s permission: ${what}`}
+							what={`take back “${what}” from ${agent}`}
 							onRevoke={id === undefined || onRevoke === undefined ? undefined : () => onRevoke(id)}
 						/>
 					))}
@@ -1422,7 +1422,12 @@ export function ModelProviders({
 										</DropdownMenuItem>
 									) : null}
 									{actions.includes("sign out") ? (
-										<DropdownMenuItem variant="destructive" onSelect={() => setLeaving(provider.id)}>
+										// one sign-out at a time: while one goes, no row offers a confirm the act would turn away
+										<DropdownMenuItem
+											variant="destructive"
+											disabled={act.busy !== undefined}
+											onSelect={() => setLeaving(provider.id)}
+										>
 											Sign out
 										</DropdownMenuItem>
 									) : null}

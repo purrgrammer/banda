@@ -14,7 +14,8 @@ export function failureWords(error: unknown): string {
 		// words are the daemon's to the owner: it sends none with an error it did not mean, and something between
 		// the page and the daemon (a relay) has none to send
 		if (!error.said) return "banda on this computer hit a problem. Try again in a moment.";
-		return error.message.replace(/^./, (c) => c.toUpperCase());
+		// the daemon writes them bare, as a clause: here they are a sentence, after the one that says what did not happen
+		return error.message.replace(/^./, (c) => c.toUpperCase()).replace(/[^.!?…]$/, "$&.");
 	}
 	if (error instanceof Unsent) return error.message;
 	return "banda on this computer didn't answer. Check it's still running.";

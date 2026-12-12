@@ -20,6 +20,9 @@ const hooks = vi.hoisted(() => ({
 	at: 0,
 	/** Every element the last render made, its type and props, in order. */
 	made: [] as { type: unknown; props: Record<string, unknown> }[],
+	/** Whether effects run, after each render, as the app runs them: a component that reads its daemon needs them. */
+	effects: false,
+	ran: [] as (() => void)[],
 }));
 vi.mock("react", async (original) => {
 	const react = await original<typeof import("react")>();
@@ -39,6 +42,26 @@ vi.mock("react", async (original) => {
 			return [hooks.slots[at], set];
 		},
 		useRef: (initial: unknown) => hooks.slots[slot(() => ({ current: initial }))],
+		// a callback and an effect are kept by what they depend on, as React keeps them; an effect runs after the render
+		useCallback: (callback: unknown, deps: readonly unknown[]) => {
+			const kept = hooks.slots[slot(() => ({ callback, deps }))] as { callback: unknown; deps: readonly unknown[] };
+			if (deps.some((dep, n) => !Object.is(dep, kept.deps[n]))) Object.assign(kept, { callback, deps });
+			return kept.callback;
+		},
+		useEffect: (effect: () => undefined | (() => void), deps?: readonly unknown[]) => {
+			const kept = hooks.slots[slot(() => ({}))] as {
+				deps?: readonly unknown[] | undefined;
+				stop?: (() => void) | undefined;
+			};
+			if (!hooks.effects) return;
+			if (kept.deps !== undefined && deps !== undefined && deps.every((dep, n) => Object.is(dep, kept.deps?.[n])))
+				return;
+			kept.deps = deps;
+			hooks.ran.push(() => {
+				kept.stop?.();
+				kept.stop = effect() ?? undefined;
+			});
+		},
 	};
 });
 const { record } = vi.hoisted(() => ({
@@ -84,11 +107,19 @@ vi.mock("sonner", () => {
 });
 
 // the Hosts block asks the daemon itself: here it asks a fake one
-const daemon = vi.hoisted(() => ({ revoke: (_id: string): Promise<unknown> => Promise.resolve({}) }));
-vi.mock("../lib/api.ts", () => ({ revokePermission: (id: string) => daemon.revoke(id) }));
+const daemon = vi.hoisted(() => ({
+	revoke: (_id: string): Promise<unknown> => Promise.resolve({}),
+	api: (_path: string, _init?: { method?: string }): Promise<unknown> => Promise.resolve({}),
+}));
+vi.mock("../lib/api.ts", () => ({
+	revokePermission: (id: string) => daemon.revoke(id),
+	api: (path: string, init?: { method?: string }) => daemon.api(path, init),
+	runsOnDevice: false,
+}));
 vi.mock("../lib/shell.ts", () => ({ showControl: () => {} }));
 
 import { AllowHost } from "../app/Access.tsx";
+import { SettingsProviders } from "../app/SettingsProviders.tsx";
 import { BrowserWindow } from "./Browser.tsx";
 import { ViewCard } from "./Cards.tsx";
 import { ConnectionDetailsView } from "./ConnectionDetails.tsx";
@@ -97,13 +128,16 @@ import { providerTitle } from "./provider-rows.ts";
 import { ModelProviders, PauseAll, Permissions, type ProviderRow, SignedIn } from "./Settings.tsx";
 
 beforeEach(() => {
+	// what the last test's effects left running stops with it
+	for (const kept of hooks.slots) (kept as { stop?: () => void } | undefined)?.stop?.();
 	hooks.slots = [];
+	hooks.effects = false;
 	toasts.said = [];
 });
 
 /** Words a daemon refuses with, and what the line then says. */
 const REASON = "the store is busy, try again in a moment";
-const said = (what: string) => `Couldn't ${what}. The store is busy, try again in a moment`.replaceAll("'", "&#x27;");
+const said = (what: string) => `Couldn't ${what}. The store is busy, try again in a moment.`.replaceAll("'", "&#x27;");
 const refusing = () => Promise.reject(new Refused(REASON, 409));
 const settle = () => new Promise((settled) => setTimeout(settled, 0));
 
@@ -112,7 +146,9 @@ function mount(element: () => ReactElement) {
 	return () => {
 		hooks.at = 0;
 		hooks.made = [];
-		return renderToStaticMarkup(element());
+		const markup = renderToStaticMarkup(element());
+		for (const effect of hooks.ran.splice(0)) effect();
+		return markup;
 	};
 }
 
@@ -267,6 +303,34 @@ describe("signing out", () => {
 		});
 	});
 
+	it("of a provider is not offered by any row while one goes: a confirmed sign-out is never turned away", async () => {
+		let answered = () => {};
+		const draw = mount(() =>
+			createElement(ModelProviders, {
+				current: "anthropic",
+				providers,
+				onSignOut: () =>
+					new Promise<void>((done) => {
+						answered = done;
+					}),
+			}),
+		);
+		/** Each row's Sign out in its menu: whether it takes a press. */
+		const offered = () =>
+			hooks.made
+				.filter(({ props }) => saying("Sign out")(props) && typeof props.onSelect === "function")
+				.map(({ props }) => props.disabled !== true);
+		draw();
+		expect(offered()).toEqual([true, true]);
+		pressing(confirming("Sign out", "Sign out of Anthropic?"), "onConfirm")();
+		draw();
+		expect(offered()).toEqual([false, false]);
+		answered();
+		await settle();
+		draw();
+		expect(offered()).toEqual([true, true]);
+	});
+
 	it("of a connection's account is refused under its accounts", async () => {
 		const account = (id: string, label: string) =>
 			({ account: id, label, agents: [], scopes: [] }) as unknown as AccountView;
@@ -389,7 +453,7 @@ describe("revoking a permission", () => {
 				(props) => typeof props.onConfirm === "function" && String(props.body).includes("send email"),
 				"onConfirm",
 			),
-			what: "take back Mara's permission: send email as you",
+			what: "take back “send email as you” from Mara",
 			control: /destructive/,
 			after: "Any address",
 			before: "post to Slack",
@@ -459,5 +523,56 @@ describe("the agent's browser", () => {
 			what: "stop Mara's run",
 			control: /destructive/,
 		});
+	});
+});
+
+describe("a provider signed in to", () => {
+	it("says under the providers that the band couldn't think with it, in banda's words", async () => {
+		hooks.effects = true;
+		// the sign-in's tab, as the browser opens it from the press
+		vi.stubGlobal("window", { open: () => ({ location: { replace: () => {} }, close: () => {} }) });
+		let connected = false;
+		daemon.api = async (path, init) => {
+			const method = init?.method ?? "GET";
+			if (path === "/providers")
+				return [
+					{
+						id: "codex",
+						name: "OpenAI Codex",
+						apiKey: false,
+						oauth: true,
+						models: 3,
+						presets: true,
+						accounts: [
+							{
+								id: "codex",
+								label: "OpenAI Codex",
+								connected,
+								connecting: false,
+								...(connected ? { signedIn: true } : { error: "the sign-in was closed" }),
+							},
+						],
+					},
+				];
+			// the sign-in starts, and is finished in its tab by the time the providers are read again
+			if (path === "/providers/codex" && method === "POST") {
+				connected = true;
+				return { url: "https://sign-in.example/" };
+			}
+			// signed in, the band would think with it: the daemon refuses
+			if (path === "/tiers" && method === "PUT") throw new Refused(REASON, 409);
+			return {};
+		};
+		const draw = mount(() => createElement(SettingsProviders, { current: "anthropic" }));
+		draw();
+		await settle();
+		draw();
+		(propsOf(labelled("Connect OpenAI Codex")).onClick as () => void)();
+		await settle();
+		const refused = draw();
+		expect(refused).toContain(said("think with OpenAI Codex"));
+		expect(refused).toContain("Signed in");
+		expect(toasts.said).toEqual([]);
+		vi.unstubAllGlobals();
 	});
 });

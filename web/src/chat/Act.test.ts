@@ -20,12 +20,12 @@ const going = async (what: string, run: () => unknown) => {
 describe("a refusal in the owner's words", () => {
 	it("is the daemon's words for any refusal it wrote, a service's 502 or 503 included", () => {
 		expect(failureWords(new Refused("it could not be read: GitHub here has no actions tool", 502))).toBe(
-			"It could not be read: GitHub here has no actions tool",
+			"It could not be read: GitHub here has no actions tool.",
 		);
 		expect(failureWords(new Refused("Slack file storage is unavailable.", 503))).toBe(
 			"Slack file storage is unavailable.",
 		);
-		expect(failureWords(new Refused("there is no watch named w1", 404))).toBe("There is no watch named w1");
+		expect(failureWords(new Refused("there is no watch named w1", 404))).toBe("There is no watch named w1.");
 	});
 
 	it("is the generic fault for an answer without words, whatever its status", () => {
@@ -49,7 +49,7 @@ describe("an answer where the owner gave it", () => {
 		expect(await going("follow it", () => Promise.reject(refused))).toEqual([
 			{},
 			{ busy: "follow it" },
-			{ problem: "Couldn't follow it. It could not be read: GitHub here has no actions tool" },
+			{ problem: "Couldn't follow it. It could not be read: GitHub here has no actions tool." },
 		]);
 	});
 

@@ -72,13 +72,19 @@ it.skipIf(!hasChrome())(
 					await page.run(`(window.pause = (${block("Routines")}).querySelector("[role=switch]")).focus()`);
 					await page.click("window.pause");
 					await page.until(`window.pause.getAttribute("aria-busy") === "true"`);
+					// while it goes too: the switch never shows what was pressed before the daemon took it
+					expect(
+						await page.run(
+							`({ busy: window.pause.getAttribute("aria-busy"), checked: window.pause.getAttribute("aria-checked") })`,
+						),
+					).toEqual({ busy: "true", checked: "false" });
 					await page.until(`Boolean((${block("Routines")}).querySelector("[role=alert]"))`, 10_000);
 					expect(await page.run(`window.pause.getAttribute("aria-checked")`)).toBe("false");
 					expect(await standing(page, "window.pause", block("Routines"))).toEqual({
 						focus: true,
 						busy: null,
 						describedBy: "the line",
-						lines: ["Couldn't pause all routines. Another change is being saved; try again in a moment"],
+						lines: ["Couldn't pause all routines. Another change is being saved; try again in a moment."],
 					});
 
 					// a provider: signing out of Anthropic, then Remove on another row while it goes
@@ -112,12 +118,61 @@ it.skipIf(!hasChrome())(
 							};
 						})()`),
 					).toEqual({
-						lines: ["Couldn't sign out of Anthropic. Another change is being saved; try again in a moment"],
+						lines: ["Couldn't sign out of Anthropic. Another change is being saved; try again in a moment."],
 						row: true,
 						anthropic: true,
 						remove: null,
 						openai: null,
 					});
+
+					// a sign-out confirmed is never dropped: while Anthropic's goes again, OpenAI's menu opens and its Sign out
+					// takes no press (in one step of the page's, so the sign-out cannot end between), so no confirm opens
+					await signOutFrom(page, "More for Anthropic");
+					await page.until(`(${named("More for Anthropic")}).getAttribute("aria-busy") === "true"`);
+					await enter(page, named("More for OpenAI"));
+					await page.until(`Boolean(${named("Sign out", "[role=menuitem]")})`);
+					expect(
+						await page.run(`(() => {
+							const item = ${named("Sign out", "[role=menuitem]")};
+							const before = {
+								going: (${named("More for Anthropic")}).getAttribute("aria-busy"),
+								signOut: item.getAttribute("aria-disabled"),
+								rename: (${named("Rename", "[role=menuitem]")})?.getAttribute("aria-disabled") ?? null,
+							};
+							item.click();
+							return new Promise((done) =>
+								requestAnimationFrame(() =>
+									done({ ...before, confirm: Boolean(document.querySelector("[role=alertdialog]")) }),
+								),
+							);
+						})()`),
+					).toEqual({ going: "true", signOut: "true", rename: null, confirm: false });
+					await page.input("Input.dispatchKeyEvent", {
+						type: "keyDown",
+						key: "Escape",
+						code: "Escape",
+						windowsVirtualKeyCode: 27,
+					});
+					await page.input("Input.dispatchKeyEvent", {
+						type: "keyUp",
+						key: "Escape",
+						code: "Escape",
+						windowsVirtualKeyCode: 27,
+					});
+					await page.until(`!document.querySelector("[role=menu]")`);
+					// refused, the line is Anthropic's again, and OpenAI's sign-out can be confirmed, and goes
+					await page.until(`Boolean((${providers}).querySelector("[role=alert]"))`, 10_000);
+					await signOutFrom(page, "More for OpenAI");
+					await page.until(`(${named("More for OpenAI")}).getAttribute("aria-busy") === "true"`);
+					await page.until(
+						`(${providers}).querySelector("[role=alert]")?.textContent === "Couldn't sign out of OpenAI. Another change is being saved; try again in a moment."`,
+						10_000,
+					);
+					expect(
+						await page.run(
+							`(${providers}).querySelector("[role=alert]").parentElement.parentElement.contains(${named("More for OpenAI")})`,
+						),
+					).toBe(true);
 
 					// a host: the line under its row, the focus on Revoke
 					const hosts = block("Hosts");
@@ -130,7 +185,7 @@ it.skipIf(!hasChrome())(
 						busy: null,
 						describedBy: "the line",
 						lines: [
-							"Couldn't take back Mara's permission to send to relay.example.com. Another change is being saved; try again in a moment",
+							"Couldn't take back Mara's permission to send to relay.example.com. Another change is being saved; try again in a moment.",
 						],
 					});
 
