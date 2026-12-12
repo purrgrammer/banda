@@ -191,34 +191,53 @@ it.skipIf(!hasChrome())(
 				const refusedStop =
 					/^Couldn't stop following it\. \S+'s watches folder cannot be read: fix it in the workspace$/;
 				const confirm = byText("[role=alertdialog] button", "Stop");
-				await chmod(folder, 0o000);
-				try {
-					await enter(page, more);
-					await page.run("void (window.trigger = window.pressed)");
-					await page.until(byText("[role=menuitem]", "Stop"));
-					await enter(page, byText("[role=menuitem]", "Stop"));
-					await page.until(confirm);
-					await enter(page, confirm);
-					await page.until(rowLine, 20_000);
-				} finally {
-					await chmod(folder, 0o755);
-				}
-				await page.until("document.activeElement === window.trigger", 5_000);
-				await page.run("void (window.pressed = window.trigger)");
+				const refuseStop = async () => {
+					await chmod(folder, 0o000);
+					try {
+						await enter(page, more);
+						await page.run("void (window.trigger = window.pressed)");
+						await page.until(byText("[role=menuitem]", "Stop"));
+						await enter(page, byText("[role=menuitem]", "Stop"));
+						await page.until(confirm);
+						await enter(page, confirm);
+						await page.until(rowLine, 20_000);
+					} finally {
+						await chmod(folder, 0o755);
+					}
+					await page.until("document.activeElement === window.trigger", 5_000);
+					await page.run("void (window.pressed = window.trigger)");
+				};
+				await refuseStop();
 				const stopped = await said(page);
 				expect(stopped.line).toMatch(refusedStop);
 				expect(stopped.line).not.toContain("agents/");
 				expect(stopped).toMatchObject({ focused: true, describedBy: stopped.lineId, toasts: 0 });
 				// a look from somewhere else that sees nothing new moves nothing the line was said of: it stays. The daemon
 				// says its watches whole each time, so a watch made and removed after the look is drawn with it
-				await elsewhere("check", { key: "a-quiet-look" });
-				const made = await api("/watches", { agent: "sancho", object: PR.replace(/34$/, "35") });
-				expect(made.status).toBe(200);
-				const { id: other } = (await made.json()) as { id: string };
 				const rows = (count: number) => `document.querySelectorAll('[aria-label$=": more"]').length === ${count}`;
-				await page.until(rows(2), 20_000);
-				expect((await api(`/watches/${other}/remove`, {})).status).toBe(200);
-				await page.until(rows(1), 20_000);
+				// a watch made and removed is drawn after what came before it: the screen has had every push up to then
+				const drawn = async () => {
+					const made = await api("/watches", { agent: "sancho", object: PR.replace(/34$/, "35") });
+					expect(made.status).toBe(200);
+					const { id: other } = (await made.json()) as { id: string };
+					await page.until(rows(2), 20_000);
+					expect((await api(`/watches/${other}/remove`, {})).status).toBe(200);
+					await page.until(rows(1), 20_000);
+				};
+				await elsewhere("check", { key: "a-quiet-look" });
+				await drawn();
+				expect((await said(page)).line).toMatch(refusedStop);
+
+				// GitHub down: the first look that cannot read is news, and the line goes; Stop refused again while it fails,
+				// another look that cannot read only says the same failure again, and the line stays
+				down = true;
+				await api(`/watches/${id}/check`, { key: "down-1" });
+				await page.until(`!${rowLine}`, 20_000);
+				await refuseStop();
+				await api(`/watches/${id}/check`, { key: "down-2" });
+				// GitHub back for the watch made to know the screen is current: it looks once; this one does not
+				down = false;
+				await drawn();
 				expect((await said(page)).line).toMatch(refusedStop);
 
 				// Stop asked on the row while a change to the watch's file arrives: the change ends the ask, and once it is

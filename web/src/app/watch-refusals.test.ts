@@ -254,6 +254,13 @@ describe("how a watch stands, which a refusal is said of", () => {
 		);
 	});
 
+	it("holds through looks that fail again in a row, as only their newest try moves", () => {
+		const failing = { ...watch, failed: { at: 2, why: "GitHub refused to read it.", since: 2 } } as WatchView;
+		expect(standing({ ...failing, failed: { at: 9, why: "GitHub refused to read it.", since: 2 } } as WatchView)).toBe(
+			standing(failing),
+		);
+	});
+
 	it("moves when it, or the change waiting, can no longer be read: that line is its own answer", () => {
 		const why = "GitHub, as you connected it, can't read a workflow run.";
 		expect(standing({ ...watch, unreadable: why } as WatchView)).not.toBe(standing(watch));

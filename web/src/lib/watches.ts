@@ -62,8 +62,8 @@ export type WatchRowView = {
 
 /**
  * How a watch stands, as the daemon last said it, in one string: the version in effect and the change waiting, whether
- * it is paused or done, a look that could not read, and whether its connection can read it at all. A refusal on its row or in its detail is said of this, and
- * goes once it moves (`useActOn`).
+ * it is paused or done, since when its looks cannot read, and whether its connection can read it at all. A refusal on
+ * its row or in its detail is said of this, and goes once it moves (`useActOn`).
  */
 export const standing = (watch: WatchView): string =>
 	JSON.stringify([
@@ -72,7 +72,8 @@ export const standing = (watch: WatchView): string =>
 		watch.change !== undefined && "sha" in watch.change ? watch.change.sha : undefined,
 		watch.paused,
 		watch.done?.at,
-		watch.failed?.at,
+		// since when it fails, not its newest try: a look that fails the same way again moves nothing the owner sees
+		watch.failed?.since,
 		// reading nothing is its own answer on the row: a refusal of what came before it goes
 		watch.unreadable,
 		watch.change !== undefined && "unreadable" in watch.change ? watch.change.unreadable : undefined,
