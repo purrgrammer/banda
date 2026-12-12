@@ -14,6 +14,7 @@ import { BlobStore } from "../../src/core/blobs.ts";
 import { Connected as ConnectedDoc } from "../../src/core/connections.ts";
 import { readDefinition, type Shipped, shippedDefinitions } from "../../src/core/definitions.ts";
 import type { Gateway } from "../../src/core/gateway.ts";
+import { homeIdentity } from "../../src/core/home-identity.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { defineCore } from "../../src/core/turn.ts";
 import { recoverAgentPublications } from "../../src/server/agent-publication.ts";
@@ -46,6 +47,7 @@ export async function openConnected({
 	retryDelays,
 	idleMs,
 	opened,
+	identified,
 	port = 9,
 	registry = createRegistry(),
 	watchReads = false,
@@ -76,6 +78,8 @@ export async function openConnected({
 	retryDelays?: readonly number[];
 	/** Told the capabilities once they are open, before the store resumes, as the daemon gives them to its tools. */
 	opened?: (capabilities: Capabilities) => void;
+	/** Told this home's identity once its store decided it, before the capabilities open, where the daemon sweeps. */
+	identified?: (identity: string) => void;
 }) {
 	const box = openBox(hostBox(home), () => {});
 	const faux = fauxProvider();
@@ -114,8 +118,11 @@ export async function openConnected({
 		known: () => true,
 		...(fault === undefined ? {} : { publicationPoint: fault }),
 	};
+	const identity = await harness.commit((tx) => homeIdentity(tx, home), context);
+	identified?.(identity);
 	capabilities = openCapabilities({
 		home,
+		identity,
 		harness,
 		workspace,
 		registry,
