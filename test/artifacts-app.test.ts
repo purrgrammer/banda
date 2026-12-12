@@ -13,10 +13,10 @@ import {
 	pageDocument,
 	pageNotice,
 	pagePath,
-	pageScripts,
 	parseCsv,
 } from "../web/src/lib/artifacts.ts";
 import { view } from "../web/src/lib/chat.ts";
+import { pageScripts } from "../web/src/lib/page-scripts.ts";
 
 const library: ArtifactView[] = [
 	{
@@ -336,13 +336,26 @@ describe("artifacts in the app", () => {
 describe("whether a page needs scripts", () => {
 	const HTML = "http://www.w3.org/1999/xhtml";
 	const SVG = "http://www.w3.org/2000/svg";
-	// the handlers a browser's elements take, as `elementHandlers` reads them, cut down
-	const handlers = {
-		[HTML]: ["onclick", "onmouseover"],
-		[`${HTML} body`]: ["onclick", "onmouseover", "onafterprint"],
-		[SVG]: ["onclick"],
+	const MATHML = "http://www.w3.org/1998/Math/MathML";
+	// a browser's elements, cut down to the handlers each takes
+	const document = {
+		createElementNS: (namespace: string, name: string) => {
+			// as a browser refuses a qualified name with no local name, or the xmlns prefix outside its namespace
+			if (name.endsWith(":") || name.startsWith("xmlns:")) throw new DOMException(name, "InvalidCharacterError");
+			return Object.fromEntries(
+				[
+					"id",
+					...(namespace === HTML ? ["onclick", "onmouseover"] : ["onclick"]),
+					...(namespace === HTML && name === "body" ? ["onafterprint"] : []),
+					...(namespace === SVG && name === "animate" ? ["onbegin"] : []),
+				].map((key) => [key, null]),
+			);
+		},
 	};
-	const read = (page: string) => pageScripts(page, handlers);
+	const read = (page: string) => {
+		const { elements, scripts } = pageScripts(page);
+		return scripts(elementHandlers(document, elements));
+	};
 	const needs = (page: string) => read(page).needs;
 
 	it("a page with no script needs none, whatever it shows", () => {
@@ -363,9 +376,19 @@ describe("whether a page needs scripts", () => {
 			`<svg><a xlink:href="javascript:go()"><text>Go</text></a></svg>`,
 			`<svg><a href="javascript:go()"><text>Go</text></a></svg>`,
 			`<svg onclick="go()"></svg>`,
+			`<math onclick="go()"><mi>x</mi></math>`,
+			`<svg><animate attributeName="x" dur="1s" onbegin="go()"/></svg><p>Go</p>`,
+			// an element the parser makes and the browser's document refuses to: any attribute beginning "on" may run
+			`<a: onclick="go()">Go</a:>`,
+			`<svg><xmlns:a onbegin="go()"/></svg><p>Go</p>`,
 			// an SVG animation that sets a link to one
 			`<svg><a><set attributeName="href" to="javascript:go()"/><text>Go</text></a></svg>`,
 			`<svg><a><animate attributeName="xlink:href" values="#a;javascript:go()"/><text>Go</text></a></svg>`,
+			`<svg><a><animate attributeName="href" from="javascript:go()" to="#a"/><text>Go</text></a></svg>`,
+			`<svg><a><animate attributeName="href" by="javascript:go()"/><text>Go</text></a></svg>`,
+			// a template the parser makes its parent's shadow root shows and runs as the page does
+			`<div><template shadowrootmode="open"><p onclick="go()">Go</p></template></div>`,
+			`<div><template shadowrootmode="CLOSED"><script>go()</script><p>Go</p></template></div>`,
 		];
 		for (const page of scripted) expect(needs(page), page).toBe("parts");
 	});
@@ -384,6 +407,9 @@ describe("whether a page needs scripts", () => {
 			// what is inside noscript is text once scripts are on, and a template's content runs nothing
 			`<p>Book</p><noscript><p onclick="go()">Turn on scripts</p></noscript>`,
 			`<p>Book</p><template><script>go()</script><p onclick="go()"></p></template>`,
+			`<div><template shadowrootmode="none"><script>go()</script></template><p>Book</p></div>`,
+			// one value of an animation's values is a URL, not the list
+			`<svg><a><animate attributeName="href" to="#a;javascript:go()"/><text>Book</text></a></svg>`,
 		];
 		for (const page of unscripted) expect(needs(page), page).toBe("none");
 	});
@@ -429,15 +455,27 @@ describe("whether a page needs scripts", () => {
 	});
 
 	it("an element's handlers are what the browser's own element of its name takes", () => {
-		const document = {
-			createElementNS: (namespace: string, name: string) =>
-				name === "body" && namespace === HTML ? { onclick: null, onload: null, id: "" } : { onclick: null, id: "" },
-		};
-		const table = elementHandlers(document);
-		expect(table[HTML]).toEqual(["onclick"]);
-		expect(table[SVG]).toEqual(["onclick"]);
-		expect(table[`${HTML} body`]).toEqual(["onclick", "onload"]);
-		expect(table[`${HTML} p`]).toBeUndefined();
+		// the elements the page has that may have handlers, each by its namespace and name
+		const { elements } = pageScripts(
+			`<body onload="go()"><p onclick="go()" title="x">Go</p><b>Go</b><svg><animate onbegin="go()"/></svg><math onclick="go()"></math></body>`,
+		);
+		expect([...elements].sort()).toEqual([`${MATHML} math`, `${HTML} body`, `${HTML} p`, `${SVG} animate`]);
+		const table = elementHandlers(document, elements);
+		expect(table[`${HTML} body`]).toEqual(["onclick", "onmouseover", "onafterprint"]);
+		expect(table[`${SVG} animate`]).toEqual(["onclick", "onbegin"]);
+		expect(table[`${MATHML} math`]).toEqual(["onclick"]);
+		expect(table[`${HTML} b`]).toBeUndefined();
+	});
+
+	it("an element the browser's document refuses to make may take any handler, and reading it throws nothing", () => {
+		const { elements, scripts } = pageScripts(`<p>Go</p><a: onfoo="go()">Go</a:><svg><xmlns:a once/></svg>`);
+		expect([...elements].sort()).toEqual([`${HTML} a:`, `${SVG} xmlns:a`]);
+		const table = elementHandlers(document, elements);
+		expect(table).toEqual({ [`${HTML} a:`]: "any", [`${SVG} xmlns:a`]: "any" });
+		expect(scripts(table).needs).toBe("parts");
+		// "once" is an attribute beginning "on", as a handler's name does: no element's handler is safe to rule out
+		expect(scripts({ [`${HTML} a:`]: [], [`${SVG} xmlns:a`]: "any" }).needs).toBe("parts");
+		expect(scripts({ [`${HTML} a:`]: [], [`${SVG} xmlns:a`]: [] }).needs).toBe("none");
 	});
 
 	it("the notice says Reload banda exactly when a reload would run the scripts", () => {
@@ -505,6 +543,11 @@ describe("whether a page needs scripts", () => {
 			),
 		).toBe("all");
 		expect(needs(`<p onclick="x()"></p><noscript>Turn on scripts</noscript>`)).toBe("all");
+		// a shadow root the parser makes of a template shows as the page does; a plain template's content does not
+		expect(needs(`<div><template shadowrootmode="open"><p>Chart</p></template></div><script>draw()</script>`)).toBe(
+			"parts",
+		);
+		expect(needs(`<template><p>Chart</p></template><script>draw()</script>`)).toBe("all");
 		// an image, a drawing or a video shows without them
 		for (const shown of ["<img>", "<svg></svg>", "<video></video>"])
 			expect(needs(`${shown}<script></script>`), shown).toBe("parts");
