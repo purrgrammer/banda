@@ -81,6 +81,11 @@ export type FakeMcp = {
 	refreshAnswer?: { readonly status: number; readonly error: string };
 	/** Hold back a refusal of the MCP endpoint (401) until it resolves: a request that was sent before a refresh. */
 	onUnauthorized?: () => Promise<void>;
+	/**
+	 * While set, the MCP endpoint answers every request 401, whatever it is sent: with this `WWW-Authenticate`, or none
+	 * (a proxy's page). Unset, a 401 is RFC 6750's: `invalid_token` for credentials it does not take.
+	 */
+	refusing?: { readonly challenge?: string };
 	/** Answer tool calls as an event stream rather than JSON. */
 	stream: boolean;
 	/** The server's own notes (`instructions` in its initialize answer); tests change them. */
@@ -251,6 +256,15 @@ export async function startFakeMcp({
 						: undefined;
 			if (offered !== undefined && req.method === "POST") {
 				const text = await body(req);
+				if (state.refusing !== undefined) {
+					authorized(req);
+					const { challenge } = state.refusing;
+					res.writeHead(401, {
+						"content-type": "text/html",
+						...(challenge === undefined ? {} : { "www-authenticate": challenge }),
+					});
+					return res.end("<html><body>401 Authorization Required</body></html>");
+				}
 				if (!authorized(req)) {
 					await state.onUnauthorized?.();
 					return json(
@@ -258,7 +272,7 @@ export async function startFakeMcp({
 						401,
 						{ error: "unauthorized" },
 						{
-							"www-authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${challengeScope === undefined ? "" : `, scope="${challengeScope}"`}`,
+							"www-authenticate": `Bearer ${req.headers.authorization === undefined ? "" : 'error="invalid_token", '}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"${challengeScope === undefined ? "" : `, scope="${challengeScope}"`}`,
 						},
 					);
 				}

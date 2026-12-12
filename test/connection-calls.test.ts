@@ -12,6 +12,7 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it } from "vitest";
 import { AgentChats, LEAD } from "../src/core/agents.ts";
 import { ConnectionCalls, callRecorder, readConnectionCalls } from "../src/core/connection-calls.ts";
+import { credentialsOf, keepCredentials } from "../src/core/connections.ts";
 import { objectAccess } from "../src/core/object-access.ts";
 import type { ObjectRef } from "../src/core/objects.ts";
 import { openWaits } from "../src/core/status.ts";
@@ -185,6 +186,25 @@ describe("connection calls", () => {
 		expect(await counts(s)).toEqual({
 			gmail: { "": { get_profile: { "sign-in": 1 } }, [account]: { attachment: { card: 1 } } },
 		});
+	});
+
+	it("an attachment is never asked for with a sign-in that ran out", async () => {
+		const gmail = fakeGmail();
+		const s = await shippedWith("gmail", gmail.fetch);
+		const account = await signIn(s, "gmail", ["https://www.googleapis.com/auth/gmail.readonly"]);
+		const ref: ObjectRef = { connection: "gmail", kind: "email", values: { id: "m_1" } };
+		const authority = await authorityOver(s, ref, account);
+		// its time is past and nothing renews it: the owner signs in again
+		const held = await credentialsOf(s.home, "gmail", account);
+		if (held === undefined || !("oauth" in held)) throw new Error("no sign-in");
+		const { refresh: _refresh, ...tokens } = held.oauth.tokens;
+		await keepCredentials(s.home, "gmail", account, {
+			...held,
+			oauth: { ...held.oauth, tokens: { ...tokens, expires: Date.now() - 1 } },
+		});
+		const asked = gmail.asked.length;
+		expect(await s.capabilities.readAttachment("gmail", account, "m_1", "att_1", authority)).toHaveProperty("failed");
+		expect(gmail.asked.length).toBe(asked);
 	});
 
 	it("a sign-in whose account the service cannot say ends in banda's words; the error is the log's", async () => {

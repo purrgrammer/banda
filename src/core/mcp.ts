@@ -24,6 +24,30 @@ export type McpResult = {
 /** The server refused the credentials (401): sign in again, or give another key. */
 export class Unauthorized extends Error {}
 
+/**
+ * The service said the credentials are bad: RFC 6750's `invalid_token` in its 401's Bearer challenge, or its own
+ * protocol's code for it. Sent again they never work; only a new sign-in, or a new key, does.
+ */
+export class TokenRefused extends Unauthorized {}
+
+/**
+ * A 401 that does not say the credentials are bad: no Bearer challenge (a proxy's page), or one with no
+ * `invalid_token`. A refresh may be tried, but it decides nothing of the sign-in: the call failed, the sign-in stands.
+ */
+export class UnexplainedRefusal extends Unauthorized {}
+
+/** The `error` of a `WWW-Authenticate` Bearer challenge (RFC 6750 §3), or undefined when there is none. */
+export function bearerError(header: string | null): string | undefined {
+	if (header === null || !/^\s*Bearer(?:\s|$)/i.test(header)) return undefined;
+	return /(?:^|[\s,])error="?([\x20-\x21\x23-\x5b\x5d-\x7e]+?)"?(?:\s*,|\s*$)/.exec(header)?.[1];
+}
+
+/** What a 401 with `header` says: that the credentials are bad, or nothing about them. */
+export const unauthorizedOf = (service: string, header: string | null): Unauthorized =>
+	bearerError(header) === "invalid_token"
+		? new TokenRefused(`${service} did not take the credentials`)
+		: new UnexplainedRefusal(`${service} refused the call without saying the credentials are bad`);
+
 /** What of a server's own notes (its `instructions`) is kept: its words about its tools, bounded. */
 export const MAX_NOTES = 4000;
 
@@ -54,10 +78,10 @@ export class InsufficientScope extends Error {
 	}
 }
 
-/** The scopes a 403's `WWW-Authenticate` says are missing (RFC 6750), or undefined when it is no scope challenge. */
+/** The scopes a 401's or 403's `WWW-Authenticate` says are missing (RFC 6750 §3.1), or undefined when it is no scope challenge. */
 export function challengedScopes(status: number, header: string | null): readonly string[] | undefined {
-	if (status !== 403 || header === null || !/error="insufficient_scope"/.test(header)) return undefined;
-	const scope = /(?:^|[\s,])scope="([^"]*)"/.exec(header)?.[1] ?? "";
+	if ((status !== 401 && status !== 403) || bearerError(header) !== "insufficient_scope") return undefined;
+	const scope = /(?:^|[\s,])scope="([^"]*)"/.exec(header ?? "")?.[1] ?? "";
 	return scope
 		.split(" ")
 		.filter((each) => /^[\x21\x23-\x5b\x5d-\x7e]{1,200}$/.test(each))

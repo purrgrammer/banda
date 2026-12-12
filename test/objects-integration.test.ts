@@ -260,9 +260,27 @@ it("a refresh refused for a token another call's refresh had spent yields to the
 		await shown;
 	}
 });
+it("a card kept before the owner switched one of its reads off is not the stale account's last: the sentence alone", async () => {
+	const s = await setup();
+	const ask = [{ ref: "https://github.com/acme/banda/actions/runs/7" }];
+	expect((await s.service.show(s.chat, ask))[0]).toMatchObject({ shown: "card" });
+	// the owner switches the run's jobs off: the card kept holds what it read with them on
+	await s.harness.commit(async (tx) => {
+		(await tx.doc(Connected)).off.github__actions_list = "owner";
+	}, context);
+	s.fake.tokens.clear();
+	s.fake.revokeRefresh();
+	expect((await s.service.show(s.chat, ask, true))[0]).toMatchObject({
+		shown: "failed",
+		why: "GitHub needs a new sign-in",
+		stale: true,
+	});
+});
 it("a card that could not be read while its account need not sign in again offers another try, not a sign-in", async () => {
 	const s = await setup();
 	const ask = [{ ref: "https://github.com/acme/banda/issues/35" }];
+	// a card read before: the failure is said, not covered by what was kept
+	expect((await s.service.show(s.chat, ask))[0]).toMatchObject({ shown: "card" });
 	s.fake.tokens.clear();
 	s.fake.onRefresh = async () => {
 		throw new Error("the token endpoint is down");

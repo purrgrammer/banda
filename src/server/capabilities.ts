@@ -106,7 +106,15 @@ import {
 import { readDefinitions, setDefinitions } from "../core/definitions.ts";
 import { followWords, kindLabel } from "../core/follow.ts";
 import { gmailAttachment, MAX_GMAIL_ATTACHMENT_BYTES, MAX_GMAIL_SEND_ATTACHMENT_BYTES } from "../core/gmail-rest.ts";
-import { InsufficientScope, type McpResult, type McpTool, notesOf, Unauthorized } from "../core/mcp.ts";
+import {
+	InsufficientScope,
+	type McpResult,
+	type McpTool,
+	notesOf,
+	TokenRefused,
+	Unauthorized,
+	UnexplainedRefusal,
+} from "../core/mcp.ts";
 import { commandLineOf } from "../core/mcp-command.ts";
 import {
 	connectionWord,
@@ -237,6 +245,9 @@ type PreparedAccount = Static<typeof PreparedAccount>;
 const readPreparedAccount = (value: unknown): PreparedAccount | undefined =>
 	Value.Check(PreparedAccount, value) ? value : undefined;
 const changedSignIn = "the sign-in changed since this was prepared; prepare it again";
+
+/** A refresh, or a sign-in's end, found the account signed in again, or out, meanwhile: nothing of it was kept. */
+class SignInChanged extends Error {}
 
 /** `args` without `arg`: what the server is sent, the account being the daemon's to choose, never the server's. */
 const without = (args: unknown, arg: string): JsonObject => {
@@ -436,6 +447,20 @@ export function openCapabilities(options: CapabilityOptions) {
 	// ---- calling servers
 
 	type CredentialSnapshot = { credentials: Credentials; generation: string };
+
+	/**
+	 * Keys a service said are bad (`TokenRefused`), by their revision: never sent again, and a new key is a new revision.
+	 * Not kept: a key has no time to run out, as a sign-in has, and after a restart the first call finds it out again.
+	 */
+	const refusedKeys = new Set<string>();
+
+	/** `staleAt` now, and a key a service refused: the one rule for whether an account must sign in, or give a key, again. */
+	const staleNow = (credentials: Credentials | undefined, connection: Connection, generation: string | undefined) =>
+		staleAt(credentials, connection, generation, now()) ||
+		(credentials !== undefined &&
+			"key" in credentials &&
+			credentials.revision !== undefined &&
+			refusedKeys.has(credentials.revision));
 	const generationOf = (name: string, account: string, ctx: Context) =>
 		harness.commit(async (tx) => (await tx.doc(Connected)).accounts[name]?.[account]?.generation, ctx);
 
@@ -472,7 +497,7 @@ export function openCapabilities(options: CapabilityOptions) {
 			const current = await locked.read(account);
 			const generation = await generationOf(name, account, ctx);
 			if (generation !== expected.generation || current === undefined || current.generation !== generation)
-				throw new Error("the sign-in changed while it was refreshing; try again");
+				throw new SignInChanged("the sign-in changed while it was refreshing");
 			if (current.revision !== expected.credentials.revision) return { credentials: current, generation };
 			fault("credential:replace");
 			const kept = await locked.keep(account, credentials);
@@ -596,6 +621,11 @@ export function openCapabilities(options: CapabilityOptions) {
 				throw new Unauthorized(
 					connection.auth === "oauth" ? "the owner has not signed in yet" : "the owner has not given a key yet",
 				);
+			// known to be over: never sent, so nothing asks with what is dead
+			if (snapshot !== undefined && staleNow(credentials, connection, snapshot.generation))
+				throw new Unauthorized(
+					connection.auth === "oauth" ? "the sign-in ran out: the owner signs in again" : "the owner gives a new key",
+				);
 		}
 		const authorization = async () => {
 			if (credentials === undefined || snapshot === undefined) return undefined;
@@ -683,16 +713,22 @@ export function openCapabilities(options: CapabilityOptions) {
 		try {
 			return await connect();
 		} catch (error) {
-			if (!(error instanceof Unauthorized) || connection.auth !== "oauth" || key === undefined) throw error;
+			if (!(error instanceof Unauthorized) || key === undefined) throw error;
 			const expected = attempted;
 			const credentials = expected?.credentials;
-			if (expected === undefined || credentials === undefined || !("oauth" in credentials)) throw error;
+			if (expected === undefined || credentials === undefined) throw error;
+			// only the service saying the credentials are bad ends them; any other 401 decides nothing of them
+			if ("key" in credentials) {
+				if (error instanceof TokenRefused && credentials.revision !== undefined) {
+					refusedKeys.add(credentials.revision);
+					options.changed?.();
+				}
+				throw error;
+			}
+			if (connection.auth !== "oauth") throw error;
 			if (credentials.oauth.tokens.refresh === undefined) {
-				// refused after its time ran out, with nothing to renew it: say so, rather than that the server took nothing
-				if (expiredAt(credentials, now()))
-					throw new Unauthorized("its sign-in expired, and the server gave no refresh token to renew it");
-				// the service refused the credentials and nothing renews them: the sign-in is over, whatever its time says
-				await runOut(connection, key, expected, ctx);
+				// nothing renews them: the sign-in is over, whatever its time says
+				if (error instanceof TokenRefused) await runOut(connection, key, expected, ctx);
 				throw error;
 			}
 			try {
@@ -737,7 +773,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		const held = new Map<string, Credentials>();
 		for (const key of granted) {
 			const credentials = await credentialsOf(home, connection.name, key);
-			if (credentials !== undefined && !staleAt(credentials, connection, known[key]?.generation, now()))
+			if (credentials !== undefined && !staleNow(credentials, connection, known[key]?.generation))
 				held.set(key, credentials);
 		}
 		const on = [...held.keys()];
@@ -901,7 +937,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		if (found.connection === undefined || found.generation === undefined || !signsIn(found.connection))
 			return undefined;
 		const credentials = await credentialsOf(home, name, account);
-		return staleAt(credentials, found.connection, found.generation, now())
+		return staleNow(credentials, found.connection, found.generation)
 			? { service: found.connection.service, auth: found.connection.auth }
 			: undefined;
 	}
@@ -927,6 +963,16 @@ export function openCapabilities(options: CapabilityOptions) {
 		// its account must sign in again, as the call found out: the sentence a call is refused with before it is made
 		const stale = account === undefined ? undefined : await staleOf(tool.connection.name, account.key);
 		if (stale !== undefined) return text(`${tool.name} did not run: ${staleAsk(stale.service, stale.auth)}.`, true);
+		if (error instanceof SignInChanged)
+			return text(
+				`${tool.name} did not run: the ${tool.connection.service} sign-in changed while it ran; call it again.`,
+				true,
+			);
+		if (error instanceof UnexplainedRefusal)
+			return text(
+				`${tool.connection.service} refused the call without saying the sign-in is bad; it still stands. Try again later.`,
+				true,
+			);
 		return text(
 			error instanceof Unauthorized
 				? `${tool.connection.service} is not signed in: ${await problemOf(error, used)}. Tell the owner; they sign in from the app.`
@@ -1519,16 +1565,20 @@ export function openCapabilities(options: CapabilityOptions) {
 	}
 
 	/**
-	 * The account a connection's tools are listed with: the first signed in whose credentials fit its file now; none for
-	 * one not signed in to.
+	 * The account a connection's tools are listed with: the first signed in that need not sign in again (`staleNow`); none
+	 * for one not signed in to, or whose every sign-in is over: nothing is sent with what is dead.
 	 */
 	async function listingAccount(connection: Connection, ctx: Context): Promise<string | undefined> {
 		if (!signsIn(connection)) return undefined;
-		const keys = await harness.commit(
-			async (tx) => Object.keys((await tx.doc(Connected)).accounts?.[connection.name] ?? {}).sort(),
+		const known = await harness.commit(
+			async (tx) =>
+				Object.entries((await tx.doc(Connected)).accounts?.[connection.name] ?? {})
+					.map(([key, account]) => ({ key, generation: account.generation }))
+					.sort((a, b) => (a.key < b.key ? -1 : 1)),
 			ctx,
 		);
-		for (const key of keys) if (fits(await credentialsOf(home, connection.name, key), connection)) return key;
+		for (const { key, generation } of known)
+			if (!staleNow(await credentialsOf(home, connection.name, key), connection, generation)) return key;
 		return undefined;
 	}
 
@@ -1563,6 +1613,12 @@ export function openCapabilities(options: CapabilityOptions) {
 			await keepListing(name, connection.version, listed.tools, ctx, listed.instructions, used);
 			return false;
 		} catch (error) {
+			// the listing found its account must sign in again: Connections says that, not that the listing failed
+			if (account !== undefined && (await staleOf(name, account, ctx)) !== undefined) {
+				problems.delete(name);
+				options.changed?.();
+				return true;
+			}
 			problems.set(name, await serviceWords(`${connection.service} didn't list its tools.`, error, used));
 			options.changed?.();
 			retryListing(name);
@@ -1837,9 +1893,7 @@ export function openCapabilities(options: CapabilityOptions) {
 						.filter(([, on]) => (on[name] ?? []).includes(key))
 						.map(([agent]) => agent)
 						.sort(),
-					...(connection !== undefined && staleAt(credentials, connection, account.generation, now())
-						? { stale: true }
-						: {}),
+					...(connection !== undefined && staleNow(credentials, connection, account.generation) ? { stale: true } : {}),
 					...(expired ? { expired: true } : {}),
 					...(credentials !== undefined && "oauth" in credentials ? { scopes: [...grantedScopes(credentials)] } : {}),
 					...(missing.length === 0 ? {} : { missing }),
@@ -3352,6 +3406,8 @@ export function openCapabilities(options: CapabilityOptions) {
 			// its account must sign in again: the owner's to do, as Connections says, not the service failing
 			const stale = account === undefined ? undefined : await staleOf(name, account, ctx);
 			if (stale !== undefined) return { failed: staleWords(stale.service, stale.auth), signIn: true };
+			if (error instanceof InsufficientScope)
+				return { failed: `${found.connection.service} refused to read it: ${error.message}.` };
 			return {
 				failed:
 					error instanceof TakenBack ? "Its access was taken back." : `${found.connection.service} didn't answer.`,

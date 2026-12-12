@@ -6,7 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { boundedBytes, MAX_RESPONSE_BYTES } from "./google-rest.ts";
-import { type McpResult, type McpTool, Unauthorized } from "./mcp.ts";
+import { type McpResult, type McpTool, TokenRefused, Unauthorized, UnexplainedRefusal } from "./mcp.ts";
 import { type SlackNames, slackAvatar, slackMentions, slackPlain, slackTs } from "./slack-text.ts";
 
 const BASE = "https://slack.com/api";
@@ -345,7 +345,7 @@ async function slackRequest(
 	}
 	if (response.status === 401) {
 		await response.body?.cancel();
-		throw new Unauthorized("Slack did not take the credentials");
+		throw new UnexplainedRefusal("Slack refused the call without saying the credentials are bad");
 	}
 	if (!response.ok) {
 		await response.body?.cancel();
@@ -361,7 +361,8 @@ async function slackRequest(
 	if (body.ok === true) return body;
 	const code = typeof body.error === "string" && /^[a-z0-9_]{1,80}$/.test(body.error) ? body.error : "unknown";
 	if (fine.includes(code)) return body;
-	if (AUTH.includes(code)) throw new Unauthorized("Slack did not take the credentials");
+	// Slack's own codes for credentials it will not take: its protocol's `invalid_token`
+	if (AUTH.includes(code)) throw new TokenRefused("Slack did not take the credentials");
 	if (code === "ratelimited") throw new RateLimited(60);
 	if (code === "missing_scope") {
 		const needed = typeof body.needed === "string" && /^[a-z:,._-]{1,200}$/.test(body.needed) ? body.needed : "";

@@ -476,14 +476,27 @@ describe("Google Drive REST connection", () => {
 
 	it("lets the shared OAuth path refresh a rejected token, and never puts the URL or token in an error", async () => {
 		await expect(
-			call(vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 401 })), "get_profile"),
+			call(
+				vi.fn<typeof fetch>().mockResolvedValue(
+					new Response("", {
+						status: 401,
+						headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+					}),
+				),
+				"get_profile",
+			),
 		).rejects.toThrow("Google Drive did not take the credentials");
 		await expect(
 			call(
 				vi
 					.fn<typeof fetch>()
 					.mockResolvedValueOnce(response({ id: "d1", name: "Doc", mimeType: DOC }))
-					.mockResolvedValueOnce(new Response("", { status: 401 })),
+					.mockResolvedValueOnce(
+						new Response("", {
+							status: 401,
+							headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+						}),
+					),
 				"read_file",
 				{ file_id: "d1" },
 			),

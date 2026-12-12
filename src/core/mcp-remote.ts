@@ -7,7 +7,7 @@ import {
 	type McpTool,
 	resultText,
 	toolOf,
-	Unauthorized,
+	unauthorizedOf,
 } from "./mcp.ts";
 import { RetryLater, retryAtOf } from "./retry-after.ts";
 
@@ -72,7 +72,7 @@ export async function remoteSession<T>(
 		return await call(client);
 	} catch (error) {
 		if (challenged !== undefined) throw new InsufficientScope(challenged);
-		if (error instanceof McpAuthRequiredError) throw new Unauthorized("the server did not take the credentials");
+		if (error instanceof McpAuthRequiredError) throw unauthorizedOf("the server", error.wwwAuthenticate);
 		if (retryAt !== undefined) throw new RetryLater("the server is busy", retryAt);
 		throw error;
 	} finally {

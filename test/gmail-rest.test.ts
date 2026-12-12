@@ -516,7 +516,12 @@ describe("Gmail REST connection", () => {
 	});
 
 	it("lets the shared OAuth retry path refresh a rejected token", async () => {
-		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response("", { status: 401 }));
+		const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+			new Response("", {
+				status: 401,
+				headers: { "www-authenticate": 'Bearer realm="https://accounts.google.com/", error="invalid_token"' },
+			}),
+		);
 		await expect(gmailCall("old", "get_profile", {}, undefined, fetcher)).rejects.toThrow(
 			"Gmail did not take the credentials",
 		);

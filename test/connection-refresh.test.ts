@@ -57,6 +57,15 @@ async function read(s: Opened, tool = "cal__list_events") {
 	return result;
 }
 
+/** The one account's access token runs out now, as its time says, an hour after its sign-in listed the tools. */
+async function runOutNow(s: Opened) {
+	const account = readdirSync(join(s.home, "auth", "connections", "cal"))[0] as string;
+	const credentials = await credentialsOf(s.home, "cal", account);
+	if (credentials === undefined || !("oauth" in credentials)) throw new Error("not signed in");
+	const tokens = { ...credentials.oauth.tokens, expires: Date.now() - 1 };
+	await keepCredentials(s.home, "cal", account, { ...credentials, oauth: { ...credentials.oauth, tokens } });
+}
+
 /** What a call as an account that must sign in again is answered with: the one sentence, and whom to ask. */
 const SIGN_IN_AGAIN =
 	"cal__list_events did not run: Calendar needs a new sign-in: ask the owner to sign in again in Connections.";
@@ -370,9 +379,9 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 			scopes: [],
 			authScopes: ["offline_access"],
 			refreshes: "offline",
-			expiresIn: 0,
 		});
 		expect(fake.scopesAsked).toEqual([""]);
+		await runOutNow(s);
 		expect(await shownAccount(s)).toMatchObject({ stale: true, expired: true });
 		fake.tokens.clear();
 		expect((await read(s)).text).toBe(SIGN_IN_AGAIN);
@@ -380,8 +389,9 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 	});
 
 	it("shows as expired, to sign in again, and a call says why, with no token in its words", async () => {
-		const { fake, s } = await signedIn({ refreshes: "never", expiresIn: 0 });
+		const { fake, s } = await signedIn({ refreshes: "never" });
 		expect(stored(s).tokens.refresh).toBeUndefined();
+		await runOutNow(s);
 		expect(await shownAccount(s)).toMatchObject({ stale: true, expired: true });
 		expect((await s.capabilities.view()).connections.find((c) => c.name === "cal")?.state).toBe("sign-in");
 		// refused by what Connections shows, before any request: though the server would still take its token
@@ -398,6 +408,35 @@ describe("a sign-in that ran out with nothing to renew it", () => {
 		expect(fake.scopesAsked).toHaveLength(1);
 		expect(stored(s).tokens.refresh).toBeUndefined();
 	});
+});
+
+it("a sign-in made again while a call's refresh ran: the call says so, and the next one reads", async () => {
+	const { fake, s } = await signedIn({ refreshes: "always" });
+	fake.tokens.clear();
+	let release!: () => void;
+	let entered!: () => void;
+	const reached = new Promise<void>((r) => {
+		entered = r;
+	});
+	const hold = new Promise<void>((r) => {
+		release = r;
+	});
+	fake.onRefresh = async () => {
+		entered();
+		await hold;
+	};
+	const reading = read(s);
+	await reached;
+	try {
+		expect(await signInAsOwner(s.capabilities, "cal")).toMatchObject({ ok: true });
+	} finally {
+		release();
+	}
+	expect((await reading).text).toBe(
+		"cal__list_events did not run: the Calendar sign-in changed while it ran; call it again.",
+	);
+	delete fake.onRefresh;
+	expect((await read(s)).error).toBe(false);
 });
 
 describe("a token rotated out while a call it made is in flight", () => {

@@ -289,6 +289,8 @@ it.each([
 	{ answer: { status: 400, error: "invalid_client" }, says: "Example is not signed in: the sign-in ran out" },
 	// `invalid_grant` anywhere but on the 400 the protocol carries it on refuses nothing: the endpoint is failing
 	{ answer: { status: 500, error: "invalid_grant" }, says: "Example could not be reached" },
+	// a 401 is the token endpoint answering too (RFC 6749 §5.2, a client it does not know), not failing to
+	{ answer: { status: 401, error: "invalid_client" }, says: "Example is not signed in: the sign-in ran out" },
 ])(
 	"a token endpoint answering $answer.status $answer.error drops nothing, and none of the three says to sign in again",
 	async ({ answer, says }) => {
@@ -301,6 +303,92 @@ it.each([
 		expect(await places(s, id)).toMatchObject({ connections: [false], stored: { why: "Example didn't answer." } });
 	},
 );
+
+it.each([
+	{ refused: "a proxy's page, with no challenge", challenge: undefined, why: "Example didn't answer." },
+	{
+		refused: "a Bearer challenge that says nothing of the token",
+		challenge: 'Bearer resource_metadata="https://example.com/.well-known/oauth-protected-resource"',
+		why: "Example didn't answer.",
+	},
+	{
+		refused: "a scope challenge",
+		challenge: 'Bearer error="insufficient_scope", scope="admin"',
+		why: "Example refused to read it: it needs admin, which the owner has not given banda.",
+	},
+])(
+	"a 401 that does not say the token is bad ($refused) ends no sign-in, not even one just made",
+	async ({ challenge, why }) => {
+		// nothing renews it: before, any 401 ended it
+		const { s, fake, id, look } = await setup({ refreshes: "never", expiresIn: null });
+		const kept = keptTokens(s.home);
+		fake.refusing = challenge === undefined ? {} : { challenge };
+		expect(await look()).toEqual({ outcome: "failed", why });
+		const said = await chat(s);
+		expect(said.error).toBe(true);
+		expect(said.text).not.toContain(SIGN_IN);
+		expect(keptTokens(s.home)).toEqual(kept);
+		expect((await places(s, id)).connections).toEqual([false]);
+		// signed in again, its first call refused the same way: the new sign-in stands too
+		delete fake.refusing;
+		expect(await signInAsOwner(s.capabilities, "example")).toMatchObject({ ok: true });
+		fake.refusing = challenge === undefined ? {} : { challenge };
+		expect((await chat(s)).text).not.toContain(SIGN_IN);
+		expect((await places(s, id)).connections).toEqual([false]);
+		// the service back: the same sign-in reads, with nothing for the owner to do
+		delete fake.refusing;
+		expect((await look()).outcome).not.toBe("failed");
+		expect(await chat(s)).toMatchObject({ error: false });
+		// and only the service saying the token is bad ends it
+		fake.refusing = { challenge: 'Bearer error="invalid_token"' };
+		expect(await chat(s)).toMatchObject({ text: ASK, error: true });
+		expect((await places(s, id)).connections).toEqual([true]);
+	},
+);
+
+it("a key the service says is bad: all three say to give a new key, and it is not sent again", async () => {
+	const { s, fake, id, look } = await setup({ auth: "key" });
+	const KEY = "Example needs a new key";
+	fake.refusing = { challenge: 'Bearer error="invalid_token"' };
+	expect(await look()).toEqual({ outcome: "failed", why: KEY });
+	expect(await places(s, id)).toEqual({
+		connections: [true],
+		row: expect.objectContaining({ why: KEY, stale: true }),
+		stored: undefined,
+	});
+	const sent = fake.authorizations.length;
+	expect(await look()).toEqual({ outcome: "failed", why: KEY });
+	expect((await chat(s)).text).toBe(
+		"example__get did not run: Example needs a new key: ask the owner to give a new key in Connections.",
+	);
+	expect(await s.capabilities.refresh("example")).toBe(false);
+	expect(fake.authorizations.length).toBe(sent);
+	// the owner gives a key: it is sent, and the agent reads with it
+	delete fake.refusing;
+	await s.capabilities.setKey("example", "fake-key-0123456789", context, LEAD);
+	expect(await chat(s)).toMatchObject({ error: false });
+});
+
+it("Refresh in Connections sends nothing with a sign-in that is over, and Connections goes on saying to sign in again", async () => {
+	const { s, fake, look } = await setup({ refreshes: "never", expiresIn: null });
+	fake.tokens.clear();
+	expect(await look()).toEqual({ outcome: "failed", why: SIGN_IN });
+	const sent = fake.authorizations.length;
+	expect(await s.capabilities.refresh("example")).toBe(false);
+	expect(fake.authorizations.length).toBe(sent);
+	const shown = (await s.capabilities.view()).connections.find((each) => each.name === "example");
+	expect(shown).toMatchObject({ state: "sign-in", accounts: [{ stale: true }] });
+	expect(shown).not.toHaveProperty("problem");
+});
+
+it("a listing that finds its sign-in over says to sign in again, not that it did not list", async () => {
+	const { s, fake } = await setup({ refreshes: "never", expiresIn: null });
+	fake.tokens.clear();
+	expect(await s.capabilities.refresh("example")).toBe(true);
+	const shown = (await s.capabilities.view()).connections.find((each) => each.name === "example");
+	expect(shown).toMatchObject({ state: "sign-in", accounts: [{ stale: true }] });
+	expect(shown).not.toHaveProperty("problem");
+});
 
 it("a connection given a key says a new key, to the owner and to the agent", async () => {
 	const { s, fake, id, shipped } = await setup({ auth: "key" });
