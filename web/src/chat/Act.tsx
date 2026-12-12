@@ -71,8 +71,9 @@ export function saidOf(was: Said, problem: string | undefined, about: string): S
 }
 
 /**
- * An answer's state on one card or row, whose problem is of what it shows (`about`: its version, how it stands, its
- * last look) and goes by `saidOf`, with nothing remounted, so the focus stays on the button the owner pressed.
+ * An answer's state on one card or row, whose problem is of what it shows (`about`: its version, how it stands, a
+ * look that could not read) and goes by `saidOf`, with nothing remounted, so the focus stays on the button the owner
+ * pressed.
  */
 export function useActOn(about: string): Act {
 	const [acted, setActed] = useState<Acted>({});

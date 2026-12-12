@@ -56,7 +56,7 @@ export type WatchRowView = {
 
 /**
  * How a watch stands, as the daemon last said it, in one string: the version in effect and the change waiting, whether
- * it is paused or done, and its last look, read or not. A refusal on its row or in its detail is said of this, and
+ * it is paused or done, and a look that could not read. A refusal on its row or in its detail is said of this, and
  * goes once it moves (`useActOn`).
  */
 export const standing = (watch: WatchView): string =>
@@ -66,7 +66,6 @@ export const standing = (watch: WatchView): string =>
 		watch.change !== undefined && "sha" in watch.change ? watch.change.sha : undefined,
 		watch.paused,
 		watch.done?.at,
-		watch.looked,
 		watch.failed?.at,
 	]);
 

@@ -739,6 +739,8 @@ function WatchRow({
 	const act = acted === undefined ? answers : { ...answers, ...acted };
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {
+		// the confirm is of the watch as it stood: a change waiting ends it, and it does not come back unasked
+		if (stopping) setStopping(false);
 		const did = WATCH_ALLOW[watch.waiting].toLowerCase();
 		const no = watch.waiting === "stop" ? "keep it" : "decline it";
 		return (

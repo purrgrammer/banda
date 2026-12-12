@@ -236,18 +236,22 @@ describe("how a watch stands, which a refusal is said of", () => {
 		looked: 1,
 	} as const satisfies WatchView;
 
-	it("moves with a pause, a look that read, one that could not, a new version, a change waiting and its end", () => {
+	it("moves with a pause, a look that could not read, a new version, a change waiting and its end, not a quiet look", () => {
 		const stood = standing(watch);
-		expect(standing({ ...watch, next: 9, saw: ["ana approved"], woke: 3 } as WatchView)).toBe(stood);
+		expect(standing({ ...watch, next: 9, saw: ["ana approved"], woke: 3, looked: 2 } as WatchView)).toBe(stood);
 		for (const moved of [
 			{ paused: "owner" },
-			{ looked: 2 },
 			{ failed: { at: 2, why: "GitHub refused to read it.", since: 2 } },
 			{ accepted: { ...watch.accepted, sha: "b".repeat(64) } },
 			{ change: { kind: "removed" } },
 			{ done: { at: 2, why: "merged" } },
 		] as Partial<WatchView>[])
 			expect(standing({ ...watch, ...moved })).not.toBe(stood);
+		// the change waiting, written again: the line was said of the one before
+		const waiting = { ...watch, change: { kind: "changed", sha: "c".repeat(64) } } as WatchView;
+		expect(standing({ ...waiting, change: { kind: "changed", sha: "d".repeat(64) } } as WatchView)).not.toBe(
+			standing(waiting),
+		);
 	});
 
 	it("is on each row, so the row's line goes by the same rule as the detail's", () => {

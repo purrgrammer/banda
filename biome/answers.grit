@@ -5,9 +5,10 @@ language js
 // what they export that writes (test/answers-lint.test.ts), called by name or through its module, or one of the
 // panel's watch actions. Dropped is: under `void` (also `void … .then(done)`); a statement of its own; with a
 // rejection handler that does nothing (`() => {}`, `() => undefined`, `console.error`); the value of an event
-// handler whose caller ignores it (`onClick={() => write()}`); or awaited, outside a try, in such a handler. What it
-// cannot see: a write passed on through a function of the file's own, or one in a variable. Say the refusal where the
-// owner acted (`useAct`), or as a note (`attempt`).
+// handler whose caller ignores it (`onClick={() => write()}`); or awaited, outside a try, in such a handler. An
+// answer a component was given (`onCheck`, an `on…` prop) is dropped under `void` too, its promise being the
+// refusal. What it cannot see: a write passed on through a function of the file's own, or one in a variable. Say the
+// refusal where the owner acted (`useAct`), or as a note (`attempt`).
 private pattern write_name() {
 	r"^acceptSkill$|^acceptSkills$|^actOnCapability$|^actOnFact$|^actOnProposal$|^actOnRoutine$|^actOnWatch$|^addHarness$|^addMcp$|^addProviderAccount$|^allowHost$|^answerAgent$|^answerSignIn$|^answerWait$|^approveDevice$|^archiveGroup$|^browserInput$|^cancelSignIn$|^changeCompanion$|^changeModels$|^chooseBring$|^chooseSearch$|^connectHarness$|^connectProvider$|^createAgent$|^createGroup$|^denyDevice$|^designFace$|^disconnectHarness$|^disconnectProvider$|^dismissQuestion$|^editArtifact$|^follow$|^holdBrowser$|^labelAccount$|^makeInvite$|^makeRoutine$|^objectAttachment$|^postMessage$|^postToGroup$|^prepareBrowser$|^refreshCatalog$|^refreshConnection$|^removeArtifact$|^removeCustomProvider$|^removeHarness$|^renameDevice$|^renameProviderAccount$|^requestGreeting$|^restoreArtifact$|^retryAgentPublication$|^revokeDevice$|^revokePermission$|^saveAgent$|^saveSkill$|^setChatTier$|^setConnectionTools$|^setDefaultTier$|^setGroupLimits$|^setPaused$|^signIn$|^signOutAccount$|^signOutSite$|^skipGreeting$|^startComputer$|^stopChat$|^stopGroup$|^switchAccount$|^switchHarness$|^switchPublicConnection$|^upload$"
 }
@@ -72,6 +73,8 @@ private pattern unheard() {
 }
 
 or {
+	`void $prop($...)` where { $prop <: r"^on[A-Z]\w*$" },
+	`void $prop?.($...)` where { $prop <: r"^on[A-Z]\w*$" },
 	`void $sent` where { $sent <: unheard() },
 	JsExpressionStatement(expression = $sent) where { $sent <: unheard() },
 	`$sent.catch($lost)` where { $lost <: nothing(), $sent <: from_write() },

@@ -6,7 +6,7 @@
  * pressed, the pressed button described by it and still focused, no toast, and the next try clears it. The line is said
  * of how the watch stood: a later look that reads, or a pause from somewhere else, and it is gone for good.
  */
-import { chmod, mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { expect, it } from "vitest";
@@ -209,6 +209,35 @@ it.skipIf(!hasChrome())(
 				expect(stopped.line).toMatch(refusedStop);
 				expect(stopped.line).not.toContain("agents/");
 				expect(stopped).toMatchObject({ focused: true, describedBy: stopped.lineId, toasts: 0 });
+				// a look from somewhere else that sees nothing new moves nothing the line was said of: it stays. The daemon
+				// says its watches whole each time, so a watch made and removed after the look is drawn with it
+				await elsewhere("check", { key: "a-quiet-look" });
+				const made = await api("/watches", { agent: "sancho", object: PR.replace(/34$/, "35") });
+				expect(made.status).toBe(200);
+				const { id: other } = (await made.json()) as { id: string };
+				const rows = (count: number) => `document.querySelectorAll('[aria-label$=": more"]').length === ${count}`;
+				await page.until(rows(2), 20_000);
+				expect((await api(`/watches/${other}/remove`, {})).status).toBe(200);
+				await page.until(rows(1), 20_000);
+				expect((await said(page)).line).toMatch(refusedStop);
+
+				// Stop asked on the row while a change to the watch's file arrives: the change ends the ask, and once it is
+				// declined the ask does not come back unasked
+				const watches = join(folder, "watches");
+				const [file = ""] = await readdir(watches);
+				const written = await readFile(join(watches, file), "utf8");
+				await enter(page, more);
+				await page.until(byText("[role=menuitem]", "Stop"));
+				await enter(page, byText("[role=menuitem]", "Stop"));
+				await page.until(confirm);
+				await writeFile(join(watches, file), `${written}One more line.\n`);
+				// the daemon reads its watches' files when it next says them: a look asks it to
+				await elsewhere("check", { key: "after-the-edit" });
+				const dont = byText("li button", "Don't");
+				await page.until(dont, 20_000);
+				await enter(page, dont);
+				await page.until(`!${dont}`, 20_000);
+				expect(await page.run(`Boolean(document.querySelector("[role=alertdialog]"))`)).toBe(false);
 
 				// the detail: Pause, then Resume, each keeping the focus on the button pressed
 				await page.click(`document.querySelector('[aria-label$=": open"]')`);
@@ -252,6 +281,22 @@ it.skipIf(!hasChrome())(
 				expect(await page.run("window.trigger.isConnected && !window.trigger.hasAttribute('aria-describedby')")).toBe(
 					true,
 				);
+
+				// the detail's Check now with GitHub down, and its Pause refused, each said above its buttons
+				down = true;
+				await enter(page, byText("[data-watch-controls] button", "Check now"));
+				await page.until(detailLine, 20_000);
+				expect((await said(page, controls)).line).toMatch(/^Couldn't check it\. /);
+				down = false;
+				// the daemon's refusal of the pause, as it answers one for a watch that is gone
+				await page.run(`void (() => {
+					const sent = window.fetch;
+					window.fetch = (path, init) => String(path).endsWith("/pause")
+						? Promise.resolve(new Response(JSON.stringify({ error: "that watch is gone" }), { status: 404 }))
+						: sent(path, init);
+				})()`);
+				await enter(page, pause);
+				await page.until(`${detailLine}?.textContent === "Couldn't pause it. That watch is gone"`, 10_000);
 			});
 		} finally {
 			if (port === undefined) delete process.env.BANDA_PORT;
