@@ -16,6 +16,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { CUT_OFF } from "../src/core/cut-off.ts";
+import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
 import type { GroupRow, GroupView, SearchHit } from "../src/server/api.ts";
@@ -272,8 +273,18 @@ describe("groups", () => {
 				return view.notices.some((notice) => notice.failed !== undefined) ? view : undefined;
 			});
 			const failure = failed.notices.filter((notice) => notice.failed !== undefined);
-			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: "boom" })]);
+			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: MODEL_WORDS.failed })]);
 			expect(failed.latest).toBe(failure[0]?.entry);
+			// one whose provider had no key or sign-in as it failed says that, as recorded beside its answer then
+			models.setProvider({ ...faux.provider, auth: { apiKey: { name: "Faux", resolve: async () => undefined } } });
+			await post(room, { key: randomUUID(), text: "Still there?", mentions: ["researcher"] });
+			const unkeyed = await until(async () => {
+				const view = await api<GroupView>(`/groups/${room}`);
+				const notices = view.notices.filter((notice) => notice.failed !== undefined);
+				return notices.length === 2 ? notices[1] : undefined;
+			});
+			expect(unkeyed).toMatchObject({ agent: "researcher", failed: `${MODEL_WORDS.none} ${MODEL_REMEDY.none}` });
+			models.setProvider(faux.provider);
 
 			// files: the owner's reach the asked agent's box before its turn, and the agent's own come back to the room
 			const uploaded = await api<{ sha: string; name: string }>("/blobs", {

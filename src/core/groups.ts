@@ -35,6 +35,8 @@ import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { inputKind } from "./inputs.ts";
+import { answerWords, runFailure, settledFailure } from "./model-failure.ts";
+import { failureWords } from "./model-words.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
 import type { RunEntry } from "./runs.ts";
 import { skillTokens } from "./skill-tokens.ts";
@@ -85,27 +87,14 @@ async function endOf(
 ): Promise<{ readonly failed: string } | { readonly stopped: true } | undefined> {
 	if (settled.status === "unanswered") {
 		if (settled.reason === "aborted") return { stopped: true };
-		// the model's own words, from the run's newest answer after the input, else the reason in words
-		const newest = await tx.scanEntries(
-			{
-				conversationId: execution as ConversationId,
-				...(settled.entry === undefined ? {} : { minEntryId: settled.entry }),
-				order: "descending",
-			},
-			20,
-		);
-		for (const entry of newest.items) {
-			const message = entry.kind === AssistantEntry.kind ? entry.model?.[0] : undefined;
-			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage)
-				return { failed: message.errorMessage };
-		}
-		return { failed: settled.reason === "model_error" ? "the model failed" : settled.reason.replaceAll("_", " ") };
+		// as every screen reads it later (`settledFailure`)
+		return { failed: failureWords((await settledFailure(tx, execution, settled)) ?? runFailure(settled.reason)) };
 	}
 	if (settled.status !== "done" || settled.type !== "input") return undefined;
 	const message = (await tx.entry(AssistantEntry, settled.answer))?.model?.[0];
 	if (message?.role !== "assistant") return undefined;
 	if (message.stopReason === "aborted") return { stopped: true };
-	if (message.stopReason === "error") return { failed: message.errorMessage ?? "the model failed" };
+	if (message.stopReason === "error") return { failed: answerWords(message) };
 	if (cutOff(message)) return { failed: CUT_OFF };
 	return undefined;
 }
@@ -213,6 +202,13 @@ export const Groups = defineDoc<{
 	initial: () => ({ groups: {}, byExecution: {}, admissions: {}, chains: {}, spent: {} }),
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
+
+/** The task that runs a member's turn in a room. */
+export const GROUP_TURN = "banda.group-turn";
+
+/** The request id a member's turn submits its input under in its execution, and its `nudge`th nudge's (0: the input). */
+export const groupRequest = ({ room, agent, through }: Pick<TurnInput, "room" | "agent" | "through">, nudge = 0) =>
+	`group:${room}:${agent}:${through}${nudge === 0 ? "" : `:nudge:${nudge}`}`;
 
 type TurnInput = {
 	readonly room: number;
@@ -528,7 +524,7 @@ export function defineGroups(options: GroupOptions) {
 	}
 
 	const GroupTurn = defineTask<TurnInput, TurnState, null>({
-		name: "banda.group-turn",
+		name: GROUP_TURN,
 		version: 1,
 		initial: () => ({ phase: "run", attempts: 0 }),
 		phases: {
@@ -605,7 +601,7 @@ export function defineGroups(options: GroupOptions) {
 
 				const execution = await runtime.conversation(task.input.execution as ConversationId, ctx);
 				if (execution === undefined) throw new Error(`group execution ${task.input.execution} is gone`);
-				const requestId = `group:${task.input.room}:${task.input.agent}:${task.input.through}`;
+				const requestId = groupRequest(task.input);
 				let settled = await (
 					await execution.submit(
 						{
@@ -640,7 +636,7 @@ export function defineGroups(options: GroupOptions) {
 							{
 								type: "input",
 								content: GROUP_NUDGED,
-								requestId: `${requestId}:nudge:${nudges + 1}`,
+								requestId: groupRequest(task.input, nudges + 1),
 								whenBusy: "followUp",
 								entry: { kind: GROUP_NUDGE, data: {} },
 							},

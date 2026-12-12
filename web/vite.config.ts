@@ -5,13 +5,14 @@ import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { APP_POLICY, FRAME_POLICY, HOSTED_POLICY } from "../src/server/policy.ts";
+import { APP_POLICY, FRAME_POLICY, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { activityFixture } from "./scripts/activity-fixture.ts";
 import { flatEyes } from "./scripts/flat-eyes.ts";
+import { PAGE_POLICY, PAGES } from "./src/lib/artifacts.ts";
 
 const daemon = `http://127.0.0.1:${process.env.BANDA_PORT ?? "7787"}`;
 
@@ -45,7 +46,10 @@ function buildVersion(): { version: string; commit: string | undefined } {
 	}
 }
 
-/** Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew. */
+/**
+ * Stamps the service worker's cache name with the build's id (a hash of its files' names), so each build caches anew,
+ * and gives it the pages' cache and policies, which a file served as it is cannot import.
+ */
 function stampWorker(): Plugin {
 	let id = "dev";
 	let outDir = "";
@@ -53,14 +57,19 @@ function stampWorker(): Plugin {
 		name: "banda:stamp-worker",
 		apply: "build",
 		configResolved: (config) => {
-			outDir = join(config.root, config.build.outDir);
+			outDir = resolve(config.root, config.build.outDir);
 		},
 		generateBundle: (_options, bundle) => {
 			id = createHash("sha256").update(Object.keys(bundle).sort().join("\n")).digest("hex").slice(0, 12);
 		},
 		closeBundle: async () => {
 			const path = join(outDir, "sw.js");
-			await writeFile(path, (await readFile(path, "utf8")).replaceAll("__BUILD__", id));
+			const worker = (await readFile(path, "utf8"))
+				.replaceAll("__BUILD__", id)
+				.replaceAll("__PAGES__", PAGES)
+				.replaceAll("__PAGE_POLICY__", PAGE_POLICY)
+				.replaceAll("__INERT_POLICY__", INERT_POLICY);
+			await writeFile(path, worker);
 		},
 	};
 }
@@ -127,7 +136,7 @@ export function vendorEmojibase(): Plugin {
 		config: () => ({ define: { __EMOJIBASE__: JSON.stringify(base) } }),
 		configResolved: (config) => {
 			// the dev server closes its bundle too: only a build writes the files
-			if (config.command === "build") outDir = join(config.root, config.build.outDir);
+			if (config.command === "build") outDir = resolve(config.root, config.build.outDir);
 		},
 		configureServer: (server) => {
 			server.middlewares.use(`${base}/en`, (req, res, next) => {
@@ -177,8 +186,8 @@ export default defineConfig({
 	build: { outDir: "dist", emptyOutDir: true, target: "es2022" },
 	server: {
 		port: 5173,
-		// the daemon's frame policy: a page's frame stays where it is here too (the rest of its policy would refuse the
-		// dev server's own inline script and socket)
+		// the daemon's frame policy (the rest of its policy would refuse the dev server's own inline script and socket);
+		// no worker runs here, so a page is a sandboxed `srcdoc`
 		headers: { "content-security-policy": FRAME_POLICY },
 		// The daemon checks Host and Origin, so the proxy speaks as the daemon's own origin.
 		proxy: {

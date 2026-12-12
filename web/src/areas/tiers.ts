@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 declare module "../lib/shell.ts" {
@@ -168,6 +169,8 @@ export const disconnectProvider = (id: string) =>
  */
 export function useProviderConnect() {
 	const [providers, setProviders] = useState<readonly ProviderView[]>([]);
+	// until the list is read once: that it is being read, then why it could not be; a list once read stays
+	const [unread, setUnread] = useState<string | undefined>("Reading the providers…");
 	const [open, setOpen] = useState<string | undefined>(undefined);
 	const [waiting, setWaiting] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
@@ -182,6 +185,7 @@ export function useProviderConnect() {
 		return readProviders()
 			.then(async (next) => {
 				setProviders(next);
+				setUnread(undefined);
 				if (read <= started.current) return;
 				const found = accountIn(next, pending.current);
 				if (found === undefined) return;
@@ -203,7 +207,9 @@ export function useProviderConnect() {
 					setWaiting(undefined);
 				}
 			})
-			.catch(() => {});
+			.catch((reason: unknown) =>
+				setUnread((now) => (now === undefined ? now : `The providers could not be read: ${failureWords(reason)}`)),
+			);
 	}, []);
 	useEffect(() => {
 		void refresh();
@@ -332,7 +338,7 @@ export function useProviderConnect() {
 			failed(reason);
 		}
 	};
-	return { providers, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename };
+	return { providers, unread, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename };
 }
 
 /** Put a chat on `tier`, from its next run on; rejects with why not. */

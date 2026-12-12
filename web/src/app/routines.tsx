@@ -113,6 +113,7 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 				...(last === undefined ? {} : { last }),
 				paused: routine.paused !== undefined,
 				...(routine.ended === undefined ? {} : { ended: routine.ended }),
+				...(routine.waits === undefined ? {} : { waits: routine.waits }),
 			},
 		];
 	});
