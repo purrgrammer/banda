@@ -399,6 +399,11 @@
 			"sessions.[string].updates?.usage?.[string]: Array<<^2>> | boolean | null | number | string | { [string]: <^2> }"
 		]
 	},
+	"banda.home-identity": {
+		"version": 1,
+		"fields": [],
+		"type": ["form?: \"birth\" | \"device\""]
+	},
 	"banda.message-refs": {
 		"version": 1,
 		"fields": ["messages"],

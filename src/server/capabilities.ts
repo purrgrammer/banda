@@ -183,6 +183,8 @@ import { BadRequest } from "./http.ts";
 
 export type CapabilityOptions = {
 	readonly home: string;
+	/** This home's identity (`homeIdentity`), read once as the daemon starts. */
+	readonly identity: string;
 	readonly blobs?: BlobStore;
 	readonly harness: Harness;
 	readonly workspace: Workspace;
@@ -370,6 +372,7 @@ export function openCapabilities(options: CapabilityOptions) {
 		options.local ??
 		openLocalServers({
 			home,
+			identity: options.identity,
 			log: say,
 			fault,
 			...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),

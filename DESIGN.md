@@ -535,9 +535,13 @@ Settings, never as a screen of its own.
   server. What its process says on stderr reaches the model only as foreign data, framed
   as its answers are. Its environment is bound to its record, not carried to another command: there is no edit, and
   removing it forgets the environment with it. One process serves each connection's calls; before it is spawned a
-  marker is recorded under `run/mcp/` and set in its environment, which what it starts inherits, so a start after a
-  daemon that died kills what carries the marker, and the process group it recorded while a member is still the
-  process it was.
+  marker is recorded under `run/mcp/` with the identity of the home that spawned it, and set in its environment, which what it
+  starts inherits, so a start after a daemon of that home died kills what carries the marker, and the process group
+  it recorded while a member is still the process it was. Any other record is left as it is, with nothing killed and
+  the record not removed: another home's, copied with the folder, or one an earlier build wrote without a home, which
+  cannot be told from a copy's. The record is the connection's own and is written over at its server's next start.
+  Upgrading therefore orphans, once, a server that a crashed daemon of the earlier build left running and that ignores
+  its stdin closing.
 - **Accounts.** An account is one sign-in: `auth/connections/<connection>/<account>/` holds its credentials, bound to
   the URL they were given for, so a changed URL never carries them along. Its id is what the service calls the owner,
   read once after sign-in and shown ("@bandarra"). Each account has its own access: the definition's scopes are what a
@@ -629,6 +633,38 @@ naming one that is not there answers with those that are.
   daemon dies; a later daemon uses the session marker and groups still anchored by a recorded process identity; a reused group number
   alone never authorizes a kill, nor does a record that another home's daemon wrote: a copied store (a fork) names processes that
   are not its own.
+- **A session belongs to the home that opened it.** A home's identity is read from its folder and never written: its
+  inode and birth time, or its device and inode where no birth time can be trusted. Which of the two is decided once,
+  in the home's store, at its first start, after the store's own files are in the folder. A birth time that is 0, or
+  equal to the change time, is not trusted: that is what a file system without birth times reports. A copy of the
+  folder carries the decision with its store and has other values: a fork, a backup restored beside the original, on
+  another computer or (in the birth form) in its place, a `cp -a`, a copy moved back in place. A move within its volume, a link, or (in the birth form) its volume mounted again keeps
+  the identity. Known limits:
+  - A copy made below the file system keeps the identity, so it is taken for the home itself: a clone of the whole
+    volume, a cloned machine, a Docker image's directory.
+  - Where no birth time is in the identity, the inode number alone tells the folders of one volume apart, and a file
+    system gives a freed number out again. A backup restored in place of a home that was deleted can get the number
+    the home had, and is then taken for that home.
+  - On APFS, setting the folder's times to an older date (`touch -t`) moves its birth time, so the home reads as
+    another from then on.
+  - A home in the device form reads as another if its volume is numbered anew when mounted again (some removable
+    disks). A home is in the device form though its file system has birth times when its folder's birth and last
+    change fell in one tick of that file system's clock as the form was decided: a new home on a file system that
+    counts in seconds (HFS+).
+  - A home in the birth form copied to a file system without birth times reads what that system reports in place of
+    one. Where that is 0 (Linux with statx), its identity stays the same and is the inode number alone, as in the
+    second limit. Where that is the folder's change time (without statx), it reads another identity at each change
+    of its folder.
+
+  All but the first two fail safe: what the home left running is not killed, and native resume is lost. Each session
+  records its home's identity when it begins. A daemon never starts, kills or follows up natively on a session that
+  another home opened. It ends the session failed, saying it was started by banda in another home, without
+  touching the computer and without waking its agent, which would take the work up again. A follow-up opens a new
+  session with a recap, never the harness's own session, which is live in the source. Earlier builds recorded a
+  session's home as its path, when its harness launched, and dropped it when the session ended. A session with this
+  home's path is its own, and takes the identity; a backup of that era restored at the same path counts as its own,
+  once. A session with none, never launched or ended, is no home's: it is not started, and a follow-up opens a new
+  session with a recap.
 - **The agent knows what it has.** It gets a tool per harness turned on for it (`harness__claude_code(prompt,
   project?, session?)`), whose description says where it works and the projects there, rebuilt when that changes.
   A call starts a session at once and answers with its number. Given an earlier `session`, it follows up: a running
