@@ -161,7 +161,10 @@ export type DaemonOptions = {
 	readonly remote?: RemoteSettings;
 	/** Where the connections banda ships are; default `shipped/connections/` of its install. */
 	readonly shipped?: string;
-	/** How the daemon reaches the services its connections name; a test fakes one that is not on this machine. */
+	/**
+	 * How the daemon reaches the services its connections name, and a provider checking a key; a test fakes one that is
+	 * not on this machine.
+	 */
 	readonly fetch?: typeof fetch;
 };
 
@@ -509,9 +512,9 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 				: (options.models ?? builtinModels({ credentials }));
 		// the store keeps what a provider said of a failure, and the log hears it once, scrubbed of every credential; the
 		// owner reads banda's words where it leaves the daemon (`modelWords`)
-		const models = heard(cacheLong(timeThinking(dropEmptyReplies(made))), (provider, said) => {
+		const models = heard(cacheLong(timeThinking(dropEmptyReplies(made))), (provider, said, used) => {
 			void Promise.all([secrets(home), credentials.secrets()])
-				.then((held) => scrub(said, held.flat(), { namedFields: true }))
+				.then((held) => scrub(said, [...used, ...held.flat()], { namedFields: true }))
 				.catch(() => "(its words could not be scrubbed, so they are not logged)")
 				.then((text) => log(`the model provider ${provider} failed: ${text.slice(0, 2000)}`));
 		});
@@ -888,6 +891,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 							staleOf: capabilities.staleOf,
 							post,
 							relist: (name) => capabilities.relist(name),
+							...(options.fetch === undefined ? {} : { fetch: options.fetch }),
 						}),
 					],
 		)

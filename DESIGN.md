@@ -515,7 +515,13 @@ prompt: plain http is refused past the owner's own network, judged again by the 
 request goes; credentials in the address, link-local addresses and clouds' metadata services are refused; a redirect is refused rather than followed, a keyless one sends no key in any header, a new address asks for
 the key again, and an error is told without the key and in words from the request itself (its status, the network's
 error), never guessed from its text. A check is one short request the owner asks for, told first where it goes and
-that it may cost. A provider or model the band, an agent's file or a chat still runs on is not removed until the owner
+that it may cost. A key for one of pi-ai's providers is checked as it is saved, by that same request with the key in it and before
+anything is stored: a key the provider refuses is never saved, and the one saved before it stays; one it took is saved
+and said to have answered, or to have refused the request, naming no cause banda cannot tell; one banda could not
+reach the provider to ask about is saved unchecked, with Check beside it. What the request's status means in HTTP
+comes first: a 401 refused the key, and a proxy's 407 never reached the provider; the rest is read as every model
+failure is. That banda reached it is read from the request itself, never from the error's text. Saves, sign-ins and
+sign-outs of one provider take turns, in the order pressed. A provider or model the band, an agent's file or a chat still runs on is not removed until the owner
 moves them. "This computer" is the computer banda runs on, also on a phone.
 
 **The face is never the trust.** Personality makes an agent pleasant; it does not make it safe. Trust lives in the

@@ -35,6 +35,7 @@ import {
 	originOf,
 	problemsOf,
 } from "../../core/custom-providers.ts";
+import { askOnce, CHECK_MS, noAnswerIn } from "../../core/key-check.ts";
 import { listModels, Unreadable } from "../../core/model-listing.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
@@ -81,8 +82,6 @@ function catalogIndex(deps: Deps): Map<string, CatalogMatch> {
 	return new Map([...index].flatMap(([id, match]) => (match === null ? [] : [[id, match] as const])));
 }
 
-/** How long a check waits for an answer. */
-const CHECK_MS = 30_000;
 /** The longest key banda keeps. */
 const MAX_KEY = 4096;
 
@@ -501,19 +500,8 @@ export const customProviders: AreaModule = {
 				throw new BadRequest("Give its key first: nothing is sent without it");
 			if (checking.has(id)) throw new BadRequest("A check is under way already", 409);
 			checking.add(id);
-			const started = Date.now();
-			const seen: Observed[] = [];
-			const deadline = AbortSignal.timeout(CHECK_MS);
 			try {
-				const answer = await deps.models.completeSimple(
-					model,
-					{
-						systemPrompt: "Answer with the one word OK.",
-						messages: [{ role: "user", content: "Are you there?", timestamp: started }],
-					},
-					// one request, as the owner was told: never retried
-					{ maxTokens: Math.min(64, model.maxTokens), maxRetries: 0, signal: deadline, fetch: observingFetch(seen) },
-				);
+				const { answer, seen, timedOut, started } = await askOnce(deps.models, model);
 				await record(answer);
 				const reply = answer.content
 					.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -526,10 +514,10 @@ export const customProviders: AreaModule = {
 								ok: false,
 								at: Date.now(),
 								model: modelName({ id: model.id, name: model.name }),
-								failure: checkFailure(deadline.aborted, last),
+								failure: checkFailure(timedOut, last),
 								...(last?.status === undefined ? {} : { status: last.status }),
-								detail: deadline.aborted
-									? `no answer in ${CHECK_MS / 1000} seconds`
+								detail: timedOut
+									? noAnswerIn(CHECK_MS)
 									: redact([last?.code, answer.errorMessage].filter(Boolean).join(": ") || "no detail"),
 							}
 						: {

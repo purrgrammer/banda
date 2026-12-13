@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { type CheckFailure, modelName, SERVER_KINDS } from "../../../src/core/custom-providers.ts";
+import { CHECK_MS, noAnswerIn } from "../../../src/core/key-check-words.ts";
 import { TIERS } from "../../../src/core/tiers.ts";
 import type { Checked, CustomProviderSave, CustomProviderView } from "../areas/custom-providers.ts";
 import { placeWords } from "../lib/destination-words.ts";
@@ -40,7 +41,7 @@ export function checkedWords(checked: Checked, host: string): string {
 export function failureWords(failure: CheckFailure, host: string): string {
 	switch (failure) {
 		case "timeout":
-			return "No answer in 30 seconds. A local model may still be loading: try again in a moment.";
+			return `N${noAnswerIn(CHECK_MS).slice(1)}. A local model may still be loading: try again in a moment.`;
 		case "unreachable":
 			return `Nothing answered at ${host}. Is the server running, and reachable from the computer banda runs on?`;
 		case "unknown-host":

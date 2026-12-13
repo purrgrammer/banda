@@ -45,6 +45,7 @@ import { browserStatus } from "@/lib/browser-status";
 import { cn } from "@/lib/cn";
 import { pressed } from "@/lib/computer-words";
 import { useStartComputer } from "@/lib/use-start-computer";
+import { checkingWords, type KeyCheck, keyCheckWords } from "../../../src/core/key-check-words.ts";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
@@ -1275,9 +1276,12 @@ export function ModelProviders({
 	open,
 	waiting,
 	error,
+	checking,
+	checked,
 	onUse,
 	onConnect,
 	onKey,
+	onCheck,
 	onSignOut,
 	onAnswer,
 	onWay,
@@ -1305,9 +1309,15 @@ export function ModelProviders({
 	waiting?: string | undefined;
 	/** What went wrong, who, what and the fix, in words. */
 	error?: string | undefined;
+	/** The account whose key is being checked with its provider: as it is saved, or again. */
+	checking?: string | undefined;
+	/** How the key last saved or checked here, of account `id`, was found. */
+	checked?: { readonly id: string; readonly check: KeyCheck } | undefined;
 	onUse?: ((id: string) => void) | undefined;
 	onConnect?: ((id: string) => void) | undefined;
 	onKey?: ((id: string, key: string) => void) | undefined;
+	/** Check a saved key again, as saving it did. */
+	onCheck?: ((id: string) => void) | undefined;
 	/** Sign out of an account, or remove one that never connected; a refusal rejects with why. */
 	onSignOut?: ((id: string) => Promise<unknown>) | undefined;
 	/** A sign-in's pasted code or address; another way to sign in; ending the sign-in under way. */
@@ -1417,29 +1427,31 @@ export function ModelProviders({
 									</DropdownMenu>
 								) : null;
 							const detail =
-								provider.id === waiting || provider.connecting === true
-									? provider.by === "sign-in"
-										? "Finish signing in in the other tab…"
-										: "Connecting…"
-									: provider.error !== undefined
-										? `Didn't connect: ${provider.error}`
-										: from !== undefined
-											? using
-												? `In use · from ${from}, outside banda`
-												: `From ${from}, outside banda`
-											: expired
+								provider.id === checking
+									? checkingWords(provider.name)
+									: provider.id === waiting || provider.connecting === true
+										? provider.by === "sign-in"
+											? "Finish signing in in the other tab…"
+											: "Connecting…"
+										: provider.error !== undefined
+											? `Didn't connect: ${provider.error}`
+											: from !== undefined
 												? using
-													? `In use · ${signInExpired(provider.expired as number, Date.now())}`
-													: sentence(signInExpired(provider.expired as number, Date.now()))
-												: using
-													? "In use"
-													: provider.connected
-														? provider.signedIn === true
-															? "Signed in"
-															: "Key saved, not yet used"
-														: provider.by === "sign-in"
-															? "Sign in with your account"
-															: "Use a key";
+													? `In use · from ${from}, outside banda`
+													: `From ${from}, outside banda`
+												: expired
+													? using
+														? `In use · ${signInExpired(provider.expired as number, Date.now())}`
+														: sentence(signInExpired(provider.expired as number, Date.now()))
+													: using
+														? "In use"
+														: provider.connected
+															? provider.signedIn === true
+																? "Signed in"
+																: "Key saved, not yet used"
+															: provider.by === "sign-in"
+																? "Sign in with your account"
+																: "Use a key";
 							return (
 								<div key={provider.id} className="flex flex-col">
 									<RowOf
@@ -1514,6 +1526,23 @@ export function ModelProviders({
 											</span>
 										}
 									/>
+									{checked?.id === provider.id && provider.id !== checking ? (
+										<div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-3.5 py-2">
+											<p role="status" className="text-meta text-ink-2">
+												{keyCheckWords(provider.name, checked.check)}
+											</p>
+											{checked.check === "unreachable" && here ? (
+												<Button
+													variant="outline"
+													size="xs"
+													aria-label={`Check the key with ${provider.name}`}
+													onClick={() => onCheck?.(provider.id)}
+												>
+													Check
+												</Button>
+											) : null}
+										</div>
+									) : null}
 									{renaming === provider.id ? (
 										<ProviderAccountRename
 											account={{ id: provider.id, title: name, label: provider.label ?? provider.name }}

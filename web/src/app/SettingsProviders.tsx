@@ -20,6 +20,7 @@ import {
 	answerSignIn,
 	cancelSignIn,
 	changeModels,
+	checkProviderKey,
 	readProviders,
 	readTiers,
 	useProviderConnect,
@@ -37,6 +38,7 @@ export function useAddProviderActions(): AddProviderActions {
 			catalog: readCatalog,
 			refresh: refreshCatalog,
 			connect: connectOnly,
+			check: async (id) => (await checkProviderKey(id)).checked,
 			providers: readProviders,
 			answer: answerSignIn,
 			cancel: cancelSignIn,
@@ -76,8 +78,23 @@ export function SettingsProviders({
 	/** The owner's servers, as rows of the providers' list. */
 	serverRows?: ReactNode;
 }) {
-	const { providers, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename } =
-		useProviderConnect();
+	const {
+		providers,
+		open,
+		waiting,
+		error,
+		checking,
+		checked,
+		pick,
+		answer,
+		cancel,
+		key,
+		check,
+		use,
+		signOut,
+		add,
+		rename,
+	} = useProviderConnect();
 	const [adding, setAdding] = useState(false);
 	const opener = useRef<HTMLElement | null>(null);
 	const actions = useAddProviderActions();
@@ -112,6 +129,9 @@ export function SettingsProviders({
 				open={open}
 				waiting={waiting}
 				error={error}
+				checking={checking}
+				checked={checked}
+				onCheck={(id) => void check(id)}
 				onUse={(id) => void use(id)}
 				onConnect={(id) => void pick(id)}
 				onKey={(id, value) => void key(id, value)}
