@@ -201,6 +201,8 @@ export type Item =
 			readonly thinkingMs?: number;
 			/** Why the answer ended early: the provider's error, or `interrupted`; any text before it stands. */
 			readonly error?: string;
+			/** It failed while its provider's sign-in was failing to renew: which outage, as recorded when it failed. */
+			readonly signIn?: SignInOutage;
 			/** The tools it called, in order; each result is a `tool` item of its own. */
 			readonly calls?: readonly ToolCall[];
 			/** The model that answered, `provider/modelId`. */
@@ -413,6 +415,11 @@ export type ChatRow = {
 	 */
 	readonly tier?: import("../core/tiers.ts").Tier;
 	readonly custom?: true;
+	/**
+	 * The provider it thinks with fails to renew its sign-in (`SignInWait`): once that is called expired, it can't answer
+	 * until the owner signs in again, and the chat says so at its foot. Cleared when a renewal works.
+	 */
+	readonly waits?: SignInWait;
 };
 
 /**
@@ -690,7 +697,18 @@ export type RoutineFileView = {
  * it by ("Anthropic"), and whether its sign-in is called expired yet. Until it is, banda checks again on its own and
  * the owner has nothing to do; once it is, signing in again is theirs.
  */
-export type SignInWait = { readonly provider: string; readonly expired?: true };
+export type SignInWait = {
+	readonly provider: string;
+	readonly expired?: true;
+	/** Once expired, which outage: a client says it once, and a reply that failed in it says so while it lasts. */
+	readonly outage?: SignInOutage;
+};
+
+/**
+ * One outage of a provider's sign-in: the provider, by its id (`anthropic`), and since when its renewal failed without a
+ * break. Another outage of the same provider has another `since`.
+ */
+export type SignInOutage = { readonly provider: string; readonly since: number };
 
 export type RoutineView = {
 	/**

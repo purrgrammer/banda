@@ -2,7 +2,9 @@
 import { useContext } from "react";
 import { COMPUTER_PROBLEMS } from "../../../../src/box/problem.ts";
 import { staleWords } from "../../../../src/core/stale.ts";
+import type { Item, SignInOutage } from "../../../../src/server/api.ts";
 import { InlinePage } from "../../app/ArtifactPage.tsx";
+import { FeedView } from "../../app/Feed.tsx";
 import { ObjectReading } from "../../app/Objects.tsx";
 import { firstStarters } from "../../app/starters.ts";
 import { Band } from "../../chat/Band.tsx";
@@ -19,11 +21,29 @@ import {
 import { Panel } from "../../chat/Panel.tsx";
 import { Search } from "../../chat/Search.tsx";
 import { AppSettings, Computer, SettingsPage } from "../../chat/Settings.tsx";
+import { SignInNotice } from "../../chat/SignInNotice.tsx";
 import type { ComputerView } from "../../lib/api.ts";
+import { view } from "../../lib/chat.ts";
 import { Refused } from "../../lib/refusals.ts";
 import { MARA, OTTO, ROWS, SETTINGS } from "../fixtures.ts";
 import { ChatScreen } from "../screens/screens.tsx";
 import { Group, Section, StageContext } from "../stage.tsx";
+
+const SIGN_IN_AT = Date.UTC(2026, 11, 11, 9, 0);
+/** The owner's message, and the reply that failed at its provider's sign-in, as the daemon reads them. */
+/** The outage it failed in: the provider's renewal had failed for twenty minutes. */
+const SIGN_IN_OUTAGE: SignInOutage = { provider: "anthropic", since: SIGN_IN_AT - 20 * 60_000 };
+const SIGN_IN_FAILED = [
+	{ id: 1, role: "user", text: "What's on my calendar tomorrow?", at: SIGN_IN_AT },
+	{
+		id: 2,
+		role: "assistant",
+		text: "",
+		error: "the sign-in to the model provider expired. Sign in again in Settings.",
+		signIn: SIGN_IN_OUTAGE,
+		at: SIGN_IN_AT + 2000,
+	},
+] as Item[];
 
 export function States() {
 	const { width } = useContext(StageContext);
@@ -100,6 +120,34 @@ export function States() {
 								}
 							>
 								<p className="text-body text-ink-2">Plans the week and keeps track of things.</p>
+							</ChatScreen>
+						</div>
+					</Group>
+				))}
+			</Section>
+			<Section
+				id="sign-in-notice"
+				note="The provider a chat thinks with, once the daemon calls its sign-in expired (its checks kept failing a quarter of an hour): one line above the composer, never a message and never unread, and a reply that failed at it says the same, Sign in again in place of Try again. Both go once a renewal works. While banda is still checking, the failed reply reads as any failure."
+			>
+				{(
+					[
+						["Expired", { provider: "Anthropic", outage: SIGN_IN_OUTAGE, onSignIn: () => {} }],
+						["Still checking", undefined],
+					] as const
+				).map(([label, signIn]) => (
+					<Group key={label} label={`Sign-in: ${label}`} className="items-stretch">
+						<div
+							className={`flex h-[300px] overflow-hidden rounded-tile border border-line-soft ${phone ? "w-full" : "w-[44rem] max-w-full"}`}
+						>
+							<ChatScreen name="Mara" face={MARA.face} notice={<SignInNotice agent="Mara" signIn={signIn} />}>
+								<FeedView
+									chat={1}
+									who={MARA}
+									segments={view(SIGN_IN_FAILED, [], { busy: false, running: [], thinking: false })}
+									compact={phone}
+									onTryAgain={() => {}}
+									signIn={signIn}
+								/>
 							</ChatScreen>
 						</div>
 					</Group>

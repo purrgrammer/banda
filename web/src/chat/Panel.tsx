@@ -311,6 +311,13 @@ export const signInWaits = (what: string, waits: SignInWait) =>
 		: `${what} for ${waits.provider} · checking again soon`;
 
 /**
+ * What a chat says while the provider its agent thinks with has a sign-in the daemon calls expired, at its foot and on a
+ * reply that failed at it (DESIGN.md "The app"): "Mara can't answer: your Anthropic sign-in expired", then Sign in again.
+ */
+export const cantAnswer = (agent: string, provider: string) =>
+	`${agent} can't answer: your ${provider} sign-in expired`;
+
+/**
  * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
  * (DESIGN.md "Copy"): "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
  */

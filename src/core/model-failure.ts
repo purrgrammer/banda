@@ -20,8 +20,10 @@ import {
 	type SubmissionRecord,
 	type Tx,
 } from "@earendil-works/pi-durable";
+import type { SignInOutage } from "../server/api.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
+import { SignInTrouble } from "./sign-in-trouble.ts";
 
 /**
  * Whether a provider has a key or a sign-in in banda's credentials, as Settings reads it (`checkAuth`). Unknown reads as
@@ -61,9 +63,53 @@ export const noCredentialExtension = defineExtension({
 export const hadNoCredential = (message: AssistantMessage): boolean =>
 	message.diagnostics?.some((diagnostic) => diagnostic.type === NO_CREDENTIAL) === true;
 
+/**
+ * The diagnostic a failed answer carries when its provider's sign-in was failing to renew as it failed; its `details`
+ * say which outage (`SignInOutage`): the provider and since when its renewal had failed without a break.
+ */
+export const SIGN_IN_FAILING = "banda.sign-in-failing";
+
+/**
+ * Records, on each failed answer as it ends and before pi-durable stores it, whether its provider's renewal was failing
+ * then (`SignInTrouble`, which the credential store sets before the refresh's error reaches the request): a fact of
+ * that moment, as `noCredentialExtension` keeps its own, so every exit says why from the store and never from the
+ * provider's words.
+ */
+export const signInFailingExtension = defineExtension({
+	name: "banda.sign-in-failing",
+	hooks: [
+		hook(GenerationTask, {
+			afterResponse: async (message, api, ctx) => {
+				if (message.stopReason !== "error") return;
+				const failing = (await api.snapshot(SignInTrouble, ctx))?.providers[message.provider];
+				if (failing === undefined) return;
+				const details: SignInOutage = { provider: message.provider, since: failing.since };
+				message.diagnostics = [
+					...(message.diagnostics ?? []),
+					{ type: SIGN_IN_FAILING, timestamp: message.timestamp, details },
+				];
+			},
+		}),
+	],
+});
+
+/** Whether `message` failed while its provider's sign-in was failing to renew, as recorded when it failed. */
+export const signInFailed = (message: AssistantMessage): boolean =>
+	message.diagnostics?.some((diagnostic) => diagnostic.type === SIGN_IN_FAILING) === true;
+
+/** Which outage `message` failed in, as recorded when it failed; undefined when it failed otherwise. */
+export function signInOutage(message: AssistantMessage): SignInOutage | undefined {
+	const details = message.diagnostics?.find((diagnostic) => diagnostic.type === SIGN_IN_FAILING)?.details;
+	return typeof details?.provider === "string" && typeof details.since === "number"
+		? { provider: details.provider, since: details.since }
+		: undefined;
+}
+
 /** A failed answer as banda says it: what its provider said, and what was recorded beside it as it failed. */
 export const answerFailure = (message: AssistantMessage): Failure =>
-	modelFailure(message.errorMessage, !hadNoCredential(message));
+	hadNoCredential(message) || !signInFailed(message)
+		? modelFailure(message.errorMessage, !hadNoCredential(message))
+		: { failed: MODEL_WORDS.signIn, fix: "signIn" };
 export const answerWords = (message: AssistantMessage): string => failureWords(answerFailure(message));
 
 /**
