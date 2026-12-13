@@ -62,6 +62,34 @@ jobs:
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
       - run: npm run test:browser
 
+  # The phone's shell, built as the release's android job builds it (release.yml), unsigned and without secrets: main
+  # proves the APK compiles before any tag does, and fills the Gradle cache a tag's release run restores. The cache is
+  # written on main alone; pull requests read it.
+  android:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    name: build (android-arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - run: npm ci
+      - run: npm run mobile:apk:release
+
   faults:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
