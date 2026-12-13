@@ -15,13 +15,12 @@ import {
 	switchAccount,
 	switchPublicConnection,
 } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { scopeChoicesOf } from "../lib/connect.ts";
 import { chatAgents } from "../lib/navigation.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
 import { ConnectFlow } from "./ConnectFlow.tsx";
 import { McpSetup } from "./McpSetup.tsx";
-
-const wordsOf = (failed: unknown) => (failed instanceof Error ? failed.message : "Couldn't save it. Try again.");
 
 /** A `?connection=` that names nothing, or a connection since removed: says so, with the way back. */
 export function ConnectionGone({ onConnections }: { onConnections: () => void }) {
@@ -69,7 +68,7 @@ export function ConnectionPage({
 			try {
 				await work();
 			} catch (failed) {
-				toast.error(wordsOf(failed));
+				toast.error(failureWords(failed));
 			} finally {
 				setBusy(false);
 			}
@@ -109,7 +108,7 @@ export function ConnectionPage({
 			await work();
 		} catch (failed) {
 			// a toast, so a change made in any part of the page is told where the owner is looking
-			toast.error(wordsOf(failed));
+			toast.error(failureWords(failed));
 		} finally {
 			setBusy(false);
 		}
@@ -157,9 +156,7 @@ export function ConnectionPage({
 					if (summary.auth === "key") setSetup(true);
 					else setChanging(account);
 				}}
-				onSignOut={(account) =>
-					void run(async () => showCapabilities(await signOutAccount(connection, account.account)))
-				}
+				onSignOut={(account) => signOutAccount(connection, account.account).then(showCapabilities)}
 				onAddAccount={
 					anonymous
 						? undefined

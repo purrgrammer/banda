@@ -1,5 +1,11 @@
 /** The enlarged browser's control lifecycle. A close waits for pending take-over and acknowledged hand-back. */
 import type { BrowserView } from "../../../src/server/api.ts";
+import { failureWords } from "./attempt.ts";
+import { Unsent } from "./refusals.ts";
+
+/** Why `agent` still has not got the page back, after giving it back or closing failed: in banda's words. */
+export const notGivenBack = (agent: string, failed: unknown): string =>
+	`${agent} hasn't taken the page back. ${failureWords(failed)}`;
 
 type BrowserEffects = {
 	current: () => BrowserView | undefined;
@@ -35,7 +41,7 @@ export class BrowserSession {
 	}
 
 	control(hold: boolean): Promise<void> {
-		if (this.closing !== undefined || this.closed) return Promise.reject(new Error("The browser view is closing."));
+		if (this.closing !== undefined || this.closed) return Promise.reject(new Unsent("The browser view is closing."));
 		return this.enqueue(() => this.hold(hold));
 	}
 
@@ -47,7 +53,7 @@ export class BrowserSession {
 			const view = this.effects.current();
 			if (this.possiblyHeld || (view?.running === true && view.control === "owner")) {
 				await this.hold(false);
-				if (this.possiblyHeld) throw new Error("The browser has not been given back yet.");
+				if (this.possiblyHeld) throw new Unsent("The browser has not been given back yet.");
 			}
 			this.closed = true;
 			this.effects.hide();

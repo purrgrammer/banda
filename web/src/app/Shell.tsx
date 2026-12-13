@@ -35,7 +35,7 @@ import {
 	signOutSite,
 	startComputer,
 } from "../lib/api.ts";
-import { attempt } from "../lib/attempt.ts";
+import { attempt, failureWords } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
@@ -628,8 +628,7 @@ function Main() {
 												routines={routines}
 												allPaused={shell.control?.paused !== undefined}
 												watching={watches.length > 0}
-												// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-												onAllPaused={(paused) => void setPaused(paused).then(showControl)}
+												onAllPaused={(paused) => setPaused(paused).then(showControl)}
 												onAdd={() => setEditing({ agent: where.id })}
 												onOpen={(id) => setEditing({ agent: where.id, routine: id })}
 												onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
@@ -912,13 +911,11 @@ function Main() {
 						onTheme={setTheme}
 						onFinish={setFinish}
 						onCentred={centreBand}
-						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-						onPause={(paused) => void setPaused(paused)}
+						onPause={(paused) => setPaused(paused).then(showControl)}
 						onPrepareBrowser={prepareBrowser}
 						onStartComputer={startComputer}
 						onConnect={() => go({ name: "connections" })}
-						// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-						onSignOut={(agent, site) => void signOutSite(agent, site).then(showCapabilities)}
+						onSignOut={(agent, site) => signOutSite(agent, site).then(showCapabilities)}
 						onDetails={(connection) => go({ name: "connections", connection })}
 						onRestore={(who) => (who.id === undefined ? undefined : restore(who.id))}
 						onRestoreGroup={(room) => archiveGroup(room, false)}
@@ -1107,14 +1104,7 @@ function ArchivedGroupPage({
 				<Button variant="outline" size="sm" onClick={onHome}>
 					Back to your band
 				</Button>
-				<Button
-					size="sm"
-					onClick={() =>
-						void onRestore().catch((failed: unknown) =>
-							setError(failed instanceof Error ? failed.message : String(failed)),
-						)
-					}
-				>
+				<Button size="sm" onClick={() => void onRestore().catch((failed: unknown) => setError(failureWords(failed)))}>
 					Restore {name}
 				</Button>
 			</div>
@@ -1145,14 +1135,7 @@ function Archived({
 				<Button variant="outline" size="sm" onClick={onHome}>
 					Back to your band
 				</Button>
-				<Button
-					size="sm"
-					onClick={() =>
-						void onRestore().catch((failed: unknown) =>
-							setError(failed instanceof Error ? failed.message : String(failed)),
-						)
-					}
-				>
+				<Button size="sm" onClick={() => void onRestore().catch((failed: unknown) => setError(failureWords(failed)))}>
 					Restore {who.name}
 				</Button>
 			</div>

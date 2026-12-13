@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserView } from "../src/server/api.ts";
+import { failureWords } from "../web/src/lib/attempt.ts";
 import { BrowserSession } from "../web/src/lib/browser-session.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -104,6 +105,15 @@ describe("closing the enlarged browser", () => {
 		expect(hold.mock.calls).toEqual([[true], [false]]);
 		expect(hide).toHaveBeenCalledOnce();
 	});
+	it("says why a take-over pressed while it closes was not sent, not that banda didn't answer", async () => {
+		const { session, hold } = setup(watching);
+		const closed = session.close();
+		const refused = await session.control(true).catch((error: unknown) => error);
+		await closed;
+		expect(failureWords(refused)).toBe("The browser view is closing.");
+		expect(hold).not.toHaveBeenCalled();
+	});
+
 	it("keeps the view and controls available after a failed hand-back so Close can be retried", async () => {
 		const { session, hold, hide } = setup();
 		hold.mockRejectedValueOnce(new Error("offline"));

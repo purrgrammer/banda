@@ -147,7 +147,7 @@ function Live({ view, mode }: { view: ConnectionView; mode: "details" | "review"
 			agentsFor={agentsFor}
 			access={ACCESS}
 			onChangeAccess={() => {}}
-			onSignOut={(account) => setGone((old) => [...old, account.account])}
+			onSignOut={async (account) => setGone((old) => [...old, account.account])}
 			onAddAccount={() => setGone([])}
 			onRemove={() => {}}
 		/>

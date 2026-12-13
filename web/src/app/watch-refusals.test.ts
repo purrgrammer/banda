@@ -202,7 +202,7 @@ describe("Check now whose look could not read", () => {
 		}
 		looks.set("/api/watches/mara%2Fpr/check", { outcome: "gone" });
 		const { first } = await pressTwice("check it", () => watchRowAnswers.onCheck("mara%2Fpr"));
-		expect(first).toEqual({ problem: "Couldn't check it. It is gone" });
+		expect(first).toEqual({ problem: "Couldn't check it. It is gone." });
 		expect(toasted).not.toHaveBeenCalled();
 	});
 

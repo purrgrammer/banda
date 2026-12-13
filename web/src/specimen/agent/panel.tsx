@@ -423,18 +423,24 @@ export function PanelSections() {
 								name="Trip"
 								members={[SANCHO, { ...MARA, state: "working" }]}
 								others={[OCTO, ATLAS]}
-								onArchive={() => {}}
+								onArchive={async () => {}}
 							/>
 						</Panel>
 					</Specimen>
 					<Specimen label="A group nobody is in yet">
 						<Panel name="New group">
-							<GroupPanel name="New group" members={[]} others={[SANCHO, MARA, OCTO]} onRemove={() => {}} />
+							<GroupPanel name="New group" members={[]} others={[SANCHO, MARA, OCTO]} onRemove={async () => {}} />
 						</Panel>
 					</Specimen>
 					<Specimen label="A group at the most Settings allows">
 						<Panel name="Desk">
-							<GroupPanel name="Desk" members={[SANCHO, MARA]} others={[OCTO, ATLAS]} most={2} onRemove={() => {}} />
+							<GroupPanel
+								name="Desk"
+								members={[SANCHO, MARA]}
+								others={[OCTO, ATLAS]}
+								most={2}
+								onRemove={async () => {}}
+							/>
 						</Panel>
 					</Specimen>
 				</div>
@@ -821,7 +827,7 @@ export function PanelSections() {
 								chat={undefined}
 								watch={WATCH_VIEW}
 								now={SPECIMEN_NOW}
-								acted={{ problem: "Couldn't pause it. That watch is gone" }}
+								acted={{ problem: "Couldn't pause it. That watch is gone." }}
 								onDone={() => {}}
 							/>
 						</Panel>
