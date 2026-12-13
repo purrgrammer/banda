@@ -403,8 +403,10 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				};
 				/** What follows a credential stored: a form's settings, the account's label, and Use. */
 				const after = async () => {
-					// an account signed out of while this waited for its turn has nothing to follow
-					if (!(await credentialOf(deps.models, id)).connected) return;
+					// an account signed out of while this waited for its turn has nothing to follow; an ambient key left
+					// connected after it is nobody's doing here, so nothing follows it either
+					const c = await credentialOf(deps.models, id);
+					if (!c.connected || c.ambient) return;
 					// a form's settings that are no prompt (Azure's resource) go with the credential, as pi-ai reads them
 					if (Object.keys(settings).length > 0)
 						await store.modify(id, async (current) =>

@@ -6,16 +6,12 @@
 import type { Api, AssistantMessage, Model, MutableModels } from "@earendil-works/pi-ai";
 import { observingFetch } from "./custom-provider.ts";
 import type { Observed } from "./custom-providers.ts";
-import type { KeyCheck } from "./key-check-words.ts";
+import { CHECK_MS, type KeyCheck, noAnswerIn } from "./key-check-words.ts";
 import { modelFailure } from "./model-failure.ts";
 import { MODEL_WORDS } from "./model-words.ts";
 import { presetOf } from "./tiers.ts";
 
-/** How long a check waits for an answer. */
-export const CHECK_MS = 30_000;
-
-/** A check that got no answer in `ms`, in the words every check says it: whole seconds, else milliseconds. */
-export const noAnswerIn = (ms: number): string => `no answer in ${ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`}`;
+export { CHECK_MS, noAnswerIn };
 
 /**
  * The model a check of account `id` asks: its preset's Quick model, else the cheapest by pi-ai's own prices (input and

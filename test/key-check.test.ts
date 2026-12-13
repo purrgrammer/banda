@@ -603,6 +603,49 @@ describe("a Save, a sign-in and a sign-out take turns", () => {
 		}
 	});
 
+	it("a sign-in signed out of with a key in the environment leaves the provider the owner is on (mutant: no ambient guard)", async () => {
+		const home = await tempHome();
+		const signingIn = (credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			const login = made.login.bind(made);
+			made.login = (async (id: string, type: string, callbacks: Parameters<typeof made.login>[2], ...rest: never[]) => {
+				if (type !== "oauth") return login(id, type as never, callbacks, ...rest);
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				const code = await callbacks.prompt({ type: "text", message: "Paste the code" });
+				await credentials.modify(id, async () => ({
+					type: "oauth",
+					access: `access-${code}`,
+					refresh: "refresh",
+					expires: Date.now() + 86_400_000,
+				}));
+			}) as typeof made.login;
+			return made;
+		};
+		// the environment's key keeps plain anthropic connected after its sign-in is signed out of
+		process.env.ANTHROPIC_API_KEY = GOOD;
+		const s = await start(home, signingIn);
+		const work = encodeURIComponent("anthropic@work");
+		try {
+			await s.call("/providers/anthropic/accounts", { label: "Work", type: "api_key", key: SLOW("work", 10) });
+			expect((await s.call("/tiers")).body.provider).toMatchObject({ id: "anthropic@work" });
+			await s.call("/providers/anthropic", { type: "oauth" });
+			// a Save holds the turn; the sign-out pressed meanwhile waits behind it, and the sign-in completes behind both
+			const save = s.call(`/providers/${work}`, { type: "api_key", key: SLOW("held", 600) });
+			await wait(100);
+			const out = s.remove("anthropic", Date.now());
+			await wait(50);
+			expect((await s.call("/providers/anthropic/answer", { value: "c1" })).status).toBe(200);
+			expect(await save).toEqual({ status: 200, body: { checked: "answered" } });
+			expect((await out).status).toBe(200);
+			// a Save pressed now, which uses nothing, comes after what followed the sign-in
+			const after = { type: "api_key", key: SLOW("after", 10), use: false };
+			expect((await s.call(`/providers/${work}`, after)).status).toBe(200);
+			expect((await s.call("/tiers")).body.provider).toMatchObject({ id: "anthropic@work" });
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
 	it("a sign-in that completes after a sign-out ended it does not wait for the sign-out's turn (mutant: no quiet guard)", async () => {
 		const home = await tempHome();
 		const stubborn = (credentials: CredentialStore) => {
@@ -809,7 +852,7 @@ describe("Check and the model it asks", () => {
 		expect(keyCheckOf(asked)).toBe("unreachable");
 	});
 
-	it("a request to a server that never answers is aborted at the deadline, its socket closed (mutant: no signal)", async () => {
+	it("a request to a server that never answers is aborted at the deadline, its socket closed (mutants: no signal; a late signal)", async () => {
 		// the request's socket is the one its bytes came on; a connection the client opens beside it carries none
 		const sockets: Socket[] = [];
 		const requests = new Set<Socket>();
@@ -822,10 +865,20 @@ describe("Check and the model it asks", () => {
 		try {
 			const models = builtinModels({});
 			const model = { ...models.getModel("anthropic", "claude-haiku-5-5")!, baseUrl: `http://127.0.0.1:${port}` };
-			const asked = await askOnce(models, model, { apiKey: GOOD, ms: 200 });
-			expect(asked).toMatchObject({ timedOut: true, answer: { stopReason: "aborted" } });
-			expect(requests.size).toBe(1);
-			await until(() => [...requests].every((socket) => socket.destroyed || socket.readableEnded));
+			// asked and closed by the deadline give or take a second, never just before the suite gives up (mutant: a
+			// late signal)
+			let timer: NodeJS.Timeout | undefined;
+			const late = new Promise<"late">((resolve) => {
+				timer = setTimeout(() => resolve("late"), 200 + 1000);
+			});
+			const closed = (async () => {
+				const asked = await askOnce(models, model, { apiKey: GOOD, ms: 200 });
+				expect(asked).toMatchObject({ timedOut: true, answer: { stopReason: "aborted" } });
+				expect(requests.size).toBe(1);
+				await until(() => [...requests].every((socket) => socket.destroyed || socket.readableEnded));
+				return "closed" as const;
+			})();
+			expect(await Promise.race([closed, late]).finally(() => clearTimeout(timer))).toBe("closed");
 		} finally {
 			for (const socket of sockets) socket.destroy();
 			await new Promise((resolve) => server.close(resolve));
