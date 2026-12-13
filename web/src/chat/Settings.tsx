@@ -48,6 +48,7 @@ import { useStartComputer } from "@/lib/use-start-computer";
 import { TIER_WORDS, TIERS, type Tier } from "../../../src/core/tiers.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { ModelView, TiersView, WebSearchView } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { type Act, ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ConnectionIcon } from "./ConnectionIcon.tsx";
@@ -593,9 +594,7 @@ export function Archive({
 							variant="destructive"
 							onClick={() => {
 								setError(undefined);
-								void onArchive?.()?.catch((failed: unknown) =>
-									setError(failed instanceof Error ? failed.message : String(failed)),
-								);
+								void onArchive?.()?.catch((failed: unknown) => setError(failureWords(failed)));
 							}}
 						>
 							Archive
@@ -835,7 +834,7 @@ export function GroupLimitsBlock({
 								onValueChange={(value) => {
 									setError(undefined);
 									void Promise.resolve(onChange?.({ [limit]: Number(value) })).catch((failed: unknown) =>
-										setError(failed instanceof Error ? failed.message : String(failed)),
+										setError(failureWords(failed)),
 									);
 								}}
 							>
@@ -885,7 +884,7 @@ function ArchivedGroupRow({
 						setError(undefined);
 						setBusy(true);
 						void Promise.resolve(onRestore?.(group.room))
-							.catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
+							.catch((failed: unknown) => setError(failureWords(failed)))
 							.finally(() => setBusy(false));
 					}}
 				>
@@ -941,7 +940,7 @@ function ArchivedRow({
 						setError(undefined);
 						setBusy(true);
 						void Promise.resolve(onRestore?.(who))
-							.catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
+							.catch((failed: unknown) => setError(failureWords(failed)))
 							.finally(() => setBusy(false));
 					}}
 				>

@@ -35,7 +35,7 @@ import {
 	signOutSite,
 	startComputer,
 } from "../lib/api.ts";
-import { attempt } from "../lib/attempt.ts";
+import { attempt, failureWords } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
@@ -1104,14 +1104,7 @@ function ArchivedGroupPage({
 				<Button variant="outline" size="sm" onClick={onHome}>
 					Back to your band
 				</Button>
-				<Button
-					size="sm"
-					onClick={() =>
-						void onRestore().catch((failed: unknown) =>
-							setError(failed instanceof Error ? failed.message : String(failed)),
-						)
-					}
-				>
+				<Button size="sm" onClick={() => void onRestore().catch((failed: unknown) => setError(failureWords(failed)))}>
 					Restore {name}
 				</Button>
 			</div>
@@ -1142,14 +1135,7 @@ function Archived({
 				<Button variant="outline" size="sm" onClick={onHome}>
 					Back to your band
 				</Button>
-				<Button
-					size="sm"
-					onClick={() =>
-						void onRestore().catch((failed: unknown) =>
-							setError(failed instanceof Error ? failed.message : String(failed)),
-						)
-					}
-				>
+				<Button size="sm" onClick={() => void onRestore().catch((failed: unknown) => setError(failureWords(failed)))}>
 					Restore {who.name}
 				</Button>
 			</div>

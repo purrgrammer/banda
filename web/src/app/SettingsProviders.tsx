@@ -28,6 +28,7 @@ import {
 import { AddProvider, type AddProviderActions } from "../chat/AddProvider.tsx";
 import { ModelProviders } from "../chat/Settings.tsx";
 import { runsOnDevice } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 
 /** What Add a provider asks of the daemon, from Settings and first run alike. */
 export function useAddProviderActions(): AddProviderActions {
@@ -56,7 +57,7 @@ export function useAddProviderActions(): AddProviderActions {
 					serversChanged();
 					return undefined;
 				} catch (thrown) {
-					return thrown instanceof Error ? thrown.message : String(thrown);
+					return failureWords(thrown);
 				}
 			},
 		}),

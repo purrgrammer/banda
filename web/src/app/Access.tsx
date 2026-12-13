@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import type { CapabilitiesView, ControlView, PermissionView } from "../../../src/server/api.ts";
 import { Block, type ConnectionRow, Connections, PermissionRow, Permissions, Rows } from "../chat/Settings.tsx";
 import { allowHost, revokePermission, switchAccount, switchPublicConnection } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { showCapabilities, showControl, useShell } from "../lib/shell.ts";
 import { ConnectFlow } from "./ConnectFlow.tsx";
@@ -107,7 +108,7 @@ export function AccessTab({
 							: switchAccount(row.id, account.account, agent.id, on)
 					)
 						.then(showCapabilities)
-						.catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)));
+						.catch((failed: unknown) => setError(failureWords(failed)));
 				}}
 			/>
 			<Button
@@ -224,7 +225,7 @@ export function AllowHost({
 							showControl(after);
 							setHost("");
 						})
-						.catch((failed: unknown) => setError(failed instanceof Error ? failed.message : String(failed)))
+						.catch((failed: unknown) => setError(failureWords(failed)))
 						.finally(() => setBusy(false));
 				}}
 			>

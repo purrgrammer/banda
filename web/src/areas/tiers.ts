@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
+import { Unsent } from "../lib/refusals.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 declare module "../lib/shell.ts" {
@@ -218,7 +219,7 @@ export function useProviderConnect() {
 		const timer = setInterval(() => void refresh(), 2000);
 		return () => clearInterval(timer);
 	}, [refresh]);
-	const failed = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
+	const failed = (reason: unknown) => setError(failureWords(reason));
 	const use = async (id: string) => {
 		setError(undefined);
 		await changeModels({ provider: id }).catch(failed);
@@ -252,7 +253,7 @@ export function useProviderConnect() {
 		setWaiting(id);
 		try {
 			const link = await connectProvider(id, "oauth", undefined, method, renewing ? false : undefined);
-			if (link.url === undefined) throw new Error(`${provider.name} sent no sign-in link. Try again.`);
+			if (link.url === undefined) throw new Unsent(`${provider.name} sent no sign-in link. Try again.`);
 			pending.current = id;
 			again.current = renewing;
 			started.current = reads.current;
@@ -331,7 +332,7 @@ export function useProviderConnect() {
 		setWaiting(provider);
 		try {
 			const link = await addProviderAccount(provider, label, "oauth");
-			if (link.url === undefined) throw new Error(`${found.name} sent no sign-in link. Try again.`);
+			if (link.url === undefined) throw new Unsent(`${found.name} sent no sign-in link. Try again.`);
 			pending.current = link.id;
 			again.current = false;
 			started.current = reads.current;

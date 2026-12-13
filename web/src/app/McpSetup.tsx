@@ -38,8 +38,10 @@ import {
 	switchAccount,
 	switchPublicConnection,
 } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { freshAccounts } from "../lib/connect.ts";
 import { type ChatAgent, chatAgents } from "../lib/navigation.ts";
+import { Unsent } from "../lib/refusals.ts";
 import { showCapabilities, useShell } from "../lib/shell.ts";
 
 export type McpPhase = "setup" | "auth" | "waiting" | "review" | "done";
@@ -230,7 +232,7 @@ export function McpSetup({
 		try {
 			await work();
 		} catch (failed) {
-			if (alive.current) setError(failed instanceof Error ? failed.message : "Couldn’t finish. Try again.");
+			if (alive.current) setError(failureWords(failed));
 		} finally {
 			working.current = false;
 			if (alive.current) setBusy(false);
@@ -262,18 +264,18 @@ export function McpSetup({
 	const save = () =>
 		void run(async () => {
 			if (!view?.accepted || !name) return;
-			if (view.state !== "connected") throw new Error("Finish connecting before giving access.");
-			if (!anonymous && !held) throw new Error("Choose a signed-in account first.");
+			if (view.state !== "connected") throw new Unsent("Finish connecting before giving access.");
+			if (!anonymous && !held) throw new Unsent("Choose a signed-in account first.");
 			let current: ConnectionView = view;
 			// left empty, the account keeps the name it has
 			if (held?.numbered && label.trim() && label.trim() !== held.label) {
 				const next = update(await labelAccount(name, account, label));
-				if (!next) throw new Error("This connection was removed. Return to Connections.");
+				if (!next) throw new Unsent("This connection was removed. Return to Connections.");
 				current = next;
 			}
 			if (Object.keys(chosen).length > 0) {
 				const next = update(await setConnectionTools(name, chosen, view.accepted.version));
-				if (!next) throw new Error("This connection was removed. Return to Connections.");
+				if (!next) throw new Unsent("This connection was removed. Return to Connections.");
 				current = next;
 				setChosen({});
 			}
@@ -302,7 +304,7 @@ export function McpSetup({
 						? await addMcp(config)
 						: "url" in config
 							? await addAgain(earlier.name, config).catch((failed: unknown) => {
-									throw new Error(problemWords(`add ${earlier.service ?? earlier.name} again`, failed));
+									throw new Unsent(problemWords(`add ${earlier.service ?? earlier.name} again`, failed));
 								})
 							: undefined;
 				if (result === undefined) return;

@@ -32,6 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
 import type { SignInWait } from "../../../src/server/api.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
+import { failureWords } from "../lib/attempt.ts";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
 import { type Acted, ActProblem, answering, Going, useAct, useActOn } from "./Act.tsx";
@@ -708,8 +709,7 @@ export function Watching({
 		setForm({ step: "looking", link });
 		onFollow(link.trim()).then(
 			() => setForm({ step: "closed" }),
-			(refused: unknown) =>
-				setForm({ step: "refused", link, why: refused instanceof Error ? refused.message : String(refused) }),
+			(refused: unknown) => setForm({ step: "refused", link, why: failureWords(refused) }),
 		);
 	};
 	return (

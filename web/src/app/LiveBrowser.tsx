@@ -11,7 +11,7 @@ import type { Who } from "../chat/types.ts";
 import { BrowserScreen, type Frame } from "../components/BrowserScreen.tsx";
 import { type BrowserView, browserEvents, browserInput, holdBrowser, stopChat } from "../lib/api.ts";
 import { setBrowserOpen, useBrowserOpen } from "../lib/browser.ts";
-import { BrowserSession } from "../lib/browser-session.ts";
+import { BrowserSession, notGivenBack } from "../lib/browser-session.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { browserOf, showBrowser, useShell } from "../lib/shell.ts";
 
@@ -124,16 +124,16 @@ export function BrowserDialog({ who }: { who: (chat: number) => Who }) {
 		setWhy(undefined);
 		session.session.control(false).then(
 			() => setStuck(false),
-			(failed: Error) => {
-				setWhy(`${agent.name} hasn't taken the page back: ${failed.message}`);
+			(failed: unknown) => {
+				setWhy(notGivenBack(agent.name, failed));
 				setStuck(true);
 			},
 		);
 	};
 	const close = () => {
 		setWhy(undefined);
-		session.session.close().catch((failed: Error) => {
-			setWhy(`${agent.name} hasn't taken the page back: ${failed.message}`);
+		session.session.close().catch((failed: unknown) => {
+			setWhy(notGivenBack(agent.name, failed));
 			setStuck(true);
 		});
 	};
