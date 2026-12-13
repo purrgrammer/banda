@@ -42,7 +42,19 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+/** The daemon refuses, and says why. */
+const refusing409 = async () =>
+	new Response(JSON.stringify({ error: "the browser is busy with another chat" }), {
+		status: 409,
+		headers: { "content-type": "application/json" },
+	});
+
 const cases = [
+	{
+		name: "the daemon's own refusal",
+		request: refusing409,
+		words: "The browser is busy with another chat.",
+	},
 	{
 		name: "a relay's HTML 502",
 		request: relay502,
@@ -75,4 +87,23 @@ describe("the page not given back", () => {
 			});
 		}
 	}
+});
+
+describe("closing while the page is still the owner's", () => {
+	it("says banda's own sentence", async () => {
+		// the daemon answers the give-back, and the page is still the owner's
+		const still = async () =>
+			new Response(JSON.stringify({ running: true, preparing: false, control: "owner", chat: 1 }), {
+				status: 200,
+				headers: { "content-type": "application/json" },
+			});
+		const { session, notGivenBack } = await loaded(still);
+		const failed = await session.close().then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+		expect(notGivenBack("Mara", failed)).toBe(
+			"Mara hasn't taken the page back. The browser has not been given back yet.",
+		);
+	});
 });

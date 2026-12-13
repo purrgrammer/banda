@@ -109,23 +109,44 @@ vi.mock("sonner", () => {
 // the Hosts block asks the daemon itself: here it asks a fake one
 const daemon = vi.hoisted(() => ({
 	revoke: (_id: string): Promise<unknown> => Promise.resolve({}),
+	hold: (_chat: number, _hold: boolean): Promise<unknown> => Promise.resolve({}),
 	api: (_path: string, _init?: { method?: string }): Promise<unknown> => Promise.resolve({}),
 }));
 vi.mock("../lib/api.ts", () => ({
 	revokePermission: (id: string) => daemon.revoke(id),
 	api: (path: string, init?: { method?: string }) => daemon.api(path, init),
+	holdBrowser: (chat: number, hold: boolean) => daemon.hold(chat, hold),
+	// the enlarged browser's feed: no events, until it is closed
+	browserEvents: (_chat: number, _on: unknown, signal: AbortSignal) =>
+		new Promise<void>((done) => signal.addEventListener("abort", () => done())),
 	runsOnDevice: false,
 }));
-vi.mock("../lib/shell.ts", () => ({ showControl: () => {} }));
+// the enlarged browser is open on chat 1, the page the owner's
+const owned = { running: true, preparing: false, control: "owner", chat: 1 } as const;
+vi.mock("../lib/shell.ts", () => ({
+	showControl: () => {},
+	useShell: () => ({}),
+	browserOf: () => owned,
+	showBrowser: () => {},
+}));
+vi.mock("../lib/browser.ts", () => ({ useBrowserOpen: () => 1, setBrowserOpen: () => {} }));
+vi.mock("../lib/return-focus.ts", () => ({ useReturnFocus: () => () => {} }));
+vi.mock("../components/BrowserScreen.tsx", () => ({ BrowserScreen: () => null }));
+vi.mock("@/components/ui/dialog", () => {
+	const through = ({ children }: { children?: unknown }) => children ?? null;
+	return { Dialog: through, DialogContent: through, DialogTitle: through };
+});
 
 import { AllowHost } from "../app/Access.tsx";
+import { setAgentState } from "../app/edits.ts";
+import { BrowserDialog } from "../app/LiveBrowser.tsx";
 import { SettingsProviders } from "../app/SettingsProviders.tsx";
 import { BrowserWindow } from "./Browser.tsx";
 import { ViewCard } from "./Cards.tsx";
 import { ConnectionDetailsView } from "./ConnectionDetails.tsx";
 import { GroupPanel, Routines } from "./Panel.tsx";
 import { providerTitle } from "./provider-rows.ts";
-import { ModelProviders, PauseAll, Permissions, type ProviderRow, SignedIn } from "./Settings.tsx";
+import { ArchivedAgents, ModelProviders, PauseAll, Permissions, type ProviderRow, SignedIn } from "./Settings.tsx";
 
 beforeEach(() => {
 	// what the last test's effects left running stops with it
@@ -534,6 +555,45 @@ describe("the agent's browser", () => {
 			what: "stop Mara's run",
 			control: /destructive/,
 		});
+	});
+});
+
+describe("the enlarged browser not given back", () => {
+	for (const [how, handler] of [
+		["giving it back", "onGiveBack"],
+		["closing", "onClose"],
+	] as const) {
+		it(`says so ${how}, with the daemon's words`, async () => {
+			daemon.hold = () => refusing();
+			hooks.effects = true;
+			const draw = mount(() =>
+				createElement(BrowserDialog, { who: () => ({ name: "Mara", face: defaultAvatarFace() }) }),
+			);
+			draw();
+			draw();
+			pressing((_props, type) => type === BrowserWindow, handler)();
+			await settle();
+			expect(draw()).toContain("Mara hasn&#x27;t taken the page back. The store is busy, try again in a moment.");
+		});
+	}
+});
+
+describe("an archived agent whose file is not in effect", () => {
+	it("says so in banda's words when restored", async () => {
+		const archived = [{ id: "mara", name: "Mara", face: defaultAvatarFace(), when: "yesterday" }];
+		const draw = mount(() =>
+			createElement(ArchivedAgents, {
+				archived,
+				// as the app restores one: its agents, here none with Mara's file
+				onRestore: (who: { id?: string }) => setAgentState(who.id ?? "", "active", []),
+			} as never),
+		);
+		draw();
+		pressing(saying("Restore"), "onClick")();
+		await settle();
+		const shown = draw();
+		expect(shown).toContain("This agent&#x27;s file is not in effect yet.");
+		expect(shown).not.toContain("didn&#x27;t answer");
 	});
 });
 

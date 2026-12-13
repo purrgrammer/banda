@@ -21,5 +21,5 @@ export class Refused extends Error {
 	}
 }
 
-/** The page did not send it, and says why in the owner's words: nothing went to the daemon to answer. */
+/** banda's own words, said as they are. */
 export class Unsent extends Error {}
