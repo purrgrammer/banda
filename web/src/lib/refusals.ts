@@ -3,6 +3,12 @@
 /** No token, or the daemon refused it: the UI says where the link is. */
 export class Unauthorized extends Error {}
 
+/**
+ * The daemon took the answer, and the look it asked for could not read the object: why, in banda's words (the daemon
+ * keeps a service's own text in its log). The request was not refused; what the owner asked for did not happen.
+ */
+export class NotRead extends Error {}
+
 /** The daemon answered, and refused: its status, and why in its words. Any other failure did not reach it. */
 export class Refused extends Error {
 	readonly status: number;

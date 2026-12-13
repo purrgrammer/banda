@@ -3,6 +3,7 @@
  * workspace hold as the daemon reports them, never from a call's arguments; and the one line component they share.
  */
 import { describe, expect, it } from "vitest";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { FactView, Item, MemoryView, RoutineView } from "../src/server/api.ts";
 import { type Live, type Segment, view } from "../web/src/lib/chat.ts";
 import { artifactLine } from "../web/src/lib/segments/artifacts.ts";
@@ -343,16 +344,15 @@ describe("a routine's events", () => {
 	const shownOf = (items: Item[], live = IDLE) =>
 		view(items, [], live).map((segment) => [segment.kind, "text" in segment ? segment.text : ""]);
 
-	it("draws a wake only when the agent replied or the run failed: a quiet run leaves no trace", () => {
+	it("draws every routine's line the chat holds: the daemon draws one only for a run that spoke", () => {
 		const items: Item[] = [
+			// a run whose coding session asked the owner, and has ended: its line alone, which leads to what it did
 			wake(1),
-			{ id: 2, role: "assistant", text: "nothing worth saying" },
 			{ id: 3, role: "user", text: "hi" },
 			wake(4, true),
 			called(5, "c5", "message_user", { text: "Drink tea" }),
 			answered(6, "c5", "message_user"),
 			wake(7),
-			{ id: 8, role: "assistant", text: "", error: "overloaded" },
 			{
 				id: 9,
 				role: "notice",
@@ -367,18 +367,14 @@ describe("a routine's events", () => {
 			},
 		];
 		expect(shownOf(items)).toEqual([
+			["wake", "Tea time ran"],
 			["owner-message", "hi"],
 			["wake", "You ran Tea time"],
 			["companion", "Drink tea"],
-			// the failure is said once, as the routine's
 			["wake", "Tea time ran"],
 			["notice", "Tea time failed: the model is down"],
 			["notice", "Tea time paused: it ran 4 times today, the most it may. Resume it in the panel"],
 		]);
-	});
-
-	it("a run still going shows nothing of its wake until it says something", () => {
-		expect(shownOf([wake(1)], { busy: true, running: [], thinking: true })).toEqual([["working", "Thinking…"]]);
 	});
 });
 
@@ -405,7 +401,7 @@ describe("reading the web", () => {
 			{ id: 10, role: "user", text: "And the one after?" },
 			fetched(11, "d", "https://d.example/2028"),
 			read(12, "d"),
-			{ id: 13, role: "assistant", text: "", error: "overloaded" },
+			{ id: 13, role: "assistant", text: "", error: MODEL_WORDS.busy },
 		];
 		expect(shownOf(items)).toEqual([
 			["owner-message", "When is the next eclipse?"],
@@ -415,7 +411,7 @@ describe("reading the web", () => {
 			],
 			["owner-message", "And the one after?"],
 			// a reply that failed still says so: only the reads' own rows are gone
-			["notice", "Couldn't get a reply: the model provider is busy or out of quota. Try again in a moment."],
+			["notice", `Couldn't get a reply: ${MODEL_WORDS.busy}`],
 		]);
 	});
 

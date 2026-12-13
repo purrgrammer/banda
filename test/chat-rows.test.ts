@@ -1,9 +1,10 @@
 /** The band's rows: the newest thing said and who said it, an open ask in a few words, and where the owner read. */
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { type ConversationId, createRegistry, defineTask } from "@earendil-works/pi-durable";
+import { AgentDoc, type ConversationId, createRegistry, defineTask } from "@earendil-works/pi-durable";
 import { describe, expect, it } from "vitest";
 import { readChat } from "../src/core/chat-reads.ts";
 import { RoutineRuns } from "../src/core/routines.ts";
+import { CONFIRMED_MS, SignInTrouble } from "../src/core/sign-in-trouble.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { WAIT } from "../src/core/wait.ts";
@@ -160,6 +161,50 @@ describe("chat rows", () => {
 
 			await park(other);
 			await until(async () => (await looks()).get(other) === "failed");
+		} finally {
+			await harness.close(context);
+		}
+	});
+
+	it("say the provider each thinks with while its renewal fails, by its name, expired once the daemon calls it so", async () => {
+		const harness = await openStore(await tempHome(), { registry: createRegistry(), models: echoModels().models });
+		try {
+			/** A chat of `agent` thinking with `provider`. */
+			const chatOn = (agent: string, provider: string) =>
+				harness.commit(async (tx) => {
+					const { id } = await tx.createConversation({ ownership: { kind: "ownerless" } });
+					(await tx.doc(Routes)).chats[id] = { origin: { gateway: "fake", peer: "owner", thread: agent }, agent };
+					(await tx.doc(AgentDoc, id)).model = { provider, modelId: "m" };
+					return Number(id);
+				}, context);
+			const mara = await chatOn("mara", "anthropic");
+			const otto = await chatOn("otto", "openai");
+			const name = (provider: string) => (provider === "anthropic" ? "Anthropic" : provider);
+			const waits = async () =>
+				new Map((await chats(harness, context, name)).map((row) => [row.chat, row.waits] as const));
+			const fail = (since: number, last: number) =>
+				harness.commit(async (tx) => {
+					(await tx.doc(SignInTrouble)).providers.anthropic = { since, last, expires: 0, check: 0 };
+				}, context);
+			expect([...(await waits()).values()]).toEqual([undefined, undefined]);
+			// failing, not yet for a quarter of an hour: still checked; only the chat on that provider says it
+			await fail(0, CONFIRMED_MS - 1);
+			expect((await waits()).get(mara)).toEqual({ provider: "Anthropic" });
+			expect((await waits()).get(otto)).toBeUndefined();
+			await fail(0, CONFIRMED_MS);
+			// which outage: the provider by its id, and since when it failed
+			expect((await waits()).get(mara)).toEqual({
+				provider: "Anthropic",
+				expired: true,
+				outage: { provider: "anthropic", since: 0 },
+			});
+			// a stream that cannot name it says nothing of it
+			expect((await chats(harness)).find((row) => row.chat === mara)?.waits).toBeUndefined();
+			// a renewal that works clears the mark, and with it the row's
+			await harness.commit(async (tx) => {
+				delete (await tx.doc(SignInTrouble)).providers.anthropic;
+			}, context);
+			expect((await waits()).get(mara)).toBeUndefined();
 		} finally {
 			await harness.close(context);
 		}

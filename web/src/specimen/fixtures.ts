@@ -8,6 +8,7 @@ import github from "../../../shipped/connections/github.json";
 import gmail from "../../../shipped/connections/gmail.json";
 import slack from "../../../shipped/connections/slack.json";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
+import { staleWords } from "../../../src/core/stale.ts";
 import type { WatchView } from "../../../src/server/api.ts";
 import type { Service } from "../chat/Catalogue.tsx";
 import type { CheckRun, Discussion, Issue, PullRequest, Repository } from "../chat/Object.tsx";
@@ -172,8 +173,50 @@ export const ROUTINES: readonly RoutineRowView[] = [
 ];
 
 /**
+ * Mara's routines and watches while her Anthropic sign-in fails to renew, once it is called expired: the due run
+ * waits, the watch looks on.
+ */
+export const SIGN_IN_ROUTINES: readonly RoutineRowView[] = [
+	{
+		id: "pr-watch",
+		name: "PR watch",
+		when: "Every weekday at 8:00",
+		waits: { provider: "Anthropic", expired: true },
+		last: "Last ran yesterday 08:00",
+	},
+	{ id: "deps", name: "Stale dependencies", when: "On the 1st of each month", next: "1 Dec", paused: true },
+];
+export const SIGN_IN_WATCHES: readonly WatchRowView[] = [
+	{
+		id: "banda-142",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: "Saw today 09:10: ana approved, lint failed",
+		waits: { provider: "Anthropic", expired: true },
+	},
+];
+/** The same in its first quarter of an hour, before the sign-in is called expired: banda still checks, nothing to press. */
+const checking = <Row extends { readonly waits?: unknown }>(rows: readonly Row[]): readonly Row[] =>
+	rows.map((row) => (row.waits === undefined ? row : { ...row, waits: { provider: "Anthropic" } }));
+export const CHECKING_ROUTINES: readonly RoutineRowView[] = checking(SIGN_IN_ROUTINES);
+export const CHECKING_WATCHES: readonly WatchRowView[] = checking(SIGN_IN_WATCHES);
+
+/**
+ * What the daemon says of a watch on a workflow run where GitHub lists no Actions tools: of a change no one can allow
+ * (`refused`), and of one that stands (`why`).
+ */
+export const UNREADABLE = {
+	refused:
+		"GitHub, as you connected it, can't read a workflow run. Follow a pull request, issue or repository instead.",
+	why: "GitHub, as you connected it, can't read a workflow run. Stop this watch, or follow a pull request, issue or repository instead.",
+} as const;
+
+/**
  * What Mara watches: a pull request until it merges, one waiting for the owner, one waiting that she did not ask for,
- * a shared one following what her own does, one it cannot reach, one behind (its
+ * a change waiting that no one can allow, a shared one following what her own does, one it cannot reach, one that
+ * reads nothing since its connection cannot read its kind, one behind (its
  * newest wake had a gap), one that paused itself at its wakes a day, one done, and one ended when its account was
  * switched off.
  */
@@ -204,6 +247,17 @@ export const WATCHES: readonly WatchRowView[] = [
 		waiting: "change",
 		unasked: true,
 		retarget: { from: "#ops-b as U0MARA", to: "slack/C0TESTOPSC as U0MARA" },
+	},
+	// a change written into her folder that would follow what GitHub, as connected, cannot read: no one can allow it,
+	// so the row says why and offers only Don't
+	{
+		id: "mara/banda-142-0c1d2e3f4a5b",
+		name: "purrgrammer/banda #142",
+		service: "GitHub",
+		waiting: "change",
+		unasked: true,
+		retarget: { from: "purrgrammer/banda #142 as bandarra", to: "purrgrammer/banda · run 20 as bandarra" },
+		unreadable: UNREADABLE.refused,
 	},
 	// a shared watch from before agents had folders and her own follow #142 as the same account: each wakes alone
 	{
@@ -266,6 +320,26 @@ export const WATCHES: readonly WatchRowView[] = [
 		saw: 'Stopped: You turned off "pull request read" for GitHub. Turn it back on in GitHub\'s details, under Connections.',
 		stopped: true,
 		failing: true,
+	},
+	// its account must sign in again (after an update moved GitHub's address, say): the owner's to renew, not a failure
+	{
+		id: "banda-50",
+		name: "purrgrammer/banda #50",
+		service: "GitHub",
+		until: "until merged",
+		next: "today 09:40",
+		saw: staleWords("GitHub", "oauth"),
+		stopped: true,
+		failing: true,
+	},
+	// written before banda refused a kind its connection cannot read: it reads nothing, and says why
+	{
+		id: "banda-run-9",
+		name: "purrgrammer/banda · run 9",
+		service: "GitHub",
+		saw: UNREADABLE.why,
+		failing: true,
+		unreadable: UNREADABLE.why,
 	},
 ];
 
@@ -685,5 +759,17 @@ export const SETTINGS: import("../chat/Settings.tsx").SettingsData = {
 		provider: "duckduckgo",
 		options: [{ id: "duckduckgo", name: "DuckDuckGo" }],
 		connect: [{ id: "brave", name: "Brave Search" }],
+	},
+};
+
+/** The same watch while its account must sign in again: its detail says so, in Connections' sentence. */
+export const WATCH_SIGN_IN_VIEW: WatchView = {
+	...WATCH_VIEW,
+	state: "failing",
+	failed: {
+		at: WATCH_VIEW.looked ?? 0,
+		since: WATCH_VIEW.looked ?? 0,
+		stale: true,
+		why: staleWords("GitHub", "oauth"),
 	},
 };

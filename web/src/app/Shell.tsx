@@ -17,6 +17,7 @@ import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
+import { AgainRefused, againOf, EarlierServers, tileEnds } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
@@ -26,6 +27,7 @@ import { SkillCatalogue } from "../chat/Skill.tsx";
 import {
 	actOnFact,
 	chooseSearch,
+	forgetEarlier,
 	prepareBrowser,
 	readMemory,
 	runsOnDevice,
@@ -60,7 +62,7 @@ import { AddHarnessButton, HarnessConnectionTile } from "./HarnessConnections.ts
 import { BrowserDialog } from "./LiveBrowser.tsx";
 import { McpSetup } from "./McpSetup.tsx";
 import { NewSheet } from "./NewSheet.tsx";
-import { useAskNotifications, useNotify } from "./notify.ts";
+import { useAskNotifications, useNotify, useSignInNotifications } from "./notify.ts";
 import { FollowedObject } from "./Objects.tsx";
 import { Onboarding } from "./Onboarding.tsx";
 import { ownerEdits } from "./owner-edits.ts";
@@ -74,7 +76,7 @@ import { SettingsUsage } from "./SettingsUsage.tsx";
 import { ShortcutsDialog, typing as typingIn } from "./Shortcuts.tsx";
 import { SkillsPage, useSkills, waitsOnOwner } from "./Skills.tsx";
 import { routineTitle } from "./titles.ts";
-import { WatchDetail, watchActions, watchRows } from "./watches.tsx";
+import { WatchDetail, watchActions, watchRowAnswers, watchRows } from "./watches.tsx";
 import { hrefOf, lastOf, parse, type Where } from "./where.ts";
 
 const LAST = "banda.last";
@@ -111,6 +113,9 @@ const go = (where: Where) => {
 };
 
 const openRow = (row: { to: Where }) => go(row.to);
+
+/** Settings, where a provider's sign-in that expired is said and signed in to again. */
+const openSettings = () => go({ name: "settings" });
 
 function useMedia(query: string): boolean {
 	const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -344,6 +349,7 @@ function Main() {
 	}, [rows]);
 	const [notify, setNotify] = useNotify();
 	useAskNotifications(rows, notify === "on", openRow);
+	useSignInNotifications(shell.rows, notify === "on", openSettings);
 
 	useEffect(() => {
 		const key = (event: KeyboardEvent) => {
@@ -472,9 +478,17 @@ function Main() {
 					panelOpen={panel}
 					onBack={() => go({ name: "home" })}
 					onPanel={() => (phone ? setSheet(true) : setPanel((open) => !open))}
-					onRoutine={() => {
-						setEditing(undefined);
-						setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
+					onSignIn={openSettings}
+					onRoutine={(id) => {
+						// a routine it keeps opens on its own detail; a watch, or one gone, on the agent's Work list
+						const kept = shell.control?.routines.some(
+							(each) => each.id === id && each.agent === where.id && each.accepted !== undefined,
+						);
+						if (kept) setEditing({ agent: where.id, routine: id });
+						else {
+							setEditing(undefined);
+							setFocus((was) => ({ agent: where.id, n: (was?.agent === where.id ? was.n : 0) + 1 }));
+						}
 						if (phone) setSheet(true);
 						else setPanel(true);
 					}}
@@ -518,6 +532,7 @@ function Main() {
 					/>
 				) : (
 					<RoutineHistory
+						key={openRoutine.id}
 						routine={openRoutine}
 						agent={who.name}
 						chat={row?.chat}
@@ -561,6 +576,9 @@ function Main() {
 				routines: routines.length,
 				watches: watches.length,
 			});
+			// what waits for a provider whose sign-in the daemon calls expired offers to sign in again: in Settings, as its
+			// menu dot does
+			const signIn = () => go({ name: "settings" });
 			// the agent's watches, and Follow, which takes a link: in Activity, or under Work's empty line when it is empty
 			const watching = (
 				<Watching
@@ -572,12 +590,8 @@ function Main() {
 					)}
 					onOpen={(id) => setEditing({ agent: where.id, watch: id })}
 					onFollow={(link) => watchActions.follow({ agent: where.id, object: link })}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onCheck={(id) => void watchActions.check(id)}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onPause={(id, paused) => void watchActions.pause(id, paused)}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onRemove={(id) => void watchActions.remove(id)}
+					{...watchRowAnswers}
+					onSignIn={signIn}
 				/>
 			);
 			const agentPanel = (
@@ -620,6 +634,7 @@ function Main() {
 												onEdit={(id) => setEditing({ agent: where.id, routine: id, edit: true })}
 												onRunNow={(id) => void runRoutineNow(id)}
 												onPause={(id, paused) => void pauseRoutine(id, paused)}
+												onSignIn={signIn}
 											/>
 											{watching}
 										</>
@@ -915,6 +930,8 @@ function Main() {
 			const service =
 				capabilities?.connections.find((each) => each.name === where.connection)?.accepted?.connection?.service ??
 				capabilities?.shipped?.find((each) => each.name === where.connection)?.connection.service;
+			// a server an earlier version had, added again: the form opens filled in with it, and sends nothing on its own
+			const again = againOf(capabilities?.earlier, where);
 			// adding keeps the setup, its route and its phases, through to the review; a connection there is one that is added
 			if (where.add)
 				return (
@@ -925,11 +942,34 @@ function Main() {
 						phone={phone}
 						onBack={() => go({ name: "connections" })}
 					>
-						<McpSetup
-							{...(where.connection === undefined ? {} : { connection: where.connection })}
-							onCreated={(connection) => go({ name: "connections", connection, add: true })}
-							onClose={() => go({ name: "connections" })}
-						/>
+						{/* adding one again opens its form filled in: drawn once what fills it is loaded */}
+						{where.again !== undefined && capabilities === undefined ? (
+							<p role="status" className="text-ui text-ink-2">
+								Loading…
+							</p>
+						) : (
+							<>
+								{/* a link to one only to forget, or forgotten or added since */}
+								{where.again === undefined || where.connection !== undefined ? null : (
+									<AgainRefused servers={capabilities?.earlier ?? []} name={where.again} />
+								)}
+								<McpSetup
+									{...(where.connection === undefined ? {} : { connection: where.connection })}
+									{...(again === undefined ? {} : { again })}
+									{...(where.agents === undefined ? {} : { earlierAgents: where.agents })}
+									onCreated={(connection, before) =>
+										go({
+											name: "connections",
+											connection,
+											add: true,
+											// added again: the route says so, and keeps the agents its earlier sign-in had
+											...(before?.length ? { again: connection, agents: before } : {}),
+										})
+									}
+									onClose={() => go({ name: "connections" })}
+								/>
+							</>
+						)}
 					</SettingsPage>
 				);
 			if (where.connection)
@@ -966,6 +1006,7 @@ function Main() {
 					url: view?.accepted?.connection?.url ?? shipped?.connection.url,
 					// what banda says the service is for, else where an added server is
 					does: shipped?.about ?? view?.accepted?.connection?.where ?? "",
+					ends: tileEnds(capabilities?.earlier, name, shipped?.ends),
 					choices: shipped?.access !== undefined,
 					accounts: freshAccounts(view).map((account) => account.label),
 					// a search provider keeps one key and no agent's switch: its tile shows the key and its details
@@ -985,6 +1026,11 @@ function Main() {
 						</Button>
 						<AddHarnessButton />
 					</span>
+					<EarlierServers
+						servers={capabilities?.earlier ?? []}
+						onAgain={(server) => go({ name: "connections", add: true, again: server.name })}
+						onForget={(server) => forgetEarlier(server.name).then(showCapabilities)}
+					/>
 					<Catalogue
 						extra={(shell.harnesses?.harnesses ?? [])
 							.filter(({ name }) => shell.harnesses?.accounts[name] !== undefined)

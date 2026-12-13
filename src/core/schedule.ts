@@ -161,6 +161,10 @@ const CRON_DAYS = 5 * 366;
 
 function cronAfter(cron: Cron, after: number, zone: string): number | undefined {
 	const start = wallAt(after, zone);
+	// on the first day, only the walls whose moment can come after `after`: those past it on the wall less the smallest
+	// offset near it (a wall the clock skips lands later), so a call costs the distance to the match, not to midnight
+	const past =
+		after + Math.min(offsetAt(after - 2 * DAY_MS, zone), offsetAt(after, zone), offsetAt(after + 2 * DAY_MS, zone));
 	// the calendar days on `zone`'s wall, counted in UTC so no clock of this process's moves them
 	const day = new Date(Date.UTC(start.y, start.mo - 1, start.d));
 	for (let i = 0; i < CRON_DAYS; i++, day.setUTCDate(day.getUTCDate() + 1)) {
@@ -176,12 +180,16 @@ function cronAfter(cron: Cron, after: number, zone: string): number | undefined 
 						? byWeekday
 						: true;
 		if (!matches) continue;
-		for (const hour of cron.hours)
+		const date = { y: day.getUTCFullYear(), mo: day.getUTCMonth() + 1, d: day.getUTCDate() };
+		for (const hour of cron.hours) {
+			if (i === 0 && wallUtc({ ...date, h: hour, mi: 59 }) <= past) continue;
 			for (const minute of cron.minutes) {
-				const wall = { y: day.getUTCFullYear(), mo: day.getUTCMonth() + 1, d: day.getUTCDate(), h: hour, mi: minute };
+				const wall = { ...date, h: hour, mi: minute };
+				if (i === 0 && wallUtc(wall) <= past) continue;
 				const at = wallMoment(wall, zone, true);
 				if (at !== undefined && at > after) return at;
 			}
+		}
 	}
 	return undefined;
 }

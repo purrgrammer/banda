@@ -126,6 +126,9 @@ describe("answers.grit", () => {
 			"export const b = <button onClick={() => setPaused(true)} />;",
 			"export const b = <button onClick={async () => { await setPaused(true); }} />;",
 			"export const b = <Confirm onConfirm={() => revokePermission(id)} />;",
+			// an answer a component was given, whose promise it drops
+			"void onCheck(id);",
+			"act.run('check it', () => { void onCheck?.(); });",
 		])
 			expect(findings(`${IMPORTS}${lost}`), lost).toBe(1);
 	});
@@ -143,6 +146,8 @@ describe("answers.grit", () => {
 			"export const b = <button onClick={async () => { try { await setPaused(true); } catch (e) { say(e); } }} />;",
 			"export const b = <button onClick={() => act.run('pause it', () => setPaused(true))} />;",
 			"export const b = <WatchProposal onAllow={() => watchActions.allow(id, sha)} />;",
+			"act.run('check it', onCheck);",
+			"void once(id); void ontology?.();",
 		])
 			expect(findings(`${IMPORTS}${said}`), said).toBe(0);
 	});

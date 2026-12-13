@@ -30,21 +30,53 @@ export const offWords = ({ tool, words, why, service }: OffRead): string =>
 		? `You turned off "${words ?? toolWords(tool)}" for ${service}. Turn it back on in ${service}'s details, under Connections.`
 		: `"${words ?? toolWords(tool)}" is off until you turn it on in ${service}'s details, under Connections.`;
 
+/** What a connection's server listed, at a version: `Connected.connections`' entry. */
+export type Listing = {
+	readonly version: string;
+	readonly tools: { readonly [tool: string]: { readonly schema?: JsonObject } };
+	readonly due?: true;
+};
+
 /**
- * The tools of `kind`'s required reads that `connection`, as listed, does not list: why `objectStanding` finds nothing
- * for an object of that kind though the connection is there (GitHub's hosted server at its default URL lists no
- * discussion tools). Empty when the connection is not listed at its version: then it is not connected, not short.
+ * Whether `connection`, as its server lists `listing`, offers `read` with `args`: the server lists its tool, and the
+ * definition says the tool only reads, for those arguments. The one rule a card, a watch's look and a watch's write
+ * share: the write judges a kind by the arguments its definition writes, a look again with the object's own.
  */
-export async function unlistedReads(
-	tx: Tx,
+export function offersRead(
+	connection: Connection,
+	listing: Listing,
+	tool: string,
+	args: { readonly [arg: string]: unknown },
+): boolean {
+	return (
+		listing.tools[tool] !== undefined &&
+		(connection.reads.includes(tool) || readsFor(connection.readsWhen?.[tool], args))
+	);
+}
+
+/**
+ * Whether `listing` is `connection`'s, at its version, and holds no tool at all: it says nothing of what the connection
+ * can read, so nothing is judged on it.
+ */
+export const listedNone = (connection: { readonly version: string }, listing: Listing | undefined): boolean =>
+	listing?.version === connection.version && Object.keys(listing.tools).length === 0;
+
+/**
+ * Whether `connection`, as its server lists `listing` now, can read an object of `kind`: it offers each of the kind's
+ * required reads (`offersRead`), as the kind declares them. Undefined when the listing is of another version (or none):
+ * then it is not connected yet, which is not this; when it is due to be listed again (carried over from an earlier
+ * build, whose tools this one may list differently); and when it lists no tool at all (`listedNone`).
+ */
+export function kindReadable(
 	connection: Connection & { readonly version: string },
+	listing: Listing | undefined,
 	kind: ObjectKind,
-): Promise<string[]> {
-	const listed = (await tx.doc(Connected)).connections[connection.name];
-	if (listed?.version !== connection.version) return [];
-	return Object.values(kind.reads)
-		.filter((read) => !read.optional && listed.tools[read.tool] === undefined)
-		.map((read) => read.tool);
+): boolean | undefined {
+	if (listing?.version !== connection.version || listing.due === true || listedNone(connection, listing))
+		return undefined;
+	return Object.values(kind.reads).every(
+		(read) => read.optional === true || offersRead(connection, listing, read.tool, read.args),
+	);
 }
 
 /** One member's authority, never the union of a room's members. Also used at each remote call and publication. */
@@ -84,10 +116,7 @@ export async function objectStanding(tx: Tx, chat: number, ref: ObjectRef, accou
 	const skipped: string[] = [];
 	for (const [as, read] of Object.entries(kind.reads)) {
 		const tool = listed.tools[read.tool];
-		const readable =
-			tool !== undefined &&
-			(connection.reads.includes(read.tool) ||
-				readsFor(connection.readsWhen?.[read.tool], readArgs(read, ref, tool.schema)));
+		const readable = tool !== undefined && offersRead(connection, listed, read.tool, readArgs(read, ref, tool.schema));
 		const switched = doc.off[toolName(connection.name, read.tool)];
 		const enabled = readable && switched === undefined;
 		schemas.push([as, tool?.schema, enabled]);

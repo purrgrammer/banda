@@ -797,7 +797,7 @@
 		"type": ["chats.[string][].label: string", "chats.[string][].said: string", "chats.[string][].ticket: string"]
 	},
 	"banda.watches": {
-		"version": 1,
+		"version": 2,
 		"fields": ["watches"],
 		"type": [
 			"watches.[string].account?: string",
@@ -849,6 +849,7 @@
 			"watches.[string].skipped?: Array<string>",
 			"watches.[string].task?: number",
 			"watches.[string].turn?: number",
+			"watches.[string].unreadable?: number",
 			"watches.[string].until?: string",
 			"watches.[string].wakes?: Array<number>"
 		]

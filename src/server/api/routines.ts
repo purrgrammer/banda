@@ -27,7 +27,8 @@ export type RoutineRunView = {
 	readonly at: number;
 	/** The owner's own Run now. */
 	readonly owner?: true;
-	readonly state: "waiting" | "running" | "said" | "quiet" | "failed" | "stopped" | "skipped";
+	/** `asked`: it said nothing, but a coding session it started asked the owner. */
+	readonly state: "waiting" | "running" | "said" | "asked" | "quiet" | "failed" | "stopped" | "skipped";
 	readonly said?: string;
 	readonly why?: string;
 	readonly skipped?: "running" | "inactive" | "limit";

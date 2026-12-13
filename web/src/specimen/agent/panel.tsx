@@ -52,6 +52,8 @@ import type { LibraryRow } from "../../lib/library.ts";
 import { runRows } from "../../lib/routine-runs.ts";
 import {
 	ATLAS,
+	CHECKING_ROUTINES,
+	CHECKING_WATCHES,
 	FACTS,
 	MARA,
 	OCTO,
@@ -62,7 +64,10 @@ import {
 	ROUTINES,
 	ROWS,
 	SANCHO,
+	SIGN_IN_ROUTINES,
+	SIGN_IN_WATCHES,
 	WATCH_CONTACT_VIEW,
+	WATCH_SIGN_IN_VIEW,
 	WATCH_VIEW,
 	WATCHES,
 } from "../fixtures.ts";
@@ -147,6 +152,7 @@ function AgentPanelOf({
 	facts = FACTS,
 	permissions = PERMISSIONS,
 	connections = GITHUB_ROWS,
+	onSignIn,
 }: {
 	who: Who;
 	phone?: boolean;
@@ -159,6 +165,8 @@ function AgentPanelOf({
 	facts?: readonly { id: string; text: string }[];
 	permissions?: readonly { what: string; scope: string }[];
 	connections?: readonly ConnectionRow[];
+	/** Sign in again, where what waits for a sign-in offers it. */
+	onSignIn?: () => void;
 }) {
 	return (
 		<Panel name={who.name} phone={phone}>
@@ -179,12 +187,26 @@ function AgentPanelOf({
 						agent={who.name}
 						sections={workSections({ library: library.length, routines: routines.length, watches: watches.length })}
 						onAddRoutine={() => {}}
-						follow={<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />}
+						follow={
+							<Watching
+								agent={who.name}
+								watches={watches}
+								allPaused={paused}
+								onFollow={async () => {}}
+								onSignIn={onSignIn}
+							/>
+						}
 						library={<Library rows={library} hrefOf={(id) => `#${id}`} kindWords={kindWords} />}
 						activity={
 							<>
-								<Routines agent={who.name} routines={routines} allPaused={paused} />
-								<Watching agent={who.name} watches={watches} allPaused={paused} onFollow={async () => {}} />
+								<Routines agent={who.name} routines={routines} allPaused={paused} onSignIn={onSignIn} />
+								<Watching
+									agent={who.name}
+									watches={watches}
+									allPaused={paused}
+									onFollow={async () => {}}
+									onSignIn={onSignIn}
+								/>
 							</>
 						}
 					/>
@@ -329,6 +351,41 @@ export function PanelSections() {
 						<Panel name="Mara">
 							<Watching agent="Mara" watches={WATCHES} onFollow={async () => {}} />
 						</Panel>
+					</Specimen>
+					<Specimen label="A row's answer refused: the daemon's words beneath it, its menu's button described by them">
+						<Panel name="Mara">
+							<Watching
+								agent="Mara"
+								watches={WATCHES.slice(0, 2)}
+								onFollow={async () => {}}
+								onCheck={async () => {}}
+								onPause={async () => {}}
+								onRemove={async () => {}}
+								acted={{
+									[WATCHES[0]?.id ?? ""]: {
+										problem: "Couldn't check it. It could not be read: GitHub refused to read it.",
+									},
+								}}
+							/>
+						</Panel>
+					</Specimen>
+					<Specimen label="Anthropic's renewal fails, not yet called expired: the due routine and waking her wait, banda checks again, nothing to press">
+						<AgentPanelOf
+							who={MARA}
+							tab="work"
+							routines={CHECKING_ROUTINES}
+							watches={CHECKING_WATCHES}
+							onSignIn={() => {}}
+						/>
+					</Specimen>
+					<Specimen label="Her Anthropic sign-in expired: the due routine waits for it, the watch looks on and waking her waits">
+						<AgentPanelOf
+							who={MARA}
+							tab="work"
+							routines={SIGN_IN_ROUTINES}
+							watches={SIGN_IN_WATCHES}
+							onSignIn={() => {}}
+						/>
 					</Specimen>
 					<Specimen label="Add, its first look running">
 						<Panel name="Octo">
@@ -712,6 +769,17 @@ export function PanelSections() {
 							/>
 						</Panel>
 					</Specimen>
+					<Specimen label="Its account must sign in again">
+						<Panel name="Mara">
+							<WatchDetail
+								agent={{ id: "mara", name: "Mara" }}
+								chat={undefined}
+								watch={WATCH_SIGN_IN_VIEW}
+								now={SPECIMEN_NOW}
+								onDone={() => {}}
+							/>
+						</Panel>
+					</Specimen>
 					<Specimen label="Editing what ends it, its wakes a day and what matters">
 						<Panel name="Mara">
 							<WatchDetail
@@ -748,6 +816,18 @@ export function PanelSections() {
 									wakesADay: "24",
 									ask: WATCH_CONTACT_VIEW.accepted?.watch?.ask ?? "",
 								}}
+								onDone={() => {}}
+							/>
+						</Panel>
+					</Specimen>
+					<Specimen label="Pausing it, refused in the daemon's words">
+						<Panel name="Mara">
+							<WatchDetail
+								agent={{ id: "mara", name: "Mara" }}
+								chat={undefined}
+								watch={WATCH_VIEW}
+								now={SPECIMEN_NOW}
+								acted={{ problem: "Couldn't pause it. That watch is gone." }}
 								onDone={() => {}}
 							/>
 						</Panel>

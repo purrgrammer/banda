@@ -4,11 +4,27 @@
  * holds to it where no daemon serves it: the phone's shell loads the bundled files from its own local server. A meta
  * policy cannot say `frame-ancestors`, so the header adds it.
  *
- * What the app's frames may load is `FRAME_POLICY`: nothing. A page's frame is a sandboxed `srcdoc`, which no request
- * loads, so it still renders and its inline interactions work; a link that would navigate the frame elsewhere is
- * refused.
+ * What the app's frames may load is `FRAME_POLICY`: its own origin. A page is framed at `/page/<artifact>/<version>`,
+ * which the app's service worker answers with a document that sandboxes itself (`web/public/sw.js`); every other frame
+ * request, from the worker or from the daemon where none answers, and `/page/*` however it is asked for, gets
+ * `INERT_POLICY`. Where no worker controls the app it frames a sandboxed `srcdoc` instead, which no request loads.
  */
-export const FRAME_POLICY = "frame-src 'none'";
+export const FRAME_POLICY = "frame-src 'self'";
+
+/** What answers a frame request that is not a page the worker holds: a sandboxed document that runs and loads nothing. */
+export const INERT_POLICY = "sandbox; default-src 'none'";
+
+/**
+ * The headers a frame is answered with under `policy`, wherever it is answered: the app's service worker and the phone's
+ * shell (`FRAMES`, web/vite.config.ts), and the daemon's inert answer.
+ */
+export const frameHeaders = (policy: string) => ({
+	"content-type": "text/html; charset=utf-8",
+	"content-security-policy": policy,
+	"x-content-type-options": "nosniff",
+	"referrer-policy": "no-referrer",
+	"cache-control": "no-store",
+});
 
 /** The policy the app holds to wherever it runs. */
 export const APP_POLICY = [

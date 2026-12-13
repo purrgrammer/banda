@@ -18,9 +18,10 @@ import { join, resolve } from "node:path";
 import { defineDoc, type JsonObject, type Tx } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import { Accepted, AGENT_NAME, type Agent, agentPath, LEAD, parseAgent } from "./agents.ts";
+import { Accepted, AGENT_NAME, type Agent, agentPath, frontmatter, LEAD, parseAgent } from "./agents.ts";
 import { shippedDefinition, shippedDefinitions } from "./definitions.ts";
 import { type DefinedFloor, FLOORS, type Floor } from "./floor.ts";
+import { SHIPPED_AS_FILES } from "./format-connections-added.ts";
 import { harnessToolsOf } from "./harness.ts";
 import { CLIENTS, clientNamed, type OAuthClient, type OAuthServer, type Pending, type Tokens } from "./oauth.ts";
 import { type ObjectKinds, parseObjects, plainLine } from "./objects.ts";
@@ -151,7 +152,14 @@ export function readsFor(rules: readonly ReadRule[] | undefined, args: unknown):
 	return rules.some((rule) => (args as { [arg: string]: unknown })[rule.arg] === rule.value);
 }
 
+/** Why the owner's record of a command a shipped name stands in front of is not added again: on its row, and to an add of its command. */
+export const COMMAND_BEHIND = "To use it again, forget it, then add its command as a new server.";
+
+/** Why an address is not one banda reaches: said wherever one is given. */
+export const ADDRESS_REFUSED = "Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.";
+
 /** Whether `url` may be a remote server's: https, or http on this machine. */
+
 export function remoteUrl(url: string): boolean {
 	try {
 		const parsed = new URL(url);
@@ -745,7 +753,14 @@ export async function acceptedConnection(
 	tx: Tx,
 	name: string,
 ): Promise<(Connection & { version: string }) | undefined> {
-	const doc = await tx.doc(Connected);
+	return connectionIn(await tx.doc(Connected), name);
+}
+
+/** Connection `name` in effect, as `doc` (`Connected`, from a commit or a snapshot) holds it; none when it is not. */
+export function connectionIn(
+	doc: Pick<ConnectedValue, "added" | "servers" | "reads">,
+	name: string,
+): (Connection & { version: string }) | undefined {
 	const shipped = shippedDefinition(name);
 	if (shipped !== undefined)
 		return doc.added[name] === undefined ? undefined : withOwnerReads(shipped, doc.reads[name]);
@@ -755,11 +770,161 @@ export async function acceptedConnection(
 
 /** The names of the connections in effect, sorted: the shipped ones added in this home and the servers the owner added. Reads only. */
 export async function acceptedNames(tx: Tx): Promise<string[]> {
+	return namesIn(await tx.doc(Connected));
+}
+
+/** `acceptedNames`, as `doc` (`Connected`, from a commit or a snapshot) holds them. */
+export function namesIn(doc: Pick<ConnectedValue, "added" | "servers">): string[] {
 	const shipped = shippedDefinitions();
-	const doc = await tx.doc(Connected);
 	const added = Object.keys(doc.added).filter((name) => shipped.has(name));
 	return [...added, ...Object.keys(doc.servers)].sort();
 }
+
+/**
+ * A server an earlier version had and this one did not carry over: up to 0.1.0-alpha.8 a server was an accepted file,
+ * `connections/<name>.md`, by its address (`url:`) or by a command the agent wrote (`command:`); since then a server is
+ * only a record the owner added. `where` is the host the file's address reaches, as a server's is shown; `url` that
+ * address, only when the add form would take it, else `refused` says why in the form's words; with no address it was
+ * the agent's own server, which banda no longer runs. `service` is what the file called it, when it did; `signedIn`,
+ * that accounts of it are kept; `agents`, the agents they were on for.
+ */
+export type EarlierServer = {
+	readonly name: string;
+	readonly where?: string;
+	readonly url?: string;
+	readonly refused?: string;
+	readonly service?: string;
+	readonly signedIn?: true;
+	readonly agents?: readonly string[];
+	/** Not a file: a server the owner added, under a name banda now ships as `behind` (its service). */
+	readonly behind?: string;
+};
+
+const EARLIER_PATH = /^connections\/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.md$/;
+
+/** Where an earlier version kept server `name`'s accepted file. */
+export const earlierPath = (name: string) => `connections/${name}.md`;
+
+/**
+ * The servers an earlier version had that are not carried over, by name: an accepted `connections/<name>.md` of a
+ * name that is none of a connection in use, by what the store holds alone: not one banda shipped as a file (each was
+ * converted), not a shipped one the owner added, not a server record. Whether a definition loads today never enters,
+ * so a connection in use is never one. Derived, never stored: one goes when its file does. What is true today only
+ * says whether one can be added again: not under a name banda now ships (`today.shipped`, its service: whatever the
+ * file held, connecting that one ends this server, and `refused` says so), nor at an address a connection already
+ * has (`today.at`, its service). With them, the owner's records under a name banda now ships and the home has not
+ * added (`behind`): no file, but shown and ended the same way.
+ */
+export function earlierServers(
+	files: { readonly [path: string]: { readonly text?: unknown } },
+	connected: Pick<ConnectedValue, "added" | "servers" | "accounts" | "on" | "public">,
+	today: {
+		readonly shipped: (name: string) => string | undefined;
+		readonly at: (url: string) => string | undefined;
+	} = { shipped: () => undefined, at: () => undefined },
+): EarlierServer[] {
+	const found: EarlierServer[] = [];
+	for (const [path, file] of Object.entries(files)) {
+		const name = EARLIER_PATH.exec(path)?.[1];
+		if (
+			name === undefined ||
+			SHIPPED_AS_FILES.has(name) ||
+			Object.hasOwn(connected.added ?? {}, name) ||
+			Object.hasOwn(connected.servers ?? {}, name)
+		)
+			continue;
+		const values = typeof file?.text === "string" ? frontmatter(file.text, [])?.values : undefined;
+		const [url, service] = [values?.get("url"), values?.get("service")];
+		const where = typeof url === "string" && url !== "" ? hostOf(url) : undefined;
+		const held = heldUnder(connected, name);
+		const named = typeof service === "string" && service.trim() !== "" ? service.trim().slice(0, 80) : undefined;
+		const shipped = today.shipped(name);
+		found.push({
+			name,
+			...(where === undefined ? {} : { where }),
+			...(shipped !== undefined
+				? { refused: endedByShipped(shipped, { service: named ?? shipped, own: false, ...held }) }
+				: typeof url === "string" && url !== ""
+					? refusedOrUrl(url, today)
+					: {}),
+			...(named === undefined ? {} : { service: named }),
+			...held,
+		});
+	}
+	// a definition banda ships stands in front of a record under its name: the record stays, shown as earlier, until the
+	// owner forgets it or adds it again
+	for (const [name, server] of Object.entries(connected.servers ?? {})) {
+		const behind = today.shipped(name);
+		if (behind === undefined || Object.hasOwn(connected.added ?? {}, name)) continue;
+		found.push({
+			name,
+			...("url" in server
+				? {
+						...(hostOf(server.url) === undefined ? {} : { where: hostOf(server.url) as string }),
+						...refusedOrUrl(server.url, today),
+					}
+				: { refused: COMMAND_BEHIND }),
+			service: server.service,
+			...heldUnder(connected, name),
+			behind,
+		});
+	}
+	return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What is kept under connection `name`: that it is signed in (by a sign-in or a key), and the agents it is on for. */
+function heldUnder(
+	connected: Pick<ConnectedValue, "accounts" | "on" | "public">,
+	name: string,
+): { signedIn?: true; agents?: string[] } {
+	const signedIn = Object.keys(connected.accounts?.[name] ?? {}).length > 0;
+	const agents = [
+		...Object.entries(connected.on ?? {})
+			.filter(([, on]) => (on[name]?.length ?? 0) > 0)
+			.map(([agent]) => agent),
+		...(connected.public?.[name] ?? []),
+	];
+	return {
+		...(signedIn ? { signedIn: true as const } : {}),
+		...(agents.length > 0 ? { agents: [...new Set(agents)].sort() } : {}),
+	};
+}
+
+const refusedOrUrl = (...args: Parameters<typeof refusedAgain>): { url: string } | { refused: string } => {
+	const refused = refusedAgain(...args);
+	return refused === undefined ? { url: args[0] } : { refused };
+};
+
+/**
+ * What connecting `service`, which banda now ships, does to what its name held before, in banda's words: an earlier
+ * version's server, or a server the owner added themselves before banda shipped the name. Said wherever the add is
+ * still ahead: on the row or the tile, in the dialog whose button adds the shipped one, and where a link to add the
+ * earlier one again lands. `held`: what it was called, whether it was the owner's own record (`own`), and whether it
+ * is signed in (by a sign-in or a key: an earlier version's file never said which, so the words hold for both).
+ */
+export const endedByShipped = (
+	service: string,
+	held: { readonly service: string; readonly own: boolean; readonly signedIn?: true },
+) =>
+	`${service} now comes with banda. Connecting it removes the ${held.own ? `${held.service} you added` : `earlier ${held.service}`}${held.signedIn === undefined ? "" : " and signs you out of it"}.`;
+
+/** Why a server at `url` from an earlier version cannot be added again, in banda's words; undefined when it can. */
+function refusedAgain(
+	url: string,
+	today: { readonly shipped: (name: string) => string | undefined; readonly at: (url: string) => string | undefined },
+): string | undefined {
+	if (!remoteUrl(url.trim())) return ADDRESS_REFUSED;
+	const connected = today.at(new URL(url.trim()).toString());
+	return connected === undefined ? undefined : `That address is already connected as ${connected}.`;
+}
+
+const hostOf = (url: string) => {
+	try {
+		return new URL(url.trim()).host;
+	} catch {
+		return undefined;
+	}
+};
 
 /**
  * The tools connection `connection` names, so they come with its version, switched on: its reads and their rules, the
@@ -995,6 +1160,18 @@ export function expiredAt(credentials: Credentials | undefined, at: number): boo
 	return refresh === undefined && expires !== undefined && expires <= at;
 }
 
+/**
+ * Whether an account must sign in again at `at`: its credentials no longer fit the connection's definition, they are
+ * not the sign-in the store knows (`generation`), or they ran out with nothing to renew them. The one fact Connections,
+ * a watch, an object's card and the chat say; nothing keeps a copy of it.
+ */
+export const staleAt = (
+	credentials: Credentials | undefined,
+	connection: Connection,
+	generation: string | undefined,
+	at: number,
+): boolean => !fits(credentials, connection) || credentials.generation !== generation || expiredAt(credentials, at);
+
 /** The scopes a sign-in was given: as the server said when it granted them, else as they were asked for. */
 export const grantedScopes = (credentials: Credentials): readonly string[] =>
 	"oauth" in credentials ? (credentials.oauth.tokens.scopes ?? credentials.oauth.server.scopes ?? []) : [];
@@ -1185,3 +1362,10 @@ export async function prunePending(home: string, now: number): Promise<void> {
 			await rm(join(pendingDir(home), file), { force: true });
 	}
 }
+
+/** A connection whose server listed no tools, in the owner's words: the listing failed, or came back with none. */
+export const notListed = (service: string): string => `${service} didn't list its tools.`;
+
+/** Why a look found nothing to read with: `service` listed no tools, which banda asks for again on its own. */
+export const listedNoTools = (service: string): string =>
+	`${notListed(service)} banda asks it again on its own; try again in a few minutes.`;

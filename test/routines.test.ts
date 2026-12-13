@@ -15,7 +15,10 @@ import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
 import { Accepted, shaOf } from "../src/core/agents.ts";
 import { OWNER } from "../src/core/gateway.ts";
+import { Harnesses } from "../src/core/harness.ts";
 import {
+	DUES_COUNTED,
+	lateFor,
 	MINTED,
 	parseRoutine,
 	RoutineRefused,
@@ -24,6 +27,7 @@ import {
 	routinePath,
 	WAKE,
 	type WakeData,
+	wakeText,
 	withWhen,
 } from "../src/core/routines.ts";
 import {
@@ -186,6 +190,55 @@ describe("next runs", () => {
 			"Mar 29 2026 02:30",
 			"Mar 30 2026 01:30",
 		]);
+	});
+
+	it("on the days Madrid's clock changes and across a month's end, the next due time is the one the wall says", () => {
+		const madrid = (cron: string): When => ({ cron, zone: "Europe/Madrid" });
+		// 29 March 2026, 02:00 (01:00 UTC) forward to 03:00: 02:30 is not on the wall, so it comes at 03:30 instead,
+		// due still when 03:10 has passed
+		expect(nextDue(madrid("30 2 * * *"), Date.UTC(2026, 2, 29, 1, 10), 0)).toBe(Date.UTC(2026, 2, 29, 1, 30));
+		expect(nextRuns(madrid("* * * * *"), Date.UTC(2026, 2, 29, 0, 58), 0, 3)).toEqual([
+			Date.UTC(2026, 2, 29, 0, 59),
+			Date.UTC(2026, 2, 29, 1, 0),
+			Date.UTC(2026, 2, 29, 1, 1),
+		]);
+		// 25 October 2026, 03:00 (01:00 UTC) back to 02:00: the hour that comes twice is due once, the first time
+		expect(nextRuns(madrid("* * * * *"), Date.UTC(2026, 9, 25, 0, 58), 0, 3)).toEqual([
+			Date.UTC(2026, 9, 25, 0, 59),
+			Date.UTC(2026, 9, 25, 2, 0),
+			Date.UTC(2026, 9, 25, 2, 1),
+		]);
+		expect(nextDue(madrid("30 2 * * *"), Date.UTC(2026, 9, 25, 1, 15), 0)).toBe(Date.UTC(2026, 9, 26, 1, 30));
+		// a month's last minute, the first of the next, and a day only some months have
+		expect(nextRuns(madrid("* * * * *"), Date.UTC(2026, 3, 30, 21, 58), 0, 2)).toEqual([
+			Date.UTC(2026, 3, 30, 21, 59),
+			Date.UTC(2026, 3, 30, 22, 0),
+		]);
+		expect(nextDue(madrid("0 9 1 * *"), Date.UTC(2026, 0, 31, 22, 59), 0)).toBe(Date.UTC(2026, 1, 1, 8, 0));
+		expect(nextDue(madrid("0 0 31 * *"), Date.UTC(2026, 3, 1, 0, 0), 0)).toBe(Date.UTC(2026, 4, 30, 22, 0));
+		// Mondays only: past this Monday's, the next Monday's
+		expect(nextDue(madrid("0 9 * * 1"), Date.UTC(2026, 10, 2, 9, 0), 0)).toBe(Date.UTC(2026, 10, 9, 8, 0));
+	});
+
+	it("a run late by a week of every minute counts its due times up to a hundred, at once", () => {
+		// 21:00 in Madrid: the hundred due times all come late in one day
+		const due = Date.UTC(2026, 10, 2, 20, 0);
+		const started = performance.now();
+		const late = lateFor({ when: { cron: "* * * * *", zone: "Europe/Madrid" } }, due, due, due + 7 * DAY);
+		// a day's minutes scanned again for each due time would take seconds
+		expect(performance.now() - started).toBeLessThan(250);
+		expect(late).toEqual({ at: due + 7 * DAY, dues: DUES_COUNTED });
+		const routine = parseRoutine("prices", "---\ndescription: Prices\ncron: * * * * *\n---\nLook at the prices.");
+		if (!("routine" in routine)) throw new Error(routine.errors.join("; "));
+		expect(wakeText(routine.routine, due, false, late)).toContain(`once for all ${DUES_COUNTED} or more due times`);
+		expect(wakeText(routine.routine, due, false, { at: due + DAY, dues: 12 })).toContain("once for all 12 due times");
+	});
+
+	it("a run is late from a minute after its due time", () => {
+		const when = { every: 10 * MINUTE };
+		const due = Date.UTC(2026, 10, 2, 8, 10);
+		expect(lateFor({ when }, due, due, due + MINUTE - 1)).toBeUndefined();
+		expect(lateFor({ when }, due, due, due + MINUTE)).toEqual({ at: due + MINUTE, dues: 1 });
 	});
 
 	it("a one-time routine has one next run, then none; `until` cuts the week", () => {
@@ -484,6 +537,18 @@ describe("run now", () => {
 		const graph = await harness.watchTaskGraph(context);
 		expect(stateOf(Object.values(graph.value.tasks), chat)).toBe("idle");
 		await graph.stop();
+		// what waits on the owner comes before what the routine does: the run's coding session asks while the run goes
+		await harness.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[1] = {
+				...{ chat: Number(run[0]), agent: run[1].agent, harness: "fake", folder: "/tmp", prompt: "x", at: 1 },
+				...{ steps: [], dropped: 0, notes: [], state: "waiting", asks: [{ id: "a1", kind: "execute", command: "ls" }] },
+			};
+		}, context);
+		expect(await row()).toMatchObject({ state: "waiting", asks: 1 });
+		await harness.commit(async (tx) => {
+			delete (await tx.doc(Harnesses)).sessions[1];
+		}, context);
+		expect(await row()).toMatchObject({ state: "running", asks: 0 });
 		release();
 		await until(() => gateway.sent.length === 1);
 		await until(async () => (await row())?.state === "idle");

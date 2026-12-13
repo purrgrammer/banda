@@ -51,7 +51,7 @@ import {
 } from "./api.ts";
 import type { BringPick, BringView } from "./bring.ts";
 import type { ObjectAsk, ObjectShown } from "./objects.ts";
-import { SERVED_POLICY } from "./policy.ts";
+import { frameHeaders, INERT_POLICY, SERVED_POLICY } from "./policy.ts";
 import { endpointOf } from "./remote.ts";
 import type { Area, AreaReply, AreaRequest } from "./routes/area.ts";
 import type { SkillView } from "./skills.ts";
@@ -158,6 +158,11 @@ export type Routes = {
 	/** The owner adds an MCP server; `onDevice` when a paired device asks, which may not add one run by its command. */
 	readonly addMcp?: (config: unknown, onDevice: boolean) => Promise<{ name: string; capabilities: CapabilitiesView }>;
 	/**
+	 * The owner adds a server an earlier version had again, by the address the form they confirmed gives, under its
+	 * name: what it was named, and the capabilities after.
+	 */
+	readonly addAgain?: (name: string, config: unknown) => Promise<{ name: string; capabilities: CapabilitiesView }>;
+	/**
 	 * Start signing in to a connection: the page the owner's browser opens, or the code they type on the server's page.
 	 * `scopes`, what the account asks for (else the file's default); `account`, a known account signed in again.
 	 */
@@ -215,6 +220,8 @@ export type Routes = {
 export type CapabilityAction =
 	| { readonly action: "remove"; readonly name: string }
 	| { readonly action: "disconnect"; readonly name: string }
+	/** A server an earlier version had, not carried over: its file, accounts and credentials forgotten. */
+	| { readonly action: "forget-earlier"; readonly name: string }
 	/** Where `web_search` searches: DuckDuckGo, or a search provider connected with a key. */
 	| { readonly action: "search"; readonly provider: unknown }
 	| { readonly action: "key"; readonly name: string; readonly key: unknown; readonly agent?: string }
@@ -366,6 +373,9 @@ export function handler(
 			if (!(await remote.paired(device))) return reply(res, 403, { error: "this device is not paired" });
 			remote.heard?.(device, req.method ?? "GET", url.pathname);
 		}
+		// nothing of the daemon's shows in a frame: the app frames only what its service worker answers (web/public/sw.js)
+		const destination = req.headers["sec-fetch-dest"];
+		if (destination === "iframe" || destination === "frame") return inert(res);
 		if (
 			req.method === "GET" &&
 			(url.pathname === "/oauth/callback" ||
@@ -821,6 +831,13 @@ export function handler(
 			return reply(res, 200, await routes.capability({ action: "search", provider: (await json(req)).provider }));
 		if (route === "POST /capabilities/mcp" && routes.addMcp !== undefined)
 			return reply(res, 200, await routes.addMcp(await json(req), device !== undefined));
+		// a server an earlier version had, not carried over: added again from the form the owner confirmed, or forgotten
+		const earlier = /^\/capabilities\/earlier\/([a-z0-9-]{1,64})\/(again|forget)$/.exec(path);
+		if (earlier !== null && req.method === "POST") {
+			const [, name = "", action] = earlier;
+			if (action === "forget") return reply(res, 200, await routes.capability({ action: "forget-earlier", name }));
+			if (routes.addAgain !== undefined) return reply(res, 200, await routes.addAgain(name, await json(req)));
+		}
 		// the owner adds a server by its address: the daemon finds how it signs in, writes its file and allows it
 		if (route === "POST /capabilities/connections")
 			return reply(res, 200, await routes.capability({ action: "address", url: (await json(req)).url }));
@@ -1153,6 +1170,12 @@ function ownerInput(body: Record<string, unknown>): OwnerInput {
 	throw new BadRequest("input is a mouse action, a key, text, an address or back");
 }
 
+/** An inert document: sandboxed, running and loading nothing. */
+function inert(res: ServerResponse): void {
+	res.writeHead(404, frameHeaders(INERT_POLICY));
+	res.end();
+}
+
 /** A file of the built UI; any path that is not a file is the app, which routes by its hash. */
 async function file(res: ServerResponse, web: string, pathname: string): Promise<void> {
 	let decoded: string;
@@ -1162,6 +1185,8 @@ async function file(res: ServerResponse, web: string, pathname: string): Promise
 		throw new BadRequest("bad path");
 	}
 	const relative = normalize(decoded).replace(/^(\.\.(\/|\\|$))+/, "");
+	// a page is the app's service worker's to answer (web/public/sw.js); here, never the app in its frame
+	if (relative === "/page" || relative.startsWith("/page/")) return inert(res);
 	const path = join(web, relative);
 	const headers = {
 		"content-security-policy": SERVED_POLICY,
@@ -1219,9 +1244,12 @@ export function apiOf(header: string | string[] | undefined): number {
  */
 export class BadRequest extends Error {
 	readonly status: number;
-	constructor(message: string, status = 400) {
+	/** What the box or a service said about it, for the log alone (scrubbed where it is logged), never the answer. */
+	readonly detail: string | undefined;
+	constructor(message: string, status = 400, detail?: string) {
 		super(message);
 		this.status = status;
+		this.detail = detail;
 	}
 }
 

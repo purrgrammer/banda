@@ -20,6 +20,7 @@ import type {
 	RoutineView,
 	RunningTool,
 	ShownWait,
+	SignInOutage,
 } from "../../../src/server/api.ts";
 import { routineTitle } from "../app/titles.ts";
 import { permissionWhen } from "./permissions.ts";
@@ -115,6 +116,8 @@ type CoreSegment =
 			readonly routine?: string;
 			readonly watch?: string;
 			readonly at?: number;
+			/** A reply that failed while its provider's sign-in was failing to renew: which outage, as recorded then. */
+			readonly signIn?: SignInOutage;
 	  }
 	| {
 			readonly kind: "skill";
@@ -159,8 +162,8 @@ type CoreSegment =
 			readonly at?: number;
 	  }
 	/**
-	 * A routine's event: it woke its agent (the owner's own Run now, when `owner`), and the agent replied or the run
-	 * failed; a quiet run draws none (`quietRuns`). `text` is its line's words.
+	 * A routine's event: it woke its agent (the owner's own Run now, when `owner`), and its run spoke to the owner. The
+	 * daemon decides that (`runLine`): a quiet run's line is not in the chat to draw. `text` is its line's words.
 	 */
 	| {
 			readonly kind: "wake";
@@ -170,6 +173,8 @@ type CoreSegment =
 			readonly title?: string;
 			readonly routine?: string;
 			readonly owner?: true;
+			/** Its run worked here in the chat (a home from alpha.1–12): `oldQuietRuns` hides it when it said nothing. */
+			readonly worked?: true;
 			readonly at?: number;
 	  }
 	/**
@@ -212,6 +217,8 @@ export type Live = {
 	readonly running: readonly Pick<RunningTool, "call" | "doing">[];
 	readonly thinking: boolean;
 	readonly queued?: readonly Queued[];
+	/** Why the newest run ended with no answer, in the daemon's words, when no item says it (`LiveEvent`'s `failed`). */
+	readonly failed?: string;
 };
 
 export const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
@@ -322,37 +329,6 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 		),
 		details: argList(Object.fromEntries(full.map((name) => [name, ask.args[name]]))),
 	};
-}
-
-/**
- * A failed request in the owner's words: a connection that dropped says so, whatever the provider called it; a key the
- * provider refused or a sign-in that expired says what to do, as the screen that shows it offers: a chat's own words
- * (Settings) unless `remedy` says the way its screen offers (first run, for the credential the band thinks with); any other failure
- * is the provider's own message (a refused model), taken out of the JSON a provider wraps it in, whatever names the
- * failure before it (`model_error: 404 {…}`), and cut to a sentence or two, never a raw body nor a bare code.
- */
-export function failureWords(error: string, remedy?: string): string {
-	if (/OAuth refresh failed|invalid_grant|refresh token (expired|revoked|is invalid)/i.test(error))
-		return `the sign-in to the model provider expired. ${remedy ?? "Sign in again in Settings."}`;
-	if (/stream ended|terminated|socket|ECONNRESET|ETIMEDOUT|network|fetch failed|timed? ?out/i.test(error))
-		return "the connection to the model dropped.";
-	if (
-		/API[_ ]?KEY[_ ]?INVALID|api key not valid|invalid (x-)?api[- ]key|incorrect api key|\b401\b|unauthori[sz]ed/i.test(
-			error,
-		)
-	)
-		return `the model provider refused its key. ${remedy ?? "Sign in again or change the key in Settings."}`;
-	if (/\b429\b|rate.?limit|quota|RESOURCE_EXHAUSTED|overloaded/i.test(error))
-		return "the model provider is busy or out of quota. Try again in a moment.";
-	// the body a provider sent, after whatever named the failure (`model_error:`) and its status code
-	const body = error.replace(/^[a-z_]+:\s*/i, "").replace(/^\d{3}\s+/, "");
-	// a bare code, as the daemon names a failure to itself (`no_model`, `model_error`): its words, never the code
-	if (/^[a-z][a-z0-9_]*$/i.test(error.trim())) return `the request failed: ${error.trim().replace(/_/g, " ")}.`;
-	if (!/^\s*[{[]/.test(body)) return error;
-	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(body)?.[1];
-	const words =
-		said === undefined ? "the model provider sent an error it did not explain." : said.replace(/\\(.)/g, "$1");
-	return words.length > 200 ? `${words.slice(0, 199)}…` : words;
 }
 
 /**
@@ -519,7 +495,12 @@ export function view(
 				segments.push(
 					item.error === "interrupted"
 						? { kind: "notice", key: `${item.id}:stopped`, text: "Stopped" }
-						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${failureWords(item.error)}` },
+						: {
+								kind: "notice",
+								key: `${item.id}:error`,
+								text: `Couldn't get a reply: ${item.error}`,
+								...(item.signIn === undefined ? {} : { signIn: item.signIn }),
+							},
 				);
 			for (const [index, made] of (item.calls ?? []).entries()) {
 				const key = `${item.id}:${made.id}`;
@@ -701,6 +682,7 @@ export function view(
 				title: titleOf(context.routines, item.routine, item.text),
 				routine: item.routine,
 				...(item.owner === true ? { owner: true as const } : {}),
+				...(item.worked === true ? { worked: true as const } : {}),
 				...(item.at === undefined ? {} : { at: item.at }),
 			});
 		else if (item.role === "watch")
@@ -725,51 +707,48 @@ export function view(
 			segments.push(askSegment(`open:${wait.key}`, { ask: wait.ask, wait, label: wait.label }));
 	const line = workingLine(live, waits, requests);
 	if (line !== undefined) segments.push({ kind: "working", key: "working", text: line });
+	// a run that ended leaving no item to say why (a model banda does not have): said as a reply that failed is
+	if (live.failed !== undefined && !live.busy)
+		segments.push({ kind: "notice", key: "run:error", text: `Couldn't get a reply: ${live.failed}` });
 	const unanswered = unansweredAfter(items, segments, live, waits.length > 0);
 	if (unanswered !== undefined)
 		segments.push({ kind: "notice", key: `${unanswered}:unanswered`, text: "No answer to this" });
 	return [
-		...quietRuns(
+		...oldQuietRuns(
 			SEGMENTERS.reduce((all, segmenter) => segmenter.after?.(all, { items, waits, live, context }) ?? all, segments),
 		),
 		...queuedSegments(items, live.queued ?? []),
 	];
 }
 
-/** What a run shows that is not the agent saying anything: its browsing, and the working line. */
+/** Kinds that end what a routine's line leads to: the owner's words, another line, a routine's end. */
+export const RUN_ENDS: ReadonlySet<string> = new Set(["owner", "owner-message", "wake", "watch", "ended"]);
+
+/** What a run shows that is not the agent saying anything to the owner: its browsing, and the working line. */
 const QUIET: ReadonlySet<string> = new Set(["browsed", "working"]);
 
 /**
- * A routine's quiet runs leave no trace (DESIGN.md "Routines"): a wake whose run, up to the owner's next words, a
- * routine's end or the next wake, shows nothing but its browsing draws neither its line nor that. A run that said
- * something, asked, or failed keeps its line; one that failed as a routine's trouble says so once, so the reply's own failure
- * line goes. The working line stays wherever it is.
+ * A home from alpha.1–12 holds a line for each run its routines made in the chat itself, quiet or not; 0.2.0 hid a
+ * quiet one, and so does this: a line whose run worked here (`worked`) and, up to the owner's next words, a routine's
+ * end or the next line, shows nothing but its browsing draws neither its line nor that (the working line stays); one
+ * that failed as a routine's trouble says so once, so the reply's own failure line goes. Every other line the daemon
+ * drew because its run spoke (`runLine`), and is drawn.
  */
-export function quietRuns(segments: readonly Segment[]): Segment[] {
-	const out: Segment[] = [];
-	let i = 0;
-	while (i < segments.length) {
-		const segment = segments[i] as Segment;
-		if (segment.kind !== "wake") {
-			out.push(segment);
-			i++;
-			continue;
+function oldQuietRuns(segments: readonly Segment[]): Segment[] {
+	const hidden = new Set<Segment>();
+	segments.forEach((segment, index) => {
+		if (segment.kind !== "wake" || segment.worked !== true) return;
+		const next = segments.slice(index + 1);
+		const end = next.findIndex((each) => RUN_ENDS.has(each.kind));
+		const run = end < 0 ? next : next.slice(0, end);
+		if (run.every((each) => QUIET.has(each.kind))) {
+			for (const each of [segment, ...run]) if (each.kind !== "working") hidden.add(each);
 		}
-		let end = i + 1;
-		while (
-			end < segments.length &&
-			!["owner", "owner-message", "wake", "watch", "ended"].includes((segments[end] as Segment).kind)
-		)
-			end++;
-		const run = segments.slice(i + 1, end);
-		const said = run.some((each) => !QUIET.has(each.kind));
-		const trouble = run.some((each) => each.kind === "notice" && each.routine !== undefined);
-		if (said)
-			out.push(segment, ...run.filter((each) => !(trouble && each.kind === "notice" && each.key.endsWith(":error"))));
-		else out.push(...run.filter((each) => each.kind === "working"));
-		i = end;
-	}
-	return out;
+		// a run that failed as a routine's trouble says so once: the reply's own failure goes
+		else if (run.some((each) => each.kind === "notice" && each.routine !== undefined))
+			for (const each of run) if (each.kind === "notice" && each.key.endsWith(":error")) hidden.add(each);
+	});
+	return segments.filter((segment) => !hidden.has(segment));
 }
 
 /**
@@ -802,6 +781,8 @@ export function watchWords(
 export function watchTroubleWords(data: WatchTroubleData): string {
 	if (data.wakesADay !== undefined)
 		return `${data.name} · paused: it woke ${data.wakesADay} times today, the most it may. Resume it in the panel`;
+	// a known state, not an outage: no "can't reach", no since; its words carry the fix
+	if (data.unreadable === true) return `${data.name} · ${data.why}`;
 	const time = new Date(data.since).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return `${data.name} · can't reach ${data.service ?? "it"} since ${time} · ${data.why}`;
 }
@@ -818,7 +799,7 @@ function titleOf(routines: readonly RoutineView[] | undefined, id: string, descr
 /** A routine in trouble, in the owner's words: which, and what went wrong. */
 export function troubleWords(data: TroubleData, routines?: readonly RoutineView[]): string {
 	const title = titleOf(routines, data.routine, data.description);
-	if (data.trouble === "failed") return `${title} failed: ${failureWords(data.why)}`;
+	if (data.trouble === "failed") return `${title} failed: ${data.why}`;
 	if (data.trouble === "stalled") {
 		const time = new Date(data.due).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 		return `${title} skipped its ${time} run: the last one is still going`;

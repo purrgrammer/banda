@@ -14,7 +14,7 @@ import {
 	PlusIcon,
 	XIcon,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -30,10 +30,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
+import type { SignInWait } from "../../../src/server/api.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
-import { ActProblem, answering, Going, useAct } from "./Act.tsx";
+import { type Acted, ActProblem, answering, Going, useAct, useActOn } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Face, FaceStack, type FaceState } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
@@ -291,11 +292,69 @@ export type RoutineRowView = {
 	readonly paused?: boolean | undefined;
 	/** A run of it ended it (it is paused): why, in the run's words. Resume brings it back. */
 	readonly ended?: string | undefined;
+	/** Its due run waits for this provider, whose sign-in fails to renew, as the daemon says it. */
+	readonly waits?: SignInWait | undefined;
 	/** A change the agent asked for, waiting for the owner: what allowing it does. */
 	readonly waiting?: "set up" | "change" | "stop" | "move" | undefined;
 	readonly onAllow?: (() => void) | undefined;
 	readonly onDecline?: (() => void) | undefined;
 };
+
+/**
+ * What waits for a provider whose sign-in fails to renew says (DESIGN.md "The app"), after `what` waits ("Waits",
+ * "Still looking · waking Mara waits"). Until the daemon calls the sign-in expired, banda is still checking and the
+ * owner has nothing to do: "Waits for Anthropic · checking again soon". Once it does, it is theirs: "Waits for your
+ * Anthropic sign-in".
+ */
+export const signInWaits = (what: string, waits: SignInWait) =>
+	waits.expired === true
+		? `${what} for your ${waits.provider} sign-in`
+		: `${what} for ${waits.provider} · checking again soon`;
+
+/**
+ * What a chat says while the provider its agent thinks with has a sign-in the daemon calls expired, at its foot and on a
+ * reply that failed at it (DESIGN.md "The app"): "Mara can't answer: your Anthropic sign-in expired", then Sign in again.
+ */
+export const cantAnswer = (agent: string, provider: string) =>
+	`${agent} can't answer: your ${provider} sign-in expired`;
+
+/**
+ * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
+ * (DESIGN.md "Copy"): "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
+ */
+function SignInWaitLine({
+	what,
+	waits,
+	onSignIn,
+}: {
+	what: string;
+	waits: SignInWait;
+	onSignIn?: (() => void) | undefined;
+}) {
+	const words = signInWaits(what, waits);
+	if (waits.expired !== true || onSignIn === undefined)
+		return <p className="break-words text-meta text-ink-2">{words}</p>;
+	// the fix keeps its dot and the word before it: a line breaks before them, never between or in "sign-in"
+	const cut = words.lastIndexOf(" ") + 1;
+	return (
+		<p className="break-words text-meta text-ink-2">
+			{words.slice(0, cut)}
+			<span className="whitespace-nowrap">
+				{words.slice(cut)}
+				<span aria-hidden="true" className="text-ink-3">
+					{" · "}
+				</span>
+				<button
+					type="button"
+					onClick={onSignIn}
+					className="font-medium text-ink underline decoration-line underline-offset-[3px] hover:decoration-ink"
+				>
+					Sign in again
+				</button>
+			</span>
+		</p>
+	);
+}
 
 const WAITING_ALLOW = { "set up": "Set it up", change: "Change it", stop: "Stop it", move: "Move it" } as const;
 
@@ -414,6 +473,7 @@ export function Routines({
 	onAdd,
 	onOpen,
 	onEdit,
+	onSignIn,
 }: {
 	routines: readonly RoutineRowView[];
 	agent: string;
@@ -432,6 +492,8 @@ export function Routines({
 	onOpen?: (id: string) => void;
 	/** Open a routine's editor. */
 	onEdit?: (id: string) => void;
+	/** Sign in again to a provider a routine waits for, in Settings: offered by a row whose provider's sign-in expired. */
+	onSignIn?: (() => void) | undefined;
 }) {
 	const act = useAct();
 	const turning = pauseAllWords(!allPaused);
@@ -482,6 +544,7 @@ export function Routines({
 							{...(onPause === undefined || allPaused
 								? {}
 								: { onPause: () => onPause(routine.id, routine.paused !== true) })}
+							onSignIn={onSignIn}
 						/>
 					))}
 				</ul>
@@ -497,6 +560,7 @@ function RoutineRow({
 	onPause,
 	onOpen,
 	onEdit = onOpen,
+	onSignIn,
 }: {
 	routine: RoutineRowView;
 	paused: boolean;
@@ -504,7 +568,9 @@ function RoutineRow({
 	onPause?: () => void;
 	onOpen?: () => void;
 	onEdit?: (() => void) | undefined;
+	onSignIn?: (() => void) | undefined;
 }) {
+	const waits = routine.waits !== undefined && routine.ended === undefined && !paused ? routine.waits : undefined;
 	if (routine.waiting !== undefined)
 		return (
 			<li className="flex flex-col gap-2 rounded-field px-2 py-2">
@@ -526,30 +592,33 @@ function RoutineRow({
 		);
 	return (
 		<li className="group/routine relative flex items-start gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={onOpen === undefined}
-				aria-label={onEdit === onOpen ? `${routine.name}: edit` : routine.name}
-				className="flex min-w-0 flex-1 flex-col text-left"
-			>
-				<span className={cn("truncate text-ui font-medium", paused ? "text-ink-2" : "text-ink")}>{routine.name}</span>
-				<span className="truncate text-meta text-ink-2">
-					{routine.when}
-					{routine.ended !== undefined
-						? " · Ended"
-						: paused
-							? " · Paused"
-							: routine.next === undefined
-								? null
-								: ` · Next ${routine.next}`}
-				</span>
-				{routine.ended !== undefined ? (
-					<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
-				) : routine.last === undefined ? null : (
-					<span className="truncate text-meta text-ink-2">{routine.last}</span>
-				)}
-			</button>
+			<div className="flex min-w-0 flex-1 flex-col">
+				<button
+					type="button"
+					onClick={onOpen}
+					disabled={onOpen === undefined}
+					aria-label={onEdit === onOpen ? `${routine.name}: edit` : routine.name}
+					className="flex min-w-0 flex-col text-left"
+				>
+					<span className={cn("truncate text-ui font-medium", paused ? "text-ink-2" : "text-ink")}>{routine.name}</span>
+					<span className="truncate text-meta text-ink-2">
+						{routine.when}
+						{routine.ended !== undefined
+							? " · Ended"
+							: paused
+								? " · Paused"
+								: routine.waits !== undefined || routine.next === undefined
+									? null
+									: ` · Next ${routine.next}`}
+					</span>
+					{routine.ended !== undefined ? (
+						<span className="line-clamp-2 text-meta text-ink-2">{routine.ended}</span>
+					) : routine.last === undefined ? null : (
+						<span className="truncate text-meta text-ink-2">{routine.last}</span>
+					)}
+				</button>
+				{waits === undefined ? null : <SignInWaitLine what="Waits" waits={waits} onSignIn={onSignIn} />}
+			</div>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
 					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${routine.name}: more`}>
@@ -604,6 +673,8 @@ export function Watching({
 	onPause,
 	onRemove,
 	onOpen,
+	acted,
+	onSignIn,
 }: {
 	watches: readonly WatchRowView[];
 	agent: string;
@@ -615,13 +686,21 @@ export function Watching({
 	form?: FollowForm;
 	/** Follow a link for the agent; rejects with why the daemon refused, which the form says. */
 	onFollow?: (link: string) => Promise<unknown>;
-	onCheck?: (id: string) => void;
+	/**
+	 * Look now; this, Pause and Remove reject with the daemon's refusal, which the row says beneath it (`useActOn`),
+	 * focus back on its menu's button.
+	 */
+	onCheck?: (id: string) => Promise<unknown>;
 	/** Pause one watch, or resume it. */
-	onPause?: (id: string, paused: boolean) => void;
+	onPause?: (id: string, paused: boolean) => Promise<unknown>;
 	/** Stop it: asked first, as every destructive action is. */
-	onRemove?: (id: string) => void;
+	onRemove?: (id: string) => Promise<unknown>;
 	/** Open a watch. */
 	onOpen?: (id: string) => void;
+	/** A row's answer as the specimen draws it, by the watch's id: under way, or refused. */
+	acted?: Readonly<Record<string, Acted>> | undefined;
+	/** Sign in again to a provider a watch's wake waits for, in Settings: offered by a row whose provider's sign-in expired. */
+	onSignIn?: (() => void) | undefined;
 }) {
 	const [form, setForm] = useState<FollowForm>(opened);
 	const follow = (link: string) => {
@@ -692,18 +771,19 @@ export function Watching({
 				<ul className="-mx-2 flex flex-col">
 					{watches.map((watch) => (
 						<WatchRow
-							// a refusal is of the change it answered: another written since is drawn afresh
-							key={`${watch.id}\n${watch.sha ?? ""}`}
+							key={watch.id}
 							watch={watch}
 							agent={agent}
 							{...(inline === undefined ? {} : { inline })}
 							paused={allPaused || watch.paused === true}
+							acted={acted?.[watch.id]}
 							{...(onCheck === undefined ? {} : { onCheck: () => onCheck(watch.id) })}
 							{...(onOpen === undefined ? {} : { onOpen: () => onOpen(watch.id) })}
 							{...(onRemove === undefined ? {} : { onRemove: () => onRemove(watch.id) })}
 							{...(onPause === undefined || allPaused
 								? {}
 								: { onPause: () => onPause(watch.id, watch.paused !== true) })}
+							onSignIn={onSignIn}
 						/>
 					))}
 				</ul>
@@ -721,31 +801,44 @@ function WatchRow({
 	onPause,
 	onRemove,
 	onOpen,
+	acted,
+	onSignIn,
 }: {
 	watch: WatchRowView;
 	agent: string;
 	paused: boolean;
 	inline?: ((ref: string, name: string) => ReactNode) | undefined;
-	onCheck?: () => void;
-	onPause?: () => void;
-	onRemove?: () => void;
+	onCheck?: () => Promise<unknown>;
+	onPause?: () => Promise<unknown>;
+	onRemove?: () => Promise<unknown>;
 	onOpen?: () => void;
+	/** The specimen's answer, standing in for one the owner gave. */
+	acted?: Acted | undefined;
+	onSignIn?: (() => void) | undefined;
 }) {
 	// stopping is asked first: the menu item opens the confirm, which the closing menu cannot hold
 	const [stopping, setStopping] = useState(false);
-	const act = useAct();
+	// a refusal is of how the watch stood: the change it answered, its pause, its last look
+	const answers = useActOn(watch.stands ?? "");
+	const act = acted === undefined ? answers : { ...answers, ...acted };
+	// the reason no one can allow a change is its one answer's description, for a screen reader on Don't
+	const why = useId();
 	const title = watch.object === undefined || inline === undefined ? watch.name : inline(watch.object.ref, watch.name);
 	if (watch.waiting !== undefined) {
+		// the confirm is of the watch as it stood: a change waiting ends it, and it does not come back unasked
+		if (stopping) setStopping(false);
 		const did = WATCH_ALLOW[watch.waiting].toLowerCase();
 		const no = watch.waiting === "stop" ? "keep it" : "decline it";
 		return (
 			<li className="flex flex-col gap-2 rounded-field px-2 py-2">
 				<span className="flex min-w-0 flex-col">
 					<span className="truncate text-ui font-medium text-ink">{watch.name}</span>
-					<span className="truncate text-meta text-ink-2">
-						{watch.until === undefined ? "" : `${watch.until} · `}Waiting for you to{" "}
-						{watch.waiting === "set up" ? "set it up" : `${watch.waiting} it`}
-					</span>
+					{watch.unreadable === undefined ? (
+						<span className="truncate text-meta text-ink-2">
+							{watch.until === undefined ? "" : `${watch.until} · `}Waiting for you to{" "}
+							{watch.waiting === "set up" ? "set it up" : `${watch.waiting} it`}
+						</span>
+					) : null}
 					{watch.retarget === undefined ? null : (
 						<span className="text-meta text-ink [overflow-wrap:anywhere]" data-watch-retarget>
 							Would follow {watch.retarget.to} instead of {watch.retarget.from}
@@ -755,22 +848,42 @@ function WatchRow({
 						<span className="text-meta text-danger">
 							{agent} didn't ask for this: it was written{" "}
 							{watch.shared === true ? "in the shared watches" : "in its folder"} some other way.
-							{watch.waiting === "stop" ? "" : ` Allowed, it wakes ${agent}.`}
+							{watch.waiting === "stop" || watch.unreadable !== undefined ? "" : ` Allowed, it wakes ${agent}.`}
 						</span>
 					) : null}
+					{watch.unreadable === undefined ? null : (
+						// no one can allow it: said before any answer, in place of what it waits for
+						<span id={why} className="text-meta text-danger [overflow-wrap:anywhere]" role="note" data-watch-unreadable>
+							{watch.unreadable}
+						</span>
+					)}
 				</span>
-				<ActProblem act={act} />
+				{/* an allow pressed before the row knew is refused in the same words: said once */}
+				{act.problem === watch.unreadable ? null : <ActProblem act={act} />}
 				<span className="flex gap-1.5">
+					{watch.unreadable !== undefined ? null : (
+						<Button
+							variant={watch.waiting === "stop" ? "destructive" : "default"}
+							size="xs"
+							{...answering(act, did)}
+							onClick={() => act.run(did, watch.onAllow)}
+						>
+							<Going act={act} what={did} />
+							{WATCH_ALLOW[watch.waiting]}
+						</Button>
+					)}
 					<Button
-						variant={watch.waiting === "stop" ? "destructive" : "default"}
+						variant={watch.unreadable === undefined ? "ghost" : "default"}
 						size="xs"
-						{...answering(act, did)}
-						onClick={() => act.run(did, watch.onAllow)}
+						{...answering(act, no)}
+						{...(watch.unreadable === undefined
+							? {}
+							: {
+									"aria-describedby":
+										act.problem === undefined || act.problem === watch.unreadable ? why : `${why} ${act.id}`,
+								})}
+						onClick={() => act.run(no, watch.onDecline)}
 					>
-						<Going act={act} what={did} />
-						{WATCH_ALLOW[watch.waiting]}
-					</Button>
-					<Button variant="ghost" size="xs" {...answering(act, no)} onClick={() => act.run(no, watch.onDecline)}>
 						<Going act={act} what={no} />
 						Don't
 					</Button>
@@ -792,95 +905,123 @@ function WatchRow({
 					: watch.twins !== undefined
 						? "Followed twice"
 						: null;
-	const failing = watch.failing === true && watch.done !== true;
+	// a look that could not read says why once on the row: in the line beneath it while that shows, else in its subline
+	const broken = watch.failing === true && watch.done !== true;
+	const failing = broken && act.problem === undefined;
+	// it goes on looking; what waits is waking its agent, said whole, beneath the row's button with its fix
+	const waits = broken || quiet ? undefined : watch.waits;
 	const subline = failing
 		? watch.saw
-		: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
+		: waits !== undefined
+			? undefined
+			: [watch.until, state].filter((part) => part !== undefined && part !== null).join(" · ");
+	// what the menu's answers do, in the words a refusal names them by
+	const check = "check it";
+	const pause = paused ? "resume it" : "pause it";
+	const remove = watch.done === true ? "remove it" : "stop following it";
 	return (
-		<li className="group/watch relative flex items-center gap-2 rounded-field px-2 py-2 hover:bg-paper-3">
-			<button
-				type="button"
-				onClick={onOpen}
-				disabled={onOpen === undefined}
-				aria-label={`${watch.name}: open`}
-				className="flex min-w-0 flex-1 flex-col text-left"
-			>
-				<span
-					className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
-				>
-					<span className="min-w-0 truncate">{title}</span>
-					{watch.service === undefined || watch.object !== undefined ? null : (
-						<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
-					)}
-				</span>
-				{subline === undefined || subline === "" ? null : (
-					<span
-						className={cn(
-							"text-meta",
-							watch.stopped === true
-								? "break-words text-ink-2"
-								: failing
-									? "truncate text-danger"
-									: "truncate text-ink-2",
-						)}
+		<li className="group/watch relative flex flex-col gap-1 rounded-field px-2 py-2 hover:bg-paper-3">
+			<span className="flex min-w-0 items-center gap-2">
+				<div className="flex min-w-0 flex-1 flex-col">
+					<button
+						type="button"
+						onClick={onOpen}
+						disabled={onOpen === undefined}
+						aria-label={`${watch.name}: open`}
+						className="flex min-w-0 flex-col text-left"
 					>
-						{subline}
-					</span>
-				)}
-			</button>
-			<DropdownMenu>
-				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon-xs" className="text-ink-2" aria-label={`${watch.name}: more`}>
-						<MoreHorizontalIcon />
-					</Button>
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="min-w-60 max-w-72">
-					{watch.saw === undefined && (watch.next === undefined || quiet) ? null : (
-						<>
-							<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal text-meta text-ink-2">
-								{watch.saw === undefined ? null : (
-									<span
-										className={cn("line-clamp-3", watch.failing === true && watch.stopped !== true && "text-danger")}
-									>
-										{watch.saw}
-									</span>
+						<span
+							className={cn("flex min-w-0 items-baseline gap-1 text-ui font-medium", quiet ? "text-ink-2" : "text-ink")}
+						>
+							<span className="min-w-0 truncate">{title}</span>
+							{watch.service === undefined || watch.object !== undefined ? null : (
+								<span className="shrink-0 font-normal text-ink-2"> · {watch.service}</span>
+							)}
+						</span>
+						{subline === undefined || subline === "" ? null : (
+							<span
+								className={cn(
+									"text-meta",
+									watch.stopped === true
+										? "break-words text-ink-2"
+										: watch.unreadable !== undefined
+											? // who, what and the fix, whole: cut off, the row would name no fix
+												"break-words text-danger"
+											: failing
+												? "truncate text-danger"
+												: "truncate text-ink-2",
 								)}
-								{watch.next === undefined || quiet ? null : <span>Next look {watch.next}</span>}
-							</DropdownMenuLabel>
-							<DropdownMenuSeparator />
-						</>
+							>
+								{subline}
+							</span>
+						)}
+					</button>
+					{waits === undefined ? null : (
+						<SignInWaitLine what={`Still looking · waking ${agent} waits`} waits={waits} onSignIn={onSignIn} />
 					)}
-					{watch.done === true ? null : (
-						<DropdownMenuItem onSelect={onCheck} disabled={onCheck === undefined}>
-							<PlayIcon />
-							Check now
+				</div>
+				<DropdownMenu>
+					<DropdownMenuTrigger asChild>
+						{/* the menu's button stands for its answers: busy while one goes, described by its refusal */}
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							{...answering(act, act.busy ?? "")}
+							className="text-ink-2 aria-disabled:opacity-40"
+							aria-label={`${watch.name}: more`}
+						>
+							{act.busy === undefined ? <MoreHorizontalIcon /> : <Going act={act} what={act.busy} />}
+						</Button>
+					</DropdownMenuTrigger>
+					<DropdownMenuContent align="end" className="min-w-60 max-w-72">
+						{watch.saw === undefined && (watch.next === undefined || quiet) ? null : (
+							<>
+								<DropdownMenuLabel className="flex flex-col gap-0.5 font-normal text-meta text-ink-2">
+									{watch.saw === undefined ? null : (
+										<span
+											className={cn("line-clamp-3", watch.failing === true && watch.stopped !== true && "text-danger")}
+										>
+											{watch.saw}
+										</span>
+									)}
+									{watch.next === undefined || quiet ? null : <span>Next look {watch.next}</span>}
+								</DropdownMenuLabel>
+								<DropdownMenuSeparator />
+							</>
+						)}
+						{watch.done === true ? null : (
+							<DropdownMenuItem onSelect={() => act.run(check, onCheck)} disabled={onCheck === undefined}>
+								<PlayIcon />
+								Check now
+							</DropdownMenuItem>
+						)}
+						{watch.done === true ? null : (
+							<DropdownMenuItem onSelect={() => act.run(pause, onPause)} disabled={onPause === undefined}>
+								{paused ? <PlayIcon /> : <PauseIcon />}
+								{paused ? "Resume" : "Pause"}
+							</DropdownMenuItem>
+						)}
+						<DropdownMenuItem
+							variant="destructive"
+							onSelect={() => (watch.done === true ? act.run(remove, onRemove) : setStopping(true))}
+							disabled={onRemove === undefined}
+						>
+							<XIcon />
+							{watch.done === true ? "Remove" : "Stop"}
 						</DropdownMenuItem>
-					)}
-					{watch.done === true ? null : (
-						<DropdownMenuItem onSelect={onPause} disabled={onPause === undefined}>
-							{paused ? <PlayIcon /> : <PauseIcon />}
-							{paused ? "Resume" : "Pause"}
-						</DropdownMenuItem>
-					)}
-					<DropdownMenuItem
-						variant="destructive"
-						onSelect={() => (watch.done === true ? onRemove?.() : setStopping(true))}
-						disabled={onRemove === undefined}
-					>
-						<XIcon />
-						{watch.done === true ? "Remove" : "Stop"}
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-			<Confirm
-				open={stopping}
-				onOpenChange={setStopping}
-				title={`Stop following ${watch.name}?`}
-				body={`${agent} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
-				action="Stop"
-				keep="Keep following"
-				onConfirm={onRemove}
-			/>
+					</DropdownMenuContent>
+				</DropdownMenu>
+				<Confirm
+					open={stopping}
+					onOpenChange={setStopping}
+					title={`Stop following ${watch.name}?`}
+					body={`${agent} stops looking at it, and no longer wakes for what changes there. What it saw stays in the chat.`}
+					action="Stop"
+					keep="Keep following"
+					onConfirm={() => act.run(remove, onRemove)}
+				/>
+			</span>
+			<ActProblem act={act} />
 		</li>
 	);
 }

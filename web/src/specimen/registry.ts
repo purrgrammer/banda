@@ -248,6 +248,13 @@ export const SECTIONS: readonly Entry[] = [
 	{ id: "first-run", title: "First run", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{ id: "first-run-signing-in", title: "First run, signing in", group: "screens", status: "app", sources: [FIRST_RUN] },
 	{
+		id: "first-run-unread",
+		title: "First run, providers unread",
+		group: "screens",
+		status: "app",
+		sources: [FIRST_RUN],
+	},
+	{
 		id: "first-run-greeting",
 		title: "First run, the greeting on its way",
 		group: "screens",
@@ -473,6 +480,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: ["web/src/chat/Catalogue.tsx", SETTINGS],
 	},
+	{
+		id: "earlier-servers",
+		title: "Servers not carried over",
+		group: "connections",
+		status: "app",
+		sources: ["web/src/chat/EarlierServers.tsx", "web/src/chat/McpConnection.tsx"],
+	},
 	{ id: "connect", title: "Connecting", group: "connections", status: "app", sources: [CONNECT] },
 	{
 		id: "connection-details",
@@ -673,11 +687,25 @@ export const SECTIONS: readonly Entry[] = [
 		sources: ["web/src/chat/ComputerNotice.tsx", "web/src/lib/computer-notice.ts", "web/src/lib/computer-words.ts"],
 	},
 	{
+		id: "sign-in-notice",
+		title: "A sign-in that expired, in the chat",
+		group: "states",
+		status: "app",
+		sources: ["web/src/chat/SignInNotice.tsx", "web/src/app/AgentChat.tsx", FEED],
+	},
+	{
 		id: "states",
 		title: "Empty and loading",
 		group: "states",
 		status: "app",
 		sources: [LOADING, "web/src/chat/Search.tsx", SETTINGS],
+	},
+	{
+		id: "page-scripts",
+		title: "A page whose scripts cannot run here",
+		group: "states",
+		status: "app",
+		sources: ["web/src/app/ArtifactPage.tsx", "web/src/lib/artifacts.ts"],
 	},
 	// Explorations
 	{

@@ -34,7 +34,6 @@ import {
 import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
-import { toolWords } from "./ask.ts";
 import {
 	acceptedConnection,
 	acceptedNames,
@@ -42,7 +41,11 @@ import {
 	accountNamed,
 	accountsOn,
 	Connected,
+	type ConnectedValue,
 	type Connection,
+	connectionIn,
+	listedNoTools,
+	namesIn,
 	signsIn,
 } from "./connections.ts";
 import {
@@ -53,6 +56,7 @@ import {
 	heldBack,
 	type Item,
 	type Json,
+	kindLabel,
 	lookEvery,
 	type Made,
 	madeNow,
@@ -68,7 +72,15 @@ import {
 } from "./follow.ts";
 import { type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
-import { type OffRead, objectAccess, objectStanding, offWords, unlistedReads } from "./object-access.ts";
+import {
+	kindReadable,
+	type Listing,
+	listedNone,
+	type OffRead,
+	objectAccess,
+	objectStanding,
+	offWords,
+} from "./object-access.ts";
 import {
 	cardOf,
 	keepReading,
@@ -84,10 +96,12 @@ import {
 } from "./objects.ts";
 import { Control } from "./routines.ts";
 import { localTime, parseEvery } from "./schedule.ts";
+import type { SignInHeld } from "./sign-in-waits.ts";
 import { context } from "./store.ts";
 import { missed, newestWithin, readTail } from "./tail.ts";
 import { newKey } from "./wait.ts";
 import { DEFAULT_WAKES_A_DAY, MAX_WAKES_A_DAY } from "./watch-limits.ts";
+import { watchName } from "./watch-name.ts";
 
 /** A watch's name, which is its file's: lowercase words joined by `-`, as an agent's. */
 export const WATCH_NAME = AGENT_NAME;
@@ -105,6 +119,8 @@ export const watchFolder = (ref: Pick<WatchRef, "agent">): string =>
 /** The folders a watch at `ref` is in, outermost first: each must be a folder, never a link. */
 export const watchFolders = (ref: Pick<WatchRef, "agent">): string[] =>
 	ref.agent === undefined ? ["watches"] : ["agents", `agents/${ref.agent}`, watchFolder(ref)];
+/** The agent whose folder `folder` (one of `watchFolders`) is or is in, by id; none for the shared one and the agents'. */
+export const folderAgent = (folder: string): string | undefined => /^agents\/([^/]+)/.exec(folder)?.[1];
 /** The file of a watch at `ref`, relative to the workspace. */
 export const watchPath = (ref: WatchRef): string => `${watchFolder(ref)}/${ref.name}.md`;
 /** Where the workspace file `path` puts a watch; undefined when it holds none. */
@@ -339,6 +355,11 @@ export type WatchRecord = {
 	 * since the owner did it. A good look clears it.
 	 */
 	failed?: { at: number; why: string; since: number; told?: number; run?: true; off?: true };
+	/**
+	 * When its chat drew the line saying its connection cannot read its kind, so no later look draws another. Whether it
+	 * can is read from the connection's listing, never from here; a look that can read clears it.
+	 */
+	unreadable?: number;
 	/** The Turn of its newest wake. */
 	turn?: number;
 	/** When it woke, within the last day. */
@@ -407,9 +428,11 @@ export const TELL_AFTER = 60 * 60_000;
  */
 export const Watches = defineDoc<{ watches: { [id: string]: WatchRecord } }>({
 	kind: "banda.watches",
-	version: 1,
+	// 2: a record may say `unreadable`; every version 1 record is one that does not
+	version: 2,
 	scope: "session",
 	initial: () => ({ watches: {} }),
+	migrate: (value) => value as { watches: { [id: string]: WatchRecord } },
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
@@ -604,6 +627,8 @@ export type WatchTroubleData = {
 	readonly at: number;
 	/** It woke this many times in a day, the most it may, and paused itself. */
 	readonly wakesADay?: number;
+	/** Its connection, as listed, cannot read its kind: `why` says who, what and the fix, whole. */
+	readonly unreadable?: true;
 };
 export const TROUBLE = "banda.watch-trouble";
 
@@ -685,9 +710,34 @@ function wakeText(
 /** Why a watch could not look, or be made, in the daemon's words. */
 export class WatchRefused extends Error {
 	readonly status: number;
-	constructor(message: string, status = 400) {
+	/** What the box said, for the log alone: never the owner's or the agent's words. */
+	readonly detail: string | undefined;
+	constructor(message: string, status = 400, detail?: string) {
 		super(message);
 		this.status = status;
+		this.detail = detail;
+	}
+}
+
+/**
+ * A folder a watch is kept in that cannot be used: it could not be read (`detail`: what the box said, for the log
+ * alone), or it is a link or a file (`link`).
+ */
+export type FolderTrouble = { readonly folder: string; readonly detail?: string; readonly link?: true };
+
+/** The trouble in the agent's words, who knows the workspace by its paths. */
+const troubleWords = ({ folder, link }: FolderTrouble): string =>
+	link === true ? `${folder} is not a folder (a link, or a file)` : `${folder} cannot be read`;
+
+/**
+ * A watch refused for its folder. The cause is `trouble`, never read back out of the words: these are the agent's,
+ * and the owner's are made from it where the owner is answered.
+ */
+export class FolderRefused extends WatchRefused {
+	readonly trouble: FolderTrouble;
+	constructor(trouble: FolderTrouble, fix = "") {
+		super(`Not written: ${troubleWords(trouble)}${fix}.`, 409, trouble.detail);
+		this.trouble = trouble;
 	}
 }
 
@@ -698,7 +748,14 @@ export async function followed(
 ): Promise<
 	{ ref: ObjectRef; kind: ObjectKind & { follow: Follow }; connection: Connection & { version: string } } | undefined
 > {
-	const connections = await acceptedConnections(tx);
+	return followedIn(object, await acceptedConnections(tx));
+}
+
+/** `followed`, among `connections`. */
+function followedIn(
+	object: string,
+	connections: readonly (Connection & { version: string })[],
+): { ref: ObjectRef; kind: ObjectKind & { follow: Follow }; connection: Connection & { version: string } } | undefined {
 	for (const ref of recognise(object, connections)) {
 		const connection = connections.find((each) => each.name === ref.connection);
 		const kind = connection?.objects?.[ref.kind];
@@ -706,6 +763,18 @@ export async function followed(
 			return { ref, kind: { ...kind, follow: kind.follow }, connection };
 	}
 	return undefined;
+}
+
+/**
+ * Why a watch on `object` would read nothing (`cannotRead`), as `doc` (`Connected`, read from a snapshot: this writes
+ * nothing) holds the connections and their listings; none when it can, or when nothing follows it.
+ */
+export function unreadableIn(doc: ConnectedValue, object: string): Unreadable | undefined {
+	const connections = namesIn(doc).flatMap((name) => connectionIn(doc, name) ?? []);
+	const found = followedIn(object, connections);
+	return found === undefined
+		? undefined
+		: cannotRead(found.connection, doc.connections[found.connection.name], found.ref.kind);
 }
 
 /**
@@ -719,6 +788,79 @@ export async function cannotFollow(tx: Tx, object: string): Promise<string> {
 	if (ref === undefined || connection === undefined) return "no connection you have recognises that link";
 	const kind = ref.kind.replaceAll("_", " ");
 	return `${connection.service} cannot follow a ${kind}`;
+}
+
+/** One of a kind, in words: "a workflow run", "an issue". */
+const oneOf = (kind: string) => {
+	const words = kindLabel(kind).toLowerCase();
+	return `${/^[aeiou]/.test(words) ? "an" : "a"} ${words}`;
+};
+
+/** Why a watch cannot read what it follows: its connection, as listed now, cannot read its kind. */
+export type Unreadable = {
+	/** The connection, by name: what listing its tools again could change. */
+	readonly connection: string;
+	/**
+	 * For a watch not written, or a change no one can allow: "GitHub, as you connected it, can't read a workflow run.
+	 * Follow a pull request or issue instead."
+	 */
+	readonly refused: string;
+	/** For one that stands, as its row and its one line in the chat say it: the same, the fix beginning "Stop this watch, or". */
+	readonly why: string;
+};
+
+/**
+ * Why `connection`, as its server lists `listing` now, cannot read an object of `kind` for a watch, in words that name
+ * the kinds it can; none when it can (`kindReadable`), or when it is not listed at its version (not connected yet, said
+ * elsewhere). What a kind needs is its own required reads, as its definition declares them: no table of kinds here.
+ */
+export function cannotRead(
+	connection: Connection & { readonly version: string },
+	listing: Listing | undefined,
+	kind: string,
+): Unreadable | undefined {
+	const objects = connection.objects ?? {};
+	const wanted = objects[kind];
+	if (wanted === undefined || kindReadable(connection, listing, wanted) !== false) return undefined;
+	const can = Object.entries(objects).flatMap(([other, each]) =>
+		each.follow !== undefined && kindReadable(connection, listing, each) === true
+			? [kindLabel(other).toLowerCase()]
+			: [],
+	);
+	const last = can.pop();
+	const others = last === undefined ? undefined : oneOf([...can, last].join(", ")).replace(/, ([^,]*)$/, " or $1");
+	const what = `${connection.service}, as you connected it, can't read ${oneOf(kind)}.`;
+	return {
+		connection: connection.name,
+		refused: others === undefined ? what : `${what} Follow ${others} instead.`,
+		why: `${what} Stop this watch${others === undefined ? "." : `, or follow ${others} instead.`}`,
+	};
+}
+
+/**
+ * The connection the owner's Check now lists again before a look at `object`, as `doc` holds it: the one that cannot
+ * read it as listed now (`unreadableIn`), or whose listing holds no tools, which decides nothing either way.
+ */
+export function relistsIn(doc: ConnectedValue, object: string): string | undefined {
+	const found = followedIn(
+		object,
+		namesIn(doc).flatMap((name) => connectionIn(doc, name) ?? []),
+	);
+	if (found === undefined) return undefined;
+	const { connection } = found;
+	const listing = doc.connections[connection.name];
+	return listedNone(connection, listing) || cannotRead(connection, listing, found.ref.kind) !== undefined
+		? connection.name
+		: undefined;
+}
+
+/**
+ * In `tx`: why a watch on `object` would read nothing (`unreadableIn`), as the store holds the connections now. The
+ * one check every door that makes a watch's object, or changes it, goes through: the `watch` tool, the owner's follow,
+ * allowing a file, new or changed, and each look.
+ */
+export async function unreadableNow(tx: Tx, object: string): Promise<Unreadable | undefined> {
+	return unreadableIn(await tx.doc(Connected), object);
 }
 
 /**
@@ -794,7 +936,18 @@ export type WatchesOptions = {
 		args: JsonObject,
 		authority: { readonly chat: number; readonly ref: ObjectRef; readonly stamp: string },
 		ctx: Context,
-	) => Promise<{ readonly text: string } | { readonly failed: string; readonly until?: number }>;
+	) => Promise<
+		| { readonly text: string }
+		/** `signIn`: its account must sign in again, as Connections says of it: the owner's to do, not the service failing. */
+		| { readonly failed: string; readonly until?: number; readonly signIn?: true }
+	>;
+	/**
+	 * The provider chat `chat` thinks with, while it cannot renew its sign-in (`failingFor`): waking it waits. Reads only;
+	 * none, and nothing waits.
+	 */
+	readonly signInFails?: (tx: Tx, chat: number) => Promise<string | undefined>;
+	/** What keeps the check of a provider a wake waits for alive (`held` in ./sign-in-trouble.ts). */
+	readonly signInHeld?: SignInHeld;
 	/** A fault point, for the fault suites. */
 	readonly fault?: (point: string) => void;
 	/** The clock, read again once a look's reads end; `Date.now` unless given. */
@@ -891,6 +1044,11 @@ export function decide(look: {
 	readonly click: boolean;
 	/** Whether the last wake's run still goes. */
 	readonly running: boolean;
+	/**
+	 * Whether the provider its agent's chat thinks with cannot renew its sign-in: a wake waits for it, as for a run still
+	 * going, and the watch goes on looking at its cadence, so the wake once it works is one.
+	 */
+	readonly signIn?: boolean;
 	/** The cadence this look set: how far off the next look is. */
 	readonly every: number;
 	/** A walk of pages that could not reach the window in time was merged as far as it read: changes may be missing. */
@@ -932,12 +1090,17 @@ export function decide(look: {
 	if ((wakes || ended !== undefined) && !click) {
 		const first = record.burst ?? now;
 		const settled = first + settleOf(follow);
-		if (look.running || now < settled)
+		if (look.signIn === true || look.running || now < settled)
 			return {
 				does: "hold",
 				burst: first,
 				held,
-				next: look.running ? now + Math.min(look.every, BUSY_EVERY) : Math.min(settled, now + look.every),
+				next:
+					look.signIn === true
+						? now + look.every
+						: look.running
+							? now + Math.min(look.every, BUSY_EVERY)
+							: Math.min(settled, now + look.every),
 			};
 	}
 	// past its wakes a day it pauses alone: its cursor stays and what it saw is kept, so the resume wakes once
@@ -1053,15 +1216,15 @@ export async function folderState(
 	root: string,
 	ref: Pick<WatchRef, "agent">,
 	ctx: Context,
-): Promise<"ok" | "missing" | { readonly trouble: string; readonly link?: true }> {
+): Promise<"ok" | "missing" | FolderTrouble> {
 	for (const folder of watchFolders(ref)) {
 		const info = await env.fileInfo(`${root}/${folder}`, ctx);
 		if (!info.ok) {
 			if (info.error.code === "not_found") return "missing";
-			return { trouble: `${folder} cannot be looked at (${info.error.message})` };
+			// what the box said is the log's
+			return { folder, detail: info.error.message };
 		}
-		if (info.value.kind !== "directory")
-			return { trouble: `${folder} is not a folder (a link, or a file)`, link: true };
+		if (info.value.kind !== "directory") return { folder, link: true };
 	}
 	return "ok";
 }
@@ -1084,11 +1247,11 @@ export async function boxWatchTexts(
 		// a folder that is a link is read as nothing; one that cannot be looked at is refused, never taken for empty
 		const state = await folderState(env, root, ref, ctx);
 		if (state === "missing" || (typeof state === "object" && state.link === true)) continue;
-		if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}.`);
+		if (typeof state === "object") throw new FolderRefused(state);
 		const listed = await env.listDir(`${root}/${folder}`, ctx);
 		if (!listed.ok) {
 			if (listed.error.code === "not_found") continue;
-			throw new WatchRefused(`Not written: ${folder} cannot be read (${listed.error.message}).`);
+			throw new FolderRefused({ folder, detail: listed.error.message });
 		}
 		for (const entry of listed.value) {
 			const name = /^(.+)\.md$/.exec(entry.name)?.[1];
@@ -1167,7 +1330,12 @@ export function defineWatches(options: WatchesOptions) {
 	async function resolve(
 		tx: Tx,
 		name: string,
-	): Promise<Resolved | { readonly why: string } | { readonly off: OffRead }> {
+	): Promise<
+		| Resolved
+		| { readonly why: string }
+		| { readonly off: OffRead }
+		| { readonly unreadable: string; readonly service: string; readonly chat: number }
+	> {
 		const watch = await acceptedWatch(tx, name);
 		const record = (await tx.doc(Watches)).watches[name];
 		if (watch === undefined || record === undefined) return { why: "gone" };
@@ -1185,18 +1353,17 @@ export function defineWatches(options: WatchesOptions) {
 						? `"until: ${watch.until}": nothing ends it, so leave "until" out`
 						: `"until: ${watch.until}" is none of its ends: ${Object.keys(kind.follow.ends).join(", ")}`,
 			};
+		// its connection, as listed now, cannot read its kind: a known state, not a failure to reach it
+		const unreadable = await unreadableNow(tx, watch.object);
+		if (unreadable !== undefined) return { unreadable: unreadable.why, service: connection.service, chat };
 		const picked = await accountFor(tx, agent, connection, watch.account);
 		if ("refused" in picked) return { why: picked.refused };
 		const access = await objectStanding(tx, chat, ref, picked.account);
 		if (access === undefined) {
-			// connected, but its server lists none of a tool the kind must read with: said so, not "not connected"
-			const unlisted = await unlistedReads(tx, connection, kind);
-			return {
-				why:
-					unlisted.length > 0
-						? `${connection.service} here has no ${unlisted.map((tool) => `"${toolWords(tool)}"`).join(" or ")} tool, so a ${ref.kind.replaceAll("_", " ")} cannot be followed through it`
-						: `${connection.service} is not connected for ${await agentWords(tx, agent)}`,
-			};
+			// connected, and its server listed no tools at all: that is what holds the read back, not a missing sign-in
+			if (listedNone(connection, (await tx.doc(Connected)).connections[connection.name]))
+				return { why: listedNoTools(connection.service) };
+			return { why: `${connection.service} is not connected for ${await agentWords(tx, agent)}` };
 		}
 		if (access.off !== undefined) return { off: access.off };
 		if (access.stopped !== undefined) return { off: access.stopped };
@@ -1245,6 +1412,10 @@ export function defineWatches(options: WatchesOptions) {
 		};
 	}
 
+	/** In `tx`: watch `name`'s name as a line of its chat says it, which is as its row does (`watchName`). */
+	const shown = async (tx: Tx, name: string, record: WatchRecord) =>
+		watchName({ name: record.name, object: (await acceptedWatch(tx, name))?.object, file: watchRef(record).name });
+
 	/**
 	 * In `tx`: watch `name` could not look, `why`. The run of failures keeps its first; once it has lasted an hour, its
 	 * agent's chat (`chat`, else found) draws one error line, which counts as unread, and the record says it was told
@@ -1259,7 +1430,7 @@ export function defineWatches(options: WatchesOptions) {
 			if (target !== undefined) {
 				const data: WatchTroubleData = {
 					watch: name,
-					name: record.name ?? name,
+					name: await shown(tx, name, record),
 					...(record.service === undefined ? {} : { service: record.service }),
 					why,
 					since,
@@ -1278,6 +1449,44 @@ export function defineWatches(options: WatchesOptions) {
 			}
 		}
 		record.failed = { at: now, why, since, ...(told === undefined ? {} : { told }) };
+	}
+
+	/**
+	 * In `tx`: watch `name` reads nothing, `why`: its connection, as listed now, cannot read its kind. A known state, not
+	 * a failure to reach the service: no run of failures, no "can't reach". The first look that finds it draws one line
+	 * in its agent's chat, as a pause at its wakes a day does, which counts as unread; looks after it draw none until it
+	 * could read again: the line goes to `chat`, its agent's, as `resolve` found it, and the record says it was told
+	 * in the same commit. It keeps looking at the quiet cadence, so a listing that gains the tools ends it. The owner's
+	 * click is taken here: nothing more would come of the same click looking again.
+	 */
+	async function unreadable(
+		tx: Tx,
+		name: string,
+		record: WatchRecord,
+		{ unreadable: why, service, chat }: { unreadable: string; service: string; chat: number },
+		now: number,
+		click: string | undefined,
+	) {
+		delete record.failed;
+		record.looked = now;
+		record.next = now + lookEvery({}, {});
+		if (click !== undefined) {
+			record.checked = [...(record.checked ?? []).slice(-(CHECKED_KEPT - 1)), click];
+			await log(tx, { at: now, watch: name, what: "You checked it now" });
+		}
+		if (record.unreadable !== undefined) return;
+		const data: WatchTroubleData = {
+			watch: name,
+			name: await shown(tx, name, record),
+			service,
+			why,
+			since: now,
+			at: now,
+			unreadable: true,
+		};
+		await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+		await log(tx, { at: now, watch: name, what: why, chat });
+		record.unreadable = now;
 	}
 
 	/**
@@ -1322,12 +1531,22 @@ export function defineWatches(options: WatchesOptions) {
 				if (record !== undefined) stop(record, found.off, now);
 				return;
 			}
+			if ("unreadable" in found) {
+				why = found.unreadable;
+				if (record !== undefined) await unreadable(tx, name, record, found, now, click);
+				return;
+			}
 			if ("why" in found) {
 				why = found.why;
 				if (record !== undefined && found.why !== "gone") {
 					await unable(tx, name, record, found.why, now);
 					record.looked = now;
 					record.next = now + lookEvery({}, {});
+					// the owner's click is taken: the same click again would find the same, and list nothing again
+					if (click !== undefined) {
+						record.checked = [...(record.checked ?? []).slice(-(CHECKED_KEPT - 1)), click];
+						await log(tx, { at: now, watch: name, what: "You checked it now" });
+					}
 				}
 				return;
 			}
@@ -1335,6 +1554,8 @@ export function defineWatches(options: WatchesOptions) {
 			// what it follows is written on the record here, before the read: the row and a trouble line name the object
 			// and its service from the first look on, whether or not any look has succeeded yet
 			if (record !== undefined) {
+				// readable again (the server lists what it needs): a later loss is told again
+				delete record.unreadable;
 				// a walk is of one object as one account: a watch now following another, or as another, starts afresh
 				if (record.key !== found.note.key) delete record.pages;
 				const { until, ...note } = found.note;
@@ -1397,6 +1618,8 @@ export function defineWatches(options: WatchesOptions) {
 		const answers: Item = {};
 		const unanswered: string[] = [];
 		let failed: string | undefined;
+		/** Its account must sign in again: no read can be made until the owner does. */
+		let signIn = false;
 		/** When the service said to ask again, when it refused for now (Slack's `Retry-After`). */
 		let retry: number | undefined;
 		let bytes = 0;
@@ -1438,7 +1661,10 @@ export function defineWatches(options: WatchesOptions) {
 							{ chat, ref, stamp },
 							ctx,
 						);
-						if ("failed" in answer) return answer;
+						if ("failed" in answer) {
+							if (answer.signIn === true) signIn = true;
+							return answer;
+						}
 						try {
 							const list = JSON.parse(answer.text) as Json;
 							if (Array.isArray(list) && list.every((item) => item !== null && typeof item === "object"))
@@ -1490,6 +1716,12 @@ export function defineWatches(options: WatchesOptions) {
 				ctx,
 			);
 			if ("failed" in answer) {
+				// no read of this account can be made, optional or not
+				if (answer.signIn === true) {
+					signIn = true;
+					failed = answer.failed;
+					break;
+				}
 				// a refusal for now holds the next look until the service said, though the read was optional
 				if ("until" in answer && answer.until !== undefined) retry = Math.max(retry ?? 0, answer.until);
 				if (read.optional) {
@@ -1547,7 +1779,7 @@ export function defineWatches(options: WatchesOptions) {
 		/** When this look's reads ended, by the clock: a look a minute after may be sure of what they found. */
 		const through = Math.max(now, options.now?.() ?? Date.now());
 		options.fault?.("watch:read");
-		if (failed !== undefined) return await failing(failed, retry);
+		if (failed !== undefined) return signIn ? await signedOut(failed) : await failing(failed, retry);
 		if (walked !== undefined) return await walking(walked);
 		let outcome: Looked = { outcome: "raced" };
 		await commit(async (tx) => {
@@ -1669,6 +1901,8 @@ export function defineWatches(options: WatchesOptions) {
 			};
 			// the last wake's run, if it still goes: what changes meanwhile joins that wake
 			const last = record.turn === undefined ? undefined : await tx.task(record.turn as TaskId);
+			// and while the chat's provider cannot renew its sign-in, what changes waits for it too
+			const signIn = await options.signInFails?.(tx, chat);
 			const decision = decide({
 				seen,
 				record,
@@ -1683,6 +1917,7 @@ export function defineWatches(options: WatchesOptions) {
 				now,
 				click: click !== undefined,
 				running: last !== undefined && last.state.status !== "terminal",
+				signIn: signIn !== undefined,
 				every,
 				gapped: gapped || missing,
 			});
@@ -1701,6 +1936,8 @@ export function defineWatches(options: WatchesOptions) {
 					record.burst = decision.burst;
 					record.held = copy(decision.held);
 					record.next = Math.max(decision.next, retry ?? 0);
+					// a wake held for a sign-in is freed only by its check: one is kept alive
+					if (signIn !== undefined) await options.signInHeld?.(tx, signIn);
 					outcome = { outcome: "held", why: "burst" };
 					return;
 				case "limit": {
@@ -1841,6 +2078,19 @@ export function defineWatches(options: WatchesOptions) {
 				outcome = { outcome: "held", why: "behind" };
 			});
 			return outcome;
+		}
+
+		/**
+		 * Its account must sign in again: the owner's to do, not the service failing, and Connections holds that fact, so
+		 * the record keeps none of it. No run of failures, no line in its chat: it looks again at its quiet cadence, and the
+		 * row says so from the account for as long as it is so.
+		 */
+		async function signedOut(reason: string): Promise<Looked> {
+			await commit(async (tx) => {
+				const record = (await tx.doc(Watches)).watches[name];
+				if (record !== undefined && record.done === undefined) record.next = now + lookEvery(kind.follow, {});
+			});
+			return { outcome: "failed", why: reason };
 		}
 
 		/**
@@ -2029,7 +2279,7 @@ export function defineWatches(options: WatchesOptions) {
 		const vetted = await harness.commit(async (tx) => {
 			const record = (await tx.doc(Watches)).watches[name];
 			const watch = await acceptedWatch(tx, name);
-			if (watch === undefined || record === undefined) throw new WatchRefused(`there is no watch named ${name}`, 404);
+			if (watch === undefined || record === undefined) throw new WatchRefused("that watch is gone", 404);
 			if (record.checked?.includes(key)) return "already" as const;
 			const agent = watchAgent(record);
 			if (await isArchived(tx, agent))
@@ -2099,6 +2349,9 @@ export function defineWatches(options: WatchesOptions) {
 			const found = await followed(tx, object);
 			if (found === undefined) throw new WatchRefused(`Not written: ${await cannotFollow(tx, object)}.`);
 			const { ref, kind, connection } = found;
+			// a kind its connection, as listed now, cannot read is never written: the owner would allow what reads nothing
+			const unreadable = await unreadableNow(tx, object);
+			if (unreadable !== undefined) throw new WatchRefused(`Not written: ${unreadable.refused}`);
 			const ends = Object.keys(kind.follow.ends);
 			if (args.until !== undefined && !ends.includes(args.until))
 				throw new WatchRefused(
@@ -2123,7 +2376,7 @@ export function defineWatches(options: WatchesOptions) {
 			const { path } = chosen;
 			const at = watchRef({ path });
 			const state = at.agent === undefined ? folders.shared : folders.own;
-			if (typeof state === "object") throw new WatchRefused(`Not written: ${state.trouble}; the owner can fix it.`);
+			if (typeof state === "object") throw new FolderRefused(state, "; the owner can fix it");
 			const text = watchText({
 				object,
 				...(picked.id === undefined ? {} : { account: picked.id }),

@@ -8,6 +8,7 @@ import type { Extension, Harness, ModelRef, Registry, SessionDocToken } from "@e
 import type { BoxKind } from "../../box/box.ts";
 import type { BlobStore } from "../../core/blobs.ts";
 import type { searchService } from "../../core/search-service.ts";
+import type { SignInWaits } from "../../core/sign-in-waits.ts";
 import type { defineCore } from "../../core/turn.ts";
 import type { Config } from "../../home.ts";
 import type { Workspace } from "../agents.ts";
@@ -23,6 +24,7 @@ import type {
 	SeenBy,
 	ShellEvent,
 } from "../api.ts";
+import type { Capabilities } from "../capabilities.ts";
 import type { MemoryDesk } from "../memory.ts";
 
 /** What an area may use before the store opens. */
@@ -53,11 +55,20 @@ export type Deps = Boot & {
 	readonly chats: () => Promise<ChatRow[]>;
 	readonly companion: () => Promise<CompanionView>;
 	readonly control: () => Promise<ControlView>;
+	/** What the lists read to say what waits for a provider's sign-in; without it, none says so. */
+	readonly signIns?: SignInWaits;
 	readonly agents: () => Promise<AgentView[]>;
 	readonly memory: () => Promise<MemoryView>;
 	readonly capabilities: () => Promise<CapabilitiesView>;
+	/** Whether an account of a connection must sign in again now, as Connections draws it (`AccountView.stale`). */
+	readonly staleOf: Capabilities["staleOf"];
 	/** A message as the owner, as `POST /api/messages` takes it; throws `BadRequest` with why it was refused. */
 	readonly post: (message: RoutedMessage) => Promise<Posted>;
+	/**
+	 * List remote connection `name`'s tools again now, as the owner's Refresh does, one listing at a time for each
+	 * connection; a failure is its problem, thrown in its words.
+	 */
+	readonly relist: (name: string) => Promise<void>;
 };
 
 /** A request under `/api`, authorized: the owner's. */

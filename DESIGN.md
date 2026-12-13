@@ -152,6 +152,22 @@ one that gives them one more thing to manage stays out.
   quarter of an hour (a failure after a time nobody checked, the lid shut or the daemon stopped, starts the count again),
   so a blip of the network says nothing; once confirmed it stays, a sleep included, and is cleared only by evidence: a
   renewal that works, a newer sign-in read (renewed in another process), signing in again, or signing out.
+  While a provider's renewal fails, unattended work that thinks with it waits: a routine's due run waits on the
+  provider's check and a watch goes on looking while waking its agent waits, burning no run, counting no failure and
+  writing nothing to a chat. What waits is derived from the provider the agent thinks with now, never a pause of its
+  own: another provider failing holds nothing, and an agent moved to another provider goes on with it. The owner's Run
+  now and Check now are tried anyway, and a renewal that works clears it. Held work never wakes itself: while anything
+  waits for a provider, its check is alive, and a start checks it at once. Once it works, a routine runs once for
+  every due time that came meanwhile, its wake saying it runs late and for how many (as any run that starts late
+  does), and a watch wakes once with all it saw; a due time that a run the owner started meanwhile still covers is
+  done by that run, with no notice. The lists say so in the daemon's two states. Until the sign-in is called expired
+  banda is still checking and there is nothing to press: "Waits for Anthropic · checking again soon", "Still looking ·
+  waking Mara waits for Anthropic · checking again soon". Once it is, it is the owner's, with the fix: "Waits for your
+  Anthropic sign-in · Sign in again", "Still looking · waking Mara waits for your Anthropic sign-in · Sign in again".
+  Then too the chat of each agent that thinks with it says so in one line above the composer ("Mara can't answer: your
+  Anthropic sign-in expired · Sign in again"), never a message, so never unread, gone once it works; a reply that failed
+  in that same outage says the same, known from the store as it failed and never from the provider's words; and each
+  device notifies once for that outage, however many chats and runs it holds, a reload or a relaunch included.
 - **The sidebar** is the band: one row per agent and one per group, and nothing else. A row is the agent's face
   (40px) or the group's faces (two overlapping; more, a count), its name, one line of its last message ("You: " when
   the owner wrote it), the time at the right and an unread count. Rows order by the latest message. Pinned agents and
@@ -160,7 +176,7 @@ one that gives them one more thing to manage stays out.
   (on the phone, by a long press). Unread rows get a
   bold name, an ink excerpt and an ink count on a neutral pill; read rows are muted. When an ask is open in a chat,
   its excerpt reads the ask in ink ("Waiting: send the email to Ana?"), a dot marks its face, and
-  the tab's title counts asks before unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
+  the tab's title counts the chats with an ask, then unread, and the desktop app's tray icon carries a dot while either is not zero; on the desktop an open ask also fires a local notification, which needs
   no vendor, while a routine's message only badges. A harness's ask notifies with the harness and the kind of thing asked, never the
   command, the path or the project's name, any of which would sit in a banner on a lock screen. The agent's face says what it does: it works, looks up at the owner while something waits
   on the owner, stops on a failure the owner must act on, celebrates a routine's word until it is read, and dims while
@@ -203,13 +219,7 @@ one that gives them one more thing to manage stays out.
   ("Messages"), a citation drawn by the read's title and linking the address the read gave, never the link the
   model wrote, and every read and search, failed
   ones too, is in its activity, a search as "Searched" and a page as "Read"; a reply
-  that failed says so as any reply does. The same failure one after another, in an agent's chat or a group, reads as
-  one: the newest in full and, above it, "2 earlier failures", which opens the rest in place, as does a link to one of
-  them. The same is what the owner reads: the same day, the same words, whose it is (the routine, the watch, a group's
-  member) and the same routine's line leading to it; a different failure ends the run, so a fold never hides another
-  fix or a day's line, as does anything that is not a failure (the owner's words, an answer, a card, a routine's line
-  whose run said something). A notice that says nothing of what it is about but its words never folds, and a failure
-  alone shows as it is. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
+  that failed says so as any reply does. Any message can be copied. Every destructive action (forgetting a fact, removing a member,
   taking back a permission, archiving an agent) asks first, in its own verb, with a way to keep things as they are. A reply that
   failed, a message that was not delivered, or an agent that did not answer, ends in one tap, "Try again", which sends
   the owner's "Try again." in their own words: what they asked stays where it was, and the agent answers it.
@@ -311,9 +321,33 @@ one that gives them one more thing to manage stays out.
     writing or telling. The chat is told at its run's next boundary: what the owner changed reaches the agent as their
     words; everything else as data, quoted, and a restore names the version, never its bytes, which the box wrote. A
     title or path is one plain line: no control or invisible characters.
-  - A page renders in a sandboxed frame with an opaque origin and no network. Its own inline interactions may run, but
-    it loads no outside code or data and cannot navigate the app or open another window: what the box wrote never
-    runs on the daemon's origin, reaches the token or the API, or calls out.
+  - A page renders in a sandboxed frame with an opaque origin, sealed from banda: the app, the token, cookies,
+    storage, the daemon's API and the window around it. Its own scripts may run, but it loads no outside code, keeps
+    nothing between visits (it has no storage of its own) and cannot navigate the app or open another window: what the
+    box wrote never runs on the daemon's origin or reaches the token or the API. It is not sealed from the internet: a
+    page shows images from any https address, and its scripts can send what the page holds that way or over WebRTC,
+    which banda cannot stop in a browser. The app's own policy is never widened for it: a frame inherits the policy of
+    the document that made it, so the page is a document of its own that isolates itself. The app writes it into its service worker's cache
+    at `/page/<artifact>/<version>` and frames that path; the worker answers it with a policy that sandboxes it
+    (scripts, nothing else) and holds the page's limits. The phone's shell has no worker: its web view answers
+    `/page/*` itself, with the page the app handed it and the worker's own headers, which the build writes once for
+    both. Where banda cannot vouch for that isolation it says so rather than show a hole, through four closures:
+    - the daemon answers `/page/*`, and any request a frame makes, with an empty, sandboxed 404 that is never
+      kept, never the app or a route of its own. The app's own origin cannot answer with nothing: a frame gets the
+      file it asked for under that same sandboxing policy, so it runs and loads nothing, never kept either. A browser
+      that does not say what a request is for (no `sec-fetch-dest`) is answered as a window, so there a frame can load
+      the daemon's tokenless routes, which hold nothing of the owner's;
+    - the worker answers every other request of a frame the same way, so a page that navigates its frame lands on
+      nothing. The phone's web view cannot tell a frame's request from the app's own, so it answers `/page/*` alone;
+      there the frame is sandboxed by its attribute too, which no worker needs to see past, so whatever a page
+      navigates its frame to is as sealed as the page;
+    - the app does not run inside a frame;
+    - where nothing answers the app's frames (no worker controls the app: a hard reload, a first load before it took
+      over, a browser without one), the app frames no path: the page is a sandboxed `srcdoc`, where its scripts cannot
+      run, and the app says so over a page that needs them, or in its place when nothing shows without them. A frame
+      whose load cannot have been the page (the browser no longer has a worker for the app, or the worker no longer holds the page)
+      falls back the same way. The app says "Reload banda" exactly when a reload would run the page's scripts: all of
+      them are the page's own, and a reload has a worker serve it.
 - **The browser** appears as a live view inline in the conversation using it and in the panel, small: a status, a
   preview, a take-over, never a workspace that invites supervision. The preview or Open enlarges it for reading and
   take-over, with Give back and Stop. Closing an enlarged view hands control back before hiding it, including when a
@@ -359,6 +393,19 @@ answered by a control, never by typing its id.
   what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's insides. A tap always
   says in words what it will do, and an answer the daemon refuses says so where it was given, in the words the daemon
   wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's.
+  That line is said of how the thing stood (its version, its pause, a look that could not read): once that moves on,
+  the line is gone, and does not come back when it stands that way again.
+  A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
+  the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
+  sign-in is banda's own fact, recorded with the failed answer as it fails, so later credentials never reword it; a
+  provider's text is never read for advice it cannot be sure of). The fix travels as a field of its own beside the
+  words, so a screen with its own way for it (first run) never reads the sentence. Every screen that shows a run that
+  failed (first run, a routine's row and trouble line, a member's notice in a group) reads what failed and its fix
+  from the task that ran it, by how its input settled and its run's answer, never from the words a row kept, which
+  an earlier release wrote as the provider said them; when the store keeps neither, it says only that it failed.
+  An owner's message whose run had no model banda has leaves nothing in the chat to say why: the chat says it from how
+  that message settled, naming no model (the agent's model today is not the one that run asked for), as the run ends
+  and to a page opened later, until a later input or a run at work.
   The agent says when it is unsure, in words.
 - shadcn and ai-elements first (`prompt-input`, `attachments`, `web-preview`, `avatar`, `command`, `sheet`, `drawer`,
   `sonner`), each taking the app's tokens and joining the specimen. The specimen is the app's index: each section says
@@ -511,11 +558,13 @@ a switch, a fact in the store: nothing is written to the workspace, and the defi
 banda ships, so nothing is ever updated: a new release takes effect at its first start, asking nothing, since the
 owner updated banda themselves. Its version is the hash of what was read, and what binds to a connection binds to
 that. A server the owner adds by its address is a record in the store, every tool asking first until they say it
-reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or
-over one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the
-owner gives by its command is a record too (below). A connection is first class in the UI (a logo and a name on every
-card, event and draft of its) and secondary in the hierarchy: it lives inside agents' settings and the app's
-Settings, never as a screen of its own.
+reads; its version is a counter that moves with each change, and the reads they allow lie over its definition or over
+one banda ships, kept by name across versions, never on a floor or a write the definition names. A server the owner
+gives by its command is a record too (below). A shipped definition stands in front of a record under its name: the
+record stays, shown as earlier, until the owner forgets it or adds it again under another name, and connecting the
+shipped one ends it, said where its button is; a server an earlier version kept as a file is shown as earlier too. A
+connection is first class in the UI (a logo and a name on every card, event and draft of its) and secondary in the
+hierarchy: it lives inside agents' settings and the app's Settings, never as a screen of its own.
 - **Servers run by their command.** The owner gives one as every MCP client takes it (`command`, `args`, `env`), and
   the daemon runs it on its computer with the owner's access: code outside the box, reaching the network without the
   proxy, able to read and change whatever the owner can, banda's home included. Its tools still ask first and its
@@ -560,7 +609,21 @@ Settings, never as a screen of its own.
   account's scopes; one that names none asks for none, so the server's default grant is never narrowed. Each refresh
   token the server rotates in replaces the one spent, which is never sent again. One that ran out with nothing to renew
   it says so and signs in again when the owner asks, never on
-  its own. The owner signs in another at any time; signing out forgets the
+  its own. A sign-in is over when the service says its credentials are bad with nothing left to renew them
+  (`invalid_token` in its 401's Bearer challenge, RFC 6750, or its own protocol's code; at once when it has no refresh
+  token, as GitHub's, else once a refresh renewed them and the service says the same of what it gave), or the token endpoint refuses its refresh token for good (`invalid_grant` on the 400 the protocol
+  carries it on): its refresh token is dropped from what is kept and its access token run out, in the file's own
+  shape, and nothing is sent with what is dead again, not even to close the session it was refused in. The challenge
+  is read as its grammar (RFC 9110 §11.6.1), never as text to search. A 401 that does not say so (a proxy's page, a challenge with no
+  `invalid_token`) ends nothing: the call failed and the sign-in stands; a scope challenge says the access it needs, naming only scopes the
+  connection's file or its authorization server names. A
+  key the service says is bad is not sent again, and needs a new key. A token endpoint that cannot be reached changes
+  nothing, and is a failure to reach; one that answers another refusal says the sign-in ran out. That an account must sign in again is one fact, read from
+  its credentials each time it is asked and kept nowhere else: Connections, the chat's refusal, a watch's row and an
+  object's card say it in one sentence ("GitHub needs a new sign-in", "… a new key") with one act ("Sign in again",
+  "Give a new key"), and stop the moment the owner signs in. A card read before then stays, dated as an old reading,
+  with the sentence and the act beneath it.
+  The owner signs in another at any time; signing out forgets the
   credentials and switches the account off for every agent. Credentials never reach the
   box, a prompt, an entry, the store or a log; what a server echoes of one is hidden.
 - **One flow everywhere: enable, sign in, done.** From an agent's panel (Permissions), from Settings, or from a card the agent
@@ -694,7 +757,12 @@ naming one that is not there answers with those that are.
   diff is shown whole in a window that scrolls, never folded behind "Read more": what is approved is seen in full. A request too large to show in full is refused, never shortened for approval;
   an unsupported permission mode stops the session before work is sent. The device notification for an open ask says
   the harness and the kind of thing asked, never the command, the path or the project's name.
-- **A session is live in the chat.** It is drawn in the call's place: one line for its current step, in the owner's
+- **A session is live in the chat.** One chat shows a session, and the daemon says which: the chat a routine's run
+  speaks in when a run started it (as the run's approvals are shown there), else the conversation it started in. That
+  chat's row counts its asks, its header counts it, and its feed draws its card, once: a run's session under the run's
+  line, never again in the run's box; one whose call or line the feed does not hold (on an earlier page) last, still
+  answerable.
+  It is drawn in the call's place: one line for its current step, in the owner's
   words where they exist, and only a single plain command earns them (a command loses its `cd … &&` throat-clearing,
   a simple search or read is said as such, a path reads from the project only when anchored at the project's own
   folder); a chain, a pipe, a redirection or a substitution shows the command whole, so a quiet verb never fronts a
@@ -902,10 +970,12 @@ gives it, the open asks it covers, and an ask a permission covers by the time it
   that ends after it (a coding agent's session) is told to the run, which takes another turn in its own conversation
   while its agent still runs it.
 - **A wake is an event in the chat**: a line with the routine's name and when it fired, and then what the run sent
-  as the agent's message, which the chat's model also reads at its next turn. The line opens its run beneath it, in a
-  box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
-  message, read only when the owner opens it and as it is then. A wake draws its line only when the run
-  sent something or failed, so a quiet run leaves no trace in the chat. A run that failed, stalled or ran the most it
+  as the agent's message, which the chat's model also reads at its next turn. The whole line opens its run beneath it,
+  in a box of its own within the chat: the run's conversation as a chat draws one, the routine's words as the owner's
+  message, read only when the owner opens it and as it is then, and a way to the routine itself. A wake draws its line only when the run
+  spoke to the owner (it sent something, it failed, or a coding session it started asked them), so a quiet run leaves
+  no trace in the chat, and what the owner answered leads to what it did (a home from before runs had conversations of
+  their own holds a line for each run in the chat: one followed by nothing the owner reads is not drawn). A run that failed, stalled or ran the most it
   may today draws an error line and marks the chat unread; a routine its run ended draws a plain line with why, which
   marks it unread too. The panel's row says the rest ("last ran 8:00, nothing to
   say").
@@ -982,7 +1052,18 @@ or not the model remembers it.
   from the whole ("all checks green again", so it wakes once), which changes wake and which only tell, each said in
   words from the reading's fields, what ends it, and when it is busy. The daemon makes the reads with the account's
   credentials, in the daemon: no box, no model. Any link the connection recognises as that kind can be followed; a
-  kind without the declaration cannot, and the card says so.
+  kind without the declaration cannot, and the card says so. Nor can a kind the connection cannot read here: one rule
+  says whether it can, each read the kind requires listed by its server now and said by its definition to only read,
+  the rule a look's own reads are made by. Every door that makes a watch's object or changes it asks it first (the
+  `watch` tool, the owner's follow, allowing a file, new or changed) and refuses in words naming the kinds that can be,
+  so the owner is never asked to allow what reads nothing; a change waiting that no one can allow says so, once,
+  before any answer, on its card and on its row, and offers only the answer that holds. One that stands anyway
+  (written before, or its server came to list less) is a known state, not a failure to reach the service: its row
+  says who, what and the fix, judged by its file in effect and by the listing now, never by what a look left; its
+  chat draws one line when it begins, which its record remembers, and it looks on at the quiet cadence, so a listing
+  that gains the tools ends it. The owner's Check now on it lists its connection again first, since a server can come
+  to offer a tool with no new version: once for each click, one listing at a time for each connection, and a listing
+  that fails says the connection's problem. Nothing else relists for it.
 - **One reading per object, a cursor per watch.** The daemon keeps one reading per (connection, account, object)
   while any watch holds it, with the few before it, and the same reading draws the object's card, so a followed
   object's card is always current, and five watches on one object ask the service once: a look takes the reading
@@ -1050,7 +1131,9 @@ or not the model remembers it.
 - **Health is observed and told.** A watch has what the owner wants (on, paused, done) and what the daemon sees
   (looking; can't reach, since when; behind, when a feed's cursor expired or a gap could not be recovered). The row
   says which, in words ("can't reach GitHub since 9:10"); a watch that could not look for an hour draws an error line
-  and marks the chat unread, like a failed routine. It never says it is caught up when it is not: a gap it cannot
+  and marks the chat unread, like a failed routine. An account that must sign in again is not the service failing: the
+  watch keeps nothing of it, counts no failure and draws no line, and its row says what Connections says for as long
+  as the account does. It never says it is caught up when it is not: a gap it cannot
   replay is closed by a fresh reading, and the wake that follows says what may have been missed.
 - **Pause and resume.** Pause stops looking. Resume looks once and reconciles: what changed meanwhile is one wake
   that says it comes from the pause, never dropped and never replayed as if live. Pause routines on an agent, and

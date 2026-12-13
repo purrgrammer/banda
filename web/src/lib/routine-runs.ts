@@ -4,7 +4,6 @@
  */
 import type { RoutineRunView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
-import { failureWords } from "./chat.ts";
 
 /** One run as its line shows it. */
 export type RunRowView = {
@@ -12,7 +11,7 @@ export type RunRowView = {
 	readonly key: number;
 	/** When, in words: "Today 08:00". */
 	readonly when: string;
-	/** What came of it, in words: "Said: 2 PRs need you", "Said nothing", "Failed: …", "Running now". */
+	/** What came of it, in words: "Said: 2 PRs need you", "Asked you", "Said nothing", "Failed: …", "Running now". */
 	readonly words: string;
 	/** How it reads: quiet (said nothing, skipped, stopped), said, trouble (failed), or live (waiting, running). */
 	readonly tone: "quiet" | "said" | "trouble" | "live";
@@ -40,16 +39,14 @@ export function runWords(run: RoutineRunView, agent: string): Pick<RunRowView, "
 			return { words: "Running now", tone: "live" };
 		case "said":
 			return { words: `Said: ${run.said ?? ""}`, tone: "said" };
+		case "asked":
+			return { words: "Asked you", tone: "said" };
 		case "quiet":
 			return { words: "Said nothing", tone: "quiet" };
 		case "failed":
-			// in the feed's words, without the daemon's reason code ("model_error: "): a provider's raw error reads as
-			// what it means
+			// in the daemon's words, which it reads from the run (`ranWords`)
 			return {
-				words:
-					run.why === undefined
-						? "Failed"
-						: `Failed: ${failureWords(run.why.replace(/^[a-z]+(?:_[a-z]+)+: /, "")).replace(/\.$/, "")}`,
+				words: run.why === undefined ? "Failed" : `Failed: ${run.why.replace(/\.$/, "")}`,
 				tone: "trouble",
 			};
 		case "stopped":

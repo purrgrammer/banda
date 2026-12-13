@@ -6,6 +6,7 @@
  */
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
+import { COMPUTER_NOT_UP } from "../box/problem.ts";
 import { log } from "../core/activity.ts";
 import {
 	Accepted,
@@ -14,6 +15,7 @@ import {
 	activeAgents,
 	agentPath,
 	agentWords,
+	agentWordsIn,
 	isArchived,
 	shaOf,
 	unaccept,
@@ -23,6 +25,9 @@ import { shippedDefinition } from "../core/definitions.ts";
 import { type OffRead, offWords } from "../core/object-access.ts";
 import { readingKey, refKey } from "../core/objects.ts";
 import { withAsk } from "../core/routines.ts";
+import { SignInTrouble } from "../core/sign-in-trouble.ts";
+import { type SignInWaits, signInWait } from "../core/sign-in-waits.ts";
+import { staleWords } from "../core/stale.ts";
 import { context } from "../core/store.ts";
 import {
 	ALLOWED_KEPT,
@@ -31,7 +36,9 @@ import {
 	boxWatchTexts,
 	cannotFollow,
 	DEFAULT_WAKES_A_DAY,
+	FolderRefused,
 	Followed,
+	folderAgent,
 	folderState,
 	followed,
 	identifyWatch,
@@ -40,7 +47,11 @@ import {
 	MINTED_WATCH,
 	onlyFoundWatch,
 	parseWatch,
+	relistsIn,
 	targetOf,
+	type Unreadable,
+	unreadableIn,
+	unreadableNow,
 	type Watch,
 	Watches,
 	type WatchRecord,
@@ -59,7 +70,8 @@ import {
 	withWakesADay,
 } from "../core/watches.ts";
 import { boxFiles, type Workspace, write } from "./agents.ts";
-import type { WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
+import type { SignInWait, WatchFileView, WatchState, WatchSummary, WatchTargetView, WatchView } from "./api.ts";
+import type { Capabilities } from "./capabilities.ts";
 import { BadRequest } from "./http.ts";
 
 type Reconcile = (harness: Harness, ctx?: Context) => Promise<void>;
@@ -87,8 +99,8 @@ async function realFolder(workspace: Workspace, folder: string, ctx: Context): P
 	const info = await workspace.env().fileInfo(`${workspace.root}/${folder}`, ctx);
 	if (!info.ok) {
 		if (info.error.code === "not_found") return false;
-		// never taken for missing: what cannot be looked at is refused
-		throw new BadRequest(`${folder} cannot be looked at (${info.error.message}): fix it in the workspace`, 409);
+		// never taken for missing: what cannot be read is refused
+		throw new FolderRefused({ folder, detail: info.error.message });
 	}
 	return info.value.kind === "directory";
 }
@@ -162,11 +174,44 @@ async function watchFile(workspace: Workspace, ref: WatchRef, ctx: Context): Pro
 	return (await boxFiles(workspace, ctx, watchFolder(ref), MAX_WATCH_BYTES)).files.get(ref.name);
 }
 
+/**
+ * A refusal as the owner is answered it. One for a watch's folder (`FolderRefused`, by its typed cause, never its
+ * words) says the band's computer's state while that is not up, in the words the app says it with: nothing in it can be
+ * read then, whichever folder was asked for. Else it names the folder as the owner knows it, by its agent's name, never
+ * a path; what the box said stays the log's (`detail`). Anything else is passed on as it is.
+ */
+export async function forOwner(
+	harness: Harness,
+	workspace: Workspace,
+	error: unknown,
+	ctx: Context = context,
+): Promise<unknown> {
+	if (!(error instanceof FolderRefused)) return error;
+	const { folder, link, detail } = error.trouble;
+	const computer = workspace.computer?.() ?? "up";
+	if (link !== true && computer !== "up") return new BadRequest(COMPUTER_NOT_UP[computer], 503, detail);
+	const agent = folderAgent(folder);
+	const whose = agent === undefined ? undefined : `${await agentWordsIn(harness, agent, ctx)}'s`;
+	const named =
+		whose === undefined
+			? folder === watchFolder({})
+				? "The shared watches folder"
+				: "The agents folder"
+			: folder === watchFolder({ agent })
+				? `${whose} watches folder`
+				: `${whose} folder`;
+	return new BadRequest(
+		`${named} ${link === true ? "is a link or a file, not a folder" : "cannot be read"}: fix it in the workspace`,
+		409,
+		detail,
+	);
+}
+
 /** Watch `id`'s record, as a request names it; refused, 404, when the store has no such watch. */
 async function known(harness: Harness, id: string, ctx: Context): Promise<WatchRecord> {
 	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
 	// one the owner removed is no watch to act on: a file at its path since is another watch's
-	if (record === undefined || record.gone !== undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+	if (record === undefined || record.gone !== undefined) throw new BadRequest("that watch is gone", 404);
 	return record;
 }
 
@@ -206,7 +251,14 @@ function offRead(
  * Every watch, accepted or only in the box, with the change the box holds and its state: each agent's own and the
  * shared ones, by the id the store holds for each, a name shared by several being several watches.
  */
-export async function watches(harness: Harness, workspace: Workspace, ctx: Context = context): Promise<WatchView[]> {
+export async function watches(
+	harness: Harness,
+	workspace: Workspace,
+	ctx: Context = context,
+	signIns?: SignInWaits,
+	/** Whether an account must sign in again now, as Connections draws it: a watch reads it here, and keeps none of it. */
+	staleOf?: Capabilities["staleOf"],
+): Promise<WatchView[]> {
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	const readings = (await harness.snapshot(Followed, ctx))?.objects ?? {};
 	const offNow = (await harness.snapshot(Connected, ctx))?.off ?? {};
@@ -231,6 +283,25 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		const at = JSON.stringify([watchAgent(record), record.key]);
 		following.set(at, [...(following.get(at) ?? []), id]);
 	}
+	// each watch's account as Connections draws it now, by the watch's reading key (`<connection>/<account>/…`)
+	const staleNow = new Map<string, string>();
+	for (const id of staleOf === undefined ? [] : ids) {
+		const key = records[id]?.key;
+		const [name, account] = key?.split("/") ?? [];
+		if (key === undefined || name === undefined || account === undefined || account === "") continue;
+		const stale = await staleOf?.(name, account, ctx);
+		if (stale !== undefined) staleNow.set(key, staleWords(stale.service, stale.auth));
+	}
+	// the provider each agent's chat thinks with, by agent, when its sign-in fails to renew: waking that agent waits
+	const failing = (await harness.snapshot(SignInTrouble, ctx))?.providers ?? {};
+	const signInWaiting = new Map<string, SignInWait>();
+	if (signIns !== undefined && Object.keys(failing).length > 0)
+		for (const agent of new Set(ids.map((id) => watchAgent(records[id] as WatchRecord)))) {
+			const provider = await signIns.chat(agent);
+			const fails = provider === undefined ? undefined : failing[provider];
+			if (provider !== undefined && fails !== undefined)
+				signInWaiting.set(agent, signInWait(provider, fails, signIns.name));
+		}
 	const views = ids.map((id): WatchView => {
 		const record = records[id] as WatchRecord;
 		const place = watchRef(record);
@@ -280,6 +351,12 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 			record.done !== undefined || record.connection === undefined || ref === undefined
 				? undefined
 				: offRead(offNow, record.connection, ref);
+		// its account as Connections draws it now: a row says to sign in again for as long as that is so, and no longer
+		const stale = record.done !== undefined || record.key === undefined ? undefined : staleNow.get(record.key);
+		const waits =
+			file === undefined || record.done !== undefined || record.paused !== undefined
+				? undefined
+				: signInWaiting.get(watchAgent(record));
 		const twins =
 			record.key === undefined
 				? []
@@ -309,22 +386,25 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 							off: true as const,
 						},
 					}
-				: record.failed === undefined || record.failed.off === true
-					? {}
-					: {
-							failed: {
-								at: record.failed.at,
-								why: record.failed.why,
-								since: record.failed.since,
-								...(record.failed.run === undefined ? {} : { run: true as const }),
-							},
-						}),
+				: stale !== undefined
+					? { failed: { at: now, why: stale, since: now, stale: true as const } }
+					: record.failed === undefined || record.failed.off === true
+						? {}
+						: {
+								failed: {
+									at: record.failed.at,
+									why: record.failed.why,
+									since: record.failed.since,
+									...(record.failed.run === undefined ? {} : { run: true as const }),
+								},
+							}),
 			...(record.last === undefined ? {} : { lastRun: record.last }),
 			...(record.behind === undefined || record.done !== undefined ? {} : { behind: record.behind }),
 			...(record.pages === undefined || record.done !== undefined
 				? {}
 				: { pages: { since: Math.min(...Object.values(record.pages).map((walk) => walk.since)) } }),
 			...(record.paused === undefined ? {} : { paused: record.paused }),
+			...(waits === undefined ? {} : { waits }),
 			...(record.done === undefined ? {} : { done: { ...record.done } }),
 			...(record.allowed?.length ? { allowed: [...record.allowed] } : {}),
 		};
@@ -342,17 +422,74 @@ export async function watches(harness: Harness, workspace: Workspace, ctx: Conte
 		}),
 		ctx,
 	);
+	// a watch whose connection, as listed now, cannot read its kind says so, whatever its last look was: it reads
+	// nothing. Its row judges the file in effect; a change waiting is judged on its own, and says why none can allow it
+	const texts = (text: (view: (typeof views)[number]) => string | undefined) =>
+		views.flatMap((view) => {
+			const found = view.done === undefined ? text(view) : undefined;
+			return found === undefined ? [] : [{ id: view.id, name: view.name, text: found }];
+		});
+	const standing = await unreadables(
+		harness,
+		texts((view) => accepted[view.path]?.text),
+		ctx,
+	);
+	const waiting = await unreadables(
+		harness,
+		texts((view) => {
+			const box = boxed?.get(view.id);
+			return view.change !== undefined && view.change.kind !== "removed" && box !== undefined && "text" in box
+				? box.text
+				: undefined;
+		}),
+		ctx,
+	);
 	return (
 		views
 			.map((view) => {
 				const retarget = moving.get(view.id);
-				return retarget === undefined || view.change === undefined || view.change.kind === "removed"
-					? view
-					: { ...view, change: { ...view.change, retarget } };
+				const why = standing.get(view.id)?.why;
+				const refused = waiting.get(view.id)?.refused;
+				const shown =
+					why === undefined
+						? view
+						: { ...view, unreadable: why, state: view.state === "active" ? ("failing" as const) : view.state };
+				return shown.change === undefined || shown.change.kind === "removed"
+					? shown
+					: {
+							...shown,
+							change: {
+								...shown.change,
+								...(retarget === undefined ? {} : { retarget }),
+								...(refused === undefined ? {} : { unreadable: refused }),
+							},
+						};
 			})
 			// an id says nothing to order by: among watches of one name, by where their files are
 			.sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path))
 	);
+}
+
+/**
+ * For each of `files`, a watch's file by its id, why it would read nothing: its connection, with the tools its server
+ * lists now, cannot read what it follows (`cannotRead`); none for one it can, or that resolves to nothing. From a
+ * snapshot: a list writes nothing.
+ */
+async function unreadables(
+	harness: Harness,
+	files: readonly { id: string; name: string; text: string }[],
+	ctx: Context,
+): Promise<Map<string, Unreadable>> {
+	const out = new Map<string, Unreadable>();
+	if (files.length === 0) return out;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (doc === undefined) return out;
+	for (const { id, name, text } of files) {
+		const parsed = parseWatch(name, text);
+		const unreadable = "watch" in parsed ? unreadableIn(doc, parsed.watch.object) : undefined;
+		if (unreadable !== undefined) out.set(id, unreadable);
+	}
+	return out;
 }
 
 /**
@@ -435,7 +572,7 @@ export async function accept(
 		if ("errors" in parsed) throw new BadRequest(parsed.errors.join("\n"));
 		const before = await harness.commit(async (tx) => {
 			const record = (await tx.doc(Watches)).watches[id];
-			if (record === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+			if (record === undefined) throw new BadRequest("that watch is gone", 404);
 			// a watch wakes the agent its folder names, or a shared one's: allowed only for one that is there to wake
 			// (archived first: an archived agent is accepted as no agent at all, which would say less)
 			const runsAs = watchAgent(record);
@@ -444,6 +581,10 @@ export async function accept(
 			const owner = ref.agent;
 			if (owner !== undefined && (await acceptedAgent(tx, owner)) === undefined)
 				throw new BadRequest(`${agentPath(owner)} is no agent: a watch in its folder has no one to wake`, 409);
+			// what it would follow, new or changed, its connection as listed now cannot read: refused in words, so the
+			// owner never allows what reads nothing (a change is not looked at first, as a new watch is)
+			const unreadable = await unreadableNow(tx, parsed.watch.object);
+			if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 			const files = (await tx.doc(Accepted)).files;
 			const before = files[path] !== undefined;
 			files[path] = { sha, text: box.text, at: now };
@@ -478,8 +619,7 @@ export async function decline(harness: Harness, workspace: Workspace, id: string
 	const file = (await harness.snapshot(Accepted, ctx))?.files[path];
 	// never written or removed through a link: that file is some other folder's
 	for (const folder of watchFolders(watchRef({ path })))
-		if (!(await realFolder(workspace, folder, ctx)))
-			throw new BadRequest(`${folder} is not a folder (a link, or a file): fix it in the workspace`, 409);
+		if (!(await realFolder(workspace, folder, ctx))) throw new FolderRefused({ folder, link: true });
 	const env = workspace.env();
 	const at = `${workspace.root}/${path}`;
 	if (file !== undefined) return write(env, workspace, at, file.text, ctx);
@@ -573,7 +713,7 @@ export async function changeWatch(
 		throw new BadRequest("say what matters in a few lines");
 	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
 	const file = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path];
-	if (record === undefined || file === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+	if (record === undefined || file === undefined) throw new BadRequest("that watch is gone", 404);
 	const { path } = record;
 	const ref = watchRef(record);
 	if (file.sha !== sha) throw new BadRequest("it changed since you saw it: look again", 409);
@@ -587,7 +727,7 @@ export async function changeWatch(
 		throw new BadRequest("it has a change waiting for you to allow it: answer that first", 409);
 	// its folders are looked at before the commit that would keep the edit: a refusal keeps nothing
 	const state = await folderState(workspace.env(), workspace.root, ref, ctx);
-	if (typeof state === "object") throw new BadRequest(`${state.trouble}: fix it in the workspace`, 409);
+	if (typeof state === "object") throw new FolderRefused(state);
 	let text: string | undefined = file.text;
 	if (change.until !== undefined) text = withUntil(text, change.until);
 	if (change.wakesADay !== undefined && text !== undefined) text = withWakesADay(text, change.wakesADay);
@@ -618,7 +758,7 @@ export async function changeWatch(
 		}
 		files[path] = { sha: changed, text: edited, at: now };
 		const kept = (await tx.doc(Watches)).watches[id];
-		if (kept === undefined) throw new BadRequest(`there is no watch named ${id}`, 404);
+		if (kept === undefined) throw new BadRequest("that watch is gone", 404);
 		kept.edit = { sha: changed, base };
 		await log(tx, { at: now, watch: id, what: "You changed it" });
 	}, ctx);
@@ -694,9 +834,7 @@ export async function createWatch(
 	const accepted = (await harness.snapshot(Accepted, ctx))?.files ?? {};
 	if (!activeAgents(accepted).includes(made.agent)) throw new BadRequest(`there is no agent named ${made.agent}`, 404);
 	// the agent's and the shared files as the tool reads them: what cannot be read as a watch is still there
-	const texts = await boxWatchTexts(workspace.env(), workspace.root, made.agent, ctx).catch((error: unknown) => {
-		throw new BadRequest(error instanceof Error ? error.message.replace(/^Not written: /, "") : String(error), 409);
-	});
+	const texts = await boxWatchTexts(workspace.env(), workspace.root, made.agent, ctx);
 	// the folders it may be kept in, looked at before the commit that would keep it: a refusal keeps nothing
 	const folders = {
 		own: await folderState(workspace.env(), workspace.root, { agent: made.agent }, ctx),
@@ -707,6 +845,9 @@ export async function createWatch(
 			throw new BadRequest(`${await agentWords(tx, made.agent)} is archived: restore it first`, 409);
 		const found = await followed(tx, object);
 		if (found === undefined) throw new BadRequest(await cannotFollow(tx, object), 404);
+		// a kind its connection, as listed now, cannot read is never followed: refused in words, nothing kept
+		const unreadable = await unreadableNow(tx, object);
+		if (unreadable !== undefined) throw new BadRequest(unreadable.refused, 409);
 		const ends = Object.keys(found.kind.follow.ends);
 		if (made.until !== undefined && !ends.includes(made.until))
 			throw new BadRequest(
@@ -729,7 +870,7 @@ export async function createWatch(
 		const { path } = chosen;
 		const ref = watchRef({ path });
 		const state = ref.agent === undefined ? folders.shared : folders.own;
-		if (typeof state === "object") throw new BadRequest(`${state.trouble}: fix it in the workspace`, 409);
+		if (typeof state === "object") throw new FolderRefused(state);
 		// one agent follows an object as one account once while that watch lives: following it again starts afresh once
 		// it ended
 		if (chosen.as === "live")
@@ -780,6 +921,32 @@ export async function createWatch(
 	return { id, name };
 }
 
+/**
+ * Before the owner's Check now on watch `id`, click `key`: when its connection, as listed, cannot read what it follows,
+ * or listed no tools at all, list that connection's tools again first (`relist`), so a server that came to offer them (with no new version, which
+ * nothing else relists for) is read with now. Only then: a healthy watch's Check now asks the service for nothing more,
+ * a click already taken asks for nothing at all, and no look ever relists on its own. A listing that fails throws the
+ * connection's problem, in its words, and nothing looks. Whether it relisted.
+ */
+export async function relistUnreadable(
+	harness: Harness,
+	id: string,
+	key: string,
+	relist: (connection: string) => Promise<void>,
+	ctx: Context = context,
+): Promise<boolean> {
+	const record = (await harness.snapshot(Watches, ctx))?.watches[id];
+	const text = record === undefined ? undefined : (await harness.snapshot(Accepted, ctx))?.files[record.path]?.text;
+	const doc = await harness.snapshot(Connected, ctx);
+	if (record === undefined || record.done !== undefined || text === undefined || doc === undefined) return false;
+	if (record.checked?.includes(key)) return false;
+	const parsed = parseWatch(watchRef(record).name, text);
+	const connection = "watch" in parsed ? relistsIn(doc, parsed.watch.object) : undefined;
+	if (connection === undefined) return false;
+	await relist(connection);
+	return true;
+}
+
 /** Look now at watch `id`'s object, as the owner; once per click `key`. */
 export async function checkNow(
 	check: (id: string, key: string) => Promise<Looked | { readonly outcome: "already" }>,
@@ -790,7 +957,7 @@ export async function checkNow(
 	try {
 		return await check(id, key);
 	} catch (error) {
-		if (error instanceof WatchRefused) throw new BadRequest(error.message, error.status);
+		if (error instanceof WatchRefused) throw new BadRequest(error.message, error.status, error.detail);
 		throw error;
 	}
 }

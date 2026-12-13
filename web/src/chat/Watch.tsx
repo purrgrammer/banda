@@ -5,7 +5,7 @@
  * who saw what, on which object, as every feed item reads.
  */
 import { EyeOffIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Facts } from "./Approval.tsx";
@@ -82,6 +82,11 @@ export type WatchProposalView = {
 	readonly wakesADay?: number;
 	/** What matters, and what to do about it. */
 	readonly ask: string;
+	/**
+	 * Its connection, as listed now, cannot read what it would follow: the daemon's words, said once, before any answer,
+	 * in place of what allowing it does. No one can allow it, so the card offers only the answer that holds.
+	 */
+	readonly unreadable?: string | undefined;
 };
 
 export function WatchProposal({
@@ -99,6 +104,9 @@ export function WatchProposal({
 	const act = useAct();
 	const did = card.allow.toLowerCase();
 	const no = kind === "removed" ? "keep it" : "decline it";
+	const unreadable = kind === "removed" ? undefined : watch.unreadable;
+	// the reason is the one answer's description: a screen reader on Don't hears why there is no Allow
+	const why = useId();
 	return (
 		<Tile className="flex flex-col gap-3 p-4">
 			<span className="flex flex-col gap-0.5">
@@ -125,18 +133,36 @@ export function WatchProposal({
 					]}
 				/>
 			)}
-			<p className="text-meta text-ink-2">{card.does}</p>
-			<ActProblem act={act} />
+			{unreadable === undefined ? (
+				<p className="text-meta text-ink-2">{card.does}</p>
+			) : (
+				<p id={why} className="text-meta text-danger" role="note" data-watch-unreadable>
+					{unreadable}
+				</p>
+			)}
+			{/* an allow pressed before the card knew is refused in the same words: said once */}
+			{act.problem === unreadable ? null : <ActProblem act={act} />}
 			<span className="flex items-center gap-2">
+				{unreadable !== undefined ? null : (
+					<Button
+						variant={kind === "removed" ? "destructive" : "default"}
+						{...answering(act, did)}
+						onClick={() => act.run(did, onAllow)}
+					>
+						<Going act={act} what={did} />
+						{card.allow}
+					</Button>
+				)}
 				<Button
-					variant={kind === "removed" ? "destructive" : "default"}
-					{...answering(act, did)}
-					onClick={() => act.run(did, onAllow)}
+					variant={unreadable === undefined ? "ghost" : "default"}
+					{...answering(act, no)}
+					{...(unreadable === undefined
+						? {}
+						: {
+								"aria-describedby": act.problem === undefined || act.problem === unreadable ? why : `${why} ${act.id}`,
+							})}
+					onClick={() => act.run(no, onDecline)}
 				>
-					<Going act={act} what={did} />
-					{card.allow}
-				</Button>
-				<Button variant="ghost" {...answering(act, no)} onClick={() => act.run(no, onDecline)}>
 					<Going act={act} what={no} />
 					{card.keep}
 				</Button>

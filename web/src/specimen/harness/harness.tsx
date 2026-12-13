@@ -181,6 +181,7 @@ const LONG_DIFF = [
 export const askSession = (asks: SessionApiView["asks"]): SessionApiView => ({
 	task: 7,
 	chat: 1,
+	shownIn: 1,
 	agent: "mara",
 	harness: "claude-code",
 	service: HARNESS,

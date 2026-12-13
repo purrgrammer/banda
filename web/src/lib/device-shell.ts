@@ -60,6 +60,13 @@ export interface BandaPlugin {
 		readonly mimeType: string;
 		readonly body: string;
 	}): Promise<{ readonly saved: boolean }>;
+	/**
+	 * Keep a page's document for the shell's web view to answer at `path`, `/page/<artifact>/<version>`, sealed as the
+	 * browser's service worker answers it (`worker.ts`, `storePage`): the shell has no worker. Rejects when it cannot.
+	 */
+	storePage(options: { readonly path: string; readonly document: string }): Promise<void>;
+	/** Whether the shell holds the page at `path`, and so answered its frame with it (`worker.ts`, `pageServed`). */
+	pageServed(options: { readonly path: string }): Promise<{ readonly served: boolean }>;
 }
 
 /**

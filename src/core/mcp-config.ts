@@ -2,7 +2,7 @@
  * Owner-supplied MCP configuration: a remote server by its address, or a local one by its command (`mcp-command.ts`).
  * Credentials never belong in the remote shape; a local one's environment values are kept as credentials.
  */
-import { remoteUrl } from "./connections.ts";
+import { ADDRESS_REFUSED, remoteUrl } from "./connections.ts";
 import { type LocalMcpConfig, localMcpConfig, pastedServer, serviceOfKey } from "./mcp-command.ts";
 
 export type { LocalMcpConfig } from "./mcp-command.ts";
@@ -91,7 +91,7 @@ function remoteMcpConfig(value: { readonly [key: string]: unknown }): RemoteMcpC
 	if (Object.keys(value).some((key) => !Object.hasOwn(MCP_CONFIG_SCHEMA.properties, key)))
 		throw new Error("MCP configuration accepts url, service, auth, client and scopes. Enter credentials separately.");
 	if (typeof value.url !== "string" || value.url.length > 2000 || !remoteUrl(value.url.trim()))
-		throw new Error("Use an HTTPS server address, or HTTP on localhost, without credentials or a fragment.");
+		throw new Error(ADDRESS_REFUSED);
 	const url = new URL(value.url.trim()).toString();
 	const service = value.service === undefined || value.service === "" ? serviceOf(url) : value.service;
 	if (

@@ -201,6 +201,8 @@ export type Item =
 			readonly thinkingMs?: number;
 			/** Why the answer ended early: the provider's error, or `interrupted`; any text before it stands. */
 			readonly error?: string;
+			/** It failed while its provider's sign-in was failing to renew: which outage, as recorded when it failed. */
+			readonly signIn?: SignInOutage;
 			/** The tools it called, in order; each result is a `tool` item of its own. */
 			readonly calls?: readonly ToolCall[];
 			/** The model that answered, `provider/modelId`. */
@@ -314,6 +316,8 @@ export type Item =
 			readonly owner?: true;
 			/** In the run's own conversation: the routine's words, as the run read them. */
 			readonly ask?: string;
+			/** Its run worked in this conversation: its own, or (alpha.1–12) the agent's chat itself. */
+			readonly worked?: true;
 			readonly at?: number;
 	  }
 	/**
@@ -379,6 +383,8 @@ export type ChatRow = {
 	/** When it last heard or said something (epoch ms), for the list's relative time; absent before anything was said. */
 	readonly at?: number;
 	readonly state: State;
+	/** What waits on the owner in it: its open asks (a routine's approvals shown here) and its coding sessions' asks. */
+	readonly asks: number;
 	readonly unanswered: number;
 	/** Visible agent replies after the owner's last opening of this chat; a reaction is never one. */
 	readonly unread: number;
@@ -409,6 +415,11 @@ export type ChatRow = {
 	 */
 	readonly tier?: import("../core/tiers.ts").Tier;
 	readonly custom?: true;
+	/**
+	 * The provider it thinks with fails to renew its sign-in (`SignInWait`): once that is called expired, it can't answer
+	 * until the owner signs in again, and the chat says so at its foot. Cleared when a renewal works.
+	 */
+	readonly waits?: SignInWait;
 };
 
 /**
@@ -465,6 +476,11 @@ export type LiveEvent =
 			readonly busy: boolean;
 			/** The entry of this run's first input, stable across steering and generation turns. */
 			readonly input?: number;
+			/**
+			 * Why the newest run ended with no answer, in banda's words, when no entry says it (a model banda does not
+			 * have): read from the store, so it is there on every `ready` until the next run starts.
+			 */
+			readonly failed?: string;
 			readonly partial: readonly Block[];
 			readonly running: readonly RunningTool[];
 	  }
@@ -472,7 +488,8 @@ export type LiveEvent =
 	/** The answer being generated, by block: `start` replaces it, `delta` appends to one block. */
 	| { readonly type: "start"; readonly partial: readonly Block[] }
 	| { readonly type: "delta"; readonly index: number; readonly text: string }
-	| { readonly type: "busy"; readonly busy: boolean; readonly input?: number }
+	/** `failed`: as `ready`'s, on the event that ends the run. */
+	| { readonly type: "busy"; readonly busy: boolean; readonly input?: number; readonly failed?: string }
 	/** A tool call started, its output grew (`trim` characters dropped from the front, then `append`), or it ended. */
 	| {
 			readonly type: "tool";
@@ -675,6 +692,24 @@ export type RoutineFileView = {
  * A routine: the version in effect, the change the box holds (allowed with `POST
  * /api/routines/:id/accept` and the `sha` shown, or null for a removal), and its state from the store.
  */
+/**
+ * What unattended work waits for while a provider's sign-in fails to renew: the provider, by the name the owner knows
+ * it by ("Anthropic"), and whether its sign-in is called expired yet. Until it is, banda checks again on its own and
+ * the owner has nothing to do; once it is, signing in again is theirs.
+ */
+export type SignInWait = {
+	readonly provider: string;
+	readonly expired?: true;
+	/** Once expired, which outage: a client says it once, and a reply that failed in it says so while it lasts. */
+	readonly outage?: SignInOutage;
+};
+
+/**
+ * One outage of a provider's sign-in: the provider, by its id (`anthropic`), and since when its renewal failed without a
+ * break. Another outage of the same provider has another `since`.
+ */
+export type SignInOutage = { readonly provider: string; readonly since: number };
+
 export type RoutineView = {
 	/**
 	 * Which routine: the id the store minted for it, an opaque string that says nothing of its file, its folder or its
@@ -720,6 +755,11 @@ export type RoutineView = {
 	readonly lastRun?: number;
 	/** Whether that run still goes. */
 	readonly running?: boolean;
+	/**
+	 * Its due run waits for the provider its agent thinks with, whose sign-in fails to renew (`SignInWait`). It runs
+	 * once that works, once for every due time that came meanwhile.
+	 */
+	readonly waits?: SignInWait;
 	/** The agent it belongs to, by id: its runs happen in that agent's chat. */
 	readonly agent: string;
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */
@@ -823,6 +863,12 @@ export type WatchView = {
 				 * would, each by its card's name, else its canonical id (never a label every object of its kind shares).
 				 */
 				readonly retarget?: { readonly from: WatchTargetView; readonly to: WatchTargetView };
+				/**
+				 * Why no one can allow it, in the daemon's words: its connection, with the tools its server lists now,
+				 * cannot read the kind it would follow ("GitHub, as you connected it, can't read a workflow run. Follow a
+				 * pull request or issue instead."). Allowing it is refused in the same words; declining is the answer.
+				 */
+				readonly unreadable?: string;
 		  } & Partial<WatchFileView>)
 		| { readonly kind: "removed" };
 	/**
@@ -849,6 +895,13 @@ export type WatchView = {
 		 */
 		readonly version?: number;
 	};
+	/**
+	 * Why it reads nothing, in the daemon's words, with the fix: its connection, with the tools its server lists now,
+	 * cannot read the kind its file in effect follows ("GitHub, as you connected it, can't read a workflow run. Stop
+	 * this watch, or follow a pull request or issue instead."). Its row and its detail say it in place of how its looks
+	 * went; it stays until the owner stops it or the connection lists what it needs.
+	 */
+	readonly unreadable?: string;
 	/** When it last looked, and when it looks next. */
 	readonly looked?: number;
 	readonly next?: number;
@@ -866,6 +919,11 @@ export type WatchView = {
 		readonly run?: true;
 		/** The owner's switch holds a read off: stopped, with no line in its chat, and `why` says what to change. */
 		readonly off?: true;
+		/**
+		 * Its account must sign in again, as Connections draws it now (`AccountView.stale`): read from the account each
+		 * time, never kept, so it goes the moment the owner signs in; `why` is the one sentence (`staleWords`).
+		 */
+		readonly stale?: true;
 	};
 	/** When it last woke its agent. */
 	readonly lastRun?: number;
@@ -875,6 +933,11 @@ export type WatchView = {
 	readonly pages?: { readonly since: number };
 	/** Paused alone: by the owner, or by waking the most times a day it may (`limit`). */
 	readonly paused?: "owner" | "limit";
+	/**
+	 * It goes on looking, and waking its agent waits for the provider the agent's chat thinks with, whose sign-in fails
+	 * to renew (`SignInWait`). Once that works, what it saw meanwhile wakes it once.
+	 */
+	readonly waits?: SignInWait;
 	/** Done: when, and what ended it; `authority` when it was its account or connection taken away. */
 	readonly done?: { readonly at: number; readonly why: string; readonly authority?: true };
 	/** The hashes of the box's versions the owner allowed, newest last: a chat that wrote one of them says so. */
@@ -1077,6 +1140,12 @@ export type ShippedView = {
 	/** How many of its tools only read. */
 	readonly reads: number;
 	readonly added: boolean;
+	/**
+	 * What adding it ends, in banda's words, while it is not added and its name holds something from before: an earlier
+	 * version's server, or a server the owner added before banda shipped the name, with its sign-in when it has one.
+	 * Said wherever a button adds it.
+	 */
+	readonly ends?: string;
 };
 
 /**
@@ -1104,6 +1173,11 @@ export type CapabilitiesView = {
 	readonly search?: WebSearchView;
 	/** The connections banda ships, to add with one tap. */
 	readonly shipped?: readonly ShippedView[];
+	/**
+	 * The servers an earlier version had that this one did not carry over: each to add again by its address (`url`) or
+	 * forget; one without an address was the agent's own server, only to forget.
+	 */
+	readonly earlier?: readonly import("../core/connections.ts").EarlierServer[];
 	/** Sites the owner signed in to in an agent's browser: sessions it keeps, until they sign it out; each with its agent. */
 	readonly signedIn?: readonly { readonly agent: string; readonly site: string; readonly at: number }[];
 };

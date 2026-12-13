@@ -37,6 +37,8 @@ import { context, openStore } from "../src/core/store.ts";
 import { Routes } from "../src/core/turn.ts";
 import { Watches } from "../src/core/watches.ts";
 import { startDaemon } from "../src/daemon.ts";
+import { readDaemonFile } from "../src/home.ts";
+import type { CapabilitiesView } from "../src/server/api.ts";
 import type { Expected } from "./fixtures/homes/make.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { tempHome } from "./helpers.ts";
@@ -77,6 +79,14 @@ describe("a home an earlier build left", () => {
 		try {
 			const cli = async (...args: string[]) =>
 				(await promisify(execFile)(process.execPath, ["src/cli/index.ts", ...args, "--home", home])).stdout;
+			if (expected.earlier !== undefined) {
+				// each server the home kept as a file and this build did not carry over is a row of its own in Connections
+				const { port, token } = (await readDaemonFile(home))!;
+				const response = await fetch(`http://127.0.0.1:${port}/api/capabilities`, {
+					headers: { authorization: `Bearer ${token}` },
+				});
+				expect(((await response.json()) as CapabilitiesView).earlier).toEqual(expected.earlier);
+			}
 			const status = await cli("status");
 			for (const thread of threads)
 				expect(status).toMatch(new RegExp(`^cli/owner${thread === "" ? "" : `/${thread}`} {2}#\\d+ {2}idle$`, "m"));
@@ -113,6 +123,9 @@ describe("a home an earlier build left", () => {
 			expect({ routines: marked(routines), watches: marked(watches) }).toEqual(
 				expected.gone ?? { routines: {}, watches: {} },
 			);
+			// the watch told that its connection cannot read its kind is still told, so no look draws the line again
+			if (expected.unreadable !== undefined)
+				expect(watches[expected.unreadable.watch]?.unreadable).toBe(expected.unreadable.at);
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it.
 				// The 0.1.0-alpha.8 fixtures also say what is added, signed in and switched: the connections they had on are
@@ -144,6 +157,11 @@ describe("a home an earlier build left", () => {
 				expect(chat, `the chat of ${JSON.stringify(origin)}`).toBeDefined();
 				const page = await (await store.conversation(chat as never, context))!.entries({}, 1000, undefined, context);
 				const transcript = JSON.stringify(page.items);
+				// the line that told it stays in its chat, marked as what it is
+				if (thread === "" && expected.unreadable !== undefined) {
+					expect(transcript).toContain(JSON.stringify(expected.unreadable.why).slice(1, -1));
+					expect(transcript).toContain('"unreadable":true');
+				}
 				for (const said of expected.said.filter((said) => said.thread === thread)) {
 					expect(transcript).toContain(said.text);
 					expect(transcript).toContain(said.reply);
@@ -176,9 +194,10 @@ describe("a home 0.1.0-alpha.8 left with no connection banda ships accepted", ()
 			try {
 				await raw.commit(async (tx) => {
 					const { files } = await tx.doc(AsStored);
-					expect(Object.keys(files).filter((path) => path.startsWith("connections/"))).toEqual([
+					// GitHub, and in the fixture alpha.8 made, the two servers it kept as files (not carried over)
+					expect(Object.keys(files).filter((path) => path.startsWith("connections/"))).toContain(
 						"connections/github.md",
-					]);
+					);
 					delete files["connections/github.md"];
 				}, context);
 			} finally {

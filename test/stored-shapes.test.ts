@@ -32,6 +32,15 @@ import { tempHome } from "./helpers.ts";
 
 const open = (home: string) => openStore(home, { models: createModels(), registry: createRegistry() });
 
+/** Watches as every build through 0.2.0 stored them: version 1. */
+const WatchesV1 = defineDoc<{ watches: { [id: string]: JsonObject } }>({
+	kind: "banda.watches",
+	version: 1,
+	scope: "session",
+	initial: () => ({ watches: {} }),
+	checkpointWhen: () => true,
+});
+
 it("reopens one captured connection authority on its task, approval and permission without a migration", async () => {
 	const home = await tempHome();
 	const wait = defineWait(async () => {});
@@ -800,7 +809,7 @@ it("marks the routines and watches a build before `gone` removed (format 7) remo
 	const before = await open(home);
 	await before.commit(async (tx) => {
 		Object.assign((await tx.doc(Routines)).routines, records("routines"));
-		Object.assign((await tx.doc(Watches)).watches, records("watches"));
+		Object.assign((await tx.doc(WatchesV1)).watches, records("watches"));
 		const accepted = await tx.doc(Accepted);
 		accepted.files["routines/live.md"] = file;
 		accepted.files["watches/live.md"] = file;
@@ -877,6 +886,8 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 		wabcdefghjk: { path: "agents/mara/watches/pr.md", agent: "mara", since: 5 },
 		wmnpqrstuvw: { path: "agents/mara/watches/pr.md", agent: "mara", since: 2, gone: 4 },
 		wxyz2345678: { path: "watches/issue.md" },
+		// told, once, that its connection cannot read its kind
+		wqrstuvwxyz: { path: "agents/mara/watches/run.md", agent: "mara", since: 5, looked: 9, next: 12, unreadable: 9 },
 	};
 	const before = await open(home);
 	await before.commit(async (tx) => {
@@ -892,6 +903,49 @@ it("reopens routine and watch records as stored now, a removed one's `gone` amon
 		expect((await after.snapshot(Watches, context))?.watches).toEqual(watches);
 	} finally {
 		await after.close(context);
+	}
+});
+
+it("reads watches stored as version 1 (0.2.0 and earlier) as they are, none told that it reads nothing", async () => {
+	const home = await tempHome();
+	const stored = {
+		wabcdefghjk: {
+			path: "agents/mara/watches/run.md",
+			agent: "mara",
+			since: 5,
+			looked: 9,
+			next: 12,
+			// as 0.2.0 said one its connection could not read: a failure to reach it, its chat told after an hour
+			failed: { at: 9, why: "GitHub is not connected for Mara", since: 5, told: 8 },
+		},
+		wmnpqrstuvw: { path: "watches/pr.md", agent: "mara", since: 2, seen: 3, paused: "limit" },
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		(await tx.doc(WatchesV1)).watches = structuredClone(stored);
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "10\n");
+	const after = await open(home);
+	try {
+		expect((await after.snapshot(Watches, context))?.watches).toEqual(stored);
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+		// and one is told, in today's shape, beside what was stored
+		await after.commit(async (tx) => {
+			const record = (await tx.doc(Watches)).watches.wabcdefghjk;
+			if (record !== undefined) record.unreadable = 15;
+		}, context);
+	} finally {
+		await after.close(context);
+	}
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Watches, context))?.watches).toEqual({
+			...stored,
+			wabcdefghjk: { ...stored.wabcdefghjk, unreadable: 15 },
+		});
+	} finally {
+		await again.close(context);
 	}
 });
 
