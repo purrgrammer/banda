@@ -7,6 +7,7 @@ import type { KeyCheck } from "../../../src/core/key-check-words.ts";
 import type { Tier } from "../../../src/core/tiers.ts";
 import { api, type CompanionView, type TiersChange, type TiersView } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
+import { Unsent } from "../lib/refusals.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
 declare module "../lib/shell.ts" {
@@ -207,8 +208,10 @@ export function useProviderConnect() {
 					pending.current = undefined;
 					setWaiting(undefined);
 					if (again.current) return;
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					await changeModels({ provider: picked.id }).catch(() => {});
+					// signed in, the band thinks with it: refused, the providers say why, where the sign-in was started
+					await changeModels({ provider: picked.id }).catch((reason: unknown) =>
+						setError(`Couldn't think with ${found.provider.name}. ${failureWords(reason)}`),
+					);
 					await readTiers();
 				} else if (!picked.connecting) {
 					// ended without failing: cancelled, from here or another tab, or the daemon restarted
@@ -225,7 +228,7 @@ export function useProviderConnect() {
 		const timer = setInterval(() => void refresh(), 2000);
 		return () => clearInterval(timer);
 	}, [refresh]);
-	const failed = (reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason));
+	const failed = (reason: unknown) => setError(failureWords(reason));
 	const use = async (id: string) => {
 		setError(undefined);
 		await changeModels({ provider: id }).catch(failed);
@@ -259,7 +262,7 @@ export function useProviderConnect() {
 		setWaiting(id);
 		try {
 			const link = await connectProvider(id, "oauth", undefined, method, renewing ? false : undefined);
-			if (link.url === undefined) throw new Error(`${provider.name} sent no sign-in link. Try again.`);
+			if (link.url === undefined) throw new Unsent(`${provider.name} sent no sign-in link. Try again.`);
 			pending.current = id;
 			again.current = renewing;
 			started.current = reads.current;
@@ -318,11 +321,15 @@ export function useProviderConnect() {
 			setChecking(undefined);
 		}
 	};
+	/** Sign out of an account: a refusal rejects with why, for the row it was given on to say. */
 	const signOut = async (id: string) => {
 		setError(undefined);
-		await disconnectProvider(id).catch(failed);
-		await readTiers();
-		await refresh();
+		try {
+			await disconnectProvider(id);
+		} finally {
+			await readTiers();
+			await refresh();
+		}
 	};
 	const rename = async (id: string, label: string) => {
 		setError(undefined);
@@ -359,7 +366,7 @@ export function useProviderConnect() {
 		setWaiting(provider);
 		try {
 			const link = await addProviderAccount(provider, label, "oauth");
-			if (link.url === undefined) throw new Error(`${found.name} sent no sign-in link. Try again.`);
+			if (link.url === undefined) throw new Unsent(`${found.name} sent no sign-in link. Try again.`);
 			pending.current = link.id;
 			again.current = false;
 			started.current = reads.current;
