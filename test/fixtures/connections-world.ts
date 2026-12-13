@@ -37,7 +37,8 @@ export function scripted() {
 	let n = 0;
 	const respond = (request: ModelContext) => {
 		requests.push(request);
-		const last = request.messages.at(-1);
+		// what the request answers: a system entry (the tools changed meanwhile) is no turn of the conversation
+		const last = request.messages.filter((message) => message.role !== "system").at(-1);
 		// told it ended without answering the owner: it ends again, taking nothing queued for the next message
 		if (last?.role === "user" && String(last.content).startsWith("You ended your turn without answering"))
 			return fauxAssistantMessage("Done.");

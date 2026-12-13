@@ -229,6 +229,44 @@ describe("a remote connection", () => {
 		expect(fake.calls).toEqual([{ tool: "list_events", args: { day: "tue" } }]);
 	});
 
+	it("a read switched off and on again between two messages runs at the second", async () => {
+		const fake = await startFakeMcp();
+		fakes.push(fake);
+		const shipped = join(await tempHome(), "shipped");
+		mkdirSync(shipped, { recursive: true });
+		writeFileSync(join(shipped, "cal.json"), connectionDefinition({ url: fake.url, reads: ["list_events", "whoami"] }));
+		const s = await open(fake, shipped);
+		await s.capabilities.addShipped("cal");
+		s.model.plan([{ tool: "cal__list_events", args: { day: "mon" } }]);
+		const first = await s.say("call list_events");
+		await s.done(first.turn);
+		// the run may still be ending (told it did not answer the owner) while the owner switches: its request then comes
+		// with the tools changed after that nudge, and it must not take the round planned for the next message
+		await switchTool(s, "cal__whoami", false);
+		await switchTool(s, "cal__whoami", true);
+		expect(s.offered()).toEqual(["cal__list_events", "cal__whoami"]);
+		s.model.plan([{ tool: "cal__whoami" }]);
+		const second = await s.say("call whoami");
+		await s.done(second.turn);
+		expect(fake.calls.map((call) => call.tool)).toEqual(["list_events", "whoami"]);
+		expect((await s.results(second.chat)).at(-1)).toEqual({
+			text: expect.stringContaining("you sent nothing"),
+			error: false,
+		});
+		// the same, without the timing: a nudge the tools changed after leaves the round for the next message
+		const model = scripted();
+		model.plan([{ tool: "cal__whoami" }]);
+		const nudged = model.respond({
+			messages: [
+				{ role: "user", content: "You ended your turn without answering the owner.", timestamp: 1 },
+				{ role: "system", content: "", toolsRemoved: [{ name: "cal__whoami" }], timestamp: 2 },
+			],
+		} as never);
+		expect(nudged.stopReason).toBe("stop");
+		const next = model.respond({ messages: [{ role: "user", content: "call whoami", timestamp: 3 }] } as never);
+		expect(next.content).toMatchObject([{ type: "toolCall", name: "cal__whoami" }]);
+	});
+
 	it("revoking a tool during OAuth refresh prevents its retry from reaching the service", async () => {
 		const fake = await startFakeMcp({ auth: "oauth" });
 		fakes.push(fake);
