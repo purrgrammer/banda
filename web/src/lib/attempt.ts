@@ -5,11 +5,12 @@
  * Try again, which runs the same action again.
  */
 import { toast } from "sonner";
-import { Refused, Unauthorized } from "./refusals.ts";
+import { NotRead, Refused, Unauthorized } from "./refusals.ts";
 
 /** Why an action failed, in the owner's words. */
 export function failureWords(error: unknown): string {
 	if (error instanceof Unauthorized) return "This page lost its sign-in to banda: open the link banda printed again.";
+	if (error instanceof NotRead) return error.message.replace(/^./, (c) => c.toUpperCase());
 	if (error instanceof Refused) {
 		// words are the daemon's to the owner: it sends none with an error it did not mean, and something between
 		// the page and the daemon (a relay) has none to send

@@ -389,6 +389,8 @@ answered by a control, never by typing its id.
   what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's insides. A tap always
   says in words what it will do, and an answer the daemon refuses says so where it was given, in the words the daemon
   wrote for the owner, its buttons ready again; what a service said (a page, a stack) is the log's, never the owner's.
+  That line is said of how the thing stood (its version, its pause, a look that could not read): once that moves on,
+  the line is gone, and does not come back when it stands that way again.
   A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
   the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
   sign-in is banda's own fact, recorded with the failed answer as it fails, so later credentials never reword it; a
