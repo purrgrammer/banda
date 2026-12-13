@@ -4,6 +4,7 @@ export type Release = {
 	tag_name: string;
 	published_at: string | null;
 	draft?: boolean;
+	prerelease?: boolean;
 	assets: { name: string; browser_download_url: string }[];
 };
 
@@ -15,12 +16,12 @@ const supportedFiles = new Set([
 	"phone/android/arm64/apk",
 ]);
 
-/** Newest published asset per platform; Linux desktop is offered only by the latest release. */
+/** Newest stable asset per platform, never a draft or a pre-release; Linux desktop is offered only by the latest stable release. */
 export function downloadFiles(releases: Release[]) {
 	const files = new Map<string, { url: string; release: Release }>();
 	const aliases: Record<string, string> = { x86_64: "x64", amd64: "x64", aarch64: "arm64" };
 	const published = releases
-		.filter((release) => !release.draft && release.published_at)
+		.filter((release) => !release.draft && !release.prerelease && release.published_at)
 		.sort((a, b) => Date.parse(b.published_at ?? "") - Date.parse(a.published_at ?? ""));
 	for (const release of published) {
 		for (const asset of release.assets) {
