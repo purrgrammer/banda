@@ -11,7 +11,7 @@ import type { Who } from "../chat/types.ts";
 import { BrowserScreen, type Frame } from "../components/BrowserScreen.tsx";
 import { type BrowserView, browserEvents, browserInput, holdBrowser, stopChat } from "../lib/api.ts";
 import { setBrowserOpen, useBrowserOpen } from "../lib/browser.ts";
-import { BrowserSession } from "../lib/browser-session.ts";
+import { BrowserSession, notGivenBack } from "../lib/browser-session.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { browserOf, showBrowser, useShell } from "../lib/shell.ts";
 
@@ -74,14 +74,13 @@ export function LiveView({ chat, who }: { chat: number; who: Who }) {
 				)
 			}
 			onOpen={() => setBrowserOpen(chat)}
-			onTakeOver={() => {
-				setBrowserOpen(chat);
-				// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-				void holdBrowser(chat, true).then(
-					(next) => showBrowser(chat, next),
-					() => {},
-				);
-			}}
+			// the page opens once it is the owner's: refused, the card says why where Take over was pressed
+			onTakeOver={() =>
+				holdBrowser(chat, true).then((next) => {
+					showBrowser(chat, next);
+					setBrowserOpen(chat);
+				})
+			}
 		/>
 	);
 }
@@ -116,24 +115,25 @@ export function BrowserDialog({ who }: { who: (chat: number) => Who }) {
 	const agent = who(chat);
 	const { view, frame } = feed;
 	const owner = view?.control === "owner";
-	const hold = (on: boolean) => {
+	// taking over is said where it was pressed, by the window: a refusal rejects with why
+	const takeOver = () => {
 		setWhy(undefined);
-		session.session.control(on).then(
+		return session.session.control(true).then(() => setStuck(false));
+	};
+	const giveBack = () => {
+		setWhy(undefined);
+		session.session.control(false).then(
 			() => setStuck(false),
-			(failed: Error) => {
-				setWhy(
-					on
-						? `The page wasn't handed to you: ${failed.message}`
-						: `${agent.name} hasn't taken the page back: ${failed.message}`,
-				);
-				setStuck(!on);
+			(failed: unknown) => {
+				setWhy(notGivenBack(agent.name, failed));
+				setStuck(true);
 			},
 		);
 	};
 	const close = () => {
 		setWhy(undefined);
-		session.session.close().catch((failed: Error) => {
-			setWhy(`${agent.name} hasn't taken the page back: ${failed.message}`);
+		session.session.close().catch((failed: unknown) => {
+			setWhy(notGivenBack(agent.name, failed));
 			setStuck(true);
 		});
 	};
@@ -160,10 +160,9 @@ export function BrowserDialog({ who }: { who: (chat: number) => Who }) {
 							{...(owner ? { onInput: async (input) => void (await browserInput(chat, input)) } : {})}
 						/>
 					}
-					onTakeOver={() => hold(true)}
-					onGiveBack={() => hold(false)}
-					// biome-ignore lint/plugin/answers: its refusal is still lost here, to be said in place with useAct
-					onStop={() => void stopChat(chat)}
+					onTakeOver={takeOver}
+					onGiveBack={giveBack}
+					onStop={() => stopChat(chat)}
 					onClose={() => close()}
 				/>
 			</DialogContent>

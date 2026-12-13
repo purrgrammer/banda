@@ -12,6 +12,10 @@
  * so it is harmless meanwhile); it outlives the daemon only once a credential is stored for it. Signing out of an
  * account forgets it, label and all.
  *
+ * A key is checked as it is saved, before anything is stored (`../../core/key-check.ts`): one short request with the
+ * key in it. A key the provider refuses is not saved, and the one saved before it stays; any other end saves it and
+ * says how the check went, one that reached nobody offering Check (`POST /providers/:id/check`) for later.
+ *
  * A sign-in is one attempt per account, held in memory and ended through pi-ai's own signal: the latest attempt
  * replaces an earlier one, the owner may cancel it, it times out, and the daemon stopping ends it. Ending it closes
  * what the provider's flow opened (a loopback callback server among them), so nothing outlives the attempt.
@@ -20,6 +24,8 @@ import type { AuthPrompt } from "@earendil-works/pi-ai";
 import { accountsOf, registerAccount } from "../../core/account-provider.ts";
 import { redact } from "../../core/custom-provider.ts";
 import { isCustomProvider } from "../../core/custom-providers.ts";
+import { askOnce, checkModelOf, keyCheckOf } from "../../core/key-check.ts";
+import { type KeyCheck, keyCheckWords } from "../../core/key-check-words.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import {
 	accountSlug,
@@ -31,8 +37,10 @@ import {
 } from "../../core/provider-accounts.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
 import { answersOf, PROVIDER_FORMS } from "../../core/provider-forms.ts";
+import { scrub } from "../../core/scrub.ts";
 import { expiredSince, SignInTrouble } from "../../core/sign-in-trouble.ts";
 import { context } from "../../core/store.ts";
+import { usageRecorder } from "../../core/system-usage.ts";
 import { PRESETS, presetOf } from "../../core/tiers.ts";
 import { deviceId } from "../../home.ts";
 import type { ModelsListView } from "../api/custom-providers.ts";
@@ -234,6 +242,32 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			const failures = new Map<string, string>();
 			const adding = new Map<string, string>();
 			const store = new FileCredentialStore(deps.home);
+			const record = usageRecorder(deps.harness, "check.provider", deps.log);
+			/**
+			 * Check account `id`'s key with its provider: `key`, a key being given, in the request alone, else the one saved
+			 * for it. Its Quick model, else its cheapest, answers. A call that throws, rather than answering, reached nobody;
+			 * what it said is logged as the provider's words are (`heard`), scrubbed of the key sent and every one held.
+			 */
+			const checkKey = async (id: string, key?: string): Promise<KeyCheck> => {
+				const model = checkModelOf(deps.models, id);
+				if (model === undefined) return "unreachable";
+				try {
+					const asked = await askOnce(deps.models, model, {
+						...(key === undefined ? {} : { apiKey: key }),
+						...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+					});
+					await record(asked.answer);
+					return keyCheckOf(asked);
+				} catch (error) {
+					const said = error instanceof Error ? error.message : String(error);
+					const scrubbed = await store
+						.secrets()
+						.then((held) => scrub(said, [...(key === undefined ? [] : [key]), ...held], { namedFields: true }))
+						.catch(() => "(its words could not be scrubbed, so they are not logged)");
+					deps.log(`${model.provider} key check: ${scrubbed}`);
+					return "unreachable";
+				}
+			};
 			/** End `id`'s attempt, if any, quietly, and wait until its flow has let go of what it opened. */
 			const end = async (id: string, why: string) => {
 				const attempt = pending.get(id);
@@ -246,13 +280,33 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				// done before the next turn of the event loop
 				await new Promise((resolve) => setImmediate(resolve));
 			};
+			/**
+			 * One Save, sign-in or sign-out per backend at a time, in the order the owner pressed them: the duplicate guard,
+			 * the check and the save run as one, so the last Save pressed is the one stored and a key is never saved twice.
+			 * A sign-in waits for the owner, so it lets go (`release`) once its attempt is pending. Not the credentials' file
+			 * lock: that is held for one write, and a check waits on the network for up to `CHECK_MS`.
+			 */
+			const turns = new Map<string, Promise<unknown>>();
+			const inTurn = <T>(backend: string, run: (release: () => void) => Promise<T>): Promise<T> => {
+				let release = () => {};
+				const released = new Promise<void>((resolve) => {
+					release = resolve;
+				});
+				const mine = (turns.get(backend) ?? Promise.resolve()).then(() => run(release));
+				const done = Promise.race([mine.catch(() => undefined), released]);
+				turns.set(backend, done);
+				void done.then(() => {
+					if (turns.get(backend) === done) turns.delete(backend);
+				});
+				return mine;
+			};
 			/** Forget an account being added that never got a credential: it leaves the view and the models. */
 			const drop = (id: string) => {
 				if (!adding.has(id)) return;
 				adding.delete(id);
 				if (isClone(id)) deps.models.deleteProvider(id);
 			};
-			const connect = async (id: string, body: Record<string, unknown>) => {
+			const connect = async (id: string, body: Record<string, unknown>, release = () => {}) => {
 				const provider = deps.models.getProvider(id);
 				if (provider === undefined || !supportedIn(deps, backendOf(id)))
 					throw new BadRequest("that provider is not available in banda");
@@ -287,6 +341,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					const already = await holding(deps, id, key);
 					if (already !== undefined) throw new BadRequest(`that key is connected already, as ${already}`, 409);
 				}
+				// a key is checked before anything is saved, with the key in the request: one its provider refuses is never
+				// stored, and the key saved before it stays. A cloud's form is not checked here.
+				const checked =
+					type === "api_key" && form === undefined && key !== undefined ? await checkKey(id, key) : undefined;
+				if (checked === "refused") throw new BadRequest(keyCheckWords(provider.name, checked));
 				// connecting from Add a provider says nothing about using it: the owner picks Use after
 				const use = body.use !== false;
 				// the latest attempt wins: the earlier one ends, and its callback server with it, before this one binds
@@ -302,6 +361,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				// what the owner gave it (a key, a pasted code): the log hides them in what pi-ai says
 				const given = key === undefined ? [] : [key];
 				pending.set(id, attempt);
+				if (type === "oauth") release();
 				failures.delete(id);
 				const timer = setTimeout(
 					() => controller.abort(new Error(`the sign-in timed out after ${Math.round(timeoutMs / 60_000)} minutes`)),
@@ -341,6 +401,27 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 					clearTimeout(timer);
 					if (pending.get(id) === attempt) pending.delete(id);
 				};
+				/** What follows a credential stored: a form's settings, the account's label, and Use. */
+				const after = async () => {
+					// an account signed out of while this waited for its turn has nothing to follow; an ambient key left
+					// connected after it is nobody's doing here, so nothing follows it either
+					const c = await credentialOf(deps.models, id);
+					if (!c.connected || c.ambient) return;
+					// a form's settings that are no prompt (Azure's resource) go with the credential, as pi-ai reads them
+					if (Object.keys(settings).length > 0)
+						await store.modify(id, async (current) =>
+							current?.type === "api_key" ? { ...current, env: { ...current.env, ...settings } } : undefined,
+						);
+					const label = adding.get(id);
+					if (label !== undefined) {
+						await store.label(id, label);
+						adding.delete(id);
+					}
+					// a provider with presets thinks at once, as first run expects; one without waits for the owner to
+					// start it on a model they pick
+					if (attempt.quiet !== true && use && presetOf(backendOf(id)) !== undefined)
+						await selectConnectedProvider(deps, id);
+				};
 				attempt.ended = deps.models
 					.login(
 						id,
@@ -354,22 +435,11 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						},
 						{ getDeviceId: () => installation, agentName: "Sancho" },
 					)
-					.then(async () => {
+					.then(() => {
 						settle();
-						// a form's settings that are no prompt (Azure's resource) go with the credential, as pi-ai reads them
-						if (Object.keys(settings).length > 0)
-							await store.modify(id, async (current) =>
-								current?.type === "api_key" ? { ...current, env: { ...current.env, ...settings } } : undefined,
-							);
-						const label = adding.get(id);
-						if (label !== undefined) {
-							await store.label(id, label);
-							adding.delete(id);
-						}
-						// a provider with presets thinks at once, as first run expects; one without waits for the owner to
-						// start it on a model they pick
-						if (attempt.quiet !== true && use && presetOf(backendOf(id)) !== undefined)
-							await selectConnectedProvider(deps, id);
+						// a key's Save holds its turn already; a sign-in, which let go of it to wait for the owner, takes it
+						// again for what follows, unless whoever ended it holds it now
+						return type === "oauth" && attempt.quiet !== true ? inTurn(backendOf(id), after) : after();
 					})
 					.then(
 						() => deps.changed(),
@@ -392,7 +462,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				if (type === "api_key") {
 					void link.catch(() => undefined);
 					await attempt.ended;
-					return {};
+					return checked === undefined ? {} : { checked };
 				}
 				return { url: await link };
 			};
@@ -402,7 +472,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 			 * whatever credential it holds (an ambient one included), and `connect` signs it in directly: it is never
 			 * minted, so it is the one id that comes back. It signs in as `connect` does.
 			 */
-			const add = async (backend: string, body: Record<string, unknown>) => {
+			const add = async (backend: string, body: Record<string, unknown>, release = () => {}) => {
 				if (!supportedIn(deps, backend) || deps.models.getProvider(backend) === undefined)
 					throw new BadRequest("that provider is not available in banda");
 				const label = await labelOf(deps, backend, body.label, adding);
@@ -422,7 +492,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 				if (isClone(id)) registerAccount(deps.models, id);
 				adding.set(id, label);
 				try {
-					return { id, ...(await connect(id, body)) };
+					return { id, ...(await connect(id, body, release)) };
 				} catch (error) {
 					if (!pending.has(id)) drop(id);
 					throw error;
@@ -466,7 +536,7 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						}
 						return undefined;
 					}
-					const matched = /^\/providers\/([^/]+)(?:\/(answer|sign-in|accounts|label))?$/.exec(request.path);
+					const matched = /^\/providers\/([^/]+)(?:\/(answer|sign-in|accounts|label|check))?$/.exec(request.path);
 					if (matched === null) return undefined;
 					const id = decodeURIComponent(matched[1] ?? "");
 					if (request.method === "DELETE" && matched[2] === "sign-in") {
@@ -476,18 +546,19 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						deps.changed();
 						return { body: {} };
 					}
-					if (request.method === "DELETE" && matched[2] === undefined) {
-						await end(id, "signed out");
-						await deps.models.logout(id);
-						// the label goes with the credential; an account of its own goes from the models too
-						await store.delete(id);
-						adding.delete(id);
-						if (isClone(id)) deps.models.deleteProvider(id);
-						await leaveProvider(deps, id);
-						failures.delete(id);
-						deps.changed();
-						return { body: {} };
-					}
+					if (request.method === "DELETE" && matched[2] === undefined)
+						return inTurn(backendOf(id), async () => {
+							await end(id, "signed out");
+							await deps.models.logout(id);
+							// the label goes with the credential; an account of its own goes from the models too
+							await store.delete(id);
+							adding.delete(id);
+							if (isClone(id)) deps.models.deleteProvider(id);
+							await leaveProvider(deps, id);
+							failures.delete(id);
+							deps.changed();
+							return { body: {} };
+						});
 					if (request.method === "PUT" && matched[2] === "label") {
 						if (deps.models.getProvider(id) === undefined || !supportedIn(deps, backendOf(id)))
 							throw new BadRequest("there is no such account", 404);
@@ -505,9 +576,25 @@ export function providersArea(options: { readonly timeoutMs?: number } = {}): Ar
 						answer(value);
 						return { body: {} };
 					}
-					if (matched[2] === "accounts") return { body: await add(id, await request.json()) };
+					if (matched[2] === "accounts") {
+						// the turn is taken as the request comes, before its body is read, so turns go in the order pressed
+						return { body: await inTurn(backendOf(id), async (release) => add(id, await request.json(), release)) };
+					}
+					if (matched[2] === "check") {
+						// the key saved here for it, checked again as it was when saved: one a cloud's form or a sign-in gave, or
+						// one from outside banda, is not checked here
+						const provider = deps.models.getProvider(id);
+						if (provider === undefined || !supportedIn(deps, backendOf(id)))
+							throw new BadRequest("there is no such account", 404);
+						const { connected, ambient, signedIn } = await credentialOf(deps.models, id);
+						if (!connected || ambient || signedIn || PROVIDER_FORMS[backendOf(id)] !== undefined)
+							throw new BadRequest(`${provider.name} has no key saved here to check`);
+						return { body: { checked: await checkKey(id) } };
+					}
 					if (matched[2] !== undefined) return undefined;
-					return { body: await connect(id, await request.json()) };
+					return {
+						body: await inTurn(backendOf(id), async (release) => connect(id, await request.json(), release)),
+					};
 				},
 				stop: async () => {
 					await Promise.all([...pending.keys()].map((id) => end(id, "the daemon is stopping")));

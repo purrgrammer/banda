@@ -15,6 +15,8 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { pathEnds } from "@/lib/ends";
+import { ActProblem, answering, Going, useAct } from "./Act.tsx";
+import { TAKE_OVER } from "./Browser.tsx";
 import { Bubble } from "./Feed.tsx";
 import { ImageFile, MESSAGE_IMAGE_WIDTH } from "./Files.tsx";
 import { INLINE_LINK, INLINE_TEXT } from "./inline.ts";
@@ -162,8 +164,10 @@ export function ViewCard({
 	live?: boolean;
 	preparing?: boolean;
 	onOpen?: () => void;
-	onTakeOver?: () => void;
+	/** Take the page over; a refusal rejects with why, said on the card. */
+	onTakeOver?: () => Promise<unknown>;
 }) {
+	const act = useAct();
 	return (
 		<Tile className="w-80 max-w-full overflow-hidden">
 			<span className="flex items-center gap-2 border-b border-line-soft px-3 py-2">
@@ -189,13 +193,26 @@ export function ViewCard({
 			</button>
 			<span className="flex items-center gap-2 px-3 py-2">
 				<span className="min-w-0 truncate text-meta text-ink-2">{title}</span>
-				<Button variant="ghost" size="xs" className="ml-auto" disabled={preparing} onClick={onTakeOver}>
+				<Button
+					variant="ghost"
+					size="xs"
+					disabled={preparing}
+					{...answering(act, TAKE_OVER)}
+					className={cn("ml-auto", answering(act, TAKE_OVER).className)}
+					onClick={() => act.run(TAKE_OVER, onTakeOver)}
+				>
+					<Going act={act} what={TAKE_OVER} />
 					Take over
 				</Button>
 				<Button variant="outline" size="xs" onClick={onOpen}>
 					Open
 				</Button>
 			</span>
+			{act.problem === undefined ? null : (
+				<div className="px-3 pb-2">
+					<ActProblem act={act} />
+				</div>
+			)}
 		</Tile>
 	);
 }

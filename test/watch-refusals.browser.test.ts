@@ -189,7 +189,7 @@ it.skipIf(!hasChrome())(
 				// Stop on the row, confirmed, while the watch's folder cannot be read: refused in banda's words, on the row
 				const folder = join(home, "workspace/agents/sancho");
 				const refusedStop =
-					/^Couldn't stop following it\. \S+'s watches folder cannot be read: fix it in the workspace$/;
+					/^Couldn't stop following it\. \S+'s watches folder cannot be read: fix it in the workspace\.$/;
 				const confirm = byText("[role=alertdialog] button", "Stop");
 				const refuseStop = async () => {
 					await chmod(folder, 0o000);
@@ -315,7 +315,7 @@ it.skipIf(!hasChrome())(
 						: sent(path, init);
 				})()`);
 				await enter(page, pause);
-				await page.until(`${detailLine}?.textContent === "Couldn't pause it. That watch is gone"`, 10_000);
+				await page.until(`${detailLine}?.textContent === "Couldn't pause it. That watch is gone."`, 10_000);
 			});
 		} finally {
 			if (port === undefined) delete process.env.BANDA_PORT;

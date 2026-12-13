@@ -7,7 +7,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { failureWords } from "../lib/attempt.ts";
-import { Refused } from "../lib/refusals.ts";
+import { Refused, Unsent } from "../lib/refusals.ts";
 import { type Act, type Acted, ActProblem, answer, answering, oneAtATime, type Said, saidOf } from "./Act.tsx";
 
 const going = async (what: string, run: () => unknown) => {
@@ -20,12 +20,37 @@ const going = async (what: string, run: () => unknown) => {
 describe("a refusal in the owner's words", () => {
 	it("is the daemon's words for any refusal it wrote, a service's 502 or 503 included", () => {
 		expect(failureWords(new Refused("it could not be read: GitHub here has no actions tool", 502))).toBe(
-			"It could not be read: GitHub here has no actions tool",
+			"It could not be read: GitHub here has no actions tool.",
 		);
 		expect(failureWords(new Refused("Slack file storage is unavailable.", 503))).toBe(
 			"Slack file storage is unavailable.",
 		);
-		expect(failureWords(new Refused("that watch is gone", 404))).toBe("That watch is gone");
+		expect(failureWords(new Refused("that watch is gone", 404))).toBe("That watch is gone.");
+	});
+
+	it("ends with a period only after a letter or a digit, and otherwise as the daemon wrote it", () => {
+		const said = (words: string) => failureWords(new Refused(words, 400));
+		expect(said("busy ")).toBe("Busy.");
+		expect(said("no.\n")).toBe("No.");
+		expect(said("version 2")).toBe("Version 2.");
+		for (const as of [
+			"it said “fix me.”",
+			'it said "fix me."',
+			"the disk is (nearly full.)",
+			"give one of these:",
+			"give the server's address, starting with https://",
+			"已满。",
+			"هل هو ممتلئ؟",
+			"满了？",
+			"is it full?",
+			"it is full!",
+			"it is full…",
+		])
+			expect(said(as)).toBe(as.replace(/^./, (c) => c.toUpperCase()));
+	});
+
+	it("is the page's own words, as written, when it sent nothing", () => {
+		expect(failureWords(new Unsent("The browser view is closing"))).toBe("The browser view is closing");
 	});
 
 	it("is the generic fault for an answer without words, whatever its status", () => {
@@ -49,7 +74,7 @@ describe("an answer where the owner gave it", () => {
 		expect(await going("follow it", () => Promise.reject(refused))).toEqual([
 			{},
 			{ busy: "follow it" },
-			{ problem: "Couldn't follow it. It could not be read: GitHub here has no actions tool" },
+			{ problem: "Couldn't follow it. It could not be read: GitHub here has no actions tool." },
 		]);
 	});
 
@@ -97,7 +122,7 @@ describe("one answer at a time, on the card that gave it", () => {
 });
 
 describe("a problem line is said of how things stood (useActOn's rule)", () => {
-	const REFUSED = "Couldn't pause it. That watch is gone";
+	const REFUSED = "Couldn't pause it. That watch is gone.";
 	/** Each render's line, given the problem held and what is shown, one render after another. */
 	const lines = (renders: readonly (readonly [problem: string | undefined, about: string])[]) => {
 		let was: Said = { about: renders[0]?.[1] ?? "" };

@@ -4,6 +4,7 @@
  * other's rewrite its file as the owner's own.
  */
 import { type AgentView, type CompanionView, changeCompanion, saveAgent } from "../lib/api.ts";
+import { Unsent } from "../lib/refusals.ts";
 import { type Edit, edited, withState } from "./edit-file.ts";
 
 export type { Edit } from "./edit-file.ts";
@@ -19,7 +20,7 @@ export async function saveEdit(
 	if (agent === companion?.id) {
 		const editsFile = edit.face !== undefined || edit.personality !== undefined;
 		const base = editsFile ? file?.sha : undefined;
-		if (editsFile && base === undefined) throw new Error("This agent's file is not in effect yet.");
+		if (editsFile && base === undefined) throw new Unsent("This agent's file is not in effect yet.");
 		const picks = {
 			...(base === undefined ? {} : { base }),
 			...(edit.name === undefined ? {} : { name: edit.name }),
@@ -29,7 +30,7 @@ export async function saveEdit(
 		await changeCompanion(picks);
 		return;
 	}
-	if (file === undefined) throw new Error("This agent's file is not in effect yet.");
+	if (file === undefined) throw new Unsent("This agent's file is not in effect yet.");
 	const saved = await saveAgent(agent, edited(file.text, edit), file.sha);
 	onSaved?.(saved);
 }
@@ -44,6 +45,6 @@ export async function setAgentState(
 	agents: readonly AgentView[],
 ): Promise<readonly AgentView[]> {
 	const file = agents.find((each) => each.name === agent || each.accepted?.agent?.id === agent)?.accepted;
-	if (file === undefined) throw new Error("This agent's file is not in effect yet.");
+	if (file === undefined) throw new Unsent("This agent's file is not in effect yet.");
 	return saveAgent(agent, withState(file.text, state), file.sha);
 }

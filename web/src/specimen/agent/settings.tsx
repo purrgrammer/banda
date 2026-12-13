@@ -1,18 +1,37 @@
 /** Settings: the page, each of its tabs, and the provider accounts the band thinks with. */
 import { useContext, useState } from "react";
+import type { AccountView, ConnectionView } from "../../../../src/server/api.ts";
 import { type AddProviderActions, AddProviderSteps } from "../../chat/AddProvider.tsx";
 import { Band } from "../../chat/Band.tsx";
+import { BrowserWindow } from "../../chat/Browser.tsx";
+import { ConnectionDetailsView } from "../../chat/ConnectionDetails.tsx";
 import { CustomProviders } from "../../chat/CustomProviders.tsx";
+import { GroupPanel } from "../../chat/Panel.tsx";
 import { ServerSetup } from "../../chat/ServerSetup.tsx";
-import { AppSettings, Builds, ModelProviders, SettingsPage } from "../../chat/Settings.tsx";
+import {
+	AppSettings,
+	Block,
+	Builds,
+	ModelProviders,
+	PauseAll,
+	PermissionRow,
+	Permissions,
+	type ProviderRow,
+	Rows,
+	SettingsPage,
+	SignedIn,
+} from "../../chat/Settings.tsx";
 import { UsagePanel } from "../../chat/Usage.tsx";
 import { WebSearchSetting } from "../../chat/WebSearchSetting.tsx";
 import type { Tier, TiersView } from "../../lib/api.ts";
+import { Refused } from "../../lib/refusals.ts";
 import {
 	ADD_PROVIDERS,
 	ATLAS,
 	CUSTOM_PROVIDERS,
 	EXPIRED_PROVIDERS,
+	MARA,
+	PAGE,
 	ROWS,
 	SANCHO,
 	SERVER_LISTING,
@@ -27,6 +46,7 @@ const FIXTURE_ACTIONS: AddProviderActions = {
 	catalog: async () => TOGETHER_CATALOG,
 	refresh: async () => TOGETHER_CATALOG,
 	connect: async () => ({}),
+	check: async () => "answered",
 	providers: async () => ADD_PROVIDERS,
 	answer: async () => undefined,
 	cancel: async () => undefined,
@@ -183,6 +203,59 @@ function WebSearchExample() {
 	);
 }
 
+/** A daemon that takes a moment, then refuses in its own words, as a store busy with another change would. */
+const refuse = () =>
+	new Promise<never>((_, refused) =>
+		setTimeout(() => refused(new Refused("another change is being saved; try again in a moment", 409)), 4_000),
+	);
+
+/** Two accounts signed in, and one added whose key was refused, to remove. */
+const REFUSED_PROVIDERS: readonly ProviderRow[] = [
+	{ id: "anthropic", name: "Anthropic", by: "key", connected: true, signedIn: true },
+	{ id: "openai", name: "OpenAI", by: "key", connected: true },
+	{
+		id: "openai@work",
+		name: "OpenAI",
+		provider: "openai",
+		label: "Work",
+		by: "key",
+		connected: false,
+		error: "the key was refused",
+	},
+];
+
+const account = (id: string): AccountView => ({
+	account: id,
+	id,
+	label: `@${id}`,
+	at: Date.UTC(2026, 10, 13),
+	agents: [],
+	scopes: [],
+});
+
+/**
+ * A connection's account whose sign-out is refused because another tab was signing out of it: that one lands a
+ * moment later, the row goes, and the focus goes to the list of those left.
+ */
+function RefusedDetails() {
+	const [accounts, setAccounts] = useState([account("bandarra"), account("acme")]);
+	const view: ConnectionView = { name: "github", state: "connected", tools: [], groups: [], draws: [], accounts };
+	return (
+		<ConnectionDetailsView
+			view={view}
+			service="GitHub"
+			mode="details"
+			agents={[MARA]}
+			agentsFor={[]}
+			onSignOut={(leaving) =>
+				refuse().finally(() =>
+					setTimeout(() => setAccounts((old) => old.filter((each) => each.account !== leaving.account)), 1_000),
+				)
+			}
+		/>
+	);
+}
+
 export function SettingsSections() {
 	const { width } = useContext(StageContext);
 	const phone = width === "phone";
@@ -280,6 +353,33 @@ export function SettingsSections() {
 						adding="mistral"
 					/>
 				</SettingsPage>
+				<SettingsPage title="Settings, a key being checked as it is saved" phone={phone}>
+					<ModelProviders
+						current="anthropic"
+						providers={[{ id: "mistral", name: "Mistral", by: "key", connected: false }]}
+						open="mistral"
+						waiting="mistral"
+						checking="mistral"
+					/>
+				</SettingsPage>
+				<SettingsPage title="Settings, a key its provider refused: not saved" phone={phone}>
+					<ModelProviders
+						current="anthropic"
+						providers={[{ id: "mistral", name: "Mistral", by: "key", connected: false }]}
+						open="mistral"
+						error="Mistral refused this key. Copy it whole, or make a new one."
+					/>
+				</SettingsPage>
+				{(["answered", "declined", "unreachable"] as const).map((check) => (
+					<SettingsPage key={check} title={`Settings, a key saved: its check ${check}`} phone={phone}>
+						<ModelProviders
+							current="anthropic"
+							providers={[{ id: "mistral", name: "Mistral", by: "key", connected: true }]}
+							checked={{ id: "mistral", check }}
+							onCheck={() => {}}
+						/>
+					</SettingsPage>
+				))}
 				<SettingsPage title="Settings, on a device" phone={phone}>
 					<ModelProviders current="anthropic" providers={SETTINGS_PROVIDERS} here={false} />
 				</SettingsPage>
@@ -289,6 +389,37 @@ export function SettingsSections() {
 				<SettingsPage title="Settings, a sign-in that expired, on a device" phone={phone}>
 					<ModelProviders current="anthropic" providers={EXPIRED_PROVIDERS} here={false} />
 				</SettingsPage>
+			</Section>
+			<Section
+				id="settings-refused"
+				note="Press any of them: the daemon refuses, and the line under what was pressed says what didn't happen and its words for why; the focus stays on the control, and the next press clears it. Pause all, sign out of a site, of a provider and of a connection's account (refused while another tab signs out of it, whose sign-out then lands), revoke a permission and a host, archive a group, and stop the browser."
+			>
+				<div className="flex max-w-2xl flex-col gap-6">
+					<PauseAll paused={false} onPause={refuse} />
+					<SignedIn sites={SETTINGS.signedIn ?? []} onSignOut={refuse} />
+					<Permissions
+						agent="Mara"
+						permissions={[{ id: "p1", what: "Send email as you", scope: "To anyone in your contacts" }]}
+						onRevoke={refuse}
+					/>
+					<Block title="Hosts">
+						<Rows>
+							<PermissionRow
+								title="relay.example.com"
+								detail="Always"
+								body="Mara will ask you again before sending to relay.example.com."
+								what="take back Mara's permission to send to relay.example.com"
+								onRevoke={refuse}
+							/>
+						</Rows>
+					</Block>
+					<ModelProviders current="anthropic" providers={REFUSED_PROVIDERS} onSignOut={refuse} />
+					<RefusedDetails />
+					<div className="max-w-sm rounded-tile border border-line-soft p-3">
+						<GroupPanel name="Trip" members={[SANCHO, ATLAS]} others={[]} onArchive={refuse} />
+					</div>
+					<BrowserWindow agent="Mara" host="flights.example" title="Lisbon, Fri 14 Nov" shot={PAGE} onStop={refuse} />
+				</div>
 			</Section>
 			<Section
 				id="settings-custom-providers"
@@ -313,6 +444,16 @@ export function SettingsSections() {
 						onDone={() => {}}
 					/>
 				</SettingsPage>
+				{(["answered", "declined", "unreachable"] as const).map((checked) => (
+					<SettingsPage key={checked} title={`A key saved: its check ${checked}`} phone={phone}>
+						<AddProviderSteps
+							providers={ADD_PROVIDERS}
+							actions={FIXTURE_ACTIONS}
+							step={{ kind: "builtin", id: "together", checked }}
+							onDone={() => {}}
+						/>
+					</SettingsPage>
+				))}
 				<SettingsPage title="A server's models, found" phone={phone}>
 					<ServerSetup kind="ollama" listing={SERVER_LISTING} list={FIXTURE_ACTIONS.list} />
 				</SettingsPage>

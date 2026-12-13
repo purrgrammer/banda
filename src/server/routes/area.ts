@@ -49,6 +49,8 @@ export type Deps = Boot & {
 	readonly workspace: Workspace;
 	readonly desk: MemoryDesk;
 	readonly models: MutableModels;
+	/** How a check of a provider's key reaches the provider; a test fakes one. Default the network's. */
+	readonly fetch?: typeof fetch;
 	readonly seen: (model: ModelRef) => SeenBy | undefined;
 	/** Tell every shell stream something changed: it reads the shell again. */
 	readonly changed: () => void;

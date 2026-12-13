@@ -61,7 +61,7 @@ describe("run now, pause, resume and remove from the panel", () => {
 		expect(await removeRoutine("curro/gone", done)).toBeUndefined();
 		expect(done).not.toHaveBeenCalled();
 		expect(shown).not.toHaveBeenCalled();
-		const gone = "There is no routine curro/gone: it is gone from the box and the store";
+		const gone = "There is no routine curro/gone: it is gone from the box and the store.";
 		expect(toast.error.mock.calls.map(([title, options]) => [title, options.description])).toEqual([
 			["Couldn't run it now", gone],
 			["Couldn't pause it", gone],
@@ -75,7 +75,7 @@ describe("run now, pause, resume and remove from the panel", () => {
 		await vi.waitFor(() => expect(sent.filter((each) => each.path.endsWith("/run"))).toHaveLength(2));
 		// a run still going reads as the daemon says
 		expect(await runRoutineNow("curro/busy")).toBeUndefined();
-		expect(toast.error.mock.calls.at(-1)?.[1].description).toBe("Its last run still goes");
+		expect(toast.error.mock.calls.at(-1)?.[1].description).toBe("Its last run still goes.");
 	});
 
 	it("an answer shows the control view, says nothing, and the request names the routine by its id", async () => {

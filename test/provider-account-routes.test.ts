@@ -104,6 +104,8 @@ describe("provider accounts in the app", () => {
 				await s.api("/providers/anthropic/accounts", post({ label: "Work", type: "api_key", key: "sk-two" })),
 			).toEqual({
 				id: WORK,
+				// the faux provider answered the key's check
+				checked: "answered",
 			});
 			// a label is the account's own among its backend's
 			expect(
@@ -120,8 +122,9 @@ describe("provider accounts in the app", () => {
 				[WORK, "Anthropic · Work"],
 			]);
 			await s.api("/messages", post({ id: randomUUID(), thread: randomUUID(), text: "hi" }));
-			await until(() => s.requests.length >= 2);
-			expect(s.requests.slice(0, 2)).toEqual([WORK, WORK]);
+			// each key's check went to its own account, before the turn's requests
+			await until(() => s.requests.length >= 4);
+			expect(s.requests.slice(0, 4)).toEqual(["anthropic", WORK, WORK, WORK]);
 		} finally {
 			await s.daemon.close();
 		}
@@ -155,7 +158,8 @@ describe("provider accounts in the app", () => {
 				body: JSON.stringify({ override: { tier: "quick", modelId: ANTHROPIC.models.deep } }),
 			});
 			await s.api("/messages", post({ id: randomUUID(), thread: randomUUID(), text: "hi" }));
-			await until(() => s.requests.length >= 2);
+			// the two keys' checks, then the turn's requests
+			await until(() => s.requests.length >= 4);
 			await s.api(`/providers/${encodeURIComponent(WORK)}`, { method: "DELETE" });
 			const again = await s.api<{ id: string }>(
 				"/providers/anthropic/accounts",
@@ -176,7 +180,7 @@ describe("provider accounts in the app", () => {
 		try {
 			expect(
 				await s.api("/providers/anthropic/accounts", post({ label: "Personal", type: "api_key", key: "sk-one" })),
-			).toEqual({ id: "anthropic" });
+			).toEqual({ id: "anthropic", checked: "answered" });
 			expect(await s.anthropic()).toMatchObject([{ id: "anthropic", label: "Personal", connected: true }]);
 			// this backend takes no sign-in: the account it refused is not left registered
 			const refused = await s.call("/providers/anthropic/accounts", post({ label: "Work", type: "oauth" }));

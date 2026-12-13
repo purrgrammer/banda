@@ -1187,7 +1187,9 @@ describe("web", () => {
 			// revoked: gone from the control room at once, and the next send asks
 			const after = await api<ControlView>("/permissions/1/revoke", { method: "POST" });
 			expect(after.permissions).toEqual([]);
-			await expect(api("/permissions/1/revoke", { method: "POST" })).rejects.toThrow(/404/);
+			await expect(api("/permissions/1/revoke", { method: "POST" })).rejects.toThrow(
+				'404 {"error":"that permission is already gone: it ran out or was taken back"}',
+			);
 			await post("tell ana again", randomUUID());
 			expect((await open()).ask).toMatchObject({ tool: "send_message", args: { text: "Here now" } });
 			expect(ran).toHaveLength(3);

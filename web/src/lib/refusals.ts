@@ -20,3 +20,6 @@ export class Refused extends Error {
 		this.said = said;
 	}
 }
+
+/** banda's own words, said as they are. */
+export class Unsent extends Error {}

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
+import { checkingWords, type KeyCheck, keyCheckWords } from "../../../src/core/key-check-words.ts";
 import type { FormField, FormMethod } from "../../../src/core/provider-forms.ts";
 import type { Connecting, CustomProviderSave, ModelsListView } from "../areas/custom-providers.ts";
 import type { ProviderAccountView, ProviderView } from "../areas/tiers.ts";
@@ -25,7 +26,10 @@ import { FieldOf, ServerSetup, tokens } from "./ServerSetup.tsx";
 export type AddProviderActions = {
 	readonly catalog: (provider: string) => Promise<ModelsListView>;
 	readonly refresh: (provider: string) => Promise<ModelsListView>;
-	readonly connect: (provider: string, how: Connecting) => Promise<{ url?: string }>;
+	/** A key is checked with the provider as it is saved: `checked`, how that went; a key it refused rejects. */
+	readonly connect: (provider: string, how: Connecting) => Promise<{ url?: string; checked?: KeyCheck }>;
+	/** Check the key saved for account `id` again, as saving it did. */
+	readonly check: (id: string) => Promise<KeyCheck>;
 	/** The provider's accounts as they stand now, to follow a sign-in. */
 	readonly providers: () => Promise<readonly ProviderView[]>;
 	readonly answer: (provider: string, value: string) => Promise<unknown>;
@@ -40,7 +44,8 @@ export type AddProviderActions = {
 
 export type Step =
 	| { readonly kind: "choose" }
-	| { readonly kind: "builtin"; readonly id: string }
+	/** `checked`: how a key saved there was found, for the specimen. */
+	| { readonly kind: "builtin"; readonly id: string; readonly checked?: KeyCheck }
 	| { readonly kind: "servers" }
 	| { readonly kind: "server"; readonly server: ServerKind }
 	| { readonly kind: "saved"; readonly id: string; readonly name: string; readonly what: string };
@@ -53,13 +58,18 @@ export function setupWords(provider: ProviderView): string {
 	return "API key";
 }
 
-/** What a provider's setup has shown, in words: a sign-in is the provider's yes; a saved key or setting is not. */
-const saved = (account: ProviderAccountView) =>
+/**
+ * What a provider's setup has shown, in words: a sign-in is the provider's yes, and a key says how its check went; a
+ * setting saved, or a key no check here found, is not.
+ */
+const saved = (provider: ProviderView, account: ProviderAccountView, checked: KeyCheck | undefined) =>
 	account.signedIn === true
 		? "Signed in."
 		: account.ambient === true
 			? `Its credential comes from ${account.source ?? "your environment"}, outside banda.`
-			: "Its credentials are saved; banda hasn't used them yet.";
+			: checked !== undefined
+				? keyCheckWords(provider.name, checked)
+				: "Its credentials are saved; banda hasn't used them yet.";
 
 /** A price from the catalog, as people read one; none when the catalog has none. */
 const priceOf = (cost: { readonly input: number; readonly output: number }) =>
@@ -171,6 +181,7 @@ export function AddProviderSteps({
 				<BuiltinSetup
 					key={provider.id}
 					provider={provider}
+					checked={step.checked}
 					here={here}
 					actions={actions}
 					onSaved={(id, what) => setStep({ kind: "saved", id, name: provider.name, what })}
@@ -318,19 +329,37 @@ function BuiltinSetup({
 	provider,
 	here,
 	actions,
+	checked: openChecked,
 	onSaved,
 }: {
+	checked?: KeyCheck | undefined;
 	provider: ProviderView;
 	here: boolean;
 	actions: AddProviderActions;
 	onSaved: (id: string, what: string) => void;
 }) {
 	const [account, setAccount] = useState<ProviderAccountView | undefined>(provider.accounts[0]);
+	// how the key saved here was found, as the daemon answered saving it
+	const [checked, setChecked] = useState<KeyCheck | undefined>(openChecked);
 	const connected = account?.connected === true;
 	return connected && account !== undefined ? (
-		<Models provider={provider} account={account} actions={actions} onSaved={onSaved} />
+		<Models
+			provider={provider}
+			account={account}
+			actions={actions}
+			checked={checked}
+			onChecked={setChecked}
+			onSaved={onSaved}
+		/>
 	) : (
-		<Connect provider={provider} here={here} actions={actions} account={account} onAccount={setAccount} />
+		<Connect
+			provider={provider}
+			here={here}
+			actions={actions}
+			account={account}
+			onAccount={setAccount}
+			onChecked={setChecked}
+		/>
 	);
 }
 
@@ -340,12 +369,14 @@ function Connect({
 	actions,
 	account,
 	onAccount,
+	onChecked,
 }: {
 	provider: ProviderView;
 	here: boolean;
 	actions: AddProviderActions;
 	account: ProviderAccountView | undefined;
 	onAccount: (account: ProviderAccountView | undefined) => void;
+	onChecked: (checked: KeyCheck | undefined) => void;
 }) {
 	const form = provider.form;
 	const [method, setMethod] = useState<FormMethod | undefined>(form?.methods[0]);
@@ -364,6 +395,7 @@ function Connect({
 	};
 	const [key, setKey] = useState("");
 	const [busy, setBusy] = useState(false);
+	const [checking, setChecking] = useState(false);
 	const [error, setError] = useState(account?.error && `${provider.name} didn't finish: ${account.error}. Try again.`);
 	const signing = account?.connecting === true;
 	// a sign-in finishes in another tab: follow it until it connects, fails or ends
@@ -388,14 +420,17 @@ function Connect({
 	};
 	const connectWith = async (how: Connecting) => {
 		setBusy(true);
+		// a key is checked with the provider before it is saved
+		setChecking(how.type === "api_key" && how.key !== undefined);
 		setError(undefined);
 		try {
-			await actions.connect(provider.id, how);
+			onChecked((await actions.connect(provider.id, how)).checked);
 			await refreshAccount();
 		} catch (thrown) {
 			setError(thrown instanceof Error ? thrown.message : String(thrown));
 		} finally {
 			setBusy(false);
+			setChecking(false);
 		}
 	};
 	const signIn = async () => {
@@ -526,10 +561,17 @@ function Connect({
 									/>
 								)}
 							</FieldOf>
-							<Button type="submit" className="self-start" disabled={busy || key.trim() === ""}>
-								{busy && !signing ? <Spinner className="size-3.5" /> : null}
-								Connect
-							</Button>
+							<span className="flex flex-wrap items-center gap-2">
+								<Button type="submit" disabled={busy || key.trim() === ""}>
+									{busy && !signing ? <Spinner className="size-3.5" /> : null}
+									Connect
+								</Button>
+								{checking ? (
+									<span role="status" className="text-meta text-ink-2">
+										{checkingWords(provider.name)}
+									</span>
+								) : null}
+							</span>
 						</form>
 					) : null}
 					{provider.oauth ? (
@@ -579,11 +621,16 @@ function Models({
 	provider,
 	account,
 	actions,
+	checked,
+	onChecked,
 	onSaved,
 }: {
 	provider: ProviderView;
 	account: ProviderAccountView;
 	actions: AddProviderActions;
+	/** How the key saved here was found, as saving it or Check said. */
+	checked?: KeyCheck | undefined;
+	onChecked?: (checked: KeyCheck | undefined) => void;
 	onSaved: (id: string, what: string) => void;
 }) {
 	const [listing, setListing] = useState<ModelsListView | undefined>(undefined);
@@ -593,6 +640,18 @@ function Models({
 	const [start, setStart] = useState<string | undefined>(undefined);
 	const [busy, setBusy] = useState(false);
 	const [tried, setTried] = useState(false);
+	const [checking, setChecking] = useState(false);
+	const check = async () => {
+		setChecking(true);
+		setError(undefined);
+		try {
+			onChecked?.(await actions.check(account.id));
+		} catch (thrown) {
+			setError(thrown instanceof Error ? thrown.message : String(thrown));
+		} finally {
+			setChecking(false);
+		}
+	};
 	useEffect(() => {
 		void actions
 			.catalog(account.id)
@@ -617,8 +676,8 @@ function Models({
 			onSaved(
 				account.id,
 				provider.presets
-					? `${saved(account)} It runs banda's picks for Quick, Balanced and Deep; you can change each later.`
-					: `${saved(account)} It starts on ${name} for every tier; you can refine each later.`,
+					? `${saved(provider, account, checked)} It runs banda's picks for Quick, Balanced and Deep; you can change each later.`
+					: `${saved(provider, account, checked)} It starts on ${name} for every tier; you can refine each later.`,
 			);
 		} catch (thrown) {
 			setError(thrown instanceof Error ? thrown.message : String(thrown));
@@ -628,13 +687,31 @@ function Models({
 	};
 	return (
 		<div className="flex flex-col gap-3">
-			<span className="flex items-center gap-2 text-meta text-ink-2">
+			<span className="flex flex-wrap items-center gap-2 text-meta text-ink-2">
 				<ProviderMark provider={provider.id} />{" "}
-				{account.ambient
-					? `From ${account.source ?? "your environment"}, outside banda`
-					: account.signedIn
-						? "Signed in"
-						: "Saved. banda hasn't used it yet: the first answer will say whether it works."}
+				<span role="status">
+					{account.ambient
+						? `From ${account.source ?? "your environment"}, outside banda`
+						: account.signedIn
+							? "Signed in"
+							: checking
+								? checkingWords(provider.name)
+								: checked !== undefined
+									? keyCheckWords(provider.name, checked)
+									: "Saved. banda hasn't used it yet: the first answer will say whether it works."}
+				</span>
+				{checked === "unreachable" || checking ? (
+					<Button
+						variant="outline"
+						size="xs"
+						disabled={checking}
+						aria-label={`Check the key with ${provider.name}`}
+						onClick={() => void check()}
+					>
+						{checking ? <Spinner className="size-3" /> : null}
+						Check
+					</Button>
+				) : null}
 			</span>
 			<p className="text-meta text-ink-2">
 				{listing?.source === "refreshed"

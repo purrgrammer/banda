@@ -32,12 +32,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/cn";
 import type { SignInWait } from "../../../src/server/api.ts";
 import { AvatarChoices } from "../avatar/Choices.tsx";
+import { failureWords } from "../lib/attempt.ts";
 import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
-import { type Acted, ActProblem, answering, Going, useActOn } from "./Act.tsx";
+import { type Acted, ActProblem, answering, Going, useAct, useActOn } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { Face, FaceStack, type FaceState } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
+import { pauseAllWords } from "./Settings.tsx";
 
 /** The column itself: on the desktop beside the chat; on the phone, full width under a bar that closes it. */
 export function Panel({
@@ -483,8 +485,8 @@ export function Routines({
 	onRunNow?: (id: string) => void;
 	/** Pause one routine, or resume it. */
 	onPause?: (id: string, paused: boolean) => void;
-	/** Routines on (false) or all paused (true). */
-	onAllPaused?: (paused: boolean) => void;
+	/** Routines on (false) or all paused (true); a refusal rejects with why. */
+	onAllPaused?: (paused: boolean) => Promise<unknown>;
 	/** Make one: the editor, empty. */
 	onAdd?: () => void;
 	/** Open a routine: its detail and runs (its editor, when no `onEdit`). */
@@ -494,14 +496,21 @@ export function Routines({
 	/** Sign in again to a provider a routine waits for, in Settings: offered by a row whose provider's sign-in expired. */
 	onSignIn?: (() => void) | undefined;
 }) {
+	const act = useAct();
+	const turning = pauseAllWords(!allPaused);
 	return (
 		<PanelSection>
 			<div className="flex items-center gap-2">
 				{routines.length === 0 && !watching ? null : (
 					// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 					<label className="flex flex-1 items-center gap-2.5 text-ui text-ink">
-						<Switch checked={!allPaused} onCheckedChange={(on) => onAllPaused?.(!on)} />
+						<Switch
+							checked={!allPaused}
+							{...answering(act, turning)}
+							onCheckedChange={(on) => act.run(turning, onAllPaused === undefined ? undefined : () => onAllPaused(!on))}
+						/>
 						{routines.length === 0 ? "Watching on" : "Routines on"}
+						<Going act={act} what={turning} />
 					</label>
 				)}
 				{routines.length === 0 || onAdd === undefined ? null : (
@@ -511,6 +520,7 @@ export function Routines({
 					</Button>
 				)}
 			</div>
+			<ActProblem act={act} />
 			{routines.length === 0 ? (
 				<div className="flex flex-col items-start gap-2 rounded-field bg-paper-2 p-3">
 					<p className="text-ui text-ink">
@@ -699,8 +709,7 @@ export function Watching({
 		setForm({ step: "looking", link });
 		onFollow(link.trim()).then(
 			() => setForm({ step: "closed" }),
-			(refused: unknown) =>
-				setForm({ step: "refused", link, why: refused instanceof Error ? refused.message : String(refused) }),
+			(refused: unknown) => setForm({ step: "refused", link, why: failureWords(refused) }),
 		);
 	};
 	return (
@@ -1066,18 +1075,30 @@ export function GroupPanel({
 	onArchive,
 }: {
 	name: string;
-	members: readonly (Who & { readonly state?: FaceState | undefined; readonly paused?: boolean })[];
+	members: readonly (Who & {
+		readonly id: string;
+		readonly state?: FaceState | undefined;
+		readonly paused?: boolean;
+	})[];
 	/** Agents of the band not in it, who may be added. */
-	others: readonly (Who & { readonly id?: string })[];
-	onRename?: (name: string) => void;
-	onAdd?: (who: Who & { readonly id?: string }) => void;
-	onRemove?: (who: Who & { readonly id?: string }) => void;
+	others: readonly (Who & { readonly id: string })[];
+	/** Each change to the group rejects with why the daemon refused it, said where it was asked for. */
+	onRename?: (name: string) => Promise<unknown>;
+	onAdd?: (who: Who & { readonly id: string }) => Promise<unknown>;
+	onRemove?: (who: Who & { readonly id: string }) => Promise<unknown>;
 	/** The agents a group holds at most, from Settings. */
 	most?: number | undefined;
-	onArchive?: () => void;
+	onArchive?: () => Promise<unknown>;
 }) {
 	const [editing, setEditing] = useState(false);
+	const naming = useAct();
+	const removing = useAct();
+	const adding = useAct();
+	const archiving = useAct();
 	const full = most !== undefined && members.length >= most;
+	// what renaming and archiving do, as the panel says while they go and when they are refused, by the group's name
+	const rename = `rename ${name}`;
+	const archive = `archive ${name}`;
 	return (
 		<>
 			<PanelSection className="relative">
@@ -1089,12 +1110,15 @@ export function GroupPanel({
 							onSubmit={(event) => {
 								event.preventDefault();
 								const next = new FormData(event.currentTarget).get("name");
-								if (typeof next === "string" && next.trim() !== "" && next.trim() !== name) onRename?.(next.trim());
-								setEditing(false);
+								if (typeof next !== "string" || next.trim() === "" || next.trim() === name || onRename === undefined)
+									return setEditing(false);
+								// the form stays until the new name holds: refused, it says why under it, the name as typed
+								naming.run(rename, () => onRename(next.trim()).then(() => setEditing(false)));
 							}}
 						>
 							<Input name="name" defaultValue={name} aria-label="The group's name" className="h-8 flex-1" autoFocus />
-							<Button type="submit" size="sm">
+							<Button type="submit" size="sm" {...answering(naming, rename)}>
+								<Going act={naming} what={rename} />
 								Save
 							</Button>
 						</form>
@@ -1111,6 +1135,7 @@ export function GroupPanel({
 							)}
 						</button>
 					)}
+					{editing ? <ActProblem act={naming} /> : null}
 					<p className="text-meta text-ink-2">
 						{members.length === 0
 							? "Nobody is in it yet"
@@ -1140,13 +1165,19 @@ export function GroupPanel({
 									body={`${member.name} leaves this group: it no longer sees what is said here. Its own chat is kept.`}
 									action="Remove"
 									keep={`Keep ${member.name}`}
-									onConfirm={() => onRemove(member)}
+									onConfirm={() => removing.run(`remove ${member.name}`, () => onRemove(member))}
 								>
 									<Button
 										variant="destructive"
 										size="xs"
-										className="opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+										{...answering(removing, `remove ${member.name}`)}
+										className={cn(
+											"opacity-0 group-hover/member:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+											"aria-disabled:opacity-40",
+											removing.busy === `remove ${member.name}` && "opacity-100",
+										)}
 									>
+										<Going act={removing} what={`remove ${member.name}`} />
 										Remove
 									</Button>
 								</Confirm>
@@ -1154,6 +1185,7 @@ export function GroupPanel({
 						</li>
 					))}
 				</ul>
+				<ActProblem act={removing} />
 			</PanelSection>
 			{others.length === 0 ? null : full ? (
 				<PanelSection title="Add to the group">
@@ -1166,26 +1198,43 @@ export function GroupPanel({
 							<li key={other.name}>
 								<button
 									type="button"
-									onClick={() => onAdd?.(other)}
-									className="flex h-10 w-full items-center gap-2.5 rounded-field px-2 text-left hover:bg-paper-3"
+									{...answering(adding, `add ${other.name}`)}
+									onClick={() => adding.run(`add ${other.name}`, onAdd === undefined ? undefined : () => onAdd(other))}
+									className="flex h-10 w-full items-center gap-2.5 rounded-field px-2 text-left hover:bg-paper-3 aria-disabled:opacity-40"
 								>
 									<Face face={other.face} name={other.name} size="message" />
 									<span className="flex-1 text-ui text-ink-2">{other.name}</span>
-									<PlusIcon aria-hidden="true" className="size-4 text-ink-3" />
+									{adding.busy === `add ${other.name}` ? (
+										<Going act={adding} what={`add ${other.name}`} />
+									) : (
+										<PlusIcon aria-hidden="true" className="size-4 text-ink-3" />
+									)}
 								</button>
 							</li>
 						))}
 					</ul>
+					<ActProblem act={adding} />
 				</PanelSection>
 			)}
 			{onArchive === undefined ? null : (
 				<PanelSection title="Archive">
-					<Confirm {...archiveGroupWords(name)} action="Archive" keep={`Keep ${name}`} onConfirm={onArchive}>
-						<Button variant="destructive" size="sm" className="mt-2 self-start">
-							<ArchiveIcon />
+					<Confirm
+						{...archiveGroupWords(name)}
+						action="Archive"
+						keep={`Keep ${name}`}
+						onConfirm={() => archiving.run(archive, onArchive)}
+					>
+						<Button
+							variant="destructive"
+							size="sm"
+							{...answering(archiving, archive)}
+							className={cn("mt-2 self-start", answering(archiving, archive).className)}
+						>
+							{archiving.busy === archive ? <Going act={archiving} what={archive} /> : <ArchiveIcon />}
 							Archive the group
 						</Button>
 					</Confirm>
+					<ActProblem act={archiving} />
 				</PanelSection>
 			)}
 		</>

@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { createModels } from "@earendil-works/pi-ai";
 import type { ModelRef } from "@earendil-works/pi-durable";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { shaOf } from "../src/core/agents.ts";
 import {
 	customProvider,
@@ -25,6 +25,7 @@ import {
 	destinationOf,
 	problemsOf,
 } from "../src/core/custom-providers.ts";
+import { CHECK_MS } from "../src/core/key-check.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { modelFor, TIERS } from "../src/core/tiers.ts";
 import type { UsageReport } from "../src/core/usage.ts";
@@ -564,6 +565,30 @@ describe("the daemon", () => {
 				ok: false,
 			});
 		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("a check of a server that never answers says it timed out (mutant: the deadline throws)", async () => {
+		const home = await tempHome();
+		const server = await serve({ delayMs: 600_000 });
+		const s = await start(home);
+		// the check's 30 s deadline, shortened: the server's silence is the same
+		const timeout = AbortSignal.timeout.bind(AbortSignal);
+		const shortened = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms === CHECK_MS ? 200 : ms));
+		try {
+			await s.api("/custom-providers", s.json("POST", { provider: body(server.url), start: "small" }));
+			// a 500 throws here, with its status
+			expect(await s.api<Checked>("/custom-providers/custom-local/check", s.json("POST", {}))).toMatchObject({
+				ok: false,
+				failure: "timeout",
+				detail: "no answer in 30 s",
+			});
+			expect((await s.api<CustomProvidersView>("/custom-providers")).providers[0]?.checked).toMatchObject({
+				failure: "timeout",
+			});
+		} finally {
+			shortened.mockRestore();
 			await s.daemon.close();
 		}
 	});

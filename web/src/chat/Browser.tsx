@@ -9,7 +9,11 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
+import { ActProblem, answering, Going, useAct } from "./Act.tsx";
 import { Line } from "./Line.tsx";
+
+/** What taking the page over does, as the browser says while it goes and when it is refused. */
+export const TAKE_OVER = "take over";
 
 export type BrowserHold = "agent" | "owner" | "stuck";
 
@@ -52,12 +56,17 @@ export function BrowserWindow({
 	why?: string | undefined;
 	/** The optional browser is being prepared; there is no page to control yet. */
 	preparing?: boolean;
-	onTakeOver?: () => void;
+	/** Take the page over; a refusal rejects with why, said under the bar. */
+	onTakeOver?: () => Promise<unknown>;
 	onGiveBack?: () => void;
-	onStop?: () => void;
+	/** Stop the agent's run; a refusal rejects with why, said under the bar. */
+	onStop?: () => Promise<unknown>;
 	onClose?: () => void;
 }) {
 	const owner = hold !== "agent";
+	const act = useAct();
+	// what Stop does, as the browser says while it goes and when it is refused
+	const stop = `stop ${agent}'s run`;
 	return (
 		<div
 			role="dialog"
@@ -88,13 +97,22 @@ export function BrowserWindow({
 						Give back
 					</Button>
 				) : (
-					<Button variant="outline" size="sm" className="ml-1" disabled={preparing} onClick={onTakeOver}>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={preparing}
+						{...answering(act, TAKE_OVER)}
+						className={cn("ml-1", answering(act, TAKE_OVER).className)}
+						onClick={() => act.run(TAKE_OVER, onTakeOver)}
+					>
+						<Going act={act} what={TAKE_OVER} />
 						Take over
 					</Button>
 				)}
 				{landscape ? null : (
 					<>
-						<Button variant="destructive" size="sm" onClick={onStop}>
+						<Button variant="destructive" size="sm" {...answering(act, stop)} onClick={() => act.run(stop, onStop)}>
+							<Going act={act} what={stop} />
 							Stop
 						</Button>
 						<Button variant="ghost" size="icon-sm" aria-label="Close" className="text-ink-2" onClick={onClose}>
@@ -103,6 +121,11 @@ export function BrowserWindow({
 					</>
 				)}
 			</div>
+			{act.problem === undefined ? null : (
+				<div className="border-b border-line-soft px-3 py-2">
+					<ActProblem act={act} />
+				</div>
+			)}
 			<div className={cn("relative min-h-0 bg-paper-2", landscape ? "flex-1" : "")}>
 				{preparing ? (
 					<div className="aspect-[16/10]">

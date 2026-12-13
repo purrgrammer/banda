@@ -20,6 +20,7 @@ import {
 	answerSignIn,
 	cancelSignIn,
 	changeModels,
+	checkProviderKey,
 	readProviders,
 	readTiers,
 	useProviderConnect,
@@ -28,6 +29,7 @@ import {
 import { AddProvider, type AddProviderActions } from "../chat/AddProvider.tsx";
 import { ModelProviders } from "../chat/Settings.tsx";
 import { runsOnDevice } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 
 /** What Add a provider asks of the daemon, from Settings and first run alike. */
 export function useAddProviderActions(): AddProviderActions {
@@ -36,6 +38,7 @@ export function useAddProviderActions(): AddProviderActions {
 			catalog: readCatalog,
 			refresh: refreshCatalog,
 			connect: connectOnly,
+			check: async (id) => (await checkProviderKey(id)).checked,
 			providers: readProviders,
 			answer: answerSignIn,
 			cancel: cancelSignIn,
@@ -56,7 +59,7 @@ export function useAddProviderActions(): AddProviderActions {
 					serversChanged();
 					return undefined;
 				} catch (thrown) {
-					return thrown instanceof Error ? thrown.message : String(thrown);
+					return failureWords(thrown);
 				}
 			},
 		}),
@@ -75,8 +78,23 @@ export function SettingsProviders({
 	/** The owner's servers, as rows of the providers' list. */
 	serverRows?: ReactNode;
 }) {
-	const { providers, open, waiting, error, pick, answer, cancel, key, use, signOut, add, rename } =
-		useProviderConnect();
+	const {
+		providers,
+		open,
+		waiting,
+		error,
+		checking,
+		checked,
+		pick,
+		answer,
+		cancel,
+		key,
+		check,
+		use,
+		signOut,
+		add,
+		rename,
+	} = useProviderConnect();
 	const [adding, setAdding] = useState(false);
 	const opener = useRef<HTMLElement | null>(null);
 	const actions = useAddProviderActions();
@@ -111,10 +129,13 @@ export function SettingsProviders({
 				open={open}
 				waiting={waiting}
 				error={error}
+				checking={checking}
+				checked={checked}
+				onCheck={(id) => void check(id)}
 				onUse={(id) => void use(id)}
 				onConnect={(id) => void pick(id)}
 				onKey={(id, value) => void key(id, value)}
-				onSignOut={(id) => void signOut(id)}
+				onSignOut={signOut}
 				onAnswer={(id, value) => void answer(id, value)}
 				onWay={(id, way) => void pick(id, way)}
 				onCancel={(id) => void cancel(id)}
