@@ -1,4 +1,4 @@
-banda 0.3.0-rc.1, a release candidate for 0.3.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x64 on Debian 12 or newer and Ubuntu 22.04 or newer, and for Android phones (arm64). It is here to be tried before 0.3.0; 0.2.0 stays the latest release.
+banda 0.3.0-rc.2, a release candidate for 0.3.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x64 on Debian 12 or newer and Ubuntu 22.04 or newer, and for Android phones (arm64). It is here to be tried before 0.3.0; 0.2.0 stays the latest release.
 
 **New.**
 
@@ -13,10 +13,11 @@ banda 0.3.0-rc.1, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - The same failure, one after another, folds into one line with "N earlier failures" (#249).
 - An agent can read its usage by chat, routine, day or outcome, over a window of dates (#194, #201).
 - GitHub's connection asks for every toolset, so workflow runs, notifications and discussions can be read. Each GitHub account signs in again once (#247).
+- A provider's key is checked as it is saved (#262). A key the provider refuses (401) is never stored, and the previous key stays. A key it takes while refusing the request (403) is saved, and banda says so. When banda can't reach the provider to check (a proxy's 407, a 429, a 5xx, no network, or no answer in 30 seconds), the key is saved, and it says so.
 
 **Fixed.**
 
-- When banda refuses something you pressed, it says so where you pressed, in its own words. The service's raw text goes only to the log (#234, #250).
+- When banda refuses something you pressed, it says so where you pressed, in its own words. The service's raw text goes only to the log (#234, #250). Settings, a group and the browser do too, as does giving the page back (#246).
 - A model's failure reaches you in banda's words, with a fix where banda knows one (#242).
 - A coding session that waits on you counts as waiting, in its chat, the header and the tray (#243).
 - The computer's runtime files move out of `/tmp`, so macOS no longer deletes them and the computer keeps starting. The first start of this version stops the computer once to move them (#227).
@@ -28,8 +29,6 @@ banda 0.3.0-rc.1, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - A question that waits on you survives any number of restarts (#208). A watch is refused when its connection can't read what it follows (#248). A link banda won't open shows its words, not "[blocked]" (#219). Credentials are hidden in more of the error text banda shows (#240).
 - Internal: tests, CI, licence notices and pi 1.8.0.
 
-**Not in this candidate (coming in rc.2).** Settings, a group and the browser saying a refusal where you acted (#246). A provider's key checked as it is saved (#262).
-
 **Known limits.** The app has no Stop for a chat's run, other than the live browser's; a coding agent's session has its own Stop. All your agents share one computer. A page's scripts can reach the internet. The copy check of #239 reads a home's folder identity, which has edges:
 
 - A copy made below the file system (a cloned volume or machine, a Docker layer) keeps the identity, and counts as the same home.
@@ -39,7 +38,9 @@ banda 0.3.0-rc.1, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - `touch -t` on the home's folder changes its identity: its sessions read as another home's and are not resumed.
 - Copied turns still resume in a copy, and can open new coding sessions there.
 - Native resume of a coding session is lost once on upgrade.
-- Without a network, a chat's failed reply can say the provider is busy instead of saying banda couldn't reach it. That is fixed in rc.2.
+- Without a network, a chat's failed reply can say the provider is busy instead of saying banda couldn't reach it. That is fixed before 0.3.0.
+- A key's check is shown only where you saved it. After a reload it reads "Key saved, not yet used".
+- Custom providers and the cloud providers' forms don't check a key yet.
 
 **Upgrading from 0.2.0.** 0.2.0 wrote home format 8; this candidate reads format 11. The first time it opens a 0.2.0 home, it backs the home up to `~/.banda-backups/before-format-9` (without the computer's files, which the upgrade does not touch), then upgrades it in place. After that, 0.2.0 refuses to open the home. To go back to 0.2.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.3.0-rc.1`), and run 0.2.0's `banda restore ~/.banda-backups/before-format-9`: it restores only into an empty home. What happened since the upgrade is lost. A home from 0.1.0 (format 4) upgrades straight to this candidate, backed up first to `~/.banda-backups/before-format-5`; a home from any pre-release since 0.1.0-alpha.1 upgrades too, and only a home from before the first pre-release is refused.
 
@@ -61,6 +62,7 @@ After that, banda opens as usual. [Apple's guide](https://support.apple.com/en-u
 3. On Android, `fetch` from the page to banda's API and to the internet both fail.
 4. On Android, a frame sent to `/` stays blank, and the app never loads inside it.
 5. Pages with scripts in Safari and in the desktop app; the Mac's first start; an upgrade from a 0.2.0 home.
+6. Save a wrong key for a provider: it is refused and not saved.
 
 **Linux.** Install the package with `sudo apt install ./banda-*-linux-amd64.deb`. The computer needs hardware virtualization: your account must be able to read and write `/dev/kvm` (on most distributions, `sudo usermod -aG kvm $USER`, then sign in again). It runs under X11 and Wayland.
 
