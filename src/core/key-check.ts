@@ -14,6 +14,9 @@ import { presetOf } from "./tiers.ts";
 /** How long a check waits for an answer. */
 export const CHECK_MS = 30_000;
 
+/** A check that got no answer in `ms`, in the words every check says it: whole seconds, else milliseconds. */
+export const noAnswerIn = (ms: number): string => `no answer in ${ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`}`;
+
 /**
  * The model a check of account `id` asks: its preset's Quick model, else the cheapest by pi-ai's own prices (input and
  * output per token, added; the first of equal price), never a large model the owner pays for by chance of a list's
@@ -77,7 +80,7 @@ export async function askOnce(
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
 		stopReason: "aborted",
-		errorMessage: `no answer in ${ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`}`,
+		errorMessage: noAnswerIn(ms),
 		timestamp: started,
 	};
 	let stop = () => {};

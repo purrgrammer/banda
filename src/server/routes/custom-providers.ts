@@ -35,7 +35,7 @@ import {
 	originOf,
 	problemsOf,
 } from "../../core/custom-providers.ts";
-import { askOnce, CHECK_MS } from "../../core/key-check.ts";
+import { askOnce, CHECK_MS, noAnswerIn } from "../../core/key-check.ts";
 import { listModels, Unreadable } from "../../core/model-listing.ts";
 import { providersNamed } from "../../core/named-providers.ts";
 import { FileCredentialStore } from "../../core/provider-credentials.ts";
@@ -517,7 +517,7 @@ export const customProviders: AreaModule = {
 								failure: checkFailure(timedOut, last),
 								...(last?.status === undefined ? {} : { status: last.status }),
 								detail: timedOut
-									? `no answer in ${CHECK_MS / 1000} seconds`
+									? noAnswerIn(CHECK_MS)
 									: redact([last?.code, answer.errorMessage].filter(Boolean).join(": ") || "no detail"),
 							}
 						: {

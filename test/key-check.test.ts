@@ -6,11 +6,12 @@
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import { type AddressInfo, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import type { AssistantMessage, CredentialStore, MutableModels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { askOnce, checkModelOf, keyCheckOf } from "../src/core/key-check.ts";
+import { askOnce, checkModelOf, keyCheckOf, noAnswerIn } from "../src/core/key-check.ts";
 import { keyCheckWords } from "../src/core/key-check-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
@@ -528,6 +529,115 @@ describe("a Save, a sign-in and a sign-out take turns", () => {
 		}
 	});
 
+	it("an /accounts Save takes its turn as it arrives, before its body is read (mutant: /accounts reads the body first)", async () => {
+		const s = await start(await tempHome());
+		try {
+			// the Add's body comes slowly: the sign-out pressed after it still comes after it, so nothing stays stored
+			const request = httpRequest(`http://127.0.0.1:${s.daemon.port}/api/providers/anthropic/accounts`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${s.token}` },
+			});
+			const add = new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+				request.on("error", reject);
+				request.on("response", (response) => {
+					let text = "";
+					response.on("data", (chunk) => {
+						text += chunk;
+					});
+					response.on("end", () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }));
+				});
+			});
+			request.flushHeaders();
+			await wait(100);
+			const out = s.remove("anthropic", Date.now());
+			await wait(100);
+			request.end(JSON.stringify({ label: "Work", type: "api_key", key: GOOD }));
+			expect(await add).toEqual({ status: 200, body: { id: "anthropic", checked: "answered" } });
+			await out;
+			expect(await s.stored("anthropic")).toBeUndefined();
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("a sign-in signed out of before it completes behind a Save follows up nothing (mutant: no credential guard)", async () => {
+		const home = await tempHome();
+		const signingIn = (credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			const login = made.login.bind(made);
+			made.login = (async (id: string, type: string, callbacks: Parameters<typeof made.login>[2], ...rest: never[]) => {
+				if (type !== "oauth") return login(id, type as never, callbacks, ...rest);
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				const code = await callbacks.prompt({ type: "text", message: "Paste the code" });
+				await credentials.modify(id, async () => ({
+					type: "oauth",
+					access: `access-${code}`,
+					refresh: "refresh",
+					expires: Date.now() + 86_400_000,
+				}));
+			}) as typeof made.login;
+			return made;
+		};
+		const s = await start(home, signingIn);
+		const signed = encodeURIComponent("anthropic@signed");
+		try {
+			await s.call("/providers/anthropic", { type: "api_key", key: GOOD });
+			await s.call("/providers/anthropic/accounts", { label: "Signed", type: "oauth" });
+			// a Save holds the turn; the sign-out pressed meanwhile waits behind it, and the sign-in completes behind both
+			const save = s.call("/providers/anthropic", { type: "api_key", key: SLOW("held", 600) });
+			await wait(100);
+			const out = s.remove("anthropic@signed", Date.now());
+			await wait(50);
+			expect((await s.call(`/providers/${signed}/answer`, { value: "c1" })).status).toBe(200);
+			expect(await save).toEqual({ status: 200, body: { checked: "answered" } });
+			expect((await out).status).toBe(200);
+			// a Save pressed now comes after what followed the sign-in
+			expect(await s.call("/providers/anthropic", { type: "api_key", key: GOOD })).toEqual({
+				status: 200,
+				body: { checked: "answered" },
+			});
+			expect(s.logs.filter((line) => line.includes("sign-in:"))).toEqual([]);
+			expect(await s.stored("anthropic@signed")).toBeUndefined();
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("a sign-in that completes after a sign-out ended it does not wait for the sign-out's turn (mutant: no quiet guard)", async () => {
+		const home = await tempHome();
+		const stubborn = (credentials: CredentialStore) => {
+			const made = builtinModels({ credentials });
+			const login = made.login.bind(made);
+			made.login = (async (id: string, type: string, callbacks: Parameters<typeof made.login>[2], ...rest: never[]) => {
+				if (type !== "oauth") return login(id, type as never, callbacks, ...rest);
+				callbacks.notify?.({ type: "auth_url", url: "https://example.invalid/authorize" });
+				// it hears the abort, yet completes a moment later, its credential stored
+				await new Promise((resolve) => callbacks.signal?.addEventListener("abort", resolve, { once: true }));
+				await wait(80);
+				await credentials.modify(id, async () => ({
+					type: "oauth",
+					access: "access-late",
+					refresh: "refresh",
+					expires: Date.now() + 86_400_000,
+				}));
+			}) as typeof made.login;
+			return made;
+		};
+		const s = await start(home, stubborn);
+		try {
+			await s.call("/providers/anthropic", { type: "api_key", key: GOOD });
+			await s.call("/providers/anthropic/accounts", { label: "Signed", type: "oauth" });
+			const out = await Promise.race([
+				s.remove("anthropic@signed", Date.now()),
+				wait(3000).then(() => ({ status: 0, at: 3000 })),
+			]);
+			expect(out.status).toBe(200);
+			expect(await s.stored("anthropic@signed")).toBeUndefined();
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
 	it("one key Saved on an account and Added to another at once is stored once (mutant: a turn per account)", async () => {
 		const s = await start(await tempHome());
 		const twice = SLOW("both", 300);
@@ -697,5 +807,37 @@ describe("Check and the model it asks", () => {
 			answer: { stopReason: "aborted", errorMessage: "no answer in 50 ms" },
 		});
 		expect(keyCheckOf(asked)).toBe("unreachable");
+	});
+
+	it("a request to a server that never answers is aborted at the deadline, its socket closed (mutant: no signal)", async () => {
+		// the request's socket is the one its bytes came on; a connection the client opens beside it carries none
+		const sockets: Socket[] = [];
+		const requests = new Set<Socket>();
+		const server = createServer((socket) => {
+			sockets.push(socket);
+			socket.once("data", () => requests.add(socket));
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const port = (server.address() as AddressInfo).port;
+		try {
+			const models = builtinModels({});
+			const model = { ...models.getModel("anthropic", "claude-haiku-5-5")!, baseUrl: `http://127.0.0.1:${port}` };
+			const asked = await askOnce(models, model, { apiKey: GOOD, ms: 200 });
+			expect(asked).toMatchObject({ timedOut: true, answer: { stopReason: "aborted" } });
+			expect(requests.size).toBe(1);
+			await until(() => [...requests].every((socket) => socket.destroyed || socket.readableEnded));
+		} finally {
+			for (const socket of sockets) socket.destroy();
+			await new Promise((resolve) => server.close(resolve));
+		}
+	});
+
+	it("says no answer in whole seconds, else in milliseconds, for every check (mutant: rounding to seconds)", () => {
+		expect([noAnswerIn(30_000), noAnswerIn(1500), noAnswerIn(1499), noAnswerIn(50)]).toEqual([
+			"no answer in 30 s",
+			"no answer in 1500 ms",
+			"no answer in 1499 ms",
+			"no answer in 50 ms",
+		]);
 	});
 });

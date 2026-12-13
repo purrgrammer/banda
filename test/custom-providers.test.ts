@@ -582,7 +582,7 @@ describe("the daemon", () => {
 			expect(await s.api<Checked>("/custom-providers/custom-local/check", s.json("POST", {}))).toMatchObject({
 				ok: false,
 				failure: "timeout",
-				detail: "no answer in 30 seconds",
+				detail: "no answer in 30 s",
 			});
 			expect((await s.api<CustomProvidersView>("/custom-providers")).providers[0]?.checked).toMatchObject({
 				failure: "timeout",
