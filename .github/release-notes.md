@@ -1,5 +1,7 @@
 banda 0.3.0-rc.2, a release candidate for 0.3.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x64 on Debian 12 or newer and Ubuntu 22.04 or newer, and for Android phones (arm64). It is here to be tried before 0.3.0; 0.2.0 stays the latest release.
 
+0.3.0-rc.1 was tagged but never published: its Android build failed on Maven Central's rate limit. This candidate is rc.1 with the fixes below, and the first one you can install.
+
 **New.**
 
 - Agents search the web. DuckDuckGo needs no key and is the default; Brave Search can be chosen in Settings, and shows Brave's mark (#205, #217, #256). `web_fetch` reads PDFs (#216).
@@ -27,6 +29,7 @@ banda 0.3.0-rc.2, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - Homes made by 0.1.0-alpha.8 or earlier open again, with their connections (#236). A server of yours under a name banda now ships shows as an earlier row, with Forget and Add again (#251).
 - The Android app scans the pairing code itself and ships no Google code; it is a third smaller (#206).
 - A question that waits on you survives any number of restarts (#208). A watch is refused when its connection can't read what it follows (#248). A link banda won't open shows its words, not "[blocked]" (#219). Credentials are hidden in more of the error text banda shows (#240).
+- The Android app is built on every change to `main`, and the release reuses that build's downloads, so a release is no longer the Android app's first build. This is what stopped rc.1 (#266).
 - Internal: tests, CI, licence notices and pi 1.8.0.
 
 **Known limits.** The app has no Stop for a chat's run, other than the live browser's; a coding agent's session has its own Stop. All your agents share one computer. A page's scripts can reach the internet. The copy check of #239 reads a home's folder identity, which has edges:
@@ -42,7 +45,7 @@ banda 0.3.0-rc.2, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - A key's check is shown only where you saved it. After a reload it reads "Key saved, not yet used".
 - Custom providers and the cloud providers' forms don't check a key yet.
 
-**Upgrading from 0.2.0.** 0.2.0 wrote home format 8; this candidate reads format 11. The first time it opens a 0.2.0 home, it backs the home up to `~/.banda-backups/before-format-9` (without the computer's files, which the upgrade does not touch), then upgrades it in place. After that, 0.2.0 refuses to open the home. To go back to 0.2.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.3.0-rc.1`), and run 0.2.0's `banda restore ~/.banda-backups/before-format-9`: it restores only into an empty home. What happened since the upgrade is lost. A home from 0.1.0 (format 4) upgrades straight to this candidate, backed up first to `~/.banda-backups/before-format-5`; a home from any pre-release since 0.1.0-alpha.1 upgrades too, and only a home from before the first pre-release is refused.
+**Upgrading from 0.2.0.** 0.2.0 wrote home format 8; this candidate reads format 11. The first time it opens a 0.2.0 home, it backs the home up to `~/.banda-backups/before-format-9` (without the computer's files, which the upgrade does not touch), then upgrades it in place. After that, 0.2.0 refuses to open the home. To go back to 0.2.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.3.0-rc.2`), and run 0.2.0's `banda restore ~/.banda-backups/before-format-9`: it restores only into an empty home. What happened since the upgrade is lost. A home from 0.1.0 (format 4) upgrades straight to this candidate, backed up first to `~/.banda-backups/before-format-5`; a home from any pre-release since 0.1.0-alpha.1 upgrades too, and only a home from before the first pre-release is refused.
 
 <!-- until #129: banda is notarized, then macOS opens it as any app and this goes. -->
 **Opening banda the first time**
