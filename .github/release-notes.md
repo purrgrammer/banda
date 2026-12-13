@@ -39,8 +39,9 @@ banda 0.3.0-rc.1, a release candidate for 0.3.0, unsigned, for Apple silicon Mac
 - `touch -t` on the home's folder changes its identity: its sessions read as another home's and are not resumed.
 - Copied turns still resume in a copy, and can open new coding sessions there.
 - Native resume of a coding session is lost once on upgrade.
+- Without a network, a chat's failed reply can say the provider is busy instead of saying banda couldn't reach it. That is fixed in rc.2.
 
-**Upgrading from 0.2.0.** 0.2.0 wrote home format 8; this candidate reads format 11. The first time it opens a 0.2.0 home, it backs the home up to `~/.banda-backups/before-format-9` (without the computer's files, which the upgrade does not touch), then upgrades it in place. After that, 0.2.0 refuses to open the home. To go back to 0.2.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.3.0-rc.1`), and run 0.2.0's `banda restore ~/.banda-backups/before-format-9`: it restores only into an empty home. What happened since the upgrade is lost.
+**Upgrading from 0.2.0.** 0.2.0 wrote home format 8; this candidate reads format 11. The first time it opens a 0.2.0 home, it backs the home up to `~/.banda-backups/before-format-9` (without the computer's files, which the upgrade does not touch), then upgrades it in place. After that, 0.2.0 refuses to open the home. To go back to 0.2.0, quit banda, move `~/.banda` aside (for example to `~/.banda-0.3.0-rc.1`), and run 0.2.0's `banda restore ~/.banda-backups/before-format-9`: it restores only into an empty home. What happened since the upgrade is lost. A home from 0.1.0 (format 4) upgrades straight to this candidate, backed up first to `~/.banda-backups/before-format-5`; a home from any pre-release since 0.1.0-alpha.1 upgrades too, and only a home from before the first pre-release is refused.
 
 <!-- until #129: banda is notarized, then macOS opens it as any app and this goes. -->
 **Opening banda the first time**
