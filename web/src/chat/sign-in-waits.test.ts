@@ -111,4 +111,29 @@ describe("what waits for a provider's sign-in, in the lists", () => {
 			text(renderToStaticMarkup(createElement(Watching, { watches: paused, agent: "Mara", onSignIn: sign }))),
 		).not.toContain("sign-in");
 	});
+
+	it("a watch that cannot look says that, not what waits, even while a refusal stands beneath it", () => {
+		const refused = "Couldn't stop following it. Its watches folder cannot be read: fix it in the workspace";
+		const draw = (watch: WatchView, acted?: string) =>
+			text(
+				renderToStaticMarkup(
+					createElement(Watching, {
+						watches: watchRows([watch], "mara", NOW),
+						agent: "Mara",
+						onSignIn: sign,
+						...(acted === undefined ? {} : { acted: { [watch.id]: { problem: acted } } }),
+					}),
+				),
+			);
+		// waiting alone: the wait is its line beneath the name, in place of what ends it
+		const waiting = draw(WATCH);
+		expect(waiting).toContain("waking Mara waits");
+		expect(waiting).not.toContain("until merged");
+		// failing too, with a refusal on its row: the refusal is said, the wait is not
+		const failing = { ...WATCH, failed: { at: NOW, why: "GitHub refused to read it.", since: NOW } } as WatchView;
+		const shown = draw(failing, refused);
+		expect(shown).toContain(refused);
+		expect(shown).not.toContain("waits");
+		expect(draw(failing)).not.toContain("waits");
+	});
 });

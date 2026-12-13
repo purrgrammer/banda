@@ -137,3 +137,17 @@ it("keeps the hero's short platform name as the Linux desktop comes and goes", (
 		'<span data-file="desktop/linux/x64/deb" title="Not in the latest release"><i aria-hidden="true"></i>Linux</span>',
 	);
 });
+
+it("offers only stable releases: a newer pre-release changes no download, Linux desktop included", () => {
+	const names = (version: string) => [
+		`banda-${version}-mac-arm64.dmg`,
+		`banda-${version}-linux-amd64.deb`,
+		`banda-cli-${version}-mac-arm64.tar.gz`,
+		`banda-cli-${version}-linux-x64.tar.gz`,
+		`banda-${version}-android-arm64.apk`,
+	];
+	const candidate = { ...release("v0.3.0-rc.1", "2026-11-02", names("0.3.0-rc.1")), prerelease: true };
+	const files = downloadFiles([release("v0.2.0", "2026-11-01", names("0.2.0")), candidate]);
+	expect(files.size).toBe(5);
+	for (const file of files.values()) expect(file.release.tag_name).toBe("v0.2.0");
+});

@@ -3,7 +3,7 @@
  * and what pressing it came to. Each `problem` the daemon sets (`src/box/problem.ts`) has its fix here; the daemon's
  * own message never reaches the owner. Pure: no DOM, so it is unit-tested.
  */
-import type { ComputerProblem } from "../../../src/box/problem.ts";
+import { COMPUTER_NOT_UP, type ComputerProblem } from "../../../src/box/problem.ts";
 import type { ComputerView } from "../../../src/server/api.ts";
 import { failureWords } from "./attempt.ts";
 
@@ -43,15 +43,15 @@ export function computerWords(
 		case "up":
 			return undefined;
 		case "starting":
-			return { title: "The band's computer is starting…", state: "Starting…" };
+			return { title: COMPUTER_NOT_UP.starting, state: "Starting…" };
 		case "building":
-			return { title: "Preparing the band's computer…", state: "Preparing…", detail: "A few minutes, the first time." };
+			return { title: COMPUTER_NOT_UP.building, state: "Preparing…", detail: "A few minutes, the first time." };
 		case "offline": {
 			const fix = FIXES[computer.problem ?? "failed"];
 			return {
 				...(tried
 					? { title: "The band's computer is still off", state: "Still off" }
-					: { title: "The band's computer is off", state: "Off" }),
+					: { title: COMPUTER_NOT_UP.offline, state: "Off" }),
 				detail: fix.detail,
 				...(fix.start ? { action: "Start it" as const } : {}),
 			};

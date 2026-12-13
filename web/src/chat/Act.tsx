@@ -2,8 +2,8 @@
  * An answer the owner gives where they gave it (DESIGN.md "Copy": a tap says what it did): while it goes, the button
  * they pressed says so and takes no second press; when the daemon refuses it, one line beside the buttons says what did
  * not happen and the daemon's words for why, and the buttons answer again. The line goes with the next answer, with one
- * that worked, or when what was drawn changes (the caller keys it by what it asks about). `attempt`'s note is for an
- * action with no place of its own to say it.
+ * that worked, or once what it was said of moves on (`saidOf`). `attempt`'s note is for an action with no place of its
+ * own to say it.
  */
 
 import { Loader2Icon } from "lucide-react";
@@ -34,8 +34,11 @@ export function answer(what: string, run: () => unknown, set: (acted: Acted) => 
 export type Act = Acted & {
 	/** The problem line's id, which the buttons are described by while it shows. */
 	readonly id: string;
-	/** Answer, unless one is under way. */
-	readonly run: (what: string, run: (() => unknown) | undefined) => void;
+	/**
+	 * Answer, unless one is under way. `run` returns the daemon's promise, so nothing can answer without its refusal
+	 * being heard: a handler that drops it does not type-check.
+	 */
+	readonly run: (what: string, run: (() => Promise<unknown>) | undefined) => void;
 };
 
 /**
@@ -53,13 +56,39 @@ export function oneAtATime(set: (acted: Acted) => void): Act["run"] {
 	};
 }
 
-/** An answer's state on one card or row: one at a time, its problem kept until the next. */
-export function useAct(): Act {
+/** The problem last drawn and what it was about (`about`) as it first showed; `gone` once that moved on. */
+export type Said = { readonly problem?: string | undefined; readonly about: string; readonly gone?: true };
+
+/**
+ * The rule of a problem line: it says something of a state (`about`: what the card shows, as the daemon last said),
+ * the one shown as the line first rendered. Once that state moves on the line is gone, and stays gone when the state
+ * comes round again; only another answer refused shows one.
+ */
+export function saidOf(was: Said, problem: string | undefined, about: string): Said {
+	if (was.problem !== problem) return { problem, about };
+	if (problem === undefined || was.gone === true || was.about === about) return was;
+	return { ...was, gone: true };
+}
+
+/**
+ * An answer's state on one card or row, whose problem is of what it shows (`about`: its version, how it stands, a
+ * look that could not read) and goes by `saidOf`, with nothing remounted, so the focus stays on the button the owner
+ * pressed.
+ */
+export function useActOn(about: string): Act {
 	const [acted, setActed] = useState<Acted>({});
 	const [run] = useState(() => oneAtATime(setActed));
 	const id = useId();
-	return { ...acted, id, run };
+	const [was, setWas] = useState<Said>({ about });
+	const said = saidOf(was, acted.problem, about);
+	if (said !== was) setWas(said);
+	if (said.gone !== true) return { ...acted, id, run };
+	const { problem: _gone, ...rest } = acted;
+	return { ...rest, id, run };
 }
+
+/** `useActOn` where nothing drawn moves under the answer: its problem is kept until the next. */
+export const useAct = (): Act => useActOn("");
 
 /**
  * A button's part in an answer (`what`): it takes no press while one is under way, keeping focus where the owner left

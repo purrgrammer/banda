@@ -20,6 +20,7 @@ import type {
 	RoutineView,
 	RunningTool,
 	ShownWait,
+	SignInOutage,
 } from "../../../src/server/api.ts";
 import { routineTitle } from "../app/titles.ts";
 import { permissionWhen } from "./permissions.ts";
@@ -115,6 +116,8 @@ type CoreSegment =
 			readonly routine?: string;
 			readonly watch?: string;
 			readonly at?: number;
+			/** A reply that failed while its provider's sign-in was failing to renew: which outage, as recorded then. */
+			readonly signIn?: SignInOutage;
 	  }
 	| {
 			readonly kind: "skill";
@@ -492,7 +495,12 @@ export function view(
 				segments.push(
 					item.error === "interrupted"
 						? { kind: "notice", key: `${item.id}:stopped`, text: "Stopped" }
-						: { kind: "notice", key: `${item.id}:error`, text: `Couldn't get a reply: ${item.error}` },
+						: {
+								kind: "notice",
+								key: `${item.id}:error`,
+								text: `Couldn't get a reply: ${item.error}`,
+								...(item.signIn === undefined ? {} : { signIn: item.signIn }),
+							},
 				);
 			for (const [index, made] of (item.calls ?? []).entries()) {
 				const key = `${item.id}:${made.id}`;

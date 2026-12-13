@@ -8,6 +8,7 @@ import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, ModelRef, Tx } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { BoxState } from "../box/box.ts";
 import { agentId } from "../core/agent-id.ts";
 import {
 	Accepted,
@@ -44,6 +45,8 @@ export type Workspace = {
 	/** The box, at the workspace. */
 	readonly env: () => ExecutionEnv;
 	readonly root: string;
+	/** How the band's computer stands; absent where the box is always there to read (tests). */
+	readonly computer?: () => BoxState["state"];
 	/** Every tool there is, which an agent file may name. */
 	readonly tools: () => readonly string[];
 	/** Whether the daemon knows a model. */
