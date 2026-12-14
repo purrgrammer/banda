@@ -272,6 +272,9 @@ describe("how a key's check ended", () => {
 		expect(keyCheckOf(asked(failed("400 API key not valid. Please pass a valid API key."), [{ status: 400 }]))).toBe(
 			"refused",
 		);
+		// no request went out at all (a client that failed before sending): nothing reached the provider, whatever the
+		// words say (mutant: only a request seen to fail counts as not reached)
+		expect(keyCheckOf(asked(failed("403 permission_error"), []))).toBe("unreachable");
 		// a 407 is a proxy refusing banda: the provider never saw the key (mutant: 407 read by its words)
 		expect(keyCheckOf(asked(failed("407 Proxy Authentication Required"), [{ status: 407 }]))).toBe("unreachable");
 		// a connection lost after the provider answered judged no key (mutant: "connection lost" read as declined)

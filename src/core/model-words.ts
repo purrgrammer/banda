@@ -7,6 +7,8 @@ export const MODEL_WORDS = {
 	signIn: "the sign-in to the model provider expired.",
 	key: "the model provider refused its key.",
 	busy: "the model provider is busy.",
+	/** The request got no answer at all from the provider (`reachedOf`): no network, nothing listening, no answer in time. */
+	unreachable: "banda couldn't reach the model provider.",
 	dropped: "the connection to the model provider was lost.",
 	failed: "the model provider returned an error.",
 	/** No key or sign-in for the provider when it failed, as banda's credentials said then. */
