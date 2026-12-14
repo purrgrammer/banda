@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { createRegistry, type Harness, SessionFailed } from "@earendil-works/pi-durable";
+import { createRegistry, type Harness, SessionFailed, type TaskId } from "@earendil-works/pi-durable";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import { ActivityLog } from "../../src/core/activity.ts";
@@ -30,6 +30,7 @@ import { context, openStore } from "../../src/core/store.ts";
 import { defineCore, Routes } from "../../src/core/turn.ts";
 import { WAIT } from "../../src/core/wait.ts";
 import { FAUX_MODEL } from "../fixtures/models.ts";
+import { diagnoseOnTimeout } from "./diagnose.ts";
 import { type FaultPoint, Faults, InjectedFault } from "./faults.ts";
 import { ownerAnswer } from "./owner.ts";
 
@@ -123,6 +124,8 @@ async function main() {
 	assert.ok(Value.Check(ReceiptScenario, scenario));
 	assert.ok(Value.Check(Schedule, schedule));
 	const faults = new Faults(schedule);
+	// a hung run says what it waited on when the sweep's timeout ends it
+	diagnoseOnTimeout(home, () => harness, faults, Date.now);
 	const archiveIntent = join(home, "receipt-archive-requested");
 	let archiving: Promise<void> | undefined;
 	const fault = (point: string) => {
@@ -237,13 +240,40 @@ async function main() {
 	registry.install(core.extension);
 	const origin = { gateway: "fake", peer: OWNER, thread: "receipt-recovery" };
 	const web = { gateway: "web", peer: OWNER };
-	const live = async (opened: Harness) => {
+	/** The tasks still in the graph: their kind, chat and status, as the graph and the store each have it. */
+	const liveTasks = async (opened: Harness) => {
 		const graph = await opened.watchTaskGraph(context);
-		try {
-			return Object.keys(graph.value.tasks).length;
-		} finally {
-			await graph.stop();
-		}
+		const nodes = Object.values(graph.value.tasks);
+		await graph.stop();
+		return Promise.all(
+			nodes.map(async (node) => ({
+				id: Number(node.id),
+				kind: node.kind,
+				chat: Number(node.conversationId),
+				graph: node.state.status,
+				status: (await opened.getTask(node.id as TaskId, context))?.state.status ?? "gone",
+				...(node.abortRequested ? { abortRequested: true } : {}),
+			})),
+		);
+	};
+	const live = async (opened: Harness) => (await liveTasks(opened)).length;
+	/** Which part of settled still fails, and what holds it: the line a failed deadline reports. */
+	const unsettled = async (opened: Harness) => {
+		const tasks = await liveTasks(opened);
+		const waits = await openWaits(opened);
+		return JSON.stringify({
+			acked: read().acked,
+			noLiveTasks: tasks.length === 0,
+			noOpenWaits: waits.length === 0,
+			archived: await opened.commit((tx) => isArchived(tx, LEAD), context),
+			tasks,
+			waits: waits.map((wait) => ({
+				chat: wait.chat,
+				type: wait.ask.type,
+				...(wait.ask.type === "approval" && wait.ask.interrupted === true ? { interrupted: true } : {}),
+			})),
+			hits: faults.counts(),
+		});
 	};
 	try {
 		for (;;) {
@@ -347,7 +377,8 @@ async function main() {
 						await ownerAnswer(opened, wait.key, scenario.answer, web, "bearer");
 					}
 					if (read().acked && (await live(opened)) === 0 && (await openWaits(opened)).length === 0) break;
-					assert.ok(Date.now() < deadline, "Recovery did not settle without another command.");
+					if (Date.now() >= deadline)
+						assert.fail(`Recovery did not settle without another command: ${await unsettled(opened)}`);
 					await new Promise((resolve) => setTimeout(resolve, 10));
 				}
 				const handle = await opened.conversation(chat as Parameters<typeof opened.conversation>[0], context);
