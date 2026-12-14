@@ -140,6 +140,13 @@ const POSTED: Messages = {
 
 const GENERAL: Messages = { ...CHANNEL, title: "#general", url: "https://acme.slack.com/archives/C0GENERAL" };
 
+/** A channel whose name is long, as a team's channels are: its watch's row has room for all of it. */
+const LONG_CHANNEL: Messages = {
+	...CHANNEL,
+	title: "#agentic-commerce-launch",
+	url: "https://acme.slack.com/archives/C0AGENTIC",
+};
+
 const DM: Messages = {
 	title: "@bob",
 	search: false,
@@ -309,6 +316,14 @@ const SLACK_WATCHES: readonly WatchRowView[] = [
 		behind: true,
 	},
 	{
+		id: "agentic-commerce-launch",
+		name: "#agentic-commerce-launch",
+		service: "Slack",
+		object: { ref: "long-channel" },
+		next: "today 09:41",
+		saw: "Saw today 09:40: @ana: launch checklist is up",
+	},
+	{
 		id: "deploys",
 		name: "a channel in Slack",
 		service: "Slack",
@@ -389,7 +404,15 @@ export function SlackSection() {
 						inline={(ref) => {
 							if (ref === "person") return <ObjectLink object={{ ...BOB, card: "contact" }} href={BOB.url ?? ""} />;
 							const list =
-								ref === "thread" ? SLACK_THREAD : ref === "channel" ? GENERAL : ref === "search" ? SEARCH : CHANNEL;
+								ref === "thread"
+									? SLACK_THREAD
+									: ref === "channel"
+										? GENERAL
+										: ref === "long-channel"
+											? LONG_CHANNEL
+											: ref === "search"
+												? SEARCH
+												: CHANNEL;
 							return <ObjectLink object={{ ...list, card: "messages" }} href={list.url ?? ""} />;
 						}}
 					/>

@@ -582,8 +582,10 @@ export function ObjectLink({
 			<span
 				data-object-inline=""
 				{...(linked?.reply ? { "data-slack-reply": "" } : {})}
-				// short of its line, so the sentence goes on beside it: a third of the line is left for the words after
-				className="inline-flex max-w-[min(20rem,66%)] items-baseline gap-1 align-baseline"
+				// as wide as its name wherever its line has room (a watch's row, a routine's); only in a message's sentence is
+				// it kept short of the line, a third of it left for the words after. A percentage of a row that is sized to
+				// its contents is a percentage of the reference itself, so the cap is the bubble's, never the reference's
+				className="inline-flex max-w-full items-baseline gap-1 align-baseline in-[[data-message-bubble]]:max-w-[min(20rem,66%)]"
 			>
 				{slack ? <SlackMark className="self-center" /> : null}
 				{Icon === undefined ? null : <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center" />}
