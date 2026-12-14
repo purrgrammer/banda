@@ -3,6 +3,7 @@
  * workspace hold as the daemon reports them, never from a call's arguments; and the one line component they share.
  */
 import { describe, expect, it } from "vitest";
+import { awaitingWords } from "../src/core/before-folders.ts";
 import { MODEL_WORDS } from "../src/core/model-words.ts";
 import type { FactView, Item, MemoryView, RoutineView } from "../src/server/api.ts";
 import { type Live, type Segment, view } from "../web/src/lib/chat.ts";
@@ -138,9 +139,7 @@ describe("memory lines", () => {
 
 describe("changes to before files", () => {
 	const noted = (path: string) => ({
-		notes: [
-			{ severity: "info" as const, code: "awaits-acceptance", text: `${path} takes effect only once the owner…` },
-		],
+		notes: [{ severity: "info" as const, code: "awaits-acceptance", text: awaitingWords(path) }],
 	});
 	const write = (path: string, extra = noted(path)) => [
 		called(1, "w1", "write", { path: "whatever the model said" }),

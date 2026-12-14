@@ -7,7 +7,7 @@
  * allowed, or removed since. Never the call's arguments; a write to any other file draws nothing.
  */
 
-import { BEFORE, type BeforeFolder, OWN } from "../../../../src/core/before-folders.ts";
+import { awaitedPath, BEFORE, type BeforeFolder, beforeFile } from "../../../../src/core/before-folders.ts";
 import { routineTitle } from "../../../../src/core/routine-title.ts";
 import type { AgentView, Item, RoutineView, WatchView } from "../../../../src/server/api.ts";
 import type { Segment } from "../chat.ts";
@@ -180,28 +180,18 @@ declare module "./types.ts" {
 	}
 }
 
-const NAME = "[a-z0-9][a-z0-9-]*";
-const NOTED = new RegExp(`^((${BEFORE.join("|")})/(${NAME})\\.md) takes effect only once`);
-/** An agent's own file in one of its own before folders: `agents/<agent>/<folder>/<name>.md`. */
-const OWN_FILE = new RegExp(`^(agents/(${NAME})/(${OWN.join("|")})/(${NAME})\\.md) takes effect only once`);
-
 /**
- * The "before" files a call's result says it changed, from the daemon's own notes. A write or edit that failed wrote
- * nothing; a command that failed may still have changed files, and the daemon told of each it found changed.
+ * The "before" files a call's result says it changed, from the daemon's own notes, read as the daemon reads a path
+ * (`beforeFile`). A write or edit that failed wrote nothing; a command that failed may still have changed files, and
+ * the daemon told of each it found changed.
  */
 export function changedFiles(result: Extract<Item, { role: "tool" }> | undefined) {
 	if (result === undefined || (result.error && result.name !== "bash")) return [];
 	return (result.notes ?? []).flatMap((note) => {
 		if (note.code !== "awaits-acceptance") return [];
-		const own = OWN_FILE.exec(note.text);
-		if (own !== null)
-			return [
-				{ folder: own[3] as ChangeFolder, name: own[4] as string, agent: own[2] as string, path: own[1] as string },
-			];
-		const found = NOTED.exec(note.text);
-		return found === null
-			? []
-			: [{ folder: found[2] as ChangeFolder, name: found[3] as string, path: found[1] as string }];
+		const path = awaitedPath(note.text);
+		const file = path === undefined ? undefined : beforeFile(path);
+		return path === undefined || file === undefined ? [] : [{ ...file, path }];
 	});
 }
 

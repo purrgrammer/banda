@@ -3,10 +3,11 @@
  * change: made, rewritten or removed, a routine, a watch or the agent's own file. Each draws its card in the chat that
  * made it, makes the agent's row wait on the owner, and so gets the device notice any ask gets.
  */
+import { posix } from "node:path";
 import { describe, expect, it } from "vitest";
-import { awaiting } from "../src/box/tools.ts";
+import { awaiting, beforeFileAt } from "../src/box/tools.ts";
 import { defaultAvatarFace } from "../src/core/avatar-face.ts";
-import { BEFORE, OWN } from "../src/core/before-folders.ts";
+import { BEFORE, type BeforeFile, beforeFile, OWN } from "../src/core/before-folders.ts";
 import type { AgentView, ChatRow, Item, RoutineView, WatchView } from "../src/server/api.ts";
 import { askNotices, bandRows, openAsks } from "../web/src/app/band.ts";
 import { type Live, view } from "../web/src/lib/chat.ts";
@@ -174,13 +175,38 @@ describe("the app reads every before folder the daemon tells of", () => {
 	it("its table is keyed by the daemon's folders, no more and no fewer", () => {
 		expect(Object.keys(CHANGE_FOLDERS).sort()).toEqual([...BEFORE].sort());
 	});
-	it("the daemon's note on a file in any of them, shared or an agent's own, names that folder", () => {
+	it("a path is a before file for the daemon exactly when the app reads it as one, and as the same file", () => {
+		const good: [string, BeforeFile][] = [
+			...BEFORE.map((folder): [string, BeforeFile] => [`${folder}/x-1.md`, { folder, name: "x-1" }]),
+			...OWN.map((folder): [string, BeforeFile] => [
+				`agents/mara/${folder}/x-1.md`,
+				{ folder, name: "x-1", agent: "mara" },
+			]),
+		];
+		const bad = [
+			"agents/x/memory/y.md",
+			"agents/x/routines/sub/y.md",
+			"a.b.md",
+			"agents/X/watches/y.md",
+			"agents/x/watches/../routines/y.md",
+			"agents/x.txt",
+			"memory/y.md",
+			"agents/x/y.md",
+			"watches/Y.md",
+		];
 		const told = (path: string) => changedFiles(ran(path)[1] as Extract<Item, { role: "tool" }>);
-		for (const folder of BEFORE)
-			expect(told(`${folder}/x-1.md`)).toEqual([{ folder, name: "x-1", path: `${folder}/x-1.md` }]);
-		for (const folder of OWN)
-			expect(told(`agents/mara/${folder}/x-1.md`)).toEqual([
-				{ folder, name: "x-1", agent: "mara", path: `agents/mara/${folder}/x-1.md` },
-			]);
+		for (const [path, file] of [...good, ...bad.map((path) => [path, undefined] as const)]) {
+			// the parser both sides call, on the path as given
+			expect(beforeFile(path), path).toEqual(file);
+			// the daemon normalises the path first (`..` resolved), then asks the same parser: a file it tells of is
+			// one the app reads as the same file, and one it does not is none to the app either
+			const daemon = beforeFileAt("/workspace", `/workspace/${path}`);
+			const normal = posix.normalize(path);
+			const read = beforeFile(normal);
+			expect(daemon, path).toBe(read === undefined ? undefined : normal);
+			expect(told(normal), path).toEqual(read === undefined ? [] : [{ ...read, path: normal }]);
+		}
+		// `..` is resolved before the parser: the file it names is a before file, read as that file
+		expect(beforeFileAt("/workspace", "/workspace/agents/x/watches/../routines/y.md")).toBe("agents/x/routines/y.md");
 	});
 });

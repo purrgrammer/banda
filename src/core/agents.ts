@@ -22,6 +22,7 @@ import {
 } from "@earendil-works/pi-durable";
 import { LEAD } from "./agent-id.ts";
 import { type AvatarFace, readAvatarFace, writeAvatarFace } from "./avatar-face.ts";
+import { AGENT_NAME } from "./before-folders.ts";
 import { DEFAULT_FACE, DEFAULT_NAME, DEFAULT_PERSONALITY, type StoredAvatarFace } from "./choices.ts";
 import { Companion, nameLine } from "./companion.ts";
 import { RoutineRuns } from "./routine-runs.ts";
@@ -40,10 +41,8 @@ import {
 import { hiddenError, nfc } from "./visible.ts";
 
 /** The lead (defined beside agent ids, which the app reads too). */
-export { LEAD };
-
-/** An agent's name, which is its file's: lowercase words joined by `-`. */
-export const AGENT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+/** An agent's name, which is its file's (src/core/before-folders.ts, where before files' paths are read). */
+export { AGENT_NAME, LEAD };
 
 /** What an agent file may weigh. */
 export const MAX_AGENT_BYTES = 64 * 1024;
