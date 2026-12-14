@@ -29,6 +29,8 @@ banda 0.3.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 - A question that waits on you survives any number of restarts (#208). A watch is refused when its connection can't read what it follows (#248). A link banda won't open shows its words, not "[blocked]" (#219). Credentials are hidden in more of the error text banda shows (#240).
 - A Slack message named in a sentence keeps a readable width: its words show beside their author, cut short with "…" where they don't fit, and the sentence goes on beside it, with no blank gap (#269).
 - Removing an agent, a routine or a watch asks you like any other change to them, with a card in the chat and a notification, and the agent shows as waiting on you. A watch changed outside the `watch` tool asks too (#270).
+- In the desktop app, notifications can be turned on. Settings no longer says "Your browser blocks them", and they never worked there before, in 0.2.0 too. A page's scripts still get no notifications, microphone, clipboard or fullscreen (#282).
+- On the first screen, a provider banda has no ready-made setup for, such as one whose key is in your environment, leads to choosing its model instead of a dead end. A provider with a single model has it picked (#283).
 - Internal: tests, CI (the Android app is built on every change to `main`, #266), licence notices and pi 1.8.0.
 
 **Known limits.** The app has no Stop for a chat's run, other than the live browser's; a coding agent's session has its own Stop. All your agents share one computer. A page's scripts can reach the internet. The copy check of #239 reads a home's folder identity, which has edges:
@@ -58,7 +60,7 @@ banda isn't notarized by Apple yet, so macOS stops it once.
 
 After that, banda opens as usual. [Apple's guide](https://support.apple.com/en-us/102445)
 
-**Not yet tried by hand.** This release has not been run on a real Linux computer, and has not been installed on a phone from the published package.
+**What was tried.** On 0.3.0-rc.2, the page checks were run on an Android phone. On `main`, with stand-in model providers: pages with scripts are sealed in Chrome, Firefox 144 and Safari 26.5; the desktop app (a development build) handles notifications, the microphone, copying and fullscreen, and a page gets none of them; a new user's first minute was walked on a fresh home. Not yet tried: a real Linux computer, and installing the published 0.3.0 desktop and phone packages themselves.
 
 **Linux.** Install the package with `sudo apt install ./banda-*-linux-amd64.deb`. The computer needs hardware virtualization: your account must be able to read and write `/dev/kvm` (on most distributions, `sudo usermod -aG kvm $USER`, then sign in again). It runs under X11 and Wayland.
 
