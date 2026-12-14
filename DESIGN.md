@@ -398,11 +398,14 @@ answered by a control, never by typing its id.
   A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
   the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
   sign-in is banda's own fact, recorded with the failed answer as it fails, so later credentials never reword it; a
-  provider's text is never read for advice it cannot be sure of). The fix travels as a field of its own beside the
-  words, so a screen with its own way for it (first run) never reads the sentence. Every screen that shows a run that
-  failed (first run, a routine's row and trouble line, a member's notice in a group) reads what failed and its fix
-  from the task that ran it, by how its input settled and its run's answer, never from the words a row kept, which
-  an earlier release wrote as the provider said them; when the store keeps neither, it says only that it failed.
+  provider's text is never read for advice it cannot be sure of). That banda couldn't reach the provider (no response at
+  all, none in time, or a proxy's 407) is read from the request and recorded with the failed answer as it fails, as a
+  key's check reads it, never from the error's text, which words a network gone as it words a provider busy. The fix
+  travels as a field of its own beside the words, so a screen with its own way for it (first run) never reads the
+  sentence. Every screen that shows a run that failed (first run, a routine's row and trouble line, a member's notice in
+  a group) reads what failed and its fix from the task that ran it, by how its input settled and its run's answer, never
+  from the words a row kept, which an earlier release wrote as the provider said them; when the store keeps neither, it
+  says only that it failed.
   An owner's message whose run had no model banda has leaves nothing in the chat to say why: the chat says it from how
   that message settled, naming no model (the agent's model today is not the one that run asked for), as the run ends
   and to a page opened later, until a later input or a run at work.

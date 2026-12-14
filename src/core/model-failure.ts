@@ -23,6 +23,7 @@ import {
 import type { SignInOutage } from "../server/api.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
 import { type Failure, failureWords, MODEL_WORDS } from "./model-words.ts";
+import { reachedOf } from "./reach.ts";
 import { SignInTrouble } from "./sign-in-trouble.ts";
 
 /**
@@ -105,18 +106,23 @@ export function signInOutage(message: AssistantMessage): SignInOutage | undefine
 		: undefined;
 }
 
-/** A failed answer as banda says it: what its provider said, and what was recorded beside it as it failed. */
-export const answerFailure = (message: AssistantMessage): Failure =>
-	hadNoCredential(message) || !signInFailed(message)
-		? modelFailure(message.errorMessage, !hadNoCredential(message))
-		: { failed: MODEL_WORDS.signIn, fix: "signIn" };
+/**
+ * A failed answer as banda says it: what was recorded beside it as it failed (no credential, a sign-in failing to renew,
+ * a request that never reached the provider), else what its provider said.
+ */
+export function answerFailure(message: AssistantMessage): Failure {
+	if (!hadNoCredential(message) && signInFailed(message)) return { failed: MODEL_WORDS.signIn, fix: "signIn" };
+	if (!hadNoCredential(message) && reachedOf(message) === false) return { failed: MODEL_WORDS.unreachable };
+	return modelFailure(message.errorMessage, !hadNoCredential(message));
+}
 export const answerWords = (message: AssistantMessage): string => failureWords(answerFailure(message));
 
 /**
- * What a provider said, as banda says it: a provider with no key or sign-in when it failed (`credentialed`, recorded
- * then) as that; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds
- * it worth retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is
- * worse than none. Never the provider's text.
+ * What a provider said, as banda says it, when nothing recorded with the failure says more (`answerFailure`; a request
+ * that never reached the provider is told from the request, never from these words): a provider with no key or sign-in
+ * when it failed (`credentialed`, recorded then) as that; an expired sign-in, a refused key and a lost connection as
+ * providers word them; busy when pi-ai finds it worth retrying. Anything else only that it returned an error: nothing
+ * structured says why, and a wrong fix is worse than none. Never the provider's text.
  */
 export function modelFailure(said: string | undefined, credentialed = true): Failure {
 	if (!credentialed) return { failed: MODEL_WORDS.none, fix: "none" };

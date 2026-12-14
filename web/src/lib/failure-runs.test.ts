@@ -4,6 +4,7 @@
  */
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { MODEL_WORDS } from "../../../src/core/model-words.ts";
 import type { HarnessSessionView, Item } from "../../../src/server/api.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
 import type { GroupNoticeView } from "./api.ts";
@@ -136,6 +137,17 @@ describe("failures one after another", () => {
 	it("never folds a different failure under another: each fix stays in sight", () => {
 		// the connection dropped twice, then the key was refused, then the connection again
 		expect(shape(fold([owner(1), failed(2), failed(3), failed(4, "401 unauthorized"), failed(5)]))).toEqual([
+			"1",
+			"[2:error]|[3:error](1)",
+			"4:error",
+			"5:error",
+		]);
+	});
+
+	it("folds a provider banda couldn't reach with itself, never under one that was busy", () => {
+		const away = MODEL_WORDS.unreachable;
+		const busy = MODEL_WORDS.busy;
+		expect(shape(fold([owner(1), failed(2, away), failed(3, away), failed(4, busy), failed(5, away)]))).toEqual([
 			"1",
 			"[2:error]|[3:error](1)",
 			"4:error",

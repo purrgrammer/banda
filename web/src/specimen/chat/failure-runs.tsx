@@ -16,6 +16,7 @@ const AT = Date.UTC(2026, 11, 11, 9, 0);
 const BUSY = "the model provider is busy.";
 const KEY = "the model provider refused its key.";
 const LOST = "the connection to the model provider was lost.";
+const AWAY = "banda couldn't reach the model provider.";
 const owner = (id: number, text: string): Item => ({ id, role: "user", text, at: AT + id * 60_000 }) as Item;
 const failed = (id: number, error: string): Item =>
 	({ id, role: "assistant", text: "", error, at: AT + id * 60_000 }) as Item;
@@ -79,6 +80,12 @@ export function FailureRunsSection() {
 				</Group>
 				<Group label="Two different failures">
 					<Feed items={[ASKED, failed(2, BUSY), failed(3, KEY)]} label="Two different failures" />
+				</Group>
+				<Group label="Couldn't reach, then busy">
+					<Feed
+						items={[ASKED, failed(2, AWAY), failed(3, AWAY), failed(4, BUSY)]}
+						label="Couldn't reach twice, then busy"
+					/>
 				</Group>
 				<Group label="One alone">
 					<Feed items={[ASKED, failed(2, LOST)]} label="One failure" />
