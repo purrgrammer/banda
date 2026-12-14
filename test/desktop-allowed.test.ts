@@ -22,10 +22,35 @@ describe("what the desktop window may ask for", () => {
 	});
 
 	it("fails a check or a request for what is not permitted", () => {
-		for (const permission of ["geolocation", "midi", "clipboard-read", "openExternal", ""]) {
+		for (const permission of [
+			"geolocation",
+			"midi",
+			"clipboard-read",
+			"openExternal",
+			// the service worker's check, from the daemon's own origin
+			"background-sync",
+			"persistent-storage",
+			"pointerLock",
+			"",
+		]) {
 			expect(checkAllowed(permission, `${daemon}/`, daemon), permission).toBe(false);
 			expect(requestAllowed(permission, true, `${daemon}/`, daemon), permission).toBe(false);
 		}
+	});
+
+	it("returns false for an unparsable address, never throws", () => {
+		for (const address of ["", "not a url"]) {
+			expect(() => checkAllowed("notifications", address, daemon), address).not.toThrow();
+			expect(checkAllowed("notifications", address, daemon), address).toBe(false);
+			expect(() => requestAllowed("notifications", true, address, daemon), address).not.toThrow();
+			expect(requestAllowed("notifications", true, address, daemon), address).toBe(false);
+		}
+	});
+
+	it("matches no opaque origin, even one named as the daemon's", () => {
+		// a `data:` address's origin is "null", as an opaque one's is
+		expect(checkAllowed("notifications", "data:text/html,probe", "null")).toBe(false);
+		expect(requestAllowed("notifications", true, "data:text/html,probe", "null")).toBe(false);
 	});
 
 	it("grants a request from the daemon's main frame", () => {

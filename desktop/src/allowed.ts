@@ -8,9 +8,12 @@
 
 const PERMITTED = new Set(["notifications", "media", "clipboard-sanitized-write", "fullscreen"]);
 
-/** Whether an address is on the daemon's origin, compared as origins: Electron names one with a trailing slash. */
+/**
+ * Whether an address is on the daemon's origin, compared as origins: Electron names one with a trailing slash. An
+ * opaque origin ("null": a sandboxed frame, a `data:` address) is nobody's, so it never matches.
+ */
 export const onOrigin = (address: string, origin: string | undefined): boolean =>
-	origin !== undefined && URL.canParse(address) && new URL(address).origin === origin;
+	origin !== undefined && origin !== "null" && URL.canParse(address) && new URL(address).origin === origin;
 
 /** A check: whether the page at `requestingOrigin` has `permission`, with the daemon at `origin`. */
 export const checkAllowed = (permission: string, requestingOrigin: string, origin: string | undefined): boolean =>
