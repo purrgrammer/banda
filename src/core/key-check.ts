@@ -9,6 +9,7 @@ import type { Observed } from "./custom-providers.ts";
 import { CHECK_MS, type KeyCheck, noAnswerIn } from "./key-check-words.ts";
 import { modelFailure } from "./model-failure.ts";
 import { MODEL_WORDS } from "./model-words.ts";
+import { reached } from "./reach.ts";
 import { presetOf } from "./tiers.ts";
 
 export { CHECK_MS, noAnswerIn };
@@ -107,17 +108,16 @@ export async function askOnce(
 }
 
 /**
- * How a key's check ended. First by what HTTP itself says of the one request (`seen`): no response, or none in time,
- * reached nobody; a 401 is the credentials refused; a 407 is a proxy refusing banda, so the provider never saw the key.
+ * How a key's check ended. First by what HTTP itself says of the one request (`seen`): one that did not reach the
+ * provider (`reached`: no response, a proxy's 407), or none in time, reached nobody; a 401 is the credentials refused.
  * The rest is read by the one classification banda reads every model failure by (`modelFailure`): a key the provider
  * refused; a provider busy or a connection lost, which judged no key, as not reached ("Connection error." is said of a
  * network gone as of a server busy). Only what else the provider answered took the key and refused the request.
  */
 export function keyCheckOf({ answer, seen, timedOut }: Asked): KeyCheck {
 	if (answer.stopReason !== "error" && answer.stopReason !== "aborted") return "answered";
-	const status = [...seen].reverse().find((request) => request.status !== undefined)?.status;
-	if (timedOut || status === undefined || status === 407) return "unreachable";
-	if (status === 401) return "refused";
+	if (timedOut || reached(seen) !== true) return "unreachable";
+	if (seen.at(-1)?.status === 401) return "refused";
 	const { failed, fix } = modelFailure(answer.errorMessage);
 	if (fix === "key") return "refused";
 	if (failed === MODEL_WORDS.busy || failed === MODEL_WORDS.dropped) return "unreachable";

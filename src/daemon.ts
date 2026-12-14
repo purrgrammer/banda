@@ -63,6 +63,7 @@ import { nowExtension } from "./core/now.ts";
 import { onPermissions, Permissions, revoke } from "./core/permissions.ts";
 import { backendOf } from "./core/provider-accounts.ts";
 import { FileCredentialStore } from "./core/provider-credentials.ts";
+import { observeReach } from "./core/reach.ts";
 import { Control, RoutineRefused, Routines } from "./core/routines.ts";
 import { scrub } from "./core/scrub.ts";
 import { Search } from "./core/search.ts";
@@ -510,9 +511,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
 			typeof options.models === "function"
 				? options.models(credentials)
 				: (options.models ?? builtinModels({ credentials }));
-		// the store keeps what a provider said of a failure, and the log hears it once, scrubbed of every credential; the
-		// owner reads banda's words where it leaves the daemon (`modelWords`)
-		const models = heard(cacheLong(timeThinking(dropEmptyReplies(made))), (provider, said, used) => {
+		// the store keeps what a provider said of a failure, and whether its request reached the provider at all
+		// (`observeReach`), and the log hears it once, scrubbed of every credential; the owner reads banda's words where it
+		// leaves the daemon (`modelWords`)
+		const models = heard(observeReach(cacheLong(timeThinking(dropEmptyReplies(made)))), (provider, said, used) => {
 			void Promise.all([secrets(home), credentials.secrets()])
 				.then((held) => scrub(said, [...used, ...held.flat()], { namedFields: true }))
 				.catch(() => "(its words could not be scrubbed, so they are not logged)")
