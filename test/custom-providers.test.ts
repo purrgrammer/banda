@@ -7,6 +7,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { chmod, readFile, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { createModels } from "@earendil-works/pi-ai";
 import type { ModelRef } from "@earendil-works/pi-durable";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +28,7 @@ import {
 	problemsOf,
 } from "../src/core/custom-providers.ts";
 import { CHECK_MS } from "../src/core/key-check.ts";
+import { MODEL_WORDS } from "../src/core/model-words.ts";
 import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { modelFor, TIERS } from "../src/core/tiers.ts";
 import type { UsageReport } from "../src/core/usage.ts";
@@ -423,6 +426,34 @@ describe("the daemon", () => {
 			await s.api("/messages", s.json("POST", { id: randomUUID(), thread: row!.origin.thread, text: "again" }));
 			await until(() => server.requests.length > before);
 			expect(server.requests.at(-1)?.body?.model).toBe("small");
+		} finally {
+			await s.daemon.close();
+		}
+	});
+
+	it("says banda couldn't reach a provider whose server is not listening, never that it is busy", async () => {
+		const home = await tempHome();
+		// a port the OS gave out, then closed: nothing listens there
+		const probe = createServer();
+		await new Promise<void>((done) => probe.listen(0, "127.0.0.1", done));
+		const { port } = probe.address() as AddressInfo;
+		await new Promise((done) => probe.close(done));
+		const s = await start(home);
+		try {
+			await s.api(
+				"/custom-providers",
+				s.json("POST", { provider: body(`http://127.0.0.1:${port}/v1`), start: "small" }),
+			);
+			await s.api("/tiers", s.json("PUT", { provider: "custom-local" }));
+			const posted = await s.api<{ chat: number }>(
+				"/messages",
+				s.json("POST", { id: randomUUID(), thread: randomUUID(), text: "hello" }),
+			);
+			const error = await until(async () => {
+				const page = await s.api<{ items: { role: string; error?: string }[] }>(`/chats/${posted.chat}/items`);
+				return page.items.find((item) => item.role === "assistant" && item.error !== undefined)?.error;
+			});
+			expect(error).toBe(MODEL_WORDS.unreachable);
 		} finally {
 			await s.daemon.close();
 		}

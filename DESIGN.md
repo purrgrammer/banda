@@ -398,7 +398,9 @@ answered by a control, never by typing its id.
   A model's failure: the store keeps what the provider said, so a transient one is retried and an overflow compacts;
   the owner reads banda's words wherever it leaves the daemon, naming a fix only where banda knows one (no key or
   sign-in is banda's own fact, recorded with the failed answer as it fails, so later credentials never reword it; a
-  provider's text is never read for advice it cannot be sure of). The fix travels as a field of its own beside the
+  provider's text is never read for advice it cannot be sure of). That banda couldn't reach the provider (no response
+  at all, none in time, or a proxy's 407) is read from the request and recorded with the failed answer as it fails, as
+  a key's check reads it, never from the error's text, which words a network gone as it words a provider busy. The fix travels as a field of its own beside the
   words, so a screen with its own way for it (first run) never reads the sentence. Every screen that shows a run that
   failed (first run, a routine's row and trouble line, a member's notice in a group) reads what failed and its fix
   from the task that ran it, by how its input settled and its run's answer, never from the words a row kept, which
