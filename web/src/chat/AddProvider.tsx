@@ -1,8 +1,8 @@
 /**
  * Add a provider: every provider pi-ai supports, searchable, and a server of the owner's by its kind. A built-in one is
  * connected as it signs in (a key, its cloud's own form, or a sign-in in a tab of its own), then its models are shown
- * as pi-ai's catalog has them, said to be a catalog and not the account's; one without banda's preset starts on one
- * model the owner picks, for all three tiers. A server is set up in its own form (`./ServerSetup.tsx`). Saving uses
+ * as pi-ai's catalog has them, said to be what the account may not all reach; one without banda's preset starts on one
+ * model the owner picks (its only one, picked already), for all three tiers. A server is set up in its own form (`./ServerSetup.tsx`). Saving uses
  * nothing: the last step asks, and only Use changes what the band thinks with.
  */
 import { ArrowLeftIcon, ServerIcon } from "lucide-react";
@@ -70,6 +70,10 @@ const saved = (provider: ProviderView, account: ProviderAccountView, checked: Ke
 			: checked !== undefined
 				? keyCheckWords(provider.name, checked)
 				: "Its credentials are saved; banda hasn't used them yet.";
+
+/** The model a list has when it has one alone: the start, with nothing else to pick. */
+export const soleModel = (listing: Pick<ModelsListView, "models">) =>
+	listing.models.length === 1 ? listing.models[0]?.id : undefined;
 
 /** A price from the catalog, as people read one; none when the catalog has none. */
 const priceOf = (cost: { readonly input: number; readonly output: number }) =>
@@ -637,7 +641,9 @@ function Models({
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [refreshing, setRefreshing] = useState(false);
 	const [search, setSearch] = useState("");
-	const [start, setStart] = useState<string | undefined>(undefined);
+	const [picked, setPicked] = useState<string | undefined>(undefined);
+	// a list of one model has it picked already
+	const start = picked ?? (listing === undefined ? undefined : soleModel(listing));
 	const [busy, setBusy] = useState(false);
 	const [tried, setTried] = useState(false);
 	const [checking, setChecking] = useState(false);
@@ -677,7 +683,7 @@ function Models({
 				account.id,
 				provider.presets
 					? `${saved(provider, account, checked)} It runs banda's picks for Quick, Balanced and Deep; you can change each later.`
-					: `${saved(provider, account, checked)} It starts on ${name} for every tier; you can refine each later.`,
+					: `${saved(provider, account, checked)} It thinks with ${name} for Quick, Balanced and Deep; you can change each later.`,
 			);
 		} catch (thrown) {
 			setError(thrown instanceof Error ? thrown.message : String(thrown));
@@ -715,8 +721,8 @@ function Models({
 			</span>
 			<p className="text-meta text-ink-2">
 				{listing?.source === "refreshed"
-					? `Listed by ${provider.name} just now, through pi-ai.`
-					: "From pi-ai's catalog. Your account may not reach every model, and your plan's prices may differ."}
+					? `Listed by ${provider.name} just now.`
+					: "Your account may not reach every model, and your plan's prices may differ."}
 			</p>
 			{provider.refresh === true ? (
 				<span className="flex flex-wrap items-center gap-2">
@@ -761,7 +767,7 @@ function Models({
 						</p>
 					) : (
 						<p className="text-ui text-ink">
-							Pick the model it starts on. It runs all three tiers until you refine them.
+							Pick the model it thinks with. It runs Quick, Balanced and Deep until you change one.
 						</p>
 					)}
 					<ul
@@ -778,7 +784,7 @@ function Models({
 											name="start"
 											className="mt-1 size-4 shrink-0 accent-current"
 											checked={start === model.id}
-											onChange={() => setStart(model.id)}
+											onChange={() => setPicked(model.id)}
 											aria-label={`Start with ${model.name}`}
 										/>
 									)}
@@ -803,7 +809,7 @@ function Models({
 			)}
 			{tried && !provider.presets && start === undefined ? (
 				<span role="alert" className="text-meta text-danger">
-					Pick the model it starts on.
+					Pick a model first.
 				</span>
 			) : null}
 			{error === undefined ? null : (

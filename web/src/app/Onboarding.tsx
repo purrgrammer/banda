@@ -4,7 +4,8 @@
  * from the tap, so it is not blocked) and this screen waits for it, takes the code its page shows when the page never
  * comes back, or cancels it; picked again, it starts over. One without a sign-in takes a key. A provider set from
  * outside banda (an ANTHROPIC_API_KEY around the daemon) is named by its source, and a tap uses it as the owner's pick;
- * it never counts as picked before. A provider picked, the screen asks the daemon for the lead's greeting
+ * it never counts as picked before. One without banda's preset opens Add a provider at it, to pick the model it starts
+ * on. A provider picked, the screen asks the daemon for the lead's greeting
  * (`first-run.ts` says when) and shows it on its way, with Cancel; failed, its words, with Try again, the providers
  * above to pick another or change a key, and the way in without one. Answered, the band opens on the chat.
  */
@@ -20,7 +21,7 @@ import { runsOnDevice } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { keptWords, whyWords } from "../lib/first-run-words.ts";
 import { useShellPart, useShellPick } from "../lib/shell.ts";
-import { computerLine, greetingDue } from "./first-run.ts";
+import { computerLine, firstTap, greetingDue } from "./first-run.ts";
 import { useAddProviderActions } from "./SettingsProviders.tsx";
 
 /** Providers whose own sign-in comes first; the rest follow in the daemon's order. */
@@ -69,7 +70,6 @@ export function Onboarding() {
 			mark: <ServerMark kind={kind} className="size-6" />,
 		})),
 	];
-	const byForm = new Set(providers.filter((provider) => provider.form !== undefined).map((provider) => provider.id));
 	return (
 		<FirstRun
 			providers={first.map(({ provider, account }) => ({
@@ -79,9 +79,9 @@ export function Onboarding() {
 				...(account.connected
 					? {
 							note:
-								account.ambient === true
-									? `From ${account.source ?? "your environment"}, outside banda · use it`
-									: "Connected · use it",
+								(account.ambient === true
+									? `From ${account.source ?? "your environment"}, outside banda`
+									: "Connected") + (provider.presets ? " · use it" : " · pick its model"),
 						}
 					: {}),
 				connecting: account.connecting,
@@ -94,10 +94,11 @@ export function Onboarding() {
 			waiting={waiting}
 			error={error}
 			onPick={(id) => {
-				// an ambient key is usable as it is: the tap is the owner's pick of it (Settings connects over it)
-				if (first.find((each) => each.account.id === id)?.account.ambient === true) void use(id);
-				// a cloud's own form (Azure, Vertex, Bedrock) asks more than a key: it opens in Add a provider
-				else if (byForm.has(id)) setMore({ kind: "builtin", id });
+				const tapped = first.find((each) => each.account.id === id);
+				if (tapped === undefined) return;
+				const tap = firstTap(tapped.provider, tapped.account);
+				if (tap === "use") void use(id);
+				else if (tap === "add") setMore({ kind: "builtin", id });
 				else void pick(id);
 			}}
 			others={others}

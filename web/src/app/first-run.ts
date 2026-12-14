@@ -3,6 +3,7 @@
  * with a provider the owner picked and the lead has answered them once (or they entered without a greeting); nothing
  * until both are known. Pure, for the tests: the screens hold no state of their own about it.
  */
+import type { ProviderAccountView, ProviderView } from "../areas/tiers.ts";
 import type { ComputerView, GreetingView, TiersView } from "../lib/api.ts";
 
 /** Whether the daemon has said all it will of the greeting: first run is over for its part. */
@@ -49,4 +50,18 @@ export function greetingDue(tiers: TiersView | undefined, greeting: GreetingView
 	if (tiers === undefined || greeting === undefined || !providerPicked(tiers)) return false;
 	if (greeting.state === "none") return true;
 	return greeting.state === "failed" && greeting.provider !== undefined && greeting.provider !== tiers.provider.id;
+}
+
+/**
+ * What a tap on a provider of the first screen does: an ambient credential with banda's preset is the owner's pick of it
+ * (`use`); a connected provider without a preset, or a cloud's own form, opens Add a provider at it (`add`), where the
+ * owner picks the model it starts on, since the daemon will not think with one before; any other is connected (`pick`).
+ */
+export function firstTap(
+	provider: Pick<ProviderView, "presets" | "form">,
+	account: Pick<ProviderAccountView, "connected" | "ambient">,
+): "use" | "add" | "pick" {
+	if (!provider.presets && account.connected) return "add";
+	if (account.ambient === true) return "use";
+	return provider.form === undefined ? "pick" : "add";
 }
