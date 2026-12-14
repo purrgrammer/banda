@@ -54,7 +54,7 @@ import { type Folded, failureRuns, segmentRoles } from "../lib/failure-runs.ts";
 import { gladOnYes } from "../lib/glad.ts";
 import { linkMentions } from "../lib/mentions.ts";
 import { bandWords } from "../lib/segments/band.ts";
-import { changeNoun, changeWords } from "../lib/segments/changes.ts";
+import { changeCard, changeNoun, changeWords } from "../lib/segments/changes.ts";
 import { movedAway, movedFrom } from "../lib/segments/routines.ts";
 import { skillChangeWords } from "../lib/segments/skill-changes.ts";
 import { watchCallWords, watchObject } from "../lib/segments/watches.ts";
@@ -189,63 +189,42 @@ function ChangeLine({
 	agent?: { readonly id: string; readonly name: string } | undefined;
 	segment: Extract<Segment, { kind: "change" }>;
 }) {
-	const { subject, folder, name, state } = segment;
-	const agentFile = subject?.agent;
+	const { folder, name, state } = segment;
 	if (state === "pending") sawOpen(segment.key);
-	if (state === "pending" && agentFile?.change !== undefined) {
-		const change = agentFile.change;
-		const removed = change.kind === "removed";
-		return (
-			<ChangeCard
-				agent={who.name}
-				what={removed ? `remove ${words(name)}` : `its file: ${words(name)}`}
-				after={removed ? "" : <AgentPreview file={change} />}
-				before={<AgentPreview file={agentFile.accepted} />}
-				allowDisabled={!removed && !change.agent}
-				onAllow={() =>
-					void attempt("allow the change", () => answerAgent(name, true, removed ? null : (change.sha ?? null))).then(
-						(done) => done && showAgents(gladOnYes(who.id)(done)),
-					)
-				}
-				onKeep={() =>
-					void attempt("keep it as it is", () => answerAgent(name, false, removed ? null : (change.sha ?? null))).then(
-						(done) => done && showAgents(done),
-					)
-				}
-			/>
-		);
-	}
-	if (state === "pending" && subject?.routine !== undefined)
-		return (
-			<RoutineLine
-				chat={0}
-				who={who}
-				segment={{
-					kind: "routine",
-					key: segment.key,
-					state,
-					id: subject.routine.id,
-					name: subject.routine.name,
-					routine: subject.routine,
-				}}
-			/>
-		);
-	if (state === "pending" && subject?.watch !== undefined)
-		return (
-			<WatchCallLine
-				chat={chat}
-				who={who}
-				agent={agent}
-				segment={{
-					kind: "watchCall",
-					key: segment.key,
-					state,
-					id: subject.watch.id,
-					name: subject.watch.name,
-					watch: subject.watch,
-				}}
-			/>
-		);
+	const card = changeCard(segment);
+	if (card !== undefined)
+		switch (card.kind) {
+			case "agent": {
+				const { change, file } = card;
+				const removed = change.kind === "removed";
+				return (
+					<ChangeCard
+						agent={who.name}
+						what={removed ? `remove ${words(name)}` : `its file: ${words(name)}`}
+						after={removed ? "" : <AgentPreview file={change} />}
+						before={<AgentPreview file={file.accepted} />}
+						allowDisabled={!removed && !change.agent}
+						onAllow={() =>
+							void attempt("allow the change", () =>
+								answerAgent(name, true, removed ? null : (change.sha ?? null)),
+							).then((done) => done && showAgents(gladOnYes(who.id)(done)))
+						}
+						onKeep={() =>
+							void attempt("keep it as it is", () =>
+								answerAgent(name, false, removed ? null : (change.sha ?? null)),
+							).then((done) => done && showAgents(done))
+						}
+					/>
+				);
+			}
+			case "routine":
+				return <RoutineLine chat={0} who={who} segment={card.segment} />;
+			case "watch":
+				return <WatchCallLine chat={chat} who={who} agent={agent} segment={card.segment} />;
+			default:
+				// every card `changeCard` gives is drawn: a kind added there does not compile until it is here
+				return card satisfies never;
+		}
 	if (state === "done" || state === "declined")
 		return (
 			<Done

@@ -6,19 +6,152 @@
  * is read from what the daemon reports for that file now: waiting ("Allow this change?", its card inline), allowed, not
  * allowed, or removed since. Never the call's arguments; a write to any other file draws nothing.
  */
+
+import { BEFORE, type BeforeFolder, OWN } from "../../../../src/core/before-folders.ts";
+import { routineTitle } from "../../../../src/core/routine-title.ts";
 import type { AgentView, Item, RoutineView, WatchView } from "../../../../src/server/api.ts";
 import type { Segment } from "../chat.ts";
 import type { FeedState } from "../feed.ts";
+import { movedAway, type RoutineSegment } from "./routines.ts";
 import type { Segmenter } from "./types.ts";
+import { type WatchCallSegment, watchObject } from "./watches.ts";
 
-export type ChangeFolder = "agents" | "routines" | "watches";
+export type ChangeFolder = BeforeFolder;
+
+/** The view the daemon reports of a file in each before folder. */
+type ViewOf = { agents: AgentView; routines: RoutineView; watches: WatchView };
+/** Each folder's field in a line's subject. */
+type SubjectKey = { agents: "agent"; routines: "routine"; watches: "watch" };
 
 /** What the line's file is, as the daemon reports it now; one field, by folder. */
-export type ChangeSubject = {
-	readonly agent?: AgentView | undefined;
-	readonly routine?: RoutineView | undefined;
-	readonly watch?: WatchView | undefined;
+export type ChangeSubject = { readonly [F in ChangeFolder as SubjectKey[F]]?: ViewOf[F] | undefined };
+
+/** The views of every before folder, by folder, as the daemon last said them: undefined while not known yet. */
+export type ChangeViews = { readonly [F in ChangeFolder]?: readonly ViewOf[F][] | undefined };
+
+/** The card a change waiting for the owner takes in the feed: the one each kind of file's own tool draws. */
+export type ChangeCard =
+	| { readonly kind: "agent"; readonly file: AgentView; readonly change: NonNullable<AgentView["change"]> }
+	| { readonly kind: "routine"; readonly segment: RoutineSegment }
+	| { readonly kind: "watch"; readonly segment: WatchCallSegment };
+
+/** A change waiting for the owner, as its agent's row asks it: whose (an agent's id), and in what words. */
+export type ChangeAsk = { readonly agent: string; readonly words: string };
+
+/**
+ * One before folder, as the app reads it: how a file's view is found from its path, what it is called, the card its
+ * change waiting takes, and what its agent's row asks of it. A removal is a change like any other.
+ */
+type Folder<F extends ChangeFolder> = {
+	readonly subject: SubjectKey[F];
+	readonly find: (
+		views: readonly ViewOf[F][],
+		file: { name: string; agent?: string | undefined },
+	) => ViewOf[F] | undefined;
+	readonly noun: (view: ViewOf[F] | undefined, name: string) => string;
+	readonly card: (view: ViewOf[F], line: { key: string; state: FeedState }) => ChangeCard | undefined;
+	/** Undefined when nothing of it waits, or another view asks it (a routine moved is asked as the moved file). */
+	readonly ask: (view: ViewOf[F], all: readonly ViewOf[F][]) => ChangeAsk | undefined;
 };
+
+/** A routine's or watch's view is found by its name and whose folder the path says it is in, or shared. */
+const inFolder = <V extends { name: string; shared?: true; agent: string }>(
+	views: readonly V[],
+	file: { name: string; agent?: string | undefined },
+) =>
+	views.find(
+		(each) =>
+			each.name === file.name &&
+			(file.agent === undefined ? each.shared === true : !each.shared && each.agent === file.agent),
+	);
+
+/**
+ * Every before folder the daemon tells of (`BEFORE`, src/core/before-folders.ts), keyed by it: a folder added there
+ * does not compile until it is here, so the feed's card and the row's ask never miss one.
+ */
+export const CHANGE_FOLDERS: { readonly [F in ChangeFolder]: Folder<F> } = {
+	agents: {
+		subject: "agent",
+		find: (views, file) => views.find((each) => each.name === file.name),
+		noun: (view, name) => {
+			const change = view?.change;
+			const shown =
+				view?.accepted?.agent?.name ?? (change !== undefined && "agent" in change ? change.agent?.name : undefined);
+			return `the agent ${shown ?? name}`;
+		},
+		card: (file) => (file.change === undefined ? undefined : { kind: "agent", file, change: file.change }),
+		// a file never accepted names no agent yet whose row could ask it
+		ask: (view) =>
+			view.change === undefined || view.accepted?.agent === undefined
+				? undefined
+				: {
+						agent: view.accepted.agent.id,
+						words: view.change.kind === "removed" ? "remove its own file?" : "a change to its own file?",
+					},
+	},
+	routines: {
+		subject: "routine",
+		find: inFolder,
+		noun: (view, name) => {
+			const change = view?.change;
+			const shown =
+				view?.accepted?.routine?.description ??
+				(change !== undefined && "routine" in change ? change.routine?.description : undefined);
+			return `the routine ${shown ?? name}`;
+		},
+		card: (routine, { key, state }) => ({
+			kind: "routine",
+			segment: { kind: "routine", key, state, id: routine.id, name: routine.name, routine },
+		}),
+		ask: (routine, all) => {
+			const change = routine.change;
+			if (change === undefined || movedAway(all, routine)) return undefined;
+			const title = (description?: string) => routineTitle(routine.name, description);
+			const words =
+				change.kind === "removed"
+					? `stop ${title(routine.accepted?.routine?.description)}?`
+					: routine.moves !== undefined
+						? `move ${title(change.routine?.description)}?`
+						: change.kind === "changed"
+							? `change ${title(change.routine?.description)}?`
+							: `set up ${title(change.routine?.description)}?`;
+			return { agent: routine.agent, words };
+		},
+	},
+	watches: {
+		subject: "watch",
+		find: inFolder,
+		noun: (view, name) => `the watch ${view === undefined ? name : watchObject({ name, watch: view })}`,
+		card: (watch, { key, state }) => ({
+			kind: "watch",
+			segment: { kind: "watchCall", key, state, id: watch.id, name: watch.name, watch },
+		}),
+		ask: (watch) => {
+			const change = watch.change;
+			if (change === undefined) return undefined;
+			const what = watchObject({ name: watch.name, watch });
+			const words =
+				change.kind === "removed"
+					? `stop following ${what}?`
+					: change.kind === "changed"
+						? `change how it follows ${what}?`
+						: `follow ${what}?`;
+			return { agent: watch.agent, words };
+		},
+	},
+};
+
+/** One folder's entry, typed for its own views (a mapped type's index loses that link). */
+const folderOf = <F extends ChangeFolder>(folder: F): Folder<F> => CHANGE_FOLDERS[folder] as Folder<F>;
+
+/** Every change waiting for the owner, by agent, in every before folder: what the band's rows ask, and notify. */
+export function changeAsks(views: ChangeViews): ChangeAsk[] {
+	const asks = <F extends ChangeFolder>(folder: F): ChangeAsk[] => {
+		const all = (views[folder] ?? []) as readonly ViewOf[F][];
+		return all.flatMap((view) => folderOf(folder).ask(view, all) ?? []);
+	};
+	return BEFORE.flatMap((folder) => asks(folder));
+}
 
 export type ChangeSegment = {
 	readonly kind: "change";
@@ -47,10 +180,10 @@ declare module "./types.ts" {
 	}
 }
 
-const FOLDERS: readonly ChangeFolder[] = ["agents", "routines", "watches"];
-const NOTED = /^((agents|routines|watches)\/([a-z0-9][a-z0-9-]*)\.md) takes effect only once/;
-/** An agent's own routine or watch: `agents/<agent>/routines/<name>.md`, `agents/<agent>/watches/<name>.md`. */
-const OWN = /^(agents\/([a-z0-9][a-z0-9-]*)\/(routines|watches)\/([a-z0-9][a-z0-9-]*)\.md) takes effect only once/;
+const NAME = "[a-z0-9][a-z0-9-]*";
+const NOTED = new RegExp(`^((${BEFORE.join("|")})/(${NAME})\\.md) takes effect only once`);
+/** An agent's own file in one of its own before folders: `agents/<agent>/<folder>/<name>.md`. */
+const OWN_FILE = new RegExp(`^(agents/(${NAME})/(${OWN.join("|")})/(${NAME})\\.md) takes effect only once`);
 
 /**
  * The "before" files a call's result says it changed, from the daemon's own notes. A write or edit that failed wrote
@@ -60,16 +193,15 @@ export function changedFiles(result: Extract<Item, { role: "tool" }> | undefined
 	if (result === undefined || (result.error && result.name !== "bash")) return [];
 	return (result.notes ?? []).flatMap((note) => {
 		if (note.code !== "awaits-acceptance") return [];
-
-		const own = OWN.exec(note.text);
+		const own = OWN_FILE.exec(note.text);
 		if (own !== null)
 			return [
 				{ folder: own[3] as ChangeFolder, name: own[4] as string, agent: own[2] as string, path: own[1] as string },
 			];
 		const found = NOTED.exec(note.text);
-		return found !== null && FOLDERS.includes(found[2] as ChangeFolder)
-			? [{ folder: found[2] as ChangeFolder, name: found[3] as string, path: found[1] as string }]
-			: [];
+		return found === null
+			? []
+			: [{ folder: found[2] as ChangeFolder, name: found[3] as string, path: found[1] as string }];
 	});
 }
 
@@ -78,20 +210,19 @@ type Known = {
 	readonly accepted?: unknown;
 };
 
-/**
- * The file's subject in what the daemon reports, by folder; undefined while that part is not known yet. A routine or a
- * watch is found by what the note's path says of it and its view says too: its name, and whose folder it is in, or shared.
- */
-function subjectOf(segment: ChangeSegment, context: Parameters<NonNullable<Segmenter["after"]>>[1]["context"]) {
-	const { folder, name, agent } = segment;
-	if (folder === "agents")
-		return context.agents === undefined ? undefined : { agent: context.agents.find((each) => each.name === name) };
-	const mine = (each: { name: string; shared?: true; agent: string }) =>
-		each.name === name && (agent === undefined ? each.shared === true : !each.shared && each.agent === agent);
-	if (folder === "watches") return context.watches === undefined ? undefined : { watch: context.watches.find(mine) };
-	if (context.routines === undefined) return undefined;
-	return { routine: context.routines.find(mine) };
+/** The file's subject in what the daemon reports, by folder; undefined while that folder's views are not known yet. */
+function subjectOf(segment: ChangeSegment, views: ChangeViews): ChangeSubject | undefined {
+	const of = <F extends ChangeFolder>(folder: F): ChangeSubject | undefined => {
+		const all = views[folder] as readonly ViewOf[F][] | undefined;
+		const entry = folderOf(folder);
+		return all === undefined ? undefined : { [entry.subject]: entry.find(all, segment) };
+	};
+	return of(segment.folder);
 }
+
+/** The view a line's subject holds, whichever its folder. */
+const viewIn = <F extends ChangeFolder>(folder: F, subject: ChangeSubject | undefined): ViewOf[F] | undefined =>
+	subject?.[folderOf(folder).subject] as ViewOf[F] | undefined;
 
 /** How the file stands: waiting for the owner, in effect, never in effect, or taken out of effect after the call. */
 export function changeState(
@@ -107,36 +238,22 @@ export function changeState(
 	return gone !== undefined && gone >= since ? "removed" : "declined";
 }
 
+/** The card a line takes while its change waits for the owner; none once answered, or while its view is not known. */
+export function changeCard(
+	segment: Pick<ChangeSegment, "key" | "state" | "folder" | "subject">,
+): ChangeCard | undefined {
+	const card = <F extends ChangeFolder>(folder: F) => {
+		const view = viewIn(folder, segment.subject);
+		return view === undefined ? undefined : folderOf(folder).card(view, segment);
+	};
+	return segment.state === "pending" ? card(segment.folder) : undefined;
+}
+
 /** What the file is, in a few words: "the agent Mara", "the routine Morning briefing", "the watch banda#142". */
 export function changeNoun(segment: Pick<ChangeSegment, "folder" | "name" | "subject">): string {
-	const { subject, name } = segment;
-	switch (segment.folder) {
-		case "agents": {
-			const change = subject?.agent?.change;
-			const shown =
-				subject?.agent?.accepted?.agent?.name ??
-				(change !== undefined && "agent" in change ? change.agent?.name : undefined);
-			return `the agent ${shown ?? name}`;
-		}
-
-		case "routines": {
-			const change = subject?.routine?.change;
-			const shown =
-				subject?.routine?.accepted?.routine?.description ??
-				(change !== undefined && "routine" in change ? change.routine?.description : undefined);
-			return `the routine ${shown ?? name}`;
-		}
-
-		case "watches": {
-			const watch = subject?.watch;
-			const change = watch?.change;
-			const shown =
-				watch?.object?.name ??
-				watch?.accepted?.watch?.object ??
-				(change !== undefined && "watch" in change ? change.watch?.object : undefined);
-			return `the watch ${shown ?? name}`;
-		}
-	}
+	const noun = <F extends ChangeFolder>(folder: F) =>
+		folderOf(folder).noun(viewIn(folder, segment.subject), segment.name);
+	return noun(segment.folder);
 }
 
 /** The line's words, by state. */

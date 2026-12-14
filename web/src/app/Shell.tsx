@@ -42,6 +42,7 @@ import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
 import { setFinish, setTheme, useFinish, useTheme } from "../lib/prefs.ts";
+import { changeAsks } from "../lib/segments/changes.ts";
 import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
@@ -74,7 +75,6 @@ import { SettingsProviders } from "./SettingsProviders.tsx";
 import { SettingsUsage } from "./SettingsUsage.tsx";
 import { ShortcutsDialog, typing as typingIn } from "./Shortcuts.tsx";
 import { SkillsPage, useSkills, waitsOnOwner } from "./Skills.tsx";
-import { changesWaiting } from "./waiting.ts";
 import { WatchDetail, watchActions, watchRowAnswers, watchRows } from "./watches.tsx";
 import { hrefOf, lastOf, parse, type Where } from "./where.ts";
 
@@ -265,7 +265,7 @@ function Main() {
 	const restore = (id: string) => setAgentState(id, "active", shell.agents).then(showAgents);
 	// what agents changed that waits for the owner: a routine, a watch, its own file; made, rewritten or removed
 	const waiting = useMemo(
-		() => changesWaiting(shell.control?.routines ?? [], shell.watches ?? [], shell.agents),
+		() => changeAsks({ routines: shell.control?.routines, watches: shell.watches, agents: shell.agents }),
 		[shell.control?.routines, shell.watches, shell.agents],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the day turning re-reads the rows' day words

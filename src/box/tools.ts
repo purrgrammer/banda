@@ -26,6 +26,7 @@ import {
 	type ImageProcessor,
 } from "@earendil-works/pi-durable/tools";
 import { Accepted, AGENT_NAME } from "../core/agents.ts";
+import { BEFORE, OWN } from "../core/before-folders.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 
 import { MAX_SKILL_BYTES, SKILL_FILE, SKILL_NAME } from "../core/skill-file.ts";
@@ -164,9 +165,6 @@ function taking(
 	};
 }
 
-/** The folders of the workspace whose files take effect only once the owner accepts them ("before" files). */
-const BEFORE = ["agents", "routines", "watches"];
-
 /**
  * The "before" file at `at` (absolute), relative to the workspace; undefined for any other file. An agent's own
  * routines and watches (`agents/<agent>/routines/<name>.md`, `agents/<agent>/watches/<name>.md`) are before files as
@@ -175,20 +173,17 @@ const BEFORE = ["agents", "routines", "watches"];
 function beforeFile(workspace: string, at: string): string | undefined {
 	const relative = posix.relative(workspace, at);
 	const folder = posix.dirname(relative);
-	return (BEFORE.includes(folder) || ownFolder(folder)) &&
+	return ((BEFORE as readonly string[]).includes(folder) || ownFolder(folder)) &&
 		posix.extname(relative) === ".md" &&
 		AGENT_NAME.test(posix.basename(relative, ".md"))
 		? relative
 		: undefined;
 }
 
-/** The folders in an agent's own folder whose files take effect only once the owner accepts them. */
-const OWN = ["routines", "watches"];
-
 /** Whether `folder` (relative to the workspace) is an agent's own routines or watches folder. */
 const ownFolder = (folder: string) => {
 	const [top, agent = "", own = "", ...rest] = folder.split("/");
-	return top === "agents" && AGENT_NAME.test(agent) && OWN.includes(own) && rest.length === 0;
+	return top === "agents" && AGENT_NAME.test(agent) && (OWN as readonly string[]).includes(own) && rest.length === 0;
 };
 
 /** What the model is told of a "before" file a call changed (by its path in the workspace), as a diagnostic. */
@@ -230,7 +225,7 @@ async function beforeFiles(
 			await opened.value.close(ctx);
 		}
 	};
-	const folders = [...BEFORE];
+	const folders: string[] = [...BEFORE];
 	for (let at = 0; at < folders.length; at++) {
 		const folder = folders[at] as string;
 		const listed = await env.listDir(`${workspace}/${folder}`, ctx);
