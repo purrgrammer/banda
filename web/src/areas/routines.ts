@@ -2,7 +2,7 @@
  * Routines in the app: what the owner does to a routine, as one call each: allow or decline the box's change, allow a
  * file moved as the routine it was, pause, resume, remove, change when it runs, and run it now. Each answers with the control view, as it is after.
  */
-import type { RoutineRunsPage, RoutineView } from "../../../src/server/api.ts";
+import type { RoutineRunsPage } from "../../../src/server/api.ts";
 import { api, type ControlView } from "../lib/api.ts";
 import type { ShellHandlers } from "../lib/shell.ts";
 
@@ -52,14 +52,6 @@ export const makeRoutine = (made: {
 	readonly zone?: string;
 }) =>
 	api<{ id: string; name: string; control: ControlView }>("/routines", { method: "POST", body: JSON.stringify(made) });
-
-/** The routine whose file `routine`'s is, moved (`RoutineView.moves`), as the same views say it; none when it is no move. */
-export const movedFrom = (all: readonly RoutineView[], routine: RoutineView): RoutineView | undefined =>
-	routine.moves === undefined ? undefined : all.find((each) => each.id === routine.moves);
-
-/** Whether `routine`'s file is gone from the box as another's, moved: its own removal is that one's card. */
-export const movedAway = (all: readonly RoutineView[], routine: RoutineView): boolean =>
-	all.some((each) => each.moves === routine.id);
 
 /** A new click's key. */
 export const clickKey = (): string =>

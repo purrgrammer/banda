@@ -161,6 +161,20 @@ export function bandRows(
 	return [...agentRows, ...groupRows].sort((a, b) => b.at - a.at);
 }
 
+/** The asks each row has open now, by row id: what `askNotices` compares with what it saw before. */
+export const openAsks = (rows: readonly BandRow[]): Map<string, string> =>
+	new Map(rows.flatMap((row) => (row.ask === undefined ? [] : [[row.id, row.ask] as const])));
+
+/** The device notices (`useAskNotifications`) for each ask in `rows` that is not as it was in `before`: who waits, and on what. */
+export function askNotices(before: ReadonlyMap<string, string>, rows: readonly BandRow[]) {
+	return [...openAsks(rows)].flatMap(([id, ask]) => {
+		const row = rows.find((each) => each.id === id);
+		if (before.get(id) === ask || row === undefined) return [];
+		// a harness's ask carries its own body (harness, kind and project), never the command or the path
+		return [{ row, title: `${row.name} is waiting on you`, body: row.notice ?? ask, tag: id }];
+	});
+}
+
 /** What waits on the owner: chats with an open ask, and unread messages. */
 export function attentionOf(rows: readonly BandRow[]): { asks: number; unread: number } {
 	return {

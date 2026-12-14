@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MODEL_REMEDY } from "../../../src/core/model-words.ts";
 import type { ChatRow } from "../../../src/server/api.ts";
-import type { BandRow } from "./band.ts";
+import { askNotices, type BandRow, openAsks } from "./band.ts";
 
 const KEY = "banda.notify";
 
@@ -41,17 +41,12 @@ export function useNotify(): [NotifyState | undefined, (on: boolean) => void] {
 export function useAskNotifications(rows: readonly BandRow[], on: boolean, open: (row: BandRow) => void) {
 	const seen = useRef<Map<string, string> | undefined>(undefined);
 	useEffect(() => {
-		const asks = new Map(rows.flatMap((row) => (row.ask === undefined ? [] : [[row.id, row.ask] as const])));
 		const before = seen.current;
-		seen.current = asks;
+		seen.current = openAsks(rows);
 		// the first look only learns what is open already
 		if (before === undefined || !on || (document.visibilityState === "visible" && document.hasFocus())) return;
-		for (const [id, ask] of asks) {
-			if (before.get(id) === ask) continue;
-			const row = rows.find((each) => each.id === id);
-			if (row === undefined) continue;
-			// a harness's ask carries its own body (harness, kind and project), never the command or the path
-			const notice = new Notification(`${row.name} is waiting on you`, { body: row.notice ?? ask, tag: id });
+		for (const { row, title, body, tag } of askNotices(before, rows)) {
+			const notice = new Notification(title, { body, tag });
 			notice.onclick = () => {
 				window.focus();
 				open(row);

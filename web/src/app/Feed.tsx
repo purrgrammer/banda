@@ -23,7 +23,7 @@ import { type ReactNode, useContext } from "react";
 import { cn } from "@/lib/cn";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_WAKES_A_DAY } from "../../../src/core/watch-limits.ts";
-import { actOnRoutine, movedAway, movedFrom } from "../areas/routines.ts";
+import { actOnRoutine } from "../areas/routines.ts";
 import { AvatarCandidateMessage } from "../avatar/CandidateMessage.tsx";
 import { AgentMessage } from "../chat/AgentMessage.tsx";
 import { ChangeCard } from "../chat/Approval.tsx";
@@ -55,6 +55,7 @@ import { gladOnYes } from "../lib/glad.ts";
 import { linkMentions } from "../lib/mentions.ts";
 import { bandWords } from "../lib/segments/band.ts";
 import { changeNoun, changeWords } from "../lib/segments/changes.ts";
+import { movedAway, movedFrom } from "../lib/segments/routines.ts";
 import { skillChangeWords } from "../lib/segments/skill-changes.ts";
 import { watchCallWords, watchObject } from "../lib/segments/watches.ts";
 import { showAgents, showControl, useShell } from "../lib/shell.ts";
@@ -173,8 +174,21 @@ function ProposalFeedCard({ segment }: { segment: Extract<Segment, { kind: "prop
 /** A routine's file name as words: portugal-fun-fact reads Portugal fun fact. */
 const words = (name: string) => name.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** A change to a file of the band's an agent made: its card while it waits for the owner, a line once answered. */
-function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { kind: "change" }> }) {
+/**
+ * A change to a file of the band's an agent made, a removal as much as a write: its card while it waits for the owner,
+ * a line once answered. A routine's and a watch's card is the one their own tools' calls draw.
+ */
+function ChangeLine({
+	chat,
+	who,
+	agent,
+	segment,
+}: {
+	chat: number;
+	who: Who;
+	agent?: { readonly id: string; readonly name: string } | undefined;
+	segment: Extract<Segment, { kind: "change" }>;
+}) {
 	const { subject, folder, name, state } = segment;
 	const agentFile = subject?.agent;
 	if (state === "pending") sawOpen(segment.key);
@@ -213,6 +227,22 @@ function ChangeLine({ who, segment }: { who: Who; segment: Extract<Segment, { ki
 					id: subject.routine.id,
 					name: subject.routine.name,
 					routine: subject.routine,
+				}}
+			/>
+		);
+	if (state === "pending" && subject?.watch !== undefined)
+		return (
+			<WatchCallLine
+				chat={chat}
+				who={who}
+				agent={agent}
+				segment={{
+					kind: "watchCall",
+					key: segment.key,
+					state,
+					id: subject.watch.id,
+					name: subject.watch.name,
+					watch: subject.watch,
 				}}
 			/>
 		);
@@ -758,6 +788,7 @@ export function FeedView({
 		nodes.push(
 			<div key={`own-change:${own.name}`}>
 				<ChangeLine
+					chat={chat}
 					who={who}
 					segment={{
 						kind: "change",
@@ -1043,7 +1074,7 @@ function partOf(
 		case "watchCall":
 			return <WatchCallLine chat={chat} who={who} agent={objectAgent} segment={segment} />;
 		case "change":
-			return <ChangeLine who={who} segment={segment} />;
+			return <ChangeLine chat={chat} who={who} agent={objectAgent} segment={segment} />;
 		case "browser":
 			return <LiveView chat={chat} who={who} />;
 		case "memory":
