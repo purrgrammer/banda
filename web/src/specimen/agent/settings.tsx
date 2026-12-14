@@ -465,7 +465,7 @@ export function SettingsSections() {
 							kind: "saved",
 							id: "together",
 							name: "Together",
-							what: "Connected. It starts on Qwen3 235B for every tier; you can refine each later.",
+							what: "Connected. It thinks with Qwen3 235B for Quick, Balanced and Deep; you can change each later.",
 						}}
 						onDone={() => {}}
 					/>

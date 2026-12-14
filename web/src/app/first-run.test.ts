@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GreetingView, TiersView } from "../lib/api.ts";
-import { computerLine, firstRunStep, greetingDue } from "./first-run.ts";
+import { computerLine, firstRunStep, firstTap, greetingDue } from "./first-run.ts";
 
 const tiers = (picks: Partial<TiersView> = {}): TiersView => ({
 	provider: { id: "anthropic", name: "Anthropic", local: false },
@@ -69,5 +69,20 @@ describe("first run", () => {
 				failed("anthropic"),
 			),
 		).toBe(true);
+	});
+});
+
+// The daemon thinks with a provider without banda's preset only once it is started on a model: a tap on one of the
+// first screen opens the model step, never "use", which the daemon refuses with "Pick the model … starts on first".
+describe("a tap on the first screen", () => {
+	it("opens the model step for a connected provider without a preset, from the environment or not", () => {
+		expect(firstTap({ presets: false }, { connected: true, ambient: true })).toBe("add");
+		expect(firstTap({ presets: false }, { connected: true })).toBe("add");
+	});
+	it("uses an ambient one with a preset, opens a cloud's form, and connects any other", () => {
+		expect(firstTap({ presets: true }, { connected: true, ambient: true })).toBe("use");
+		expect(firstTap({ presets: true, form: { methods: [] } as never }, { connected: false })).toBe("add");
+		expect(firstTap({ presets: true }, { connected: false })).toBe("pick");
+		expect(firstTap({ presets: true }, { connected: true })).toBe("pick");
 	});
 });
