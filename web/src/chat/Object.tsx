@@ -582,7 +582,8 @@ export function ObjectLink({
 			<span
 				data-object-inline=""
 				{...(linked?.reply ? { "data-slack-reply": "" } : {})}
-				className="inline-flex max-w-full items-baseline gap-1 align-baseline"
+				// short of its line, so the sentence goes on beside it: a third of the line is left for the words after
+				className="inline-flex max-w-[min(20rem,66%)] items-baseline gap-1 align-baseline"
 			>
 				{slack ? <SlackMark className="self-center" /> : null}
 				{Icon === undefined ? null : <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center" />}

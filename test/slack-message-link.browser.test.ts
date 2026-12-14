@@ -2,7 +2,7 @@
  * A link to a Slack message named mid-sentence (the specimen's "slack" section, an agent's bubble: "Posted in #dev-mcp:
  * <link>, with the text cleaned up."), whose message is long, as a summary an agent posted is: the reference shows its
  * author and its words on one line, the words cut short, never the author alone over a blank the width of the line;
- * where the line has room, what follows it stays on its line.
+ * and it is short of its line, so what follows it ("…, with") begins on its line, at a desktop's width and a phone's.
  */
 import { expect, it } from "vitest";
 import { webServer } from "./helpers.ts";
@@ -34,13 +34,12 @@ const measure = `(() => {
 	};
 })()`;
 
-for (const [width, viewport, roomAfter] of [
-	["desktop", { width: 1440, height: 900 }, true],
-	// a phone's bubble has no room beside a long reference: what follows begins the next line
-	["phone", { width: 390, height: 844 }, false],
+for (const [width, viewport] of [
+	["desktop", { width: 900, height: 900 }],
+	["phone", { width: 390, height: 844 }],
 ] as const)
 	it.skipIf(!hasChrome())(
-		`shows a long Slack message's words beside its author, with no blank, at a ${width}'s width`,
+		`shows a long Slack message's words beside its author, with no blank and the sentence after it on its line, at a ${width}'s width`,
 		async () => {
 			const web = await webServer();
 			try {
@@ -53,7 +52,7 @@ for (const [width, viewport, roomAfter] of [
 							wordsBesideAuthor: true,
 							wordsShown: true,
 							noBlank: true,
-							afterOnItsLine: roomAfter,
+							afterOnItsLine: true,
 						});
 						expect(page.errors()).toEqual([]);
 					},

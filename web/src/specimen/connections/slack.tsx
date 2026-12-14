@@ -445,7 +445,8 @@ export function SlackSection() {
 						/>{" "}
 						please
 					</Bubble>
-					<Bubble mine={false}>
+					{/* as wide as the chat draws an agent's bubble in a 900px window */}
+					<Bubble mine={false} className="w-[474px] max-w-full">
 						<span data-slack-sentence="">
 							Posted in #dev-mcp: <ObjectLink object={{ ...POSTED, card: "messages" }} href={POSTED.url ?? ""} />, with
 							the text cleaned up.
