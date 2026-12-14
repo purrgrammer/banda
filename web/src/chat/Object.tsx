@@ -582,34 +582,38 @@ export function ObjectLink({
 			<span
 				data-object-inline=""
 				{...(linked?.reply ? { "data-slack-reply": "" } : {})}
-				className="inline-flex max-w-full items-baseline gap-1 align-baseline"
+				// short of its line, so the sentence goes on beside it: a third of the line is left for the words after
+				className="inline-flex max-w-[min(20rem,66%)] items-baseline gap-1 align-baseline"
 			>
 				{slack ? <SlackMark className="self-center" /> : null}
 				{Icon === undefined ? null : <Icon aria-hidden="true" className="size-3.5 shrink-0 self-center" />}
 				{/* the words take the room: where a thread is follows them on their line while it fits, and wraps out of
-				    sight, clipped to the one line, when it does not (a watch's row, a phone's bubble) */}
+				    sight, clipped to the one line, when it does not (a watch's row, a phone's bubble); the author and the
+				    words are one piece that never wraps, so the words are cut short beside the author, never wrapped away */}
 				<span className="inline-flex min-w-0 max-h-lh flex-wrap items-baseline gap-x-1 gap-y-2 overflow-clip [overflow-clip-margin:0.25rem]">
-					{who === "" ? null : (
-						<span data-slack-who="" className="shrink-0">
-							{whoUrl === undefined ? (
-								<span className={INLINE_TEXT}>{who}</span>
-							) : (
-								<a href={whoUrl} target="_blank" rel="noopener noreferrer" className={INLINE_LINK}>
-									{who}
-								</a>
-							)}
-							:
-						</span>
-					)}
-					{url === undefined ? (
-						<span className={INLINE_TEXT} title={title}>
-							{title}
-						</span>
-					) : (
-						<a href={url} target="_blank" rel="noopener noreferrer" className={INLINE_LINK} title={title}>
-							{title}
-						</a>
-					)}
+					<span className="inline-flex min-w-0 items-baseline gap-1">
+						{who === "" ? null : (
+							<span data-slack-who="" className="shrink-0">
+								{whoUrl === undefined ? (
+									<span className={INLINE_TEXT}>{who}</span>
+								) : (
+									<a href={whoUrl} target="_blank" rel="noopener noreferrer" className={INLINE_LINK}>
+										{who}
+									</a>
+								)}
+								:
+							</span>
+						)}
+						{url === undefined ? (
+							<span className={INLINE_TEXT} title={title}>
+								{title}
+							</span>
+						) : (
+							<a href={url} target="_blank" rel="noopener noreferrer" className={INLINE_LINK} title={title}>
+								{title}
+							</a>
+						)}
+					</span>
 					{/* a thread or a reply is its words and where they are: a watch's row names it so too */}
 					{slack && object.place === "thread" && object.channel !== undefined ? (
 						<span data-slack-where="" className="inline-flex shrink-0 items-baseline gap-1">

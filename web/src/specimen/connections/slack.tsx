@@ -116,6 +116,28 @@ const CHANNEL: Messages = {
 	],
 };
 
+/** A message the owner posted through banda, a thread of its own: its first words are long, as a summary's are. */
+const POSTED: Messages = {
+	title:
+		"Summary of the MCP tool review: the search tool now returns plain text, the docs are linked and the old flags are gone",
+	search: false,
+	service: "slack",
+	place: "thread",
+	channel: "#dev-mcp",
+	total: 1,
+	url: "https://acme.slack.com/archives/C0DEVMCP/p1700001000001100",
+	messages: [
+		{
+			id: "1700001000.001100",
+			from: "@Ana",
+			subject: "",
+			date: at(11, 20),
+			text: "Summary of the MCP tool review: the search tool now returns plain text, the docs are linked and the old flags are gone",
+			avatar: FACE.ana,
+		},
+	],
+};
+
 const GENERAL: Messages = { ...CHANNEL, title: "#general", url: "https://acme.slack.com/archives/C0GENERAL" };
 
 const DM: Messages = {
@@ -422,6 +444,13 @@ export function SlackSection() {
 							href="https://acme.slack.com/archives/C0GENERAL/p1700000300000400?thread_ts=1700000000.000100&cid=C0GENERAL"
 						/>{" "}
 						please
+					</Bubble>
+					{/* as wide as the chat draws an agent's bubble in a 900px window */}
+					<Bubble mine={false} className="w-[474px] max-w-full">
+						<span data-slack-sentence="">
+							Posted in #dev-mcp: <ObjectLink object={{ ...POSTED, card: "messages" }} href={POSTED.url ?? ""} />, with
+							the text cleaned up.
+						</span>
 					</Bubble>
 				</div>
 			</div>
