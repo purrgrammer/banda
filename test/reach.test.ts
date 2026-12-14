@@ -53,13 +53,19 @@ async function ask(
 	baseUrl: string,
 	timeoutMs?: number,
 	how: "streamSimple" | "stream" = "streamSimple",
+	fetch?: typeof globalThis.fetch,
 ): Promise<AssistantMessage> {
 	const models = observeReach(builtinModels({}));
 	const openai = models.getModels("openai")[0] as Model<"openai-completions">;
 	const stream = models[how](
 		{ ...openai, baseUrl },
 		{ messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
-		{ apiKey: "sk-test", maxRetries: 0, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
+		{
+			apiKey: "sk-test",
+			maxRetries: 0,
+			...(timeoutMs === undefined ? {} : { timeoutMs }),
+			...(fetch === undefined ? {} : { fetch }),
+		},
 	);
 	return stream.result();
 }
@@ -107,6 +113,22 @@ describe("whether a request reached its model provider", () => {
 		const message = await ask(await closed(), undefined, "stream");
 		expect(reachedOf(message)).toBe(false);
 		expect(answerWords(message)).toBe(MODEL_WORDS.unreachable);
+	});
+
+	it("sends each request through the fetch its caller gave, never another caller's", async () => {
+		const busy = await serve(503);
+		const counting = () => {
+			const counted = { requests: 0 };
+			const fetch: typeof globalThis.fetch = (input, init) => {
+				counted.requests++;
+				return globalThis.fetch(input, init);
+			};
+			return { counted, fetch };
+		};
+		const [first, second] = [counting(), counting()];
+		expect(reachedOf(await ask(busy, undefined, "streamSimple", first.fetch))).toBe(true);
+		expect(reachedOf(await ask(busy, undefined, "streamSimple", second.fetch))).toBe(true);
+		expect([first.counted.requests, second.counted.requests]).toEqual([1, 1]);
 	});
 
 	it("keeps what each request saw its own while several run at once", async () => {
