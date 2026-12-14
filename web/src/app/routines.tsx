@@ -8,12 +8,13 @@
 import { useEffect, useRef, useState } from "react";
 import { hostZone, parseSchedule, pickOf } from "../../../src/core/schedule.ts";
 import type { RoutineRunView, RoutineView } from "../../../src/server/api.ts";
-import { actOnRoutine, clickKey, makeRoutine, movedAway, movedFrom, routineRuns } from "../areas/routines.ts";
+import { actOnRoutine, clickKey, makeRoutine, routineRuns } from "../areas/routines.ts";
 import type { RoutineRowView } from "../chat/Panel.tsx";
 import { RoutineDetail } from "../chat/RoutineDetail.tsx";
 import { type RoutineDraft, RoutineEditor } from "../chat/RoutineEditor.tsx";
 import { attempt } from "../lib/attempt.ts";
 import { runRows } from "../lib/routine-runs.ts";
+import { movedAway, movedFrom } from "../lib/segments/routines.ts";
 import { showControl } from "../lib/shell.ts";
 import { nearTime, routineTitle } from "./titles.ts";
 

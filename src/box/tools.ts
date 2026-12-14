@@ -25,7 +25,8 @@ import {
 	createWriteTool,
 	type ImageProcessor,
 } from "@earendil-works/pi-durable/tools";
-import { Accepted, AGENT_NAME } from "../core/agents.ts";
+import { Accepted } from "../core/agents.ts";
+import { AGENT_NAME, awaitingWords, BEFORE, beforeFile, OWN } from "../core/before-folders.ts";
 import { type HoldingEgress, intake, withIntake } from "../core/egress.ts";
 
 import { MAX_SKILL_BYTES, SKILL_FILE, SKILL_NAME } from "../core/skill-file.ts";
@@ -164,40 +165,20 @@ function taking(
 	};
 }
 
-/** The folders of the workspace whose files take effect only once the owner accepts them ("before" files). */
-const BEFORE = ["agents", "routines", "watches"];
-
 /**
- * The "before" file at `at` (absolute), relative to the workspace; undefined for any other file. An agent's own
- * routines and watches (`agents/<agent>/routines/<name>.md`, `agents/<agent>/watches/<name>.md`) are before files as
- * the shared ones are.
+ * The "before" file at `at` (absolute), relative to the workspace; undefined for any other file. What is one is
+ * `beforeFile`'s to say (src/core/before-folders.ts), the app reading the same; here only the path is made relative.
  */
-function beforeFile(workspace: string, at: string): string | undefined {
+export function beforeFileAt(workspace: string, at: string): string | undefined {
 	const relative = posix.relative(workspace, at);
-	const folder = posix.dirname(relative);
-	return (BEFORE.includes(folder) || ownFolder(folder)) &&
-		posix.extname(relative) === ".md" &&
-		AGENT_NAME.test(posix.basename(relative, ".md"))
-		? relative
-		: undefined;
+	return beforeFile(relative) === undefined ? undefined : relative;
 }
-
-/** The folders in an agent's own folder whose files take effect only once the owner accepts them. */
-const OWN = ["routines", "watches"];
-
-/** Whether `folder` (relative to the workspace) is an agent's own routines or watches folder. */
-const ownFolder = (folder: string) => {
-	const [top, agent = "", own = "", ...rest] = folder.split("/");
-	return top === "agents" && AGENT_NAME.test(agent) && OWN.includes(own) && rest.length === 0;
-};
 
 /** What the model is told of a "before" file a call changed (by its path in the workspace), as a diagnostic. */
 export const awaiting = (path: string) => ({
 	severity: "info" as const,
 	code: "awaits-acceptance",
-	message:
-		`${path} takes effect only once the owner accepts it in the app; until then the accepted version stays in ` +
-		"effect. Tell them it waits for them, not that it is done.",
+	message: awaitingWords(path),
 });
 
 /** The most bytes of one "before" file hashed to see whether a command changed it; past that, its size and time. */
@@ -216,7 +197,7 @@ async function beforeFiles(
 	const look = async (
 		path: string,
 		info: { kind: string; size: number; mtimeMs: number },
-		relative = beforeFile(workspace, path),
+		relative = beforeFileAt(workspace, path),
 	) => {
 		if (relative === undefined) return;
 		if (info.kind !== "file") return found.set(relative, info.kind);
@@ -230,7 +211,7 @@ async function beforeFiles(
 			await opened.value.close(ctx);
 		}
 	};
-	const folders = [...BEFORE];
+	const folders: string[] = [...BEFORE];
 	for (let at = 0; at < folders.length; at++) {
 		const folder = folders[at] as string;
 		const listed = await env.listDir(`${workspace}/${folder}`, ctx);
@@ -385,7 +366,7 @@ export function accepting(tool: ToolRegistration, workspace: string | undefined)
 			const cwd = api.env?.cwd ?? workspace;
 			if (result.kind !== undefined || typeof path !== "string" || result.isError === true) return result;
 			const at = posix.resolve(cwd, path);
-			const file = beforeFile(workspace, at);
+			const file = beforeFileAt(workspace, at);
 			if (file !== undefined) api.diagnostic(awaiting(file));
 			const skill = skillNamed(posix.relative(workspace, at));
 			if (skill === undefined || api.env === undefined) return result;

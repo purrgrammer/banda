@@ -13,7 +13,6 @@ import type { FactView } from "../../../src/server/api.ts";
 import { centreBand, pinChat, useBand } from "../areas/band.ts";
 import { useGreeting } from "../areas/greeting.ts";
 import { archiveGroup, setGroupLimits } from "../areas/groups.ts";
-import { movedAway } from "../areas/routines.ts";
 import { changeModels, useTiers } from "../areas/tiers.ts";
 import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
@@ -43,6 +42,7 @@ import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
 import { setFinish, setTheme, useFinish, useTheme } from "../lib/prefs.ts";
+import { changeAsks } from "../lib/segments/changes.ts";
 import { chatAgentOf, showAgents, showCapabilities, showControl, showMemory, useShell } from "../lib/shell.ts";
 import { AccessTab, reachesSomething } from "./Access.tsx";
 import { AgentChat } from "./AgentChat.tsx";
@@ -75,7 +75,6 @@ import { SettingsProviders } from "./SettingsProviders.tsx";
 import { SettingsUsage } from "./SettingsUsage.tsx";
 import { ShortcutsDialog, typing as typingIn } from "./Shortcuts.tsx";
 import { SkillsPage, useSkills, waitsOnOwner } from "./Skills.tsx";
-import { routineTitle } from "./titles.ts";
 import { WatchDetail, watchActions, watchRowAnswers, watchRows } from "./watches.tsx";
 import { hrefOf, lastOf, parse, type Where } from "./where.ts";
 
@@ -264,35 +263,11 @@ function Main() {
 		},
 	};
 	const restore = (id: string) => setAgentState(id, "active", shell.agents).then(showAgents);
-	// what agents changed that waits for the owner: a routine one wrote, its own file
-	const waiting = useMemo(() => {
-		const words = (name: string, description?: string) => routineTitle(name, description);
-		return [
-			...(shell.control?.routines ?? []).flatMap((routine, _, all) =>
-				// a routine whose file moved is asked once, as the moved file
-				routine.change === undefined || movedAway(all, routine)
-					? []
-					: [
-							{
-								agent: routine.agent,
-								words:
-									routine.change.kind === "removed"
-										? `stop ${words(routine.name, routine.accepted?.routine?.description)}?`
-										: routine.moves !== undefined
-											? `move ${words(routine.name, routine.change.routine?.description)}?`
-											: routine.change.kind === "changed"
-												? `change ${words(routine.name, routine.change.routine?.description)}?`
-												: `set up ${words(routine.name, routine.change.routine?.description)}?`,
-							},
-						],
-			),
-			...shell.agents.flatMap((agent) =>
-				agent.change === undefined || agent.change.kind === "removed" || agent.accepted?.agent === undefined
-					? []
-					: [{ agent: agent.accepted.agent.id, words: "a change to its own file?" }],
-			),
-		];
-	}, [shell.control?.routines, shell.agents]);
+	// what agents changed that waits for the owner: a routine, a watch, its own file; made, rewritten or removed
+	const waiting = useMemo(
+		() => changeAsks({ routines: shell.control?.routines, watches: shell.watches, agents: shell.agents }),
+		[shell.control?.routines, shell.watches, shell.agents],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the day turning re-reads the rows' day words
 	const rows = useMemo(
 		() =>

@@ -150,3 +150,11 @@ export const routines: Segmenter = {
 	},
 	shown: (segment) => (segment.kind === "routine" ? [routineWords(segment)] : undefined),
 };
+
+/** The routine whose file `routine`'s is, moved (`RoutineView.moves`), as the same views say it; none when it is no move. */
+export const movedFrom = (all: readonly RoutineView[], routine: RoutineView): RoutineView | undefined =>
+	routine.moves === undefined ? undefined : all.find((each) => each.id === routine.moves);
+
+/** Whether `routine`'s file is gone from the box as another's, moved: its own removal is that one's card. */
+export const movedAway = (all: readonly RoutineView[], routine: RoutineView): boolean =>
+	all.some((each) => each.moves === routine.id);
