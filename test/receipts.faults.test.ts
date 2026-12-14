@@ -14,11 +14,14 @@ const TICKET = "t0000000090";
 const baseline: Scenario = { body: "retained request", old: true, routine: false, archive: "never", answer: "approve" };
 
 const run = async (scenario: Scenario, schedules: readonly (readonly Fault[])[] = []) => {
+	// a failed worker names its scenario and faults: a sweep's own expectations never run once it throws
 	const result = await runWorker(
 		"test/fault/receipt-worker.ts",
 		[await tempHome(), JSON.stringify(scenario)],
 		schedules,
-	);
+	).catch((error: unknown) => {
+		throw new Error(`${JSON.stringify({ scenario, schedules })}: ${(error as Error).message}`, { cause: error });
+	});
 	expect(Value.Check(ReceiptSummary, result.last), "The worker must produce a typed recovery summary.").toBe(true);
 	if (!Value.Check(ReceiptSummary, result.last)) throw new Error("Invalid receipt recovery summary.");
 	return { ...result.last, kills: result.kills };
