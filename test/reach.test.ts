@@ -4,8 +4,11 @@
  * which means the provider is busy or a connection was lost. The provider here is pi-ai's own OpenAI adapter against a
  * server on loopback, never a live one.
  */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,11 +45,18 @@ async function closed(): Promise<string> {
 	return `http://127.0.0.1:${port}/v1`;
 }
 
-/** One request to a model at `baseUrl`, as a chat makes it (streamed, through `observeReach`), never retried. */
-async function ask(baseUrl: string, timeoutMs?: number): Promise<AssistantMessage> {
+/**
+ * One request to a model at `baseUrl`, as a chat makes it (streamed, through `observeReach`), never retried; `how`
+ * picks pi-ai's entry, `streamSimple` (a chat's) or `stream`.
+ */
+async function ask(
+	baseUrl: string,
+	timeoutMs?: number,
+	how: "streamSimple" | "stream" = "streamSimple",
+): Promise<AssistantMessage> {
 	const models = observeReach(builtinModels({}));
 	const openai = models.getModels("openai")[0] as Model<"openai-completions">;
-	const stream = models.streamSimple(
+	const stream = models[how](
 		{ ...openai, baseUrl },
 		{ messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
 		{ apiKey: "sk-test", maxRetries: 0, ...(timeoutMs === undefined ? {} : { timeoutMs }) },
@@ -91,5 +101,66 @@ describe("whether a request reached its model provider", () => {
 		expect(answerWords(failed([{ type: REACH, timestamp: 0, details: { reached: false } }]))).toBe(
 			MODEL_WORDS.unreachable,
 		);
+	});
+
+	it("is told the same through pi-ai's `stream` as through `streamSimple`", async () => {
+		const message = await ask(await closed(), undefined, "stream");
+		expect(reachedOf(message)).toBe(false);
+		expect(answerWords(message)).toBe(MODEL_WORDS.unreachable);
+	});
+
+	it("keeps what each request saw its own while several run at once", async () => {
+		const [away, busy] = await Promise.all([closed(), serve(503)]);
+		const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => ask(i % 2 === 0 ? away : busy)));
+		expect(answers.map(reachedOf)).toEqual([false, true, false, true, false, true]);
+	});
+
+	it("keeps one client for Anthropic's workload identity: its token is exchanged once, not per request", async () => {
+		let exchanges = 0;
+		const server = createServer((request, response) => {
+			request.resume();
+			request.on("end", () => {
+				if (request.url?.endsWith("/oauth/token")) {
+					exchanges++;
+					response.writeHead(200, { "content-type": "application/json" });
+					response.end(JSON.stringify({ access_token: "federated", token_type: "Bearer", expires_in: 3600 }));
+					return;
+				}
+				response.writeHead(503, { "content-type": "application/json" });
+				response.end(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "busy" } }));
+			});
+		});
+		servers.push(server);
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+		const folder = await mkdtemp(join(tmpdir(), "banda-federation-"));
+		try {
+			const identity = join(folder, "token");
+			await writeFile(identity, "header.payload.signature");
+			const env = {
+				ANTHROPIC_FEDERATION_RULE_ID: "fdrl_test",
+				ANTHROPIC_ORGANIZATION_ID: "org_test",
+				ANTHROPIC_SERVICE_ACCOUNT_ID: "svac_test",
+				ANTHROPIC_IDENTITY_TOKEN_FILE: identity,
+			};
+			const models = observeReach(builtinModels({}));
+			const anthropic = { ...(models.getModels("anthropic")[0] as Model<"anthropic-messages">), baseUrl };
+			for (let i = 0; i < 3; i++) {
+				const message = await models
+					.streamSimple(
+						anthropic,
+						{ messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
+						{
+							env,
+							maxRetries: 0,
+						},
+					)
+					.result();
+				expect(reachedOf(message)).toBe(true);
+			}
+			expect(exchanges).toBe(1);
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
 	});
 });

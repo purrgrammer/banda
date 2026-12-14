@@ -5,6 +5,7 @@
  * name that did not resolve, no answer before its timeout) or on a proxy's 407 never reached it. The key check
  * (`keyCheckOf`) and every chat's failed answer (`reachedOf`) read it the same way.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
 	type AssistantMessage,
 	type AssistantMessageEventStream,
@@ -35,6 +36,36 @@ export function reachedOf(message: AssistantMessage): boolean | undefined {
 	return typeof details?.reached === "boolean" ? details.reached : undefined;
 }
 
+/** The requests of the model request running now, as `observeReach` entered it; none outside one. */
+const requests = new AsyncLocalStorage<Observed[]>();
+
+/** `base` (`globalThis.fetch` as it is when called, when none), observed into the running model request's `seen`. */
+function observingIn(base: typeof fetch | undefined): typeof fetch {
+	return (input, init) => {
+		const seen = requests.getStore();
+		const given = base ?? globalThis.fetch;
+		return seen === undefined ? given(input, init) : observingFetch(seen, given)(input, init);
+	};
+}
+
+const BY_DEFAULT = observingIn(undefined);
+const observers = new WeakMap<typeof fetch, typeof fetch>();
+
+/**
+ * One observing fetch per fetch a caller gave, the same function every request: a client pi-ai keeps while its fetch
+ * stays the same (Anthropic's workload identity, which exchanges its token once per client) is kept. What each request
+ * saw is its own, carried by the async context its call entered, never shared with a request running beside it.
+ */
+function stableObserving(given: typeof fetch | undefined): typeof fetch {
+	if (given === undefined) return BY_DEFAULT;
+	let observing = observers.get(given);
+	if (observing === undefined) {
+		observing = observingIn(given);
+		observers.set(given, observing);
+	}
+	return observing;
+}
+
 /**
  * `models`, whose every streamed request goes through `observingFetch` (inside a fetch the caller gave), and whose
  * every failed answer carries, as it ends and before pi-durable stores it, whether that request reached the provider
@@ -47,12 +78,8 @@ export function observeReach(models: MutableModels): MutableModels {
 			if ((key !== "stream" && key !== "streamSimple") || typeof value !== "function") return value;
 			return (model: unknown, context: unknown, options?: SimpleStreamOptions, ...rest: unknown[]) => {
 				const seen: Observed[] = [];
-				const inner: AssistantMessageEventStream = value.call(
-					target,
-					model,
-					context,
-					{ ...options, fetch: observingFetch(seen, options?.fetch) },
-					...rest,
+				const inner: AssistantMessageEventStream = requests.run(seen, () =>
+					value.call(target, model, context, { ...options, fetch: stableObserving(options?.fetch) }, ...rest),
 				);
 				return stamping(inner, seen);
 			};

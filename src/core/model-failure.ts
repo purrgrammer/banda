@@ -120,9 +120,9 @@ export const answerWords = (message: AssistantMessage): string => failureWords(a
 /**
  * What a provider said, as banda says it, when nothing recorded with the failure says more (`answerFailure`; a request
  * that never reached the provider is told from the request, never from these words): a provider with no key or sign-in
- * when it failed (`credentialed`, recorded then) as that; an expired sign-in, a refused key and a lost connection as providers word them; busy when pi-ai finds
- * it worth retrying. Anything else only that it returned an error: nothing structured says why, and a wrong fix is
- * worse than none. Never the provider's text.
+ * when it failed (`credentialed`, recorded then) as that; an expired sign-in, a refused key and a lost connection as
+ * providers word them; busy when pi-ai finds it worth retrying. Anything else only that it returned an error: nothing
+ * structured says why, and a wrong fix is worse than none. Never the provider's text.
  */
 export function modelFailure(said: string | undefined, credentialed = true): Failure {
 	if (!credentialed) return { failed: MODEL_WORDS.none, fix: "none" };
