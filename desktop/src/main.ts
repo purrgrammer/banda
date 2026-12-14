@@ -10,6 +10,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray } from "electron";
+import { checkAllowed, onOrigin, requestAllowed } from "./allowed.js";
 import { attentionFrom, NOTHING, tooltipOf, wantsOwner, withDot } from "./attention.js";
 import { backupFolder, profileHeld, restoreWaits } from "./backups.js";
 import { shellPath } from "./environment.js";
@@ -210,23 +211,15 @@ let daemonOrigin: string | undefined;
 let tray: Tray | undefined;
 let quitting = false;
 
-/**
- * What the window may ask for, from the daemon's own origin only, and granted to its main frame only: never to an
- * artifact's frame, whose document is at the daemon's address too. A check names no frame for some permissions
- * (a `notifications` check is made on behalf of no document), so only a request is held to the main frame.
- */
-const PERMITTED = new Set(["notifications", "media", "clipboard-sanitized-write", "fullscreen"]);
-
 function openWindow(url: string | undefined, page?: string): BrowserWindow {
 	const origin = url === undefined ? undefined : new URL(url).origin;
 	daemonOrigin = origin;
-	const fromDaemon = (target: string) =>
-		origin !== undefined && URL.canParse(target) && new URL(target).origin === origin;
+	const fromDaemon = (target: string) => onOrigin(target, origin);
 	session.defaultSession.setPermissionRequestHandler((_contents, permission, grant, details) =>
-		grant(PERMITTED.has(permission) && details.isMainFrame && fromDaemon(details.requestingUrl)),
+		grant(requestAllowed(permission, details.isMainFrame, details.requestingUrl, origin)),
 	);
-	session.defaultSession.setPermissionCheckHandler(
-		(_contents, permission, requestingOrigin) => PERMITTED.has(permission) && requestingOrigin === origin,
+	session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) =>
+		checkAllowed(permission, requestingOrigin, origin),
 	);
 	const created = new BrowserWindow({
 		width: 1280,
