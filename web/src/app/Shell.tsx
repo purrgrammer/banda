@@ -53,7 +53,7 @@ import { AgentPersonality, createPersonalityDrafts } from "./AgentPersonality.ts
 import { AgentPublication } from "./AgentPublication.tsx";
 import { ArtifactPage, kindWords } from "./ArtifactPage.tsx";
 import { BringOnboarding, BringSettings, useBring } from "./Bring.tsx";
-import { attentionOf, bandRows, titleOf, whoOf } from "./band.ts";
+import { attentionOf, bandRows, stateOf, titleOf, whoOf } from "./band.ts";
 import { ChatThinking } from "./ChatThinking.tsx";
 import { ConnectFlow, freshAccounts } from "./ConnectFlow.tsx";
 import { ConnectionPage } from "./ConnectionPage.tsx";
@@ -441,9 +441,11 @@ function Main() {
 			const agent = agents.find((each) => each.id === where.id);
 			const who = whoOf(agents, where.id);
 			const row = agentMainOf(shell.rows, where.id);
-			// its header and panel show the face its row shows, whatever decides it there
+			// its header and panel show the face its row shows, whatever decides it there; with no row yet, its chat's state
 			const inBand = rows.find((each) => each.to.name === "agent" && each.to.id === where.id);
-			const seen: Seen = (inBand === undefined ? undefined : facesOf(inBand)[0]) ?? who;
+			const state = stateOf(row);
+			const seen: Seen =
+				(inBand === undefined ? undefined : facesOf(inBand)[0]) ?? (state === undefined ? who : { ...who, state });
 			const chat = (
 				<AgentChat
 					key={where.id}
