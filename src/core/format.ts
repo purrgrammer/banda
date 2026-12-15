@@ -71,6 +71,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		what: "a watch says once that its connection cannot read its kind",
 		run: async () => {},
 	},
+	{
+		// nothing to convert: an artifact and a companion's version may now say which agent published it (Artifacts
+		// version 2, a version 1 doc read as it is; one without keeps the Library's rule by chat). The format moves so
+		// that a build from before it refuses the home at its start instead of failing on the doc.
+		what: "an artifact says which agent published it",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */

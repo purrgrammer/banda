@@ -18,6 +18,8 @@ export type ArtifactVersionView = {
 	/** The chat and the call that published it (the companion's). */
 	readonly chat?: number;
 	readonly call?: string;
+	/** The agent whose chat published it: what puts it in that agent's Library. */
+	readonly agent?: string;
 	/** An owner's restore: the version whose bytes it holds again. */
 	readonly restored?: number;
 	/** An owner's version: how the chat it is told in shows it. */
@@ -40,6 +42,8 @@ export type ArtifactView = {
 	readonly published: { readonly [call: string]: number };
 	/** The chat that first published it. */
 	readonly chat: number;
+	/** The agent whose chat first published it; none on an artifact made before banda recorded it. */
+	readonly agent?: string;
 	/** When it last changed. */
 	readonly at: number;
 };

@@ -554,6 +554,7 @@ function Main() {
 			// what the agent's chats published, one row per artifact at its current version
 			const library = libraryOf(
 				shell.artifacts ?? [],
+				where.id,
 				new Set(shell.rows.filter((each) => each.agent === where.id).map((each) => each.chat)),
 			);
 			const sections = workSections({

@@ -1,0 +1,134 @@
+{
+	"said": [
+		{
+			"thread": "",
+			"text": "is anyone there",
+			"reply": "re: is anyone there"
+		},
+		{
+			"thread": "work",
+			"text": "the tide tables for Thursday",
+			"reply": "re: the tide tables for Thursday"
+		},
+		{
+			"thread": "work",
+			"text": "and for Friday",
+			"reply": "re: and for Friday"
+		}
+	],
+	"permissions": {
+		"permissions": {
+			"1": {
+				"tool": "tides__read",
+				"match": {
+					"port": "Vigo"
+				},
+				"what": "read the tide tables for Vigo",
+				"scope": "always",
+				"agent": "sancho",
+				"at": 1700000000000,
+				"wait": 0
+			}
+		},
+		"next": 2
+	},
+	"devices": {
+		"devices": {
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+				"name": "Pixel",
+				"paired": 1700000000000
+			},
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": {
+				"name": "Tablet",
+				"paired": 1700000000000,
+				"revoked": 1700000100000
+			}
+		},
+		"invites": {},
+		"requests": {}
+	},
+	"routines": {
+		"rb3g37gsnx8": "agents/sancho/routines/tide-tables.md",
+		"r8rvxt3cpwp": "routines/tide-tables.md",
+		"raq2qpefack": "agents/sancho/routines/tide-old.md",
+		"ruhy285wz6h": "agents/sancho/routines/tide-gone.md"
+	},
+	"watches": {
+		"w5ypgdakeaz": "agents/sancho/watches/tide-fix.md",
+		"w28a8xpmsf3": "watches/tide-fix.md",
+		"why53ghcmnn": "agents/sancho/watches/tide-old.md",
+		"wr5w8hzhnu8": "agents/sancho/watches/tide-gone.md"
+	},
+	"connected": {
+		"epoch": 0,
+		"connections": {},
+		"off": {},
+		"accounts": {},
+		"on": {},
+		"public": {
+			"tides": []
+		},
+		"added": {},
+		"servers": {
+			"tides": {
+				"service": "Tides",
+				"auth": "none",
+				"local": {
+					"command": "banda-fixture-tides",
+					"args": ["--port", "Vigo"],
+					"env": ["TIDES_KEY"]
+				},
+				"version": 1,
+				"at": 1700000000000
+			}
+		},
+		"reads": {},
+		"versions": 1
+	},
+	"gone": {
+		"routines": {
+			"raq2qpefack": 1700000200000,
+			"ruhy285wz6h": 1700000200000
+		},
+		"watches": {
+			"why53ghcmnn": 1700000200000,
+			"wr5w8hzhnu8": 1700000200000
+		}
+	},
+	"unreadable": {
+		"watch": "w5ypgdakeaz",
+		"at": 1700000300000,
+		"why": "GitHub, as you connected it, can't read a pull request. Stop this watch, or follow an issue instead."
+	},
+	"artifacts": {
+		"artifacts": {
+			"e78e3ff21d87dc8a": {
+				"gen": 1,
+				"title": "Tide tables",
+				"path": "/tmp/banda-home-fixture/workspace/tides.md",
+				"mimeType": "text/markdown",
+				"kind": "markdown",
+				"chat": 26,
+				"agent": "sancho",
+				"at": 1700000400000,
+				"versions": [
+					{
+						"n": 1,
+						"sha": "077a0c6bcf6f925106399d02c28a02115f524b3019febe796dc348d666de1bf7",
+						"size": 46,
+						"at": 1700000400000,
+						"by": "companion",
+						"chat": 26,
+						"call": "fixture-publish",
+						"agent": "sancho"
+					}
+				],
+				"published": {
+					"26:fixture-publish": 1
+				},
+				"held": "077a0c6bcf6f925106399d02c28a02115f524b3019febe796dc348d666de1bf7"
+			}
+		},
+		"made": 1
+	}
+}

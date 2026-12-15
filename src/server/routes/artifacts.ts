@@ -37,6 +37,7 @@ const viewOf = (id: string, artifact: Artifact): ArtifactView => ({
 	versions: artifact.versions,
 	published: artifact.published,
 	chat: artifact.chat,
+	...(artifact.agent === undefined ? {} : { agent: artifact.agent }),
 	at: artifact.at,
 });
 
