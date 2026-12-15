@@ -69,9 +69,10 @@
 		]
 	},
 	"banda.artifacts": {
-		"version": 1,
+		"version": 2,
 		"fields": ["artifacts", "made"],
 		"type": [
+			"artifacts.[string].agent?: string",
 			"artifacts.[string].at: number",
 			"artifacts.[string].chat: number",
 			"artifacts.[string].gen: number",
@@ -81,6 +82,7 @@
 			"artifacts.[string].path: string",
 			"artifacts.[string].published.[string]: number",
 			"artifacts.[string].title: string",
+			"artifacts.[string].versions[].agent?: string",
 			"artifacts.[string].versions[].at: number",
 			"artifacts.[string].versions[].box?: \"failed\" | \"kept\" | \"pending\" | \"written\"",
 			"artifacts.[string].versions[].by: \"companion\" | \"owner\"",
