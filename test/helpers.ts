@@ -135,9 +135,16 @@ export interface WebServer {
 /**
  * The web app's Vite dev server, on a port the kernel assigns as it binds. Vite takes `port: 0` as "count up from 5173",
  * and a port found free and bound later can be taken in between, so Vite runs as middleware of a server that binds port 0.
- * Its API is the daemon's on port `daemon`; with none, it answers that there is no daemon.
+ * Its API is the daemon's on port `daemon`, or none with `daemon: null` (a page that needs no daemon: the specimen, the
+ * site, the hosted app). Required, so a test that forgets fails here, saying so, not on a blank page at its timeout.
  */
-export async function webServer({ daemon, ...config }: InlineConfig & { daemon?: number } = {}): Promise<WebServer> {
+export async function webServer({ daemon, ...config }: InlineConfig & { daemon: number | null }): Promise<WebServer> {
+	if (daemon === undefined)
+		throw new Error(
+			"webServer: pass { daemon: <port> } for the daemon this page talks to, or { daemon: null } if it has none (the specimen, the site)",
+		);
+	if (daemon !== null && config.server?.proxy !== undefined)
+		throw new Error("webServer: { daemon } is the page's proxy; pass server.proxy only with { daemon: null }");
 	// here and not at the top: every test imports this file and few start a server
 	const { createServer } = await import("vite");
 	const listener = createHttpServer((req, res) => vite.middlewares(req, res));
@@ -154,7 +161,7 @@ export async function webServer({ daemon, ...config }: InlineConfig & { daemon?:
 		// `middlewareMode.server` is what lets a `ws` entry of `server.proxy` see upgrades
 		server: {
 			...config.server,
-			...(daemon === undefined ? {} : { proxy: daemonProxy(daemon) }),
+			...(daemon === null ? {} : { proxy: daemonProxy(daemon) }),
 			// A worktree may share dependencies through a symlink; Vite serves fonts from their real path.
 			fs: {
 				...config.server?.fs,

@@ -10,7 +10,10 @@ import { hasChrome, withPage } from "./smoke/chrome.ts";
 let server: WebServer | undefined;
 beforeAll(async () => {
 	if (!hasChrome()) return;
-	server = await webServer({ configFile: fileURLToPath(new URL("../site/vite.config.ts", import.meta.url)) });
+	server = await webServer({
+		daemon: null,
+		configFile: fileURLToPath(new URL("../site/vite.config.ts", import.meta.url)),
+	});
 });
 afterAll(async () => {
 	await server?.close();

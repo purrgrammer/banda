@@ -42,7 +42,7 @@ const key = async (page: Page, name: "Enter" | " ") => {
 it.skipIf(!hasChrome())(
 	"folds three failures into the newest, opens and closes the earlier ones with the focus kept, and counts one more in place",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(
 				`${web.origin}/#/specimen?section=failure-runs&scheme=light&only=1`,
@@ -148,7 +148,7 @@ it.skipIf(!hasChrome())(
 it.skipIf(!hasChrome())(
 	"on a phone, the button is a full-size target and opens the run the same way",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(
 				`${web.origin}/#/specimen?section=failure-runs&scheme=dark&width=phone&only=1`,
