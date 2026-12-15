@@ -1,4 +1,4 @@
-/** Words for token counts and costs in the raw transcript (DESIGN.md "The prompt"). */
+/** Words for token counts and costs in the raw transcript. */
 import type { Item, TurnUsage } from "../../../src/server/api.ts";
 import { startsRun } from "./feed.ts";
 

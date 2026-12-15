@@ -1,5 +1,5 @@
 /**
- * The browser, for real (DESIGN.md "The box", The browser), through a daemon: Chromium in the box behind the egress
+ * The browser, for real, through a daemon: Chromium in the box behind the egress
  * proxy, driven by the agent's tools, watched and taken over through the app's API. A stand-in site (a server on public
  * addresses routed nowhere, beside the proxy) serves a sign-in page and a settings page that shows a new key, so no
  * test needs the real network. On the box `BANDA_TEST_BOX` names (fixtures/real-box.ts).

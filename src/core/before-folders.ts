@@ -1,5 +1,5 @@
 /**
- * The workspace's "before" files (DESIGN.md "The workspace"): the files in these folders take effect only once the
+ * The workspace's "before" files: the files in these folders take effect only once the
  * owner accepts them. The daemon tells the model of each it changed (src/box/tools.ts) and the app asks the owner of
  * each (web/src/lib/segments/changes.ts), both through `beforeFile` and the note's words here, so the two can never
  * read a path differently.

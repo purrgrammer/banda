@@ -1,5 +1,5 @@
 /**
- * Mentions in a group's composer (DESIGN.md "Groups"): an `@` offers the group's agents, and a message asks to work
+ * Mentions in a group's composer: an `@` offers the group's agents, and a message asks to work
  * only the agents picked from that offer whose mention is still in its text, never a name typed by hand. Pure.
  */
 import { literalRanges } from "../../../src/core/markdown-links.ts";

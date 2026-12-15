@@ -1,5 +1,5 @@
 /**
- * What a web search's results look like as text (DESIGN.md "The box", Network: `web_search`): a numbered list, each
+ * What a web search's results look like as text (`web_search`): a numbered list, each
  * result its title, its address and its snippet on lines of their own, inside a `<results>` fence nothing in them can
  * close. The daemon writes it for the model; the web reads it back to draw the list. Pure, with no dependencies, so
  * both import the same shape.

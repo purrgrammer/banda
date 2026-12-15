@@ -1,5 +1,5 @@
 /**
- * The hosts a host permission binds (DESIGN.md "The box", Network), as the proxy spells them (policy.py
+ * The hosts a host permission binds, as the proxy spells them (policy.py
  * `permitted_host`, `host_covers`): a name in lower case, its port unless the scheme's, its scheme unless https. The owner
  * may allow a pattern: `*.example.com`, any name under example.com (never example.com itself), or `*`, every host; the
  * scheme and port bind as for a name.

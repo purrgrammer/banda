@@ -1,5 +1,5 @@
 /**
- * An area of the daemon (DESIGN.md "The app"): what one part of the app adds to the daemon in its own file, so the
+ * An area of the daemon: what one part of the app adds to the daemon in its own file, so the
  * parts grow side by side without editing a shared list. An area may install extensions before the store opens (tools
  * the agents get), answer requests under `/api`, and push events on the shell stream. `routes/index.ts` lists them all.
  */

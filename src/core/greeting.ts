@@ -1,5 +1,5 @@
 /**
- * The lead's greeting (DESIGN.md "The app"): first run ends when the lead has answered the owner once, not when a
+ * The lead's greeting: first run ends when the lead has answered the owner once, not when a
  * credential is saved. Once a provider is connected the app asks for it, and the daemon queues one turn into the
  * lead's chat with the daemon's words (`GREETING_TEXT`), as a routine's wake is queued: nobody's input, drawn as
  * nothing, so what the lead sends with `message_user` is the chat's first message. The real greeting is the check of
@@ -7,7 +7,7 @@
  * whose words the app shows; the owner tries again, picks another provider, or enters without a greeting. A home whose
  * lead already talked with the owner never greets, and no agent made later does.
  *
- * `banda.greeting` is a bookkeeping doc (DESIGN.md "State"): which Turn greets, how many tries there were, the provider
+ * `banda.greeting` is a bookkeeping doc: which Turn greets, how many tries there were, the provider
  * the newest thinks with, and the owner's word to enter without one, none of which an entry or a task says.
  */
 import type { Context } from "@earendil-works/chord/context";

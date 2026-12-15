@@ -17,7 +17,7 @@ const bandaVersion = (): string =>
 	(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 /**
- * The browser says what it is (DESIGN.md "The browser"): Chromium's own desktop Linux user agent without "Headless", so it
+ * The browser says what it is: Chromium's own desktop Linux user agent without "Headless", so it
  * agrees with the client hints Chromium sends (which never say headless), and a `banda/<version>` token naming the agent.
  * `chromium` is the major version of the Chromium installed, read at start (`CHROMIUM_MAJOR`), so a new pin of Debian's
  * package in box/Dockerfile needs no change here.

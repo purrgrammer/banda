@@ -1,5 +1,5 @@
 /**
- * Blobs (DESIGN.md "State"): bytes on disk by sha256, every fact about them in the store. A crash between writing a
+ * Blobs: bytes on disk by sha256, every fact about them in the store. A crash between writing a
  * blob and the commit that refers to it leaves a file nothing refers to, never a reference to nothing; the sweep takes
  * what no chat holds and what a crash left, and nothing else.
  */

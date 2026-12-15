@@ -1,5 +1,5 @@
 /**
- * A held request's release (DESIGN.md "The box", Network): the task that takes a ticket from the owner's answer to the
+ * A held request's release: the task that takes a ticket from the owner's answer to the
  * agent going on. A ticket is retained with its release/approval or an explicit not-sent resolution. Tool intake may
  * use an existing permission; recovery always opens a once-only approval. No answer is about bytes the store does
  * not hold. A release belongs to the chat and not to the command that held the request: a command's task ends with

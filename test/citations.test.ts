@@ -1,5 +1,5 @@
 /**
- * Citations (DESIGN.md "Messages"): a message's numbered notes are checked against what its chat read, and what a
+ * Citations: a message's numbered notes are checked against what its chat read, and what a
  * citation holds is the read's, never the message's. The check alone, over the parser the app draws with, by cases
  * and by properties; then a chat on the real core and pi-ai's faux provider that searches, reads a page and answers
  * with notes, read back as the transcript's API gives it.

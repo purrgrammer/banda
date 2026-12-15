@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** The minimal CLI (DESIGN.md "Clients"): `serve` runs the daemon; the other commands talk to it over loopback. */
+/** The minimal CLI: `serve` runs the daemon; the other commands talk to it over loopback. */
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { OpenWait, Status } from "../core/status.ts";
@@ -251,7 +251,7 @@ function describe(ask: Ask, key: string): string {
 	return `  ${ask.question}${options}${fields}\n  ${how}`;
 }
 
-/** What every request to the daemon says: the owner's token, and the API this build speaks (DESIGN.md "Clients"). */
+/** What every request to the daemon says: the owner's token, and the API this build speaks. */
 const headers = (token: string) => ({
 	authorization: `Bearer ${token}`,
 	"content-type": "application/json",

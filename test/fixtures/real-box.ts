@@ -331,7 +331,7 @@ const computerBox: RealBox = {
 	tools: async (home) => {
 		const staged = process.env.BANDA_TEST_BOX_TOOLS;
 		if (staged === undefined || staged === "") return false;
-		// /tools is this folder of the home, mounted in (DESIGN.md "The box")
+		// /tools is this folder of the home, mounted in
 		await cp(staged, join(await realpath(home), "computer", "tools"), { recursive: true, verbatimSymlinks: true });
 		return true;
 	},

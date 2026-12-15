@@ -1,5 +1,5 @@
 /**
- * When a routine is due (DESIGN.md "Routines"): every so long, once at a time, or on a cron-like schedule. A time on
+ * When a routine is due: every so long, once at a time, or on a cron-like schedule. A time on
  * the wall (`at`, `cron`) is read in the routine's time zone, an IANA name, or else in this process's own. Plain data
  * and pure functions, so the app says a routine's schedule in the same words the daemon keeps it by.
  */

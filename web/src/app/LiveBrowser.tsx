@@ -1,5 +1,5 @@
 /**
- * The agent's browser, live (DESIGN.md "The browser"): a small card in the chat while a run uses it, and the page
+ * The agent's browser, live: a small card in the chat while a run uses it, and the page
  * enlarged for reading and take-over. Nothing is drawn over the page the agent reads. Closing hands control back
  * before hiding it; when that cannot be confirmed, the window stays open with a retry.
  */

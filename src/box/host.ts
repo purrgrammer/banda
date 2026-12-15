@@ -1,5 +1,5 @@
 /**
- * Host mode (DESIGN.md "The box"): no box. pi-env's daemon runs on the daemon's own machine, its commands in
+ * Host mode: no box. pi-env's daemon runs on the daemon's own machine, its commands in
  * `<home>/workspace`, so banda runs where there is no Docker, or inside a box that is already the isolation. Opt-in
  * only (`banda serve --box host`), never a fallback: nothing keeps the commands in, there is no egress proxy (no
  * tickets, no credentials set for a host) and no browser.

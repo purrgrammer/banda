@@ -1,5 +1,5 @@
 /**
- * `web_search` (DESIGN.md "The box", Network; docs/web.md): search the web and get results back as data. One tool
+ * `web_search` (docs/web.md): search the web and get results back as data. One tool
  * whatever engine answers it; the engine is the owner's choice in Settings, never the model's: DuckDuckGo by default,
  * with no key, or a search provider the owner connected with a key, asked each time a search is made.
  *

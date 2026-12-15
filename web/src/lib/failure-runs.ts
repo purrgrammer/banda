@@ -1,5 +1,5 @@
 /**
- * Failures one after another fold into one (DESIGN.md "The chat"): the newest stands in full, and the ones before it
+ * Failures one after another fold into one: the newest stands in full, and the ones before it
  * wait behind "N earlier failures". Derived from what the chat shows, never stored. Two failures are of one run only
  * when the owner would read the same thing in each (`same`): the same day, the same words on the line, whose it is (the
  * routine, the watch, a group's member) and the same routine's line leading to it. A different failure, or anything

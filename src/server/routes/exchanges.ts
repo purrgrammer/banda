@@ -1,5 +1,5 @@
 /**
- * The exchange between two agents (DESIGN.md "Agents and groups"): what `message_agent` delivered from each to the
+ * The exchange between two agents: what `message_agent` delivered from each to the
  * other, read from both direct chats, where each message is the recipient's feed entry and nothing else there is
  * theirs to each other. The owner opens it from either agent's chat, at the message that opened it, and reads: no
  * composer, nothing of either agent's turns, tools or thinking, nothing the owner said to either. A page holds the

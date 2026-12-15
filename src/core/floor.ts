@@ -1,5 +1,5 @@
 /**
- * The floor (DESIGN.md "Messages"): what no permission ever covers, so it asks every time. Words only, no store, so the app
+ * The floor: what no permission ever covers, so it asks every time. Words only, no store, so the app
  * shares them.
  */
 /** The classes a connection's definition may put a tool under. */

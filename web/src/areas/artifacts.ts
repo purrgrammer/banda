@@ -1,5 +1,5 @@
 /**
- * Artifacts and the Library in the app (DESIGN.md "The app"): the Library as the daemon last pushed it, and the owner's
+ * Artifacts and the Library in the app: the Library as the daemon last pushed it, and the owner's
  * calls: an edit, a restore, a removal. A version's bytes are a blob, fetched with the token, and its text as JSON:
  * never as a page.
  */

@@ -1,5 +1,5 @@
 /**
- * Local MCP servers (DESIGN.md "Connections"): a command the owner gave, run by the daemon on this computer with the
+ * Local MCP servers: a command the owner gave, run by the daemon on this computer with the
  * owner's access, spoken to over stdio through pi-mcp. Starting one can take seconds (`npx` fetches its package), so
  * each local connection keeps one live process, started at its first call and shared by every call after: closed
  * once idle, started again after it stopped or failed, and closed when its record changes, when it is removed and

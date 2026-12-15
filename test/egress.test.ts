@@ -1,5 +1,5 @@
 /**
- * Egress without Docker (DESIGN.md "The box", Network): the daemon's side against a fake proxy (tickets taken into the
+ * Egress without Docker: the daemon's side against a fake proxy (tickets taken into the
  * store and listed, a held request sent only as an approved draft or within a permission over its route, exactly as
  * held, once), the route a permission binds, and the proxy's own policy (proxy/policy.py) run by the host's python3
  * against the same vectors the proxy sees.

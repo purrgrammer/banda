@@ -1,5 +1,5 @@
 /**
- * A provider whose sign-in stopped renewing (DESIGN.md "The app": "Mara can't answer: your Anthropic sign-in expired ·
+ * A provider whose sign-in stopped renewing ("Mara can't answer: your Anthropic sign-in expired ·
  * Sign in again"). It is the provider's health, what the daemon sees, never anyone's pause.
  *
  * Told structurally, by where it failed: the credential store says a refresh of a stored OAuth credential threw

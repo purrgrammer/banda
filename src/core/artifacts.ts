@@ -1,5 +1,5 @@
 /**
- * Artifacts (DESIGN.md "The app", "State"): the work products the companion made (a document, a table, a plan, a page),
+ * Artifacts: the work products the companion made (a document, a table, a plan, a page),
  * each a file of the box published to the owner's Library with every version it had. The store holds every fact about
  * them; a version's bytes are a blob the artifact holds, so any version is restorable byte for byte.
  *

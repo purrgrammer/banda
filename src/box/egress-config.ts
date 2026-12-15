@@ -1,5 +1,5 @@
 /**
- * How the daemon's config reaches the egress proxy (DESIGN.md "The box", Network): one push at a time, in order, each
+ * How the daemon's config reaches the egress proxy: one push at a time, in order, each
  * reading the store when its turn comes, never a snapshot taken before a push still in flight; each with a generation
  * the proxy never goes back from. A push that fails stops the proxy (it sends nothing until it is up again with the
  * store's config): the proxy never runs on a config older than the store's. Only when the proxy can be neither told

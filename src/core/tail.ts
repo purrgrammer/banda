@@ -1,6 +1,6 @@
 /**
  * A list a service hands oldest first, by numbered pages and with no way to ask for the newest first (GitHub's reviews
- * and comments; DESIGN.md "Watches"): a watch reads its tail, the last pages, so what came last is always in the
+ * and comments): a watch reads its tail, the last pages, so what came last is always in the
  * reading. Where the list ends is the count the reading gives (a pull request's `comments`), or else how long the last
  * look found it; a look reads at most `TAIL_PAGES` pages, so its cost is bounded however long the list grows.
  */

@@ -1,5 +1,5 @@
 /**
- * When a chat compacts (DESIGN.md "The prompt"): pi-durable's thresholds, placed at one share of each model's window,
+ * When a chat compacts: pi-durable's thresholds, placed at one share of each model's window,
  * the same for every model, so a long chat stays fast and cheap instead of filling a large window.
  */
 import type { Message, Models } from "@earendil-works/pi-ai";

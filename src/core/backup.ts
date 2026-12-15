@@ -1,5 +1,5 @@
 /**
- * A backup of a home, and its restore (docs/recovery.md).
+ * A backup of a home, and its restore (docs/findings.md).
  *
  * A backup is a folder that describes itself: the store as SQLite's online backup wrote it (whole and consistent
  * although a daemon writes on), the blobs, `format`, `config.json`, `auth/` and the native computer's folders, a

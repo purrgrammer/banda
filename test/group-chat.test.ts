@@ -1,5 +1,5 @@
 /**
- * Groups through the daemon (DESIGN.md "Groups"): the owner makes a group of agents and posts to it; only the agents a
+ * Groups through the daemon: the owner makes a group of agents and posts to it; only the agents a
  * message mentions work, each from the log as data, and each answers in the room with `message_group`. A message posts
  * once per key; a mention of a non-member is refused; a question waits in the room, answered there.
  */

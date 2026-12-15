@@ -1,5 +1,5 @@
 /**
- * Released clients (DESIGN.md "Clients"): every request a released app sends is kept under test/fixtures/clients/,
+ * Released clients: every request a released app sends is kept under test/fixtures/clients/,
  * with the outcome it gets, and never changes. A build that changes what one of them means either keeps the old meaning
  * for requests below the API number that changed it, or refuses them with words that say what to do; an entry's
  * outcome changes only for the second, and then says the words.

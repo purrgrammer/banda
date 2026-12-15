@@ -1,5 +1,5 @@
 /**
- * A watch's id is the store's (DESIGN.md "Watches"): minted once, on its record, which alone says where its file is.
+ * A watch's id is the store's: minted once, on its record, which alone says where its file is.
  * Nothing reads a folder, a name or an agent out of an id, so where watch files live can change and no id does.
  */
 import { existsSync } from "node:fs";

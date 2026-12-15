@@ -1,5 +1,5 @@
 /**
- * Settings' backups (DESIGN.md "Home"): take one now, with the choice to leave out the files on the band's computer or the
+ * Settings' backups: take one now, with the choice to leave out the files on the band's computer or the
  * browser's signed-in sites; see it copy, step by step, in the daemon (the page may close); and the backups there are,
  * each to restore, to show in the file manager (the desktop app) or copy the path of (a browser), and to delete,
  * asked first. A restore is made ready here and finished by banda's next start, since a running banda does not

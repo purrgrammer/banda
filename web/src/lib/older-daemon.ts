@@ -1,5 +1,5 @@
 /**
- * banda on the computer may be older than this app (DESIGN.md "Clients"): the app says so, and reads what such a daemon
+ * banda on the computer may be older than this app: the app says so, and reads what such a daemon
  * sends without throwing. Pure: no DOM, so it is unit-tested.
  */
 

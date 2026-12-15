@@ -1,6 +1,6 @@
 /**
  * The GitHub connection banda ships asks GitHub's hosted server for every tool group, so an Actions run can be read
- * and watched. Against a fake that lists tools by endpoint as github-mcp-server's docs/remote-server.md says: its
+ * and watched. Against a fake that lists tools by endpoint as github-mcp-server's remote-server page says: its
  * default toolset at `/mcp/`, every toolset at `/mcp/x/all`.
  */
 import { readFileSync } from "node:fs";

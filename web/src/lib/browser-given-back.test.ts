@@ -1,5 +1,5 @@
 /**
- * Giving the page back and closing the enlarged browser say why they failed in banda's words (DESIGN.md "Copy"): a
+ * Giving the page back and closing the enlarged browser say why they failed in banda's words: a
  * relay's HTML 502 and a daemon that cannot be reached each read as banda's sentence, never "HTTP 502" or the
  * browser's "Failed to fetch". The request goes through the real `api.ts`, over a fake transport.
  */

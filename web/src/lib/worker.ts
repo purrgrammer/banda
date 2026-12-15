@@ -5,7 +5,7 @@
  * came back, the page came back into view) and reloads once a new worker took over, so it never runs on a stale shell.
  * A lazy chunk of an older build that is gone (`vite:preloadError`) reloads it too, once.
  *
- * The worker also serves the app's pages (DESIGN.md "The app"): the app writes a page into `PAGES` before framing it,
+ * The worker also serves the app's pages: the app writes a page into `PAGES` before framing it,
  * and only while a worker controls the app. The phone's shell has no worker: its web view answers the pages itself,
  * the same way, from what the app hands it (`storePage` and `pageServed` of `BandaPlugin`).
  */

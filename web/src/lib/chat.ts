@@ -1,5 +1,5 @@
 /**
- * The chat as the owner reads it (DESIGN.md "The app"): derived from the transcript's items, the open asks and
+ * The chat as the owner reads it: derived from the transcript's items, the open asks and
  * the live state, never a second log. The owner's words and the companion's messages (each `message_user` call), a
  * question or an approval as a card, a notice, and one line for work in progress. The model's notes, its thinking, its
  * tool calls and results, and what agents say to each other are never segments: they are the raw transcript's.
@@ -189,7 +189,7 @@ type CoreSegment =
 			readonly at: number;
 	  }
 	/**
-	 * A followed object changed (DESIGN.md "Watches"): the line's words, the watch, the object (its key draws its card
+	 * A followed object changed: the line's words, the watch, the object (its key draws its card
 	 * beneath), the changes; `tell` when the chat was only told and no run followed; `ended` on the watch's last wake.
 	 */
 	| {
@@ -332,7 +332,7 @@ export function draftParts(ask: Extract<Ask, { type: "approval" }>): {
 }
 
 /**
- * What "Try again" follows (DESIGN.md "The chat"): a reply that failed, a message that was not delivered, or a run that
+ * What "Try again" follows: a reply that failed, a message that was not delivered, or a run that
  * ended without answering the owner; the newest segment, when it is one of those, and none once anything came after.
  */
 export function tryAgainAfter(segments: readonly Segment[]): string | undefined {

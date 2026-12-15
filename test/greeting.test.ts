@@ -1,5 +1,5 @@
 /**
- * The lead's greeting (DESIGN.md "The app"): asked for once a provider is connected, one turn into the lead's chat with
+ * The lead's greeting: asked for once a provider is connected, one turn into the lead's chat with
  * the owner's words, nobody's input; first run ends when the lead has answered once. What the model does decides:
  * answered when it spoke to the owner, failed with the turn's words when it did not or could not, and the credential
  * stays whatever happened. One commit: asked twice, or by two tabs at once, one turn; a home whose lead already
@@ -513,7 +513,7 @@ function toolsOf(messages: readonly { role: string }[]): string[] {
 }
 
 /**
- * The owner's rule for the greeting (DESIGN.md "The app"): the greeting's request and the owner's next turn in that
+ * The owner's rule for the greeting: the greeting's request and the owner's next turn in that
  * chat share their prefix: the same system prompt, byte for byte, the same tools, and the next request only adds
  * messages after the first's; the greeting's input is the owner's words alone.
  */

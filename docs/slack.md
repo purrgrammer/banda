@@ -1,6 +1,6 @@
 # Slack
 
-What the spikes observed is in "What the spikes found"; what is still marked *spike* is not yet a DESIGN.md rule.
+What the spikes observed is in "What the spikes found"; what is still marked *spike* is not yet a rule.
 
 Slack is a built-in connection, as Gmail is ([Connections](connections.md)): a shipped file declares the reads, the
 scopes, the objects and how each is followed; a daemon adapter calls Slack's Web API. An account is the owner in one
@@ -67,9 +67,9 @@ messages included: a "search but not my DMs" choice would promise what Slack doe
 stay a choice rather than required, so an account without it never sends a direct message to the model provider.
 
 `whoami` is `auth.test`; its `handle` is `@<user name> at <team name>`, read once after sign-in as
-the account's id: what the service calls the owner, as DESIGN.md asks, and it tells two teams apart (one account per
-team). The adapter writes every author it returns in the same form, so "the account's own" (DESIGN.md "Watches":
-an agent never wakes on its own work, the owner's approved post included) is a plain comparison. The adapter keeps
+the account's id: what the service calls the owner, and it tells two teams apart (one account per
+team). The adapter writes every author it returns in the same form, so "the account's own" (an
+agent never wakes on its own work, the owner's approved post included) is a plain comparison. The adapter keeps
 the user id and team id beside the credentials, so `mentions_me` never depends on a display name. A renamed user or
 team is a new account at the next sign-in, as a renamed GitHub login is today.
 
@@ -351,7 +351,7 @@ every message would run a model every two minutes all day; words to watch for ar
 (`slack/search/in:#deploys failed`), which is also cheaper for Slack (below). A reaction on the owner's own message
 is not the owner's change: an `authors` entry over a list speaks for an item's coming and going and its own fields,
 and a change inside a list the item holds (its reactions) is judged by that list's own entry, else by the rules
-alone (DESIGN.md "Watches"); an entry over one object (Drive's file) still covers every change in it.
+alone; an entry over one object (Drive's file) still covers every change in it.
 
 ## Following under Slack's limits
 
@@ -362,7 +362,7 @@ a minute with a hundred per page. Two things follow for the daemon, both new, bo
 
 - **A paged list.** A read may say that one list in its reading is a page of more (`pages`: the list, the field that
   orders it, how many to keep). The reading holds the newest `keep` items, a window, and is still one whole reading:
-  the card draws it and every watch diffs it, as DESIGN.md "Watches" asks. A look reads one page of overlap and
+  the card draws it and every watch diffs it, as a watch asks. A look reads one page of overlap and
   walks on, one page a look, with the service's own cursor: for history (newest first) the newest page with no
   `oldest`, then back until a page reaches the window's items; for replies (oldest first) from the window's item one
   full page back from its newest end (the page size read from a page that came back full: 100 on an unclamped team,
@@ -459,7 +459,7 @@ AGENTS.md principle 6). Observed, not inferred:
 - **The owner's team is not clamped.** `conversations.history` with a limit of 100 answered the channel's 60 messages
   twice within a second, no `Retry-After`; the app's own team counts as an internal install. Whether another team
   installing the shipped app gets the one-a-minute, fifteen-message limit is still unknown; the budget stays declared
-  as data, and its number comes from a second-team spike before stage 2's rules enter DESIGN.md.
+  as data, and its number comes from a second-team spike before stage 2's rules are settled.
 - **Page order.** `conversations.history` answers newest first, with `oldest` too. `conversations.replies` answers
   the parent first and then replies oldest first, `limit` counts replies only (fifteen replies come as sixteen
   messages), and every page repeats the parent, so the thread's list is keyed by `ts` and the parent deduplicated.

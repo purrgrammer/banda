@@ -1,5 +1,5 @@
 /**
- * What waits for a provider whose sign-in fails to renew, in the agent's Work lists (DESIGN.md "The app"): a routine
+ * What waits for a provider whose sign-in fails to renew, in the agent's Work lists: a routine
  * whose due run waits says so where its next run was; a watch goes on looking, and says waking its agent waits. The
  * daemon's view says which of two states it is, and the row only draws it: still checking, with nothing to press, or
  * called expired, with Sign in again. From the daemon's views to the rows, and the rows' words.

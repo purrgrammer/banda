@@ -1,5 +1,5 @@
 /**
- * Groups in the app (DESIGN.md "Groups"): the groups as the daemon last pushed them, and the owner's calls: make one,
+ * Groups in the app: the groups as the daemon last pushed them, and the owner's calls: make one,
  * post to it (asking the agents mentioned to work), read it, stop its work.
  */
 import { api, type GroupLimitsView, type GroupRow, type GroupView, type PostedFile } from "../lib/api.ts";

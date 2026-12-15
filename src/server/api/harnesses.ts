@@ -1,5 +1,5 @@
 /**
- * The API's shapes for harnesses (DESIGN.md "Connections"): what banda can hand coding work to, the folder each is
+ * The API's shapes for harnesses: what banda can hand coding work to, the folder each is
  * connected in and for whom, and every session, live. Re-exported by `../api.ts`.
  */
 import type { FolderEntry, HarnessAsk, HarnessState, HarnessStep } from "../../core/harness.ts";
