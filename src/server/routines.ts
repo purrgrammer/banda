@@ -1,5 +1,5 @@
 /**
- * routines in the box against their accepted versions, as agents are (DESIGN.md "The workspace"), and the control room
+ * routines in the box against their accepted versions, as agents are, and the control room
  * the app reads. A routine file is a "before" file: the owner allows a change by the hash of the text the app
  * showed them ("Allow this routine?"), and only the store's copy runs. The owner's own changes (removing a routine, pausing
  * one, when it runs, running it now) take effect at once.
@@ -334,7 +334,7 @@ function movable(
  * The routine a request acts on, `id` as its path names it, from a client that speaks `api`. Below API 1 a routine's id
  * was its name alone (before agents had folders): a bare name from such a client may mean the shared routine of that
  * name or an agent's own, and both may exist, so it is refused and told to update, never resolved to whichever exists
- * (DESIGN.md "Routines"). A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one
+ *. A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one
  * place an id's shape is read.
  */
 export function requested(id: string, api: number): string {

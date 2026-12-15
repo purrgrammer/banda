@@ -1,7 +1,7 @@
 # Working on banda (humans and agents)
 
-Start with DESIGN.md (the ideas and the rules) and docs/README.md (each area's rules, mechanisms and findings in
-detail). Work is tracked in GitHub issues and pull requests, never in the docs.
+Start with docs/README.md (what banda is for, its words, and an index: open only the area you are changing) and
+SECURITY.md (the trust laws). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Principles
 1. **One store.** pi-durable holds all truth; bytes too big for it live beside it as blobs, by hash, and the store holds
@@ -18,11 +18,11 @@ detail). Work is tracked in GitHub issues and pull requests, never in the docs.
    process runs what; never from scanning after the fact.
 5. **Data, not code, crosses the box boundary.** The daemon never executes or prompts with anything the box wrote
    until the owner accepted it.
-6. **Spike every unknown before designing on it.** A DESIGN.md claim has evidence: a test, or a recorded manual run.
+6. **Spike every unknown before designing on it.** A design claim has evidence: a test, or a recorded manual run.
 7. **One word per thing.** A rename is a design smell: fix the concept, then the word.
-8. **Docs hold ideas and rules.** DESIGN.md and docs/ never restate code and never record status, history or a list
-   of work to do: work is tracked in GitHub issues and pull requests. Decision logs and caveats go in commit messages,
-   not littered through docs and code.
+8. **Docs hold ideas and rules.** docs/ never restates code, describes what the app does, or records status,
+   history or a list of work to do: work is tracked in GitHub issues and pull requests. Decision logs and caveats go in
+   commit messages, not littered through docs and code.
 9. **A slice is end to end.** A feature ships with its web UI and tests, so it can be tried and reviewed in the
    browser; the owner reviews each slice before the next starts. Nothing is done until it was used through the app
    against a running daemon (a throwaway home), as a person would, at desktop and phone width: the specimen and the
@@ -44,8 +44,9 @@ detail). Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## Words
 agent, band, group, chat, turn, queue, message, part, tool, wait, draft, permission, routine, watch, event, connection,
-account, object, citation, harness, session, artifact, work, memory, box, workspace, gateway, inference, device, as DESIGN.md defines them. One word per thing, in code, docs and the UI
-(a harness is "coding agent" in what the owner reads).
+account, object, citation, harness, session, artifact, work, memory, box, workspace, gateway, inference, device,
+as docs/README.md defines them. One word per thing, in code, docs and the UI (a harness is "coding agent" in what the
+owner reads).
 
 ## Setup and checks
 - Node 26, as `mise.toml` says (`mise install` gets it). `npm ci`, then `npm run check` (Biome: format and lint;
@@ -101,8 +102,7 @@ account, object, citation, harness, session, artifact, work, memory, box, worksp
   search, carousel for onboarding's options, and so on. They take banda's tokens, and each joins the specimen.
 - Reach for an ai-elements component (https://elements.ai-sdk.dev, added into `web/src/components/ai-elements/` like
   the ones there) before writing one: `prompt-input` for the composer (voice included), `attachments` for files in
-  the composer and in messages, `queue` for lists of work (an agent's routines and their runs), `web-preview` for an artifact rendered as a page,
-  `persona` only for an agent's large animated face in voice mode (one at a time), and shadcn's
+  the composer and in messages, `web-preview` for an artifact rendered as a page, and shadcn's
   `avatar` (already in `web/src/components/ui/`, its group and badge included) for every other face: an agent's
   emoji, a group's members, the people a draft involves. Two
   limits: `agent` (model, instructions, tool schemas) is a developer's view and appears only in Developer mode or

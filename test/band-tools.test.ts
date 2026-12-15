@@ -1,5 +1,5 @@
 /**
- * The band's own tools act at once (DESIGN.md "Agents", #58): `create_agent`, `update_agent` and `create_group` take
+ * The band's own tools act at once: `create_agent`, `update_agent` and `create_group` take
  * effect in the call's own commit, the chat gets a receipt to draw, and nothing waits on the owner. What is the owner's
  * stays out of reach by construction: a new agent has no tools list, model or tier; a peer's instructions are not
  * another agent's to rewrite; a group chat has none of these tools; and a call run again after a cut answers as it did.

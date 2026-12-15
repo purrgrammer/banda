@@ -1,7 +1,6 @@
 # Watches
 
-A watch follows one object through a connection and wakes its agent when it changes, until what ends it (DESIGN.md
-"Watches"). The object side (how a kind is followed, the shared reading, Follow on the card, the event line's words)
+A watch follows one object through a connection and wakes its agent when it changes, until what ends it. The object side (how a kind is followed, the shared reading, Follow on the card, the event line's words)
 is in [Connections](connections.md); this section owns the watch itself: its file, task, health, tool and the panel's
 Watching list.
 
@@ -20,7 +19,7 @@ too, and that wake carries the ending. A hold keeps the provider's check alive (
 `wakes_a_day` and a body the agent gets at every wake. The `watch` tool writes one as a card ("Follow banda#142 until merged?"); Follow on an object's
 card and the panel's Add write the owner's own, accepted in the commit that stores them. The store holds the watch's
 task, its id and where its file is: its reading, its health, its wakes. Its identity is its agent, connection,
-canonical object and resolved account (DESIGN.md "Watches"); the file's name is its connection, kind and that
+canonical object and resolved account; the file's name is its connection, kind and that
 identity's hash. Its id is minted in the store and says nothing of its file; its record holds the file's path, and
 nothing else joins the two. The id names it in the store, the API, its wakes and its card.
 

@@ -1,5 +1,5 @@
 /**
- * Mid-chat events that change the prompt patch it in place (DESIGN.md "The prompt"): pi-durable can only append a new
+ * Mid-chat events that change the prompt patch it in place: pi-durable can only append a new
  * section at the end, and `instructions` is last from the start, so a section that appeared later anywhere else would
  * remove and re-add every one of them. The first saved fact and loading `propose_avatar` are the common two.
  */

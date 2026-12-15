@@ -1,4 +1,4 @@
-/** Status (DESIGN.md "Flows"), derived from the task graph and the tasks' own inputs: nothing records it. */
+/** Status, derived from the task graph and the tasks' own inputs: nothing records it. */
 
 import type { Context } from "@earendil-works/chord/context";
 import type { Harness, TaskGraphNode, TaskId, Tx } from "@earendil-works/pi-durable";

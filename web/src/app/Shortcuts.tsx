@@ -1,5 +1,5 @@
 /**
- * The keyboard (DESIGN.md "Keyboard"): Enter sends, Cmd/Ctrl+K searches, Cmd/Ctrl+1 to 9 open the band's rows, Alt+↑
+ * The keyboard: Enter sends, Cmd/Ctrl+K searches, Cmd/Ctrl+1 to 9 open the band's rows, Alt+↑
  * and Alt+↓ the chat above or below, Esc closes the panel or a sheet; "?" lists them, in a dialog of their own.
  */
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";

@@ -1,5 +1,5 @@
 /**
- * What two agents said to each other (DESIGN.md "Agents and groups"): the messages they sent one another, in order,
+ * What two agents said to each other: the messages they sent one another, in order,
  * as a chat the owner only reads. It opens from either agent's chat, from the line that says a message went between
  * them, at that message: scrolled to it and marked for a moment. There is no composer: only the two write here.
  */

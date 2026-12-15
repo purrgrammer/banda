@@ -1,5 +1,5 @@
 /**
- * Whether a failed request reached its model provider is read from the request itself (DESIGN.md "Copy"), never from
+ * Whether a failed request reached its model provider is read from the request itself, never from
  * the error's words: pi-ai words a refused connection "Connection error." and a timeout "Request timed out.", neither of
  * which means the provider is busy or a connection was lost. The provider here is pi-ai's own OpenAI adapter against a
  * server on loopback, never a live one.

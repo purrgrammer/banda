@@ -1,5 +1,5 @@
 /**
- * The browser (DESIGN.md "The box", The browser): Chromium, headless, in the box, started when first used and closed
+ * The browser: Chromium, headless, in the box, started when first used and closed
  * once idle. The daemon drives it over DevTools on a pipe through its launch command (`cdp.ts`), never over a port.
  *
  * - **One browser, one holder.** Its page belongs to one chat at a time, whose proxy login its requests carry
@@ -488,7 +488,7 @@ export function openBrowser(options: BrowserOptions): Browser {
 	};
 
 	/**
-	 * Decide a request the agent's page made (DESIGN.md "The box", The browser): a page of a signed-in site it may not
+	 * Decide a request the agent's page made: a page of a signed-in site it may not
 	 * open is stopped and told; another request there is stopped too unless its page is of an allowed signed-in site
 	 * (removing its Cookie header would not do: Chromium attaches cookies after this point); a read then goes on, a
 	 * write waits in the browser.

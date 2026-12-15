@@ -1,5 +1,5 @@
 /**
- * Egress (DESIGN.md "The box", Network): what leaves the box goes through the egress proxy, and only the daemon decides
+ * Egress: what leaves the box goes through the egress proxy, and only the daemon decides
  * what the proxy sends on the owner's behalf.
  *
  * A write the proxy held is a ticket. Tool intake and recovery retain the whole request by ticket, with its release

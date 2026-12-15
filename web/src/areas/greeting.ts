@@ -1,5 +1,5 @@
 /**
- * The lead's greeting in the app (DESIGN.md "The app"): how it stands, read when first run shows it and again every two
+ * The lead's greeting in the app: how it stands, read when first run shows it and again every two
  * seconds while one runs, as the providers are read on that screen; asking for one, and entering without one. First
  * run ends once the daemon says it is answered or skipped; a failure waits for the owner, with nothing to poll for.
  */

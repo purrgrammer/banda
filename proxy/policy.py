@@ -1,5 +1,5 @@
 """
-The egress policy (DESIGN.md "The box", Network): pure decisions over addresses, hosts and requests, shared by the
+The egress policy: pure decisions over addresses, hosts and requests, shared by the
 proxy's addon (each request as it passes) and its control script (a held request, replayed). No I/O but the resolver
 the caller hands in, so its rules are tested without a proxy.
 """

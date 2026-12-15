@@ -37,7 +37,7 @@ export function skillRefusal(name: string, text: string): string | undefined {
 }
 
 /**
- * In `tx`: skill `name`'s instructions `text`, as the workspace holds them, in effect (DESIGN.md "The workspace"):
+ * In `tx`: skill `name`'s instructions `text`, as the workspace holds them, in effect:
  * checked as any SKILL.md is, and for characters nobody sees, since nobody reviews it. What changed, or why not.
  */
 export async function putSkill(

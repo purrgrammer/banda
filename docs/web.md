@@ -1,6 +1,6 @@
 # Reading the web
 
-How agents read the web (DESIGN.md "The box", Network), and what is open.
+How agents read the web, and what is open.
 
 ## Two paths, one rule
 
@@ -64,12 +64,12 @@ a 5xx or a timeout is the call's own failure, neither kept nor cooling the engin
 took the daemon for a bot.
 
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
-"Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
+"Searching the web" / "Searched the web" with its query; in the feed it draws no row.
 
 ## Citations
 
 A message cites a page with a numbered note, `[^1]` and `[^1]: <address>`, and the daemon checks the address against
-what the chat read before the message is sent (DESIGN.md "Messages"; `src/core/citations.ts`, the part in
+what the chat read before the message is sent (`src/core/citations.ts`, the part in
 `src/core/parts/citations.ts`). No record of the reads is kept for it: a search's results are read back from its
 stored result with `parseResultsText`, and a `web_fetch` that read a page says so in its result's details
 (`read: { url, asked?, title?, description? }`, the description its head gives, `og:description` else `description`,

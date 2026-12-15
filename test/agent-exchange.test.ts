@@ -1,5 +1,5 @@
 /**
- * The exchange between two agents (DESIGN.md "Agents and groups"): what `message_agent` delivered each way, read from
+ * The exchange between two agents: what `message_agent` delivered each way, read from
  * both direct chats as one conversation, oldest first, each message naming the call that sent it; paged so a page never
  * interleaves out of order with the next; nothing of either chat's turns, tools or the owner's words in it. Over the
  * API it is the owner's alone: the token or nothing, and no such pair when either is no agent of the band.

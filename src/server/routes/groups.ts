@@ -1,5 +1,5 @@
 /**
- * Groups (DESIGN.md "Groups"): the owner makes a group of agents, posts to it, and stops its members' work. A message
+ * Groups: the owner makes a group of agents, posts to it, and stops its members' work. A message
  * asks only the members it mentions to work; each answers in the room. The shell lists the groups and pushes them
  * whenever one changes.
  */
@@ -189,7 +189,7 @@ export async function groupView(groups: GroupsApi, harness: Harness, room: numbe
 	if (row === undefined) throw new BadRequest("no such group", 404);
 	const log = await groups.log(harness, room);
 	// a member's message shows what its call published to the Library, found by its chat and that call, then what it
-	// showed again by id, less what a publish of its own run already drew at that very version (DESIGN.md "Messages");
+	// showed again by id, less what a publish of its own run already drew at that very version;
 	// one the Library no longer holds is left out
 	const published = await harness.commit(async (tx) => {
 		const found = new Map<number, { id: string; n: number; title: string; kind: ArtifactKind }[]>();

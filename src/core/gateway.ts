@@ -1,4 +1,4 @@
-/** The Gateway slot (DESIGN.md "Slots"): where people reach the agent. */
+/** The Gateway slot: where people reach the agent. */
 import { LEAD } from "./agent-id.ts";
 import type { Ask } from "./wait.ts";
 
@@ -13,14 +13,14 @@ export type Origin = {
 export const OWNER = "owner";
 
 /**
- * The main chat (DESIGN.md "The app"): the one chat with the companion that is always the same, pinned first, where the
+ * The main chat: the one chat with the companion that is always the same, pinned first, where the
  * app opens. It is the web's owner thread of this name, so its route names it in the store and it stays the same
  * across restarts; every other chat is a side chat.
  */
 export const MAIN_THREAD = "main";
 
 /**
- * The stable web thread of an agent's main chat: the daemon's to name, never the app's (DESIGN.md "Clients"). The lead
+ * The stable web thread of an agent's main chat: the daemon's to name, never the app's. The lead
  * keeps the short one it had first; a released app still writes these, so they never change.
  */
 export const agentMainThread = (agent: string) => (agent === LEAD ? MAIN_THREAD : `agent:${agent}`);

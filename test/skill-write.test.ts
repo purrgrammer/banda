@@ -1,5 +1,5 @@
 /**
- * A SKILL.md in the workspace is in effect as soon as the daemon sees it (DESIGN.md "The workspace"): written whole,
+ * A SKILL.md in the workspace is in effect as soon as the daemon sees it: written whole,
  * edited, or left by a command, it is accepted at the end of the call that changed it, the model is told, and the owner
  * sees it on the Skills page with nothing to allow. A file that does not parse, or hides a character, is not in effect
  * and the model is told why. Agent files keep waiting for the owner as before.

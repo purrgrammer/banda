@@ -1,5 +1,5 @@
 /**
- * The connections banda ships (DESIGN.md "Connections"): one definition each, `shipped/connections/<name>.json` in the
+ * The connections banda ships: one definition each, `shipped/connections/<name>.json` in the
  * release, read once when the daemon starts and never copied into a home. Data, not prose, so it is typed: `Definition`
  * is its schema, checked with the cross-field checks a schema cannot say (`connectionOf`) before a definition counts.
  * Its version is the hash of the bytes read, which everything bound to a connection's version binds to.

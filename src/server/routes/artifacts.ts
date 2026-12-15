@@ -1,5 +1,5 @@
 /**
- * Artifacts (DESIGN.md "The app"): what the companion made, with every version, the owner's edits and restores, and the
+ * Artifacts: what the companion made, with every version, the owner's edits and restores, and the
  * Library. Pushed whole on the shell stream whenever it changes. A version's bytes are served as `/api/blobs` serves
  * them: an image shown, anything else downloaded, never rendered on the daemon's origin.
  */

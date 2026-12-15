@@ -1,5 +1,5 @@
 /**
- * A page as the agent reads it (DESIGN.md "The box", The browser): its accessibility tree as text, each element it can
+ * A page as the agent reads it: its accessibility tree as text, each element it can
  * act on named by a ref bound to this snapshot (`s<snapshot>e<n>`), so a ref from an earlier one is refused rather than
  * taken to mean whatever sits there now.
  *

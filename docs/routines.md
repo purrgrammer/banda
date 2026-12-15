@@ -7,8 +7,7 @@ a row opens the routine's detail in the same panel: Pause or Resume, Edit (the o
 its runs. Each run is recorded on the routine's record in the commit that fired or skipped it, and the commit that
 ended its Turn says how it ended and where its wake is in the chat; what it said is read from the chat as the feed
 reads it, so a run that spoke opens its line there and a quiet one opens nothing. A routine's id is minted in the
-store and says nothing of its file; its record holds the file's path, and nothing else joins the two (DESIGN.md
-"Routines"). A routine's run can end its routine with `end_routine`, the one tool only a run is offered (`chatTools`
+store and says nothing of its file; its record holds the file's path, and nothing else joins the two. A routine's run can end its routine with `end_routine`, the one tool only a run is offered (`chatTools`
 reads `RoutineRuns`): it marks the record `paused: "ended"` with when, why and the run, so that run's call replayed
 ends nothing twice, and puts one plain `banda.routine-ended` line in the chat ("<title> · done: <why>", as a watch
 that ends says it), which counts as unread; Resume, or a version from the box the owner allows (`accept`), brings it

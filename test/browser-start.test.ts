@@ -1,5 +1,5 @@
 /**
- * The browser's user agent (src/box/browser-start.ts, DESIGN.md "The browser"): Chromium's desktop Linux one without
+ * The browser's user agent (src/box/browser-start.ts): Chromium's desktop Linux one without
  * "Headless", with a `banda/<version>` token, its Chromium version read from the installed package when the browser starts.
  */
 import { execFileSync } from "node:child_process";

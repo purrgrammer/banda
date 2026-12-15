@@ -1,5 +1,5 @@
 /**
- * Toolsets (DESIGN.md "Agents"): labels for groups of tools, for the web to show and to give or take away a group at
+ * Toolsets: labels for groups of tools, for the web to show and to give or take away a group at
  * once. Plain data with no dependencies, so the daemon and the web read the same lists. A tool that asks the owner to
  * accept something is `propose_<what>`; a tool that acts is a plain verb (`create_agent` makes one, at once).
  */

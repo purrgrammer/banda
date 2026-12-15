@@ -1,5 +1,5 @@
 /**
- * Archiving an agent (DESIGN.md "Agents"): the owner's own write of `state: archived` to its file stops its runs, pauses
+ * Archiving an agent: the owner's own write of `state: archived` to its file stops its runs, pauses
  * its routines, revokes its permissions and takes it out of mentions; its chat and file stay. Restoring keeps the
  * routines paused and the permissions gone. The last active agent cannot be archived.
  */

@@ -1,5 +1,5 @@
 /**
- * Every agent makes routines (DESIGN.md "Agents"): a permanent agent gets `schedule` whatever its file
+ * Every agent makes routines: a permanent agent gets `schedule` whatever its file
  * names, never the lead's own proposals; a routine it writes wakes as it, with its identity and tools, in its one chat.
  */
 import { randomUUID } from "node:crypto";

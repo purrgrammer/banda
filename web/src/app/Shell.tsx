@@ -1,5 +1,5 @@
 /**
- * The app (DESIGN.md "The app"): the band at the left, a chat in the middle, its panel at the right (a sheet on the
+ * The app: the band at the left, a chat in the middle, its panel at the right (a sheet on the
  * phone, where the band is the first screen and a chat opens over it, and in the chat's place in a window too narrow
  * for all three). Settings and Connections are plain pages.
  * `#/` opens the chat last shown on this device, else the first agent's. The tab's title counts asks, then unread.
@@ -244,7 +244,7 @@ function Main() {
 	const archived = useMemo(() => archivedAgents(shell.agents, companion), [shell.agents, companion]);
 	/** Who runs chat `chat`; nobody named before the daemon said who the companion is. */
 	const whoRuns = (chat: number) => whoOf(agents, chatAgentOf(shell, chat) ?? "");
-	// who wrote a fact, for the owner alone: the agent's context never carries it (DESIGN.md "Memory")
+	// who wrote a fact, for the owner alone: the agent's context never carries it
 	const originOf = (fact: FactView) => {
 		const from = fact.from;
 		if (from === undefined || "owner" in from) return undefined;

@@ -1,5 +1,5 @@
 /**
- * How a group member speaks (DESIGN.md "Groups", "Messages"): `message_group`, never `message_user`, and only in a
+ * How a group member speaks: `message_group`, never `message_user`, and only in a
  * group. Its `ask` is an enum of the group's other active members, by the names the group shows, so a model cannot name
  * anyone else: the schema each request offers follows the group as it is at that turn (members added, removed,
  * archived), has no `ask` when nobody else is there, and a call naming anyone outside it is refused before it runs.

@@ -1,5 +1,5 @@
 /**
- * A provider's key as its check found it, in banda's words (DESIGN.md "Copy"): plain data, so the daemon and the web
+ * A provider's key as its check found it, in banda's words: plain data, so the daemon and the web
  * say the same. What the provider said is the log's, never these.
  */
 

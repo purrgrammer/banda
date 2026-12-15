@@ -740,7 +740,7 @@ function readingDetails(shown: Extract<ObjectShown, { shown: "card" }>): [string
  * Whether a card's reading is old: an hour and more since it was read. Age is display-only: one local timer at the
  * boundary, never another service read. Never old while a watch looks at the object (one that is active, neither
  * paused, done nor unable to look, while nothing is paused and the daemon is reached): the daemon keeps its reading
- * current, and the card says "as of" only when nobody can look (DESIGN.md "Watches").
+ * current, and the card says "as of" only when nobody can look.
  */
 function useOldReading(shown: Extract<ObjectShown, { shown: "card" }>) {
 	const [expiredAt, setExpiredAt] = useState<number>();

@@ -115,7 +115,7 @@ and `serve --box host` runs commands on your own computer with no box.
 ## Contribute
 
 [CONTRIBUTING.md](CONTRIBUTING.md) is the path from a fork to a pull request, [AGENTS.md](AGENTS.md) says how to work
-on banda (principles, words, checks), and [DESIGN.md](DESIGN.md) says how it works and why. Report security issues
+on banda (principles, words, checks), and [docs/README.md](docs/README.md) says what it is for and how each area works. Report security issues
 privately as [SECURITY.md](SECURITY.md) says.
 
 ## License

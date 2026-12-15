@@ -1,7 +1,7 @@
 # Product journey evals
 
-These reusable checklists exercise banda's app journeys against a real daemon. They complement the benchmark
-research in [docs/evals.md](../docs/evals.md) and the deterministic/fault gates in
+These reusable checklists exercise banda's app journeys against a real daemon. They complement the
+deterministic and fault gates in
 [docs/verification.md](../docs/verification.md). Sending a prompt is setup, **not UX acceptance**: use the app at
 1440×900 and 390×844, perform the actions, and record observable evidence at each width. Missing checks stay pending;
 unsupported features or unavailable prerequisites are blocked, never passed.

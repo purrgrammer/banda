@@ -1,9 +1,8 @@
 # Connections
 
 Stored drafts, permissions and attempt admission use transactions. Credentials belong to accounts, never to the box;
-GitHub ships as a definition with its reads, scopes and objects, typed data read from the release. DESIGN.md "Connections" defines accounts, one
-connect flow and daemon-read objects; DESIGN.md "Watches" follows an object through the same declaration, reading and
-card. Agent-built connections and tools are gone.
+GitHub ships as a definition with its reads, scopes and objects, typed data read from the release. A
+watch ([Watches](watches.md)) follows an object through the same declaration, reading and card.
 
 Gmail is a built-in daemon REST adapter: its definition declares scoped reads and approval-required writes, while
 the adapter calls Gmail's API directly. Its public desktop OAuth client id and client secret ship with Banda; both can be

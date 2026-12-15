@@ -1,5 +1,5 @@
 /**
- * "+" (DESIGN.md "The app"): a new agent, the chat-bubble face picked for you, a name and a personality (three starters to begin
+ * "+": a new agent, the chat-bubble face picked for you, a name and a personality (three starters to begin
  * from); or a new group, who is in it and its name. Naming a friend, not filling a form. The agent's file is written
  * as the owner's own and is in effect at once; its chat opens. A face described here (or drawn from the name) is designed
  * in place and becomes the face being picked, saved with the rest only when the agent is added.

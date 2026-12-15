@@ -1,5 +1,5 @@
 /**
- * GitHub's objects (DESIGN.md "Connections"), as `scripts/shipped-github.ts` writes them into the file banda ships: a
+ * GitHub's objects, as `scripts/shipped-github.ts` writes them into the file banda ships: a
  * pull request, an issue, a check run, a workflow run, a notification, a discussion and a repository, each with the URLs and ids that name it, the reads (of
  * github-mcp-server's own read tools, its minimal answers) that fetch it, the fields its card shows and the writes that
  * act on it. Data, never code: the daemon draws each card.

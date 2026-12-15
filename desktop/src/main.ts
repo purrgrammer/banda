@@ -1,5 +1,5 @@
 /**
- * banda's desktop app: a window and a tray around the daemon (DESIGN.md "The app"). The shell holds no state of its
+ * banda's desktop app: a window and a tray around the daemon. The shell holds no state of its
  * own. It attaches to the home's running daemon, or starts one with the Node.js and app the release bundles, and shows
  * the web UI the daemon serves. Closing the window leaves the daemon running, so routines still wake; Quit stops it. If
  * the shell crashes, the daemon lives on and the next launch attaches to it.

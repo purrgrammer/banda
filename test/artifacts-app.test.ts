@@ -1,5 +1,5 @@
 /**
- * Artifacts in the app (DESIGN.md "The app"): a published version as its card after the message, named by the
+ * Artifacts in the app: a published version as its card after the message, named by the
  * Library and never by the model's words alone; the owner's version as their own card; a table from its CSV; a page's
  * document, its policy first, so inline interactions can run without loading outside code or reaching banda.
  */

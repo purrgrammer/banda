@@ -1,5 +1,5 @@
 /**
- * A local MCP server as the owner gives it (DESIGN.md "Connections"): a command the daemon runs on this computer, its
+ * A local MCP server as the owner gives it: a command the daemon runs on this computer, its
  * arguments, and the environment it is given, the stdio shape every MCP client takes (`command`, `args`, `env`). A
  * value of `env` is a secret unless the owner says it is not (`shown`): a secret is kept as credentials are, never in
  * the store, and hidden from whatever the server answers; a shown value is part of the record, as the command is.

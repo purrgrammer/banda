@@ -1,5 +1,5 @@
 /**
- * Permissions (DESIGN.md "Messages", "Trust" law 2): an approval the owner gave with a scope, stored, so an effect of the
+ * Permissions: an approval the owner gave with a scope, stored, so an effect of the
  * same shape runs without asking while the permission is open. A permission is a bookkeeping doc written in the commit of the
  * approval that gave it, and it is bound to content: one tool, and the values of the arguments that tool names as what
  * a permission binds (every argument, unless the tool says fewer). A later call is covered when it calls the same tool with

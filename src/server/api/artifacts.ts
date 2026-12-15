@@ -1,5 +1,5 @@
 /**
- * The API's shapes for artifacts and the Library (DESIGN.md "The app"): what the companion made, each with every
+ * The API's shapes for artifacts and the Library: what the companion made, each with every
  * version it had, oldest first. Re-exported by `../api.ts`.
  */
 import type { ArtifactKind, WriteBack } from "../../core/artifacts.ts";

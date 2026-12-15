@@ -1,5 +1,5 @@
 /**
- * "Try again" (DESIGN.md "The chat"): offered on the newest of a reply that failed, a message that was not delivered,
+ * "Try again": offered on the newest of a reply that failed, a message that was not delivered,
  * or a run that ended without answering the owner; never once anything came after it.
  */
 import { describe, expect, it } from "vitest";

@@ -1,5 +1,5 @@
 /**
- * Watches (DESIGN.md "Watches"): `watches/<name>.md` in the workspace, a "before" file: the object it follows (a link
+ * Watches: `watches/<name>.md` in the workspace, a "before" file: the object it follows (a link
  * a connection recognises), the account it looks with, what ends it and, below, what matters and what to do about it.
  * The accepted file is what runs. A watch belongs to one agent and wakes in that agent's chat, never a chat of its own.
  * Each watch has one task: it sleeps until the next look, then reads the object as the daemon with the account's
@@ -395,7 +395,7 @@ export type WatchRecord = {
 	/** Behind since then: its newest wake or tell had a gap (some changes may be missing), until one without a gap. */
 	behind?: number;
 	/**
-	 * A walk of a paged read's pages that has not reached its window yet (DESIGN.md "Watches"), by the read's name: the
+	 * A walk of a paged read's pages that has not reached its window yet, by the read's name: the
 	 * pages it fetched, kept across a crash, merged once the walk reaches the window. While it walks, the watch is behind.
 	 */
 	pages?: { [read: string]: Walk };

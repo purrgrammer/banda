@@ -1,5 +1,5 @@
 /**
- * Git through the box's egress proxy, for real (DESIGN.md "The box", Network): a chat clones and pulls a private
+ * Git through the box's egress proxy, for real: a chat clones and pulls a private
  * repository over HTTP with the token set at the proxy (the box never holds it), and a push waits for the owner and,
  * approved, lands once; and a download of any size streams through, a credential a compressed body echoes scrubbed. Git's smart HTTP fetches with `POST …/git-upload-pack`, a read by protocol that a POST rule
  * alone takes for a write. A stand-in git server (git http-backend) on public addresses routed nowhere stands for the

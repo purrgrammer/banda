@@ -1,6 +1,6 @@
 # Memory
 
-Memory has two audiences (DESIGN.md "Memory"): global facts shared with the band, and one agent's facts across its
+Memory has two audiences: global facts shared with the band, and one agent's facts across its
 direct and group chats. Both are compact, bounded plain-text files. Definitions stay in `agents/<name>.md`;
 project instructions, conversation history, artifacts and routines are not additional memory layers.
 

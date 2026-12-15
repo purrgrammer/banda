@@ -1,5 +1,5 @@
 /**
- * Artifacts in a message (DESIGN.md "Messages"), by the id `publish` returned, two ways:
+ * Artifacts in a message, by the id `publish` returned, two ways:
  * - `artifacts`: each drawn as its card after the message, at the version current then, kept in the call's receipt, so
  *   an old message keeps showing what it showed; a card a publish of the same run already drew at that version is not
  *   drawn again (once per run), and the result says so;

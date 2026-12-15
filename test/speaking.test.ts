@@ -1,5 +1,5 @@
 /**
- * The speaking tools (DESIGN.md "Messages"): one per act, each read back as one message's parts, offered to every chat
+ * The speaking tools: one per act, each read back as one message's parts, offered to every chat
  * whatever its file lists, the face alone kept out of a group; and in a group's room, a question takes options alone.
  */
 import { describe, expect, it } from "vitest";

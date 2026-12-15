@@ -1,5 +1,5 @@
 /**
- * A remote connection's sign-in lasting past its access token, whatever the server (DESIGN.md "Connections"): against
+ * A remote connection's sign-in lasting past its access token, whatever the server: against
  * fake MCP servers on loopback that differ in what their authorization server says and when it gives a refresh token.
  * banda asks for `offline_access` only where the authorization server lists it, beside the resource's own scopes; it
  * keeps rotated refresh tokens, never sends a spent one, and says plainly when a sign-in ran out with nothing to renew it.
