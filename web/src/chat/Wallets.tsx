@@ -1380,12 +1380,15 @@ export function CreateWallet({
 	state = "form",
 	name = "",
 	network = "Base",
+	onNetwork,
 	forAgent,
 	phone = false,
 }: {
 	state?: CreateState;
 	name?: string;
 	network?: Network;
+	/** The owner picked another network. */
+	onNetwork?: (network: Network) => void;
 	forAgent?: Who | undefined;
 	phone?: boolean;
 }) {
@@ -1436,7 +1439,14 @@ export function CreateWallet({
 							key={one}
 							className="relative flex min-h-12 items-center gap-3 px-3.5 py-2.5 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ink"
 						>
-							<input type="radio" name={group} className="sr-only" checked={one === network} disabled={busy} readOnly />
+							<input
+								type="radio"
+								name={group}
+								className="sr-only"
+								checked={one === network}
+								onChange={() => onNetwork?.(one)}
+								disabled={busy}
+							/>
 							<span
 								aria-hidden="true"
 								className={cn(
