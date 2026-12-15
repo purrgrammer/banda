@@ -351,7 +351,12 @@ export function McpServerForm({
 							/>
 							<FieldDescription>
 								The command and its arguments, as you’d type them in a terminal. A key or password goes in Environment,
-								written here as <code>{"${NAME}"}</code>.
+								written here as{" "}
+								<code>
+									{/* biome-ignore lint/suspicious/noTemplateCurlyInString: the owner reads the literal ${NAME} syntax here */}
+									{"${NAME}"}
+								</code>
+								.
 							</FieldDescription>
 						</Field>
 						<FieldSet>

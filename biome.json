@@ -42,8 +42,7 @@
 					"level": "error",
 					"options": { "inputComponents": ["Switch", "Checkbox", "Input", "InputGroupInput", "Textarea"] }
 				}
-			},
-			"suspicious": { "noTemplateCurlyInString": "off" }
+			}
 		}
 	},
 	"assist": { "actions": { "source": { "organizeImports": "on" } } },
@@ -63,6 +62,10 @@
 			}
 		},
 		{ "includes": ["test/**"], "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } } },
+		{
+			"includes": ["test/mcp-command.test.ts", "test/mcp-local.test.ts"],
+			"linter": { "rules": { "suspicious": { "noTemplateCurlyInString": "off" } } }
+		},
 		{
 			"includes": ["web/src/components/ui/**", "web/src/components/ai-elements/**", "web/src/hooks/**"],
 			"linter": { "enabled": false }
