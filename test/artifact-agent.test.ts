@@ -101,6 +101,22 @@ it("a new artifact from a group's room or a routine's run says its agent, and is
 		// both in the researcher's Library, though neither chat is a row of its; none in the writer's
 		expect((await library("researcher")).sort()).toEqual(["Draft", "Weekly"]);
 		expect(await library("writer")).toEqual([]);
+
+		// the writer publishes a new version of the draft from the same room: the artifact still says the agent whose
+		// chat first published it, the version says the writer, and the draft is in both Libraries (as it was on main)
+		await writeFile(join(workspace, "draft.md"), "# Launch\n\nEdited.\n");
+		await api(`/groups/${room}/messages`, {
+			method: "POST",
+			body: JSON.stringify({ key: randomUUID(), text: "PUBLISH draft.md", mentions: ["writer"] }),
+		});
+		const edited = await until(async () => {
+			const found = await published("draft.md");
+			return found.versions.length === 2 ? found : undefined;
+		});
+		expect(edited.agent).toBe("researcher");
+		expect(edited.versions.map((version) => version.agent)).toEqual(["researcher", "writer"]);
+		expect((await library("researcher")).sort()).toEqual(["Draft", "Weekly"]);
+		expect(await library("writer")).toEqual(["Draft"]);
 	} finally {
 		await daemon.close();
 	}
