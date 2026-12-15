@@ -88,6 +88,12 @@ describe("a chat's faces, wherever it shows", () => {
 		expect(facesOf({ id: "a:mara", faces: members })).toEqual(members);
 		const [coding] = membersOf({ room: 7, members: ["mara"], working: [], asks: 1 }, [], () => false);
 		expect(coding?.state).toBe("waiting");
+		// a group's own view, read before the band's rows, lists its open asks: its face says what its row will
+		const view = { room: 7, members: ["mara"], working: [], asks: [{ agent: "mara" }] };
+		expect(membersOf(view, [], () => false)[0]?.state).toBe("waiting");
+		expect(membersOf({ ...view, waiting: { mara: "question" } }, [], () => false)).toEqual(
+			membersOf({ ...view, waiting: { mara: "question" }, asks: 1 }, [], () => false),
+		);
 		const [alone] = facesOf({ id: "a:mara", faces: members.slice(0, 1) });
 		expect(alone?.state).toBe("working");
 	});

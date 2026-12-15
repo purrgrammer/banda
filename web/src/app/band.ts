@@ -53,7 +53,10 @@ export const whoOf = (agents: readonly ChatAgent[], id: string): Who & { readonl
  * waits on the owner, though its turn has not ended: so says the group's working line, too.
  */
 export const membersOf = (
-	group: Pick<GroupRow, "room" | "members" | "working" | "failed" | "waiting"> & { readonly asks?: unknown },
+	group: Pick<GroupRow, "room" | "members" | "working" | "failed" | "waiting"> & {
+		/** A row's count of what waits on the owner, or a group view's open asks themselves. */
+		readonly asks?: number | readonly unknown[];
+	},
 	known: readonly ChatAgent[],
 	paused: (id: string) => boolean,
 ): readonly (Seen & { readonly id: string; readonly paused: boolean })[] => {
@@ -73,10 +76,11 @@ export const membersOf = (
 		};
 	});
 	// alone in it, a member also waits with whatever of its waits there (its coding session's ask), as an agent's row does
+	const asks = typeof group.asks === "number" ? group.asks : (group.asks?.length ?? 0);
 	return facesOf({
 		id: `g:${group.room}`,
 		faces: members,
-		...(typeof group.asks === "number" && group.asks > 0 ? { ask: "its ask" } : {}),
+		...(asks > 0 ? { ask: "its ask" } : {}),
 	});
 };
 
