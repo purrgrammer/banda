@@ -33,7 +33,7 @@ banda 0.3.0, unsigned, for Apple silicon Macs on macOS 14 or newer, for Linux x6
 - On the first screen, a provider banda has no ready-made setup for, such as one whose key is in your environment, leads to choosing its model instead of a dead end. A provider with a single model has it picked (#283).
 - An agent's Library (its panel, Work) lists what the agent published from a routine's run or a group's room (#296). What a routine or a room published before 0.3.0 still doesn't show there: nothing recorded who published it.
 - Settings, Model no longer moves "Add a provider" down as the providers are read, so a tap on it can't land on a provider. It says "Reading the providers…" until they are read (#300).
-- Internal: tests, CI (the Android app is built on every change to `main`, #266), licence notices and pi 1.8.0.
+- Internal: tests, CI (the Android app is built on every change to `main`, #266; a lint warning fails the check, #298; browser tests name their daemon, #299), licence notices and pi 1.8.0.
 
 **Known limits.** The app has no Stop for a chat's run, other than the live browser's; a coding agent's session has its own Stop. All your agents share one computer. A page's scripts can reach the internet. The copy check of #239 reads a home's folder identity, which has edges:
 
