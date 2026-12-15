@@ -10,6 +10,7 @@
 import { mkdtemp, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { TestProject } from "vitest/node";
 import { dockerAvailable, sweepBoxes } from "../src/box/container.ts";
 import { sweepMicrovmBoxes } from "../src/box/microvm.ts";
 
@@ -35,7 +36,28 @@ const alive = (pid: number) => {
 /** Both spellings of a run's folder, read while it is there: a box's label may name its home either way (/var is /private/var). */
 const spellings = async (folder: string) => [resolve(folder), await realpath(folder).catch(() => resolve(folder))];
 
-export default async function setup() {
+declare module "vitest" {
+	export interface ProvidedContext {
+		/** The Vite cache dir whose `deps` hold the web app's dependencies, bundled once for the run (`viteCacheDir`). */
+		viteDeps?: string;
+	}
+}
+
+/**
+ * The web app's dependencies, bundled once for the run, into its folder: every Vite server of a browser test would
+ * otherwise bundle them anew, dozens a run. The app's own config, so the cache's hash is the one each server computes;
+ * a server whose config differs (the site, the hosted app, a test's own plugin) finds it stale and bundles its own, as it did before.
+ */
+async function bundleAppDeps(run: string): Promise<string> {
+	const { optimizeDeps, resolveConfig } = await import("vite");
+	const cacheDir = join(run, "vite-deps");
+	const configFile = join(import.meta.dirname, "../web/vite.config.ts");
+	// `optimizeDeps` is what a dev server runs on its first start; called by hand, Vite warns it is deprecated
+	await optimizeDeps(await resolveConfig({ configFile, cacheDir, logLevel: "error" }, "serve"));
+	return cacheDir;
+}
+
+export default async function setup(project?: TestProject) {
 	const system = tmpdir();
 	const removed: string[] = [];
 	for (const name of await readdir(system).catch(() => [])) {
@@ -53,6 +75,9 @@ export default async function setup() {
 	const run = await mkdtemp(join(system, `b-${process.pid}-`));
 	await writeFile(join(run, MARK), "");
 	process.env.TMPDIR = run;
+	// only a run that starts Vite servers (`npm test` starts none; a test calling this gives no project)
+	if (project?.vitest.projects.some((each) => each.name === "browser"))
+		project.provide("viteDeps", await bundleAppDeps(run));
 	return async () => {
 		const roots = await spellings(run);
 		await rm(run, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);

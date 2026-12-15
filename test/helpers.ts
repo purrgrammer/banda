@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { Harness } from "@earendil-works/pi-durable";
 import type { InlineConfig, ViteDevServer } from "vite";
-import { afterEach, onTestFinished } from "vitest";
+import { afterEach, inject, onTestFinished } from "vitest";
 import { Accepted, agentPath, shaOf } from "../src/core/agents.ts";
 import { BlobStore } from "../src/core/blobs.ts";
 import { type Gateway, type Origin, type Outbound, PermanentSendError } from "../src/core/gateway.ts";
@@ -116,13 +116,13 @@ export class FakeGateway implements Gateway {
 /**
  * A dependency cache of its own for a Vite dev server. Servers sharing `node_modules/.vite` deleted it from under each
  * other: one whose config hashes differently (a fixture's plugin) removes the cache and rebuilds it while another serves
- * a page from it, and that page stays blank. Seeded from the shared cache, so a server with the app's config starts warm.
+ * a page from it, and that page stays blank. A copy of the run's bundle of the app's dependencies (test/global-setup.ts),
+ * so a server with the app's config starts with them bundled; a copy, since a server rewrites its cache as it goes.
  */
 export async function viteCacheDir(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "banda-vite-"));
-	await cp(join(import.meta.dirname, "../node_modules/.vite/deps"), join(dir, "deps"), { recursive: true }).catch(
-		() => {},
-	);
+	const bundled = inject("viteDeps");
+	if (bundled !== undefined) await cp(join(bundled, "deps"), join(dir, "deps"), { recursive: true });
 	return dir;
 }
 
