@@ -1,5 +1,5 @@
 /**
- * A check (DESIGN.md "Every provider pi-ai supports is offered"): one short request to a model, never retried, for at
+ * A check: one short request to a model, never retried, for at
  * most `CHECK_MS`. The owner's server is checked when they ask; a key for one of pi-ai's providers as it is saved, with
  * the key in the request itself, so a key its provider refuses is never stored.
  */

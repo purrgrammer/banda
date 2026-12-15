@@ -1,5 +1,5 @@
 /**
- * What two agents said to each other (DESIGN.md "Agents and groups"): the messages `message_agent` delivered between
+ * What two agents said to each other: the messages `message_agent` delivered between
  * them, from both of their direct chats, and nothing else of either chat. `GET /api/exchanges/<a>/<b>`.
  */
 

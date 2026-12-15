@@ -1,5 +1,5 @@
 /**
- * The Turn invariants (DESIGN.md "Flows", "Messages"), checked after every faulted run, whatever the faults were: each
+ * The Turn invariants, checked after every faulted run, whatever the faults were: each
  * input reaches its origin's chat exactly once, in order; every Turn ends; the agent's messages to an origin
  * arrive in the order of the inputs they answer (at least once, so a repeat is allowed, a reorder or a loss is not), and
  * every input whose run answered was answered (the owner's, answered in notes alone, once nudged; nobody else's notes
@@ -124,7 +124,7 @@ export function checkTurnInvariants(
 }
 
 /**
- * The pairing invariants (DESIGN.md "Clients"), whatever was killed: a device was paired by at most one approved invite,
+ * The pairing invariants, whatever was killed: a device was paired by at most one approved invite,
  * spent when it was paired (the invite is pruned once it expires: which invite paired a device is the property's model
  * to check, not the doc); an invite is claimed by one endpoint and spent at most once, by the owner's answer; a waiting
  * request holds the live, unspent invite its endpoint claimed; and no endpoint is a device and waiting at once.

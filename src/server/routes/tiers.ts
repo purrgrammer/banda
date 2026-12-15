@@ -1,5 +1,5 @@
 /**
- * Model tiers (DESIGN.md "The companion"): Quick, Balanced and Deep. The tier new chats start on is a pick of the
+ * Model tiers: Quick, Balanced and Deep. The tier new chats start on is a pick of the
  * companion's (`PUT /api/companion`); here are the models the tiers run on (`GET` and `PUT /api/tiers`) and a chat's own
  * tier (`POST /api/chats/:id/tier`), which changes from the chat's next run on (`defineTierSwitch`).
  */

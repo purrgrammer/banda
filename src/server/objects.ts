@@ -68,7 +68,7 @@ export type ObjectShown =
 			readonly card: ObjectCard;
 			readonly subject?: ObjectShown;
 			/**
-			 * Its kind can be followed (DESIGN.md "Watches"): the words for what ends a watch, and the watches on it now,
+			 * Its kind can be followed: the words for what ends a watch, and the watches on it now,
 			 * each with the agent it wakes.
 			 */
 			readonly follow?: {

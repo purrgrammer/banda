@@ -1,5 +1,5 @@
 /**
- * Following an object (DESIGN.md "Watches"): how a reading of it is compared with the one before, and which of the
+ * Following an object: how a reading of it is compared with the one before, and which of the
  * differences wake the agent, which only tell the chat, and which are nothing. A connection declares it in the object
  * kind's `follow`, beside the read that fetches it, the fields its card shows and the writes that act on it: data the
  * daemon interprets here, never code. Every function is pure: a reading is JSON, a change is the difference itself (so
@@ -694,7 +694,7 @@ export function parseFollow(value: unknown, where: string): { follow: Follow } |
 }
 
 /**
- * When a look may leave a read unmade and carry its kept answer forward (DESIGN.md "Watches"), so a quiet object costs
+ * When a look may leave a read unmade and carry its kept answer forward, so a quiet object costs
  * one request: the values at `same`, paths into reads made at every look, are the kept reading's; `while`, a condition
  * over the kept reading, holds; and the kept answer is younger than `every`. A pull request's reviews and comments
  * move its `updated_at`; its checks move nothing on it, so they are read while they run, when the head or `updated_at`
@@ -785,7 +785,7 @@ export function parseUnless(value: unknown): Unless | undefined {
 }
 
 /**
- * A list a read answers one page of (DESIGN.md "Watches"): the path of the list in the reading, the field that orders
+ * A list a read answers one page of: the path of the list in the reading, the field that orders
  * it, and how many of its newest items the reading keeps, its window.
  */
 export type Pages = { readonly list: string; readonly by: string; readonly keep: number };

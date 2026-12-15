@@ -1,5 +1,5 @@
 /**
- * A part of a message (DESIGN.md "Messages"): what a speaking tool's call carries besides its text and files, each in
+ * A part of a message: what a speaking tool's call carries besides its text and files, each in
  * its own file so the parts grow side by side. A part may refuse a call or prepare what it needs before the message is
  * sent. One that `message_user` and `message_group` carry adds optional parameters to them and says what the model is
  * told of them; the other speaking tools (`react`, `publish`, …) give their own. `index.ts` lists them all.

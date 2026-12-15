@@ -1,5 +1,5 @@
 /**
- * An agent's Library in its panel (DESIGN.md "The app"): the artifacts its chats published, one row each at its current
+ * An agent's Library in its panel: the artifacts its chats published, one row each at its current
  * version, the most recently changed first. An artifact is one thing however many versions it has, so a row is never
  * repeated for another version of it.
  */

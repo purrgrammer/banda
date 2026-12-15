@@ -1,5 +1,5 @@
 /**
- * Compaction (DESIGN.md "The prompt"): pi-durable's thresholds at one share of each model's window; a compaction
+ * Compaction: pi-durable's thresholds at one share of each model's window; a compaction
  * shows in the raw transcript as a checkpoint, never as anyone's message, and the context endpoint says how full the
  * chat is against its budget.
  */

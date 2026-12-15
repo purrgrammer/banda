@@ -1,5 +1,5 @@
 /**
- * The companion (DESIGN.md "The companion", "State"): the owner's picks that nothing derives, so a bookkeeping doc: its
+ * The companion: the owner's picks that nothing derives, so a bookkeeping doc: its
  * name and how hard it thinks: the tier new chats start on and the models the tiers
  * run on (a provider, and the owner's own model for a tier). Its personality is not here: it is the lead's agent
  * file's to say. The name reaches the model as the first line of the lead's instructions, set when a chat starts and

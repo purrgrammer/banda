@@ -1,5 +1,5 @@
 /**
- * Devices (DESIGN.md "Clients"): the owner's phones and other computers that reach the daemon over Iroh, each known by
+ * Devices: the owner's phones and other computers that reach the daemon over Iroh, each known by
  * its endpoint id, which the QUIC handshake authenticates. A device is paired by an invite the owner made: a secret,
  * single use, live for ten minutes, that an endpoint presents to ask to be paired; the owner approves or denies the
  * request, and the secret is spent either way. A revoked device stays listed, refused.

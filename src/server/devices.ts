@@ -1,5 +1,5 @@
 /**
- * Devices in the app (DESIGN.md "Clients"): the owner makes an invite (`POST /api/devices/invites`), whose pairing
+ * Devices in the app: the owner makes an invite (`POST /api/devices/invites`), whose pairing
  * link the app shows as a QR code; a device that dials the daemon over Iroh presents it (`POST /api/devices/pair`) and
  * waits, polling the same route, while the owner approves or denies it; the owner lists, renames and revokes devices.
  * Every change is one commit to the `Devices` doc, and reaches the app as the `devices` shell event. Only the computer

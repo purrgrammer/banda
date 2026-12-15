@@ -133,7 +133,7 @@ function bash(): ToolRegistration {
 
 /**
  * `tool`, then what the egress proxy held for the chat while it ran, taken into the store and listed in its
- * result (DESIGN.md "The box", Network). A proxy that does not answer is said, never taken as nothing held.
+ * result. A proxy that does not answer is said, never taken as nothing held.
  */
 function taking(
 	tool: ToolRegistration,
@@ -268,7 +268,7 @@ export function telling(tool: ToolRegistration, workspace: string | undefined): 
 				const skill = skillNamed(path);
 				if (skill === undefined) api.diagnostic(awaiting(path));
 				// a SKILL.md the command removed: only a file in effect is here (a gone file that was not is no change),
-				// and removing a skill is the owner's (DESIGN.md "The workspace")
+				// and removing a skill is the owner's
 				else if (!after.has(path)) api.diagnostic(skillRemoved(path, skill));
 				else {
 					const note = await putSkillAt(api, ctx, env, `${workspace}/${path}`, skill);
@@ -333,7 +333,7 @@ async function textAt(env: ExecutionEnv, path: string, ctx: Context): Promise<st
 
 /**
  * Skill `name`'s SKILL.md at `at` (absolute, in the box) as it is now, in effect (`putSkill`), whichever tool left it
- * there: the workspace's skills are the agents' own (DESIGN.md "The workspace"). The note for the model says what
+ * there: the workspace's skills are the agents' own. The note for the model says what
  * happened; none when the file already was the version in effect.
  */
 async function putSkillAt(
@@ -354,7 +354,7 @@ async function putSkillAt(
 /**
  * `tool` (write or edit), telling the model when what it changed takes effect. An agent, routine or watch file waits
  * for the owner: until then the accepted version stays in effect, so the change is not done when the call is. A
- * skill's SKILL.md is in effect at once, as the file now stands (DESIGN.md "The workspace").
+ * skill's SKILL.md is in effect at once, as the file now stands.
  */
 export function accepting(tool: ToolRegistration, workspace: string | undefined): ToolRegistration {
 	if (workspace === undefined) return tool;

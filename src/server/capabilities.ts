@@ -1,5 +1,5 @@
 /**
- * What the companion may use beyond its box (DESIGN.md "Connections"), as the owner manages it: the connections banda
+ * What the companion may use beyond its box, as the owner manages it: the connections banda
  * ships and the servers the owner added; signing in to a remote server, or the key the owner types; switches per tool;
  * disconnect and remove. And the tools themselves, as the model is offered them: only what is in effect in the store,
  * installed as one extension and checked again in the commit that starts each call, so a tool taken back is refused

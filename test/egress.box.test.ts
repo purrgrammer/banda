@@ -1,5 +1,5 @@
 /**
- * The box's closed network, for real (DESIGN.md "The box", Network): the box on an internal network with the egress
+ * The box's closed network, for real: the box on an internal network with the egress
  * proxy alone; a write held, approved, and sent once, byte for byte; private ranges and address tricks refused; the
  * banda authority the only one the box trusts; a permission over a route that sends the next write unasked; and the
  * box destroyed mid-chat. On the box `BANDA_TEST_BOX` names (fixtures/real-box.ts), with a stand-in site for the internet

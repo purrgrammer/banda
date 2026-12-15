@@ -1,5 +1,5 @@
 /**
- * The box (DESIGN.md "The box"): pi-durable's env conformance suite on the box `BANDA_TEST_BOX` names
+ * The box: pi-durable's env conformance suite on the box `BANDA_TEST_BOX` names
  * (fixtures/real-box.ts), and what it keeps out. The first run builds or loads the images, which takes minutes.
  */
 import { mkdtempSync, rmSync } from "node:fs";

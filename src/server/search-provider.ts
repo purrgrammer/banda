@@ -1,5 +1,5 @@
 /**
- * Where `web_search` searches (DESIGN.md "The box", Network; docs/web.md): the owner's choice, kept in config.json
+ * Where `web_search` searches (docs/web.md): the owner's choice, kept in config.json
  * (`searchSetting`), against the search providers this home connected. The choice is in effect only while its
  * connection holds a key that fits: one that lost its key, or names nothing banda knows, searches with DuckDuckGo,
  * which needs none, and the app says so. One whose key the provider rejected stays the engine (the owner chose where

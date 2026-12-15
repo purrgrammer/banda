@@ -6,7 +6,7 @@
  * a changed local SVG is not held stale; the last viewed copy stays available offline. Nothing under /api, and no request carrying a token,
  * is ever touched. The build stamps the cache's name, so a new build starts a new cache and the old one goes.
  *
- * It also answers the app's frames (DESIGN.md "The app"): a page at `/page/<artifact>/<version>` from the pages the app
+ * It also answers the app's frames: a page at `/page/<artifact>/<version>` from the pages the app
  * wrote into `PAGES`, as a document whose own policy sandboxes it, and every other frame request with an inert one. The
  * pages outlive builds; the app keeps their number down.
  */

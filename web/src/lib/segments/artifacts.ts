@@ -67,7 +67,7 @@ export function artifactLine(segment: ArtifactSegment): { state: FeedState; text
 }
 
 /**
- * Each artifact once per run (DESIGN.md "Messages"): a card a message shows again is left out when a publish of the
+ * Each artifact once per run: a card a message shows again is left out when a publish of the
  * same run already drew that very version (its id and n, both from the store). Another version, or the same one in a
  * later run, is shown on purpose: it stays. A card's run is that of the entry whose call made it (its key's first
  * part), counted from the items as `feed.ts` counts runs, so an answer typed to a question goes on with its run.

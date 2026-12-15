@@ -1,5 +1,5 @@
 /**
- * The roster (DESIGN.md "Agents"): a direct agent chat's prompt names the band's other active agents by the id
+ * The roster: a direct agent chat's prompt names the band's other active agents by the id
  * `message_agent` and `read_agent_chat` take, with the name the owner calls each and its description, and nothing else of
  * their files. It follows the accepted files: an agent made, renamed or archived changes the words; a group member's
  * chat has its group instead.

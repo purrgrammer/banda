@@ -1,5 +1,5 @@
 /**
- * What the web reads (DESIGN.md "Clients"): chats from the routes, transcripts paged from the entries, live
+ * What the web reads: chats from the routes, transcripts paged from the entries, live
  * events from the chat's conversation view as it changes. All derived from the store; nothing here writes.
  */
 

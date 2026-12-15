@@ -1,8 +1,7 @@
 /**
- * The daemon's own use of its home's identity (src/daemon.ts, DESIGN.md "A session belongs to the home that opened
- * it"): a new home decides its form once its store's files are in its folder, so the form is the one its file system
- * gives, a local server it starts is recorded with that identity, and a start sweeps the local servers this home
- * recorded, by that identity, and no other home's.
+ * The daemon's own use of its home's identity (src/daemon.ts): a new home decides its form once its store's files are
+ * in its folder, so the form is the one its file system gives, a local server it starts is recorded with that identity,
+ * and a start sweeps the local servers this home recorded, by that identity, and no other home's.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

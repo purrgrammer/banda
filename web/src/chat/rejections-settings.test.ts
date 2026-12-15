@@ -1,5 +1,5 @@
 /**
- * Settings, a group and the browser say a refusal where the owner acted (DESIGN.md "Copy"): pause all, sign out (of a
+ * Settings, a group and the browser say a refusal where the owner acted: pause all, sign out (of a
  * site, a provider, a connection's account), a group's rename, members and archive, revoking a permission, and taking
  * the browser over or stopping it. Each site's action returns the daemon's promise, so a refusal is one `role="alert"`
  * line in place, "Couldn't X. " and the daemon's words; the pressed control keeps the focus (it is never disabled, and

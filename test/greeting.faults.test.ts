@@ -1,5 +1,5 @@
 /**
- * The lead's greeting under faults (DESIGN.md "The app"): thrown faults and SIGKILLs at every commit of a greeting
+ * The lead's greeting under faults: thrown faults and SIGKILLs at every commit of a greeting
  * asked for by two tabs at once and answered, the store reopened after each, as a supervisor restarting the daemon
  * would, and the request sent again when it was not acknowledged. Invariants: one greeting entry per try, one try
  * started (a cut never makes a second turn), the state answered once the turn ended, and the lead's one chat.

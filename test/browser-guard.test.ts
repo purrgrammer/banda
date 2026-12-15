@@ -1,5 +1,5 @@
 /**
- * The owner's sessions stay theirs (DESIGN.md "The box", The browser), at the browser's own request interception,
+ * The owner's sessions stay theirs, at the browser's own request interception,
  * against a scripted DevTools: a page of a signed-in site this task did not allow never loads (a top page, a frame, a
  * hop of a redirect), and another request there is stopped too, unless its
  * page is of an allowed signed-in site too. What the agent's page reads elsewhere goes as it is.

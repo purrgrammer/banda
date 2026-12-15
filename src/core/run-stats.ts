@@ -1,5 +1,5 @@
 /**
- * A run's stats (DESIGN.md "Messages": a run is what a chat does since its last input), one small record written once,
+ * A run's stats (a run is what a chat does since its last input), one small record written once,
  * in the commit that ends the task that ran it (a Turn, or a group member's turn), so a read of them walks no entries. Numbers and names only: no message text. Why:
  * the ledgers say where the spend goes; these say what it bought, so an agent asked to cut its cost can tell a routine
  * that runs all day and speaks once, a tool whose results fatten its context, or a first request that reads no cache.

@@ -1,6 +1,6 @@
 /**
  * The phone shell's plugin (`BandaPlugin`, `device-shell.ts`) where no native shell runs: the app on an origin of its
- * own, in a browser (DESIGN.md "Clients"). It is the device the Android shell is (`mobile/.../Daemon.kt`,
+ * own, in a browser. It is the device the Android shell is (`mobile/.../Daemon.kt`,
  * `BandaPlugin.kt`), by the same rules, over a WebAssembly endpoint (`web/iroh`). A browser sends no UDP, so that
  * endpoint reaches the daemon through a relay alone. These are the rules; what binds them to a page is
  * `hosted-shell.ts`.

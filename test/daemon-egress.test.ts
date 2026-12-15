@@ -1,6 +1,6 @@
 /**
  * The daemon's side of the egress proxy without Docker: every config it pushes carries its own port, even one a
- * watcher pushes before the daemon listens (DESIGN.md "The box", Network: the daemon's port is never reached).
+ * watcher pushes before the daemon listens (the daemon's port is never reached).
  */
 
 import assert from "node:assert/strict";

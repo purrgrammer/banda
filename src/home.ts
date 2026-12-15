@@ -1,4 +1,4 @@
-/** The home (DESIGN.md "Home"): `~/.banda`, `--home <dir>` or `BANDA_HOME`. */
+/** The home: `~/.banda`, `--home <dir>` or `BANDA_HOME`. */
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -44,8 +44,8 @@ export type EgressCredential = {
 };
 
 /**
- * `<home>/auth/egress.json`: credentials the proxy sets for their hosts, so the box never holds them (DESIGN.md "The
- * box", Network): `{ "credentials": [{ "host", "header", "value", "scheme"? }] }`. Read at every push, so an edit takes effect at
+ * `<home>/auth/egress.json`: credentials the proxy sets for their hosts, so the box never holds them:
+ * `{ "credentials": [{ "host", "header", "value", "scheme"? }] }`. Read at every push, so an edit takes effect at
  * the next one. A malformed file sets none, and says why.
  */
 export async function egressCredentials(

@@ -1,5 +1,5 @@
 /**
- * The box (DESIGN.md "The box"): the agents' computer, a container. The daemon reaches it through pi-env's daemon over
+ * The box: the agents' computer, a container. The daemon reaches it through pi-env's daemon over
  * one connection, so the box is only its setup (`ensure`) and the command that starts pi-env in it. Its network is the
  * egress proxy's, when it has one; inside, tools run freely.
  */

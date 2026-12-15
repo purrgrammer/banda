@@ -1,5 +1,5 @@
 /**
- * Citations in a message (DESIGN.md "Messages"): the notes its text numbers, `[^1]` with `[^1]: <address>`, checked
+ * Citations in a message: the notes its text numbers, `[^1]` with `[^1]: <address>`, checked
  * before it is sent against what the chat read (`citations.ts`). The notes are read as the app reads the text
  * (`markdown-links.ts`), so what is checked is what is drawn. The reads are the chat's own stored results of
  * `web_search` and `web_fetch`, read back from its newest entry: no record is kept of them but those results. What

@@ -1,5 +1,5 @@
 /**
- * The app's content security policy (DESIGN.md "The app"), here alone so the Vite config can import it. The daemon
+ * The app's content security policy, here alone so the Vite config can import it. The daemon
  * serves the app with `APP_POLICY` as a header; the build also writes it into `index.html` as a `<meta>`, so the app
  * holds to it where no daemon serves it: the phone's shell loads the bundled files from its own local server. A meta
  * policy cannot say `frame-ancestors`, so the header adds it.

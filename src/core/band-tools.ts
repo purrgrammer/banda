@@ -1,5 +1,5 @@
 /**
- * The band's own tools an agent acts with (DESIGN.md "Agents"): `create_agent`, `update_agent` and `create_group`.
+ * The band's own tools an agent acts with: `create_agent`, `update_agent` and `create_group`.
  * Each takes effect in the call's own commit, with no review: the daemon checks what a call may change, writes the
  * definition it built itself, and names what it did in a receipt the chat draws for the owner. An agent's words and
  * settings are the band's to shape: name, face, description, instructions, model and tier, of any active agent. What

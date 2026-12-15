@@ -1,5 +1,5 @@
 /**
- * Where a model's failure meets the owner (DESIGN.md "Copy"): the store keeps what the provider said, untouched, so
+ * Where a model's failure meets the owner: the store keeps what the provider said, untouched, so
  * pi-durable retries what is transient and compacts what overflowed; every exit toward the owner, a paired device, a
  * gateway or another agent's model says it in banda's words (`modelWords`), and the log hears the provider once, as
  * every request fails (`heard`).

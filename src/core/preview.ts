@@ -1,7 +1,6 @@
 /**
- * What a file shows before it is opened, drawn by the daemon from its bytes (DESIGN.md "Files are rich wherever they
- * appear"): a PDF's page count, title and first page's text, a sheet's first rows, a document's first paragraphs, a
- * text or code file's first lines. Pure.
+ * What a file shows before it is opened, drawn by the daemon from its bytes: a PDF's page count, title and first page's
+ * text, a sheet's first rows, a document's first paragraphs, a text or code file's first lines. Pure.
  *
  * Every byte here may be the box's, so nothing is executed and every reading is bounded: a capped share of the file
  * is read, every inflate has a ceiling and the whole a budget, parsers nest to a fixed depth and count what they visit,

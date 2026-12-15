@@ -1,5 +1,5 @@
 /**
- * The local notifications (DESIGN.md "The app"): on the desktop, when an agent starts waiting on the owner while banda
+ * The local notifications: on the desktop, when an agent starts waiting on the owner while banda
  * is not in front, the device says so; a routine's message only badges; and a provider whose sign-in the daemon calls
  * expired is said once for that outage, on each device. Needs no vendor: the browser's own notifications, allowed per device, and the
  * owner's choice kept on this device.

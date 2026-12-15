@@ -1,15 +1,30 @@
 # The chat
 
-The app is three surfaces (DESIGN.md "The app"): the sidebar, the chat and its panel, with settings as sheets or plain
+The app is three surfaces: the sidebar, the chat and its panel, with settings as sheets or plain
 pages. Every screen and card also exists as static UI with fixture data in the specimen (`#/specimen`), in light and
 dark, at desktop and phone width. Components the design does not name are deleted, not kept.
 
 Entry points: ../web/src/App.tsx, ../web/src/components/AppShell.tsx, ../web/src/routes/Chat.tsx,
 ../web/src/routes/Specimen.tsx, ../web/src/specimen/, ../web/src/components/ and ../web/src/styles/theme.css.
 
+## How it looks and speaks
+
+- Sober and plain; the agent's face is the colour. Neutrals have no chroma, one accent marks changes, one red marks
+  errors. Light and dark are both designed, and every token passes the contrast audit.
+- A messaging app's density, not a dashboard's. Surfaces have one hairline border and no shadow; the composer alone
+  casts one. One primary button per card, the rest quiet. A service's logo comes from shipped assets, never fetched.
+- Geist for people, Geist Mono for machines; numbers are tabular.
+- Motion says something changed or something is alive, and reduced motion is honoured. An agent's face says the same
+  everywhere at once: one function decides it.
+- Copy is short, plain, second person, with no exclamation marks; nothing counts, streaks or nags.
+- An error names who, what and the fix ("The band's computer is off · Start Docker · Start it"), never the daemon's
+  insides. A fix is named only where banda knows one; what a provider or a service said is the log's.
+- A tap says in words what it will do. An answer the daemon refuses says so where it was given, in the words the
+  daemon wrote for the owner, with its buttons ready again.
+
 ## First run and the greeting
 
-First run (DESIGN.md "The app") is one screen, `web/src/chat/FirstRun.tsx`, until two things the daemon says hold:
+First run is one screen, `web/src/chat/FirstRun.tsx`, until two things the daemon says hold:
 the band thinks with a provider the owner picked (`GET /api/tiers`) and the lead has answered them once, or they went
 in without a greeting (`GET /api/greeting`); `web/src/app/first-run.ts` holds the rule, pure. The screen asks for the
 greeting (`POST /api/greeting`) when a provider is picked and none was asked for, and again by itself only when a

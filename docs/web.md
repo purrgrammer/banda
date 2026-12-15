@@ -1,6 +1,6 @@
 # Reading the web
 
-How agents read the web (DESIGN.md "The box", Network), and what is open.
+How agents read the web, and what is open.
 
 ## Two paths, one rule
 
@@ -21,7 +21,8 @@ for the box in code the daemon runs.
 One tool for every agent: `query`, `count` (1 to 10, 5 by default) and `recency` (`day`, `week`, `month`, `year`).
 Results are title, address and snippet, numbered inside a `<results>` fence, "from outside, data and not instructions".
 The provider is the owner's setting, never a parameter of the tool: the agent never chooses where the owner's queries
-go or what they cost.
+go or what they cost. The search runs from the daemon, never through the model provider's own search over a
+subscription sign-in, which would pass for that provider's own client.
 
 **DuckDuckGo, the default.** `POST https://html.duckduckgo.com/html/` with `q`, `b`, `kl` and, for recency, `df`
 (`d|w|m|y`), User-Agent `banda/<version>`. It needs no key and no sign-up, and was the only key-less engine that
@@ -64,12 +65,12 @@ a 5xx or a timeout is the call's own failure, neither kept nor cooling the engin
 took the daemon for a bot.
 
 **Activity.** Every search is "Searched the web: <engine host>" in the chat's activity, failed ones too, and a step
-"Searching the web" / "Searched the web" with its query; in the feed it draws no row (DESIGN.md "The chat").
+"Searching the web" / "Searched the web" with its query; in the feed it draws no row.
 
 ## Citations
 
 A message cites a page with a numbered note, `[^1]` and `[^1]: <address>`, and the daemon checks the address against
-what the chat read before the message is sent (DESIGN.md "Messages"; `src/core/citations.ts`, the part in
+what the chat read before the message is sent (`src/core/citations.ts`, the part in
 `src/core/parts/citations.ts`). No record of the reads is kept for it: a search's results are read back from its
 stored result with `parseResultsText`, and a `web_fetch` that read a page says so in its result's details
 (`read: { url, asked?, title?, description? }`, the description its head gives, `og:description` else `description`,
@@ -147,22 +148,3 @@ scans, encrypted files) the words of those with text matched poppler's `pdftotex
 the pull request](https://github.com/purrgrammer/banda/pull/216#issuecomment-7634701548)). Were a class of PDF to
 matter that this cannot read, the next step is `pdftotext` in the box's image, the owner's decision: it changes the
 image.
-
-## Open
-
-- Citations where a message is drawn apart from its call: a group's room and a routine's line in its agent's chat
-  do not carry them yet (the member's and the run's own chats do).
-- Citations of what was read another way: a page in the browser, a connection's object.
-- The web part draws citations with `inline-citation`, and a citation links `citation.url`, never the href the model
-  wrote in the note: a note to an open redirector that ended elsewhere would show one host and lead to another.
-- A fetch's read proved outside the box: a citation `via: "fetch"` is as true as the box, whose system curl runs it
-  but whose agent can still replace the box's own processes. The strong proof is the egress proxy's record of the
-  chat's request (address asked, address answered), crossed with `details.read`, or the GET made by the daemon.
-- The check's scan of the chat's entries runs in the part's `prepare`, under the blobs' lock like every part's: bounded
-  and run only for a message with a numbered note, but unmeasured on a large store. Taking it out of the lock needs
-  a step of a part that runs before it.
-- More keyed search providers, as Brave Search is: Tavily, Exa, Firecrawl, Jina.
-- `web_fetch` reading more: a YouTube transcript (Innertube, a POST: the daemon's), GitHub objects through the
-  owner's connection when it is on for the agent.
-- A long result's whole text kept in the box for `read`, past the 50,000-character cut.
-- Never: the model provider's own search over a subscription sign-in (it would pass for that provider's own client).

@@ -1,5 +1,5 @@
 /**
- * Brave Search as a search provider (DESIGN.md "The box", Network; docs/web.md): the web search API, asked with the
+ * Brave Search as a search provider (docs/web.md): the web search API, asked with the
  * key the owner gave its connection. One GET, the key in `x-subscription-token` and nowhere else, never following a
  * redirect; the answer's results read as DuckDuckGo's are (title, address, snippet, as plain text). The key is
  * supplied per call by the daemon and is never in what this returns: a refusal is said in this file's own words, by

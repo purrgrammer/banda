@@ -1,5 +1,5 @@
 /**
- * Artifacts (DESIGN.md "The app"): a file of the box published to the Library with every version it had, the owner's
+ * Artifacts: a file of the box published to the Library with every version it had, the owner's
  * edits and restores as versions of their own, written back into the box and told to the chat as the owner's words,
  * every version restorable byte for byte, and the bytes never served as a page on the daemon's origin.
  */

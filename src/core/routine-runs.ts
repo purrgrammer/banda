@@ -6,7 +6,7 @@ import { defineDoc } from "@earendil-works/pi-durable";
 import type { WakeData } from "./routines.ts";
 
 /**
- * Each run's conversation, apart from its agent's chat (DESIGN.md "Routines"): the agent it runs as, the routine, the
+ * Each run's conversation, apart from its agent's chat: the agent it runs as, the routine, the
  * chat what it sends is said in, the wake its line says, and that line once the chat drew it. Kept after the run ends: its usage is
  * read by routine.
  */

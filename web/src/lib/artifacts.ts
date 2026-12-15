@@ -1,5 +1,5 @@
 /**
- * Artifacts as the app shows them (DESIGN.md "The app"): a table's rows from its CSV, a page as the document its
+ * Artifacts as the app shows them: a table's rows from its CSV, a page as the document its
  * sandboxed frame shows, a version in words. Pure, so it is unit-tested beside the server's tests; it imports types
  * alone. A page's scripts are read off the app's thread, by the one module that parses a page (`page-scripts.ts`).
  */

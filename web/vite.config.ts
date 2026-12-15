@@ -133,7 +133,7 @@ export function emojibase(): { readonly version: string; readonly dir: string } 
 }
 
 /**
- * Vendors the emoji picker's data (DESIGN.md "Everything the face needs ships with the app"): the build copies
+ * Vendors the emoji picker's data: the build copies
  * emojibase-data's English files to `<outDir>/emojibase/<version>/en/`, the dev server serves the same path from
  * node_modules, and `__EMOJIBASE__` is that path, which the picker fetches from (frimousse falls back to a CDN
  * without it). The version is in the path, so a bump busts every cache, the service worker's included.

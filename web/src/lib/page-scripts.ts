@@ -1,5 +1,5 @@
 /**
- * A page's scripts, read from its text as its frame parses it (DESIGN.md "The app"). The one module that parses a
+ * A page's scripts, read from its text as its frame parses it. The one module that parses a
  * page, so only the worker that reads its scripts (`page-scripts.worker.ts`) carries the HTML parser, never the app.
  */
 import { type DefaultTreeAdapterMap, html, parse } from "parse5";

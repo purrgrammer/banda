@@ -9,7 +9,7 @@ import com.getcapacitor.BridgeWebViewClient
 import java.io.ByteArrayInputStream
 
 /**
- * The app's pages (DESIGN.md "The app"), answered as the browser's service worker answers them (`web/public/sw.js`):
+ * The app's pages, answered as the browser's service worker answers them (`web/public/sw.js`):
  * the shell has no worker, so its web view answers `/page/<artifact>/<version>` itself, with the document the app
  * handed it for that path under the headers that seal it, and any other path under `/page` with nothing. The headers
  * are the worker's, as the build wrote them (`frames.json`, `FRAMES` in web/vite.config.ts); without them the shell

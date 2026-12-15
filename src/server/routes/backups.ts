@@ -1,5 +1,5 @@
 /**
- * The home's backups in Settings (DESIGN.md "Home"): `GET /api/backups` lists the backups beside the home, the one
+ * The home's backups in Settings: `GET /api/backups` lists the backups beside the home, the one
  * being taken and a restore made ready; `POST /api/backups` takes one; `DELETE /api/backups/kept/<name>` deletes one;
  * `POST /api/backups/kept/<name>/restore` makes its restore ready, for the next start to finish (core/backups.ts);
  * `DELETE /api/backups/restore` lets that go, and `DELETE /api/backups/failure` the last failure's words.

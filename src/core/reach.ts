@@ -1,5 +1,5 @@
 /**
- * Whether a request reached its model provider, read from the request itself (DESIGN.md "Copy"), never from what an
+ * Whether a request reached its model provider, read from the request itself, never from what an
  * error says: pi-ai words a network gone as an SDK does ("Connection error."), as it words a server that is busy. A
  * request reached the provider when an HTTP response came back; one that ended without any (a refused connection, a
  * name that did not resolve, no answer before its timeout) or on a proxy's 407 never reached it. The key check

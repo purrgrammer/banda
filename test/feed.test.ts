@@ -1,5 +1,5 @@
 /**
- * The chat's feed (docs/experience.md): each area's line, in every state, derived from what the store and the
+ * The chat's feed: each area's line, in every state, derived from what the store and the
  * workspace hold as the daemon reports them, never from a call's arguments; and the one line component they share.
  */
 import { describe, expect, it } from "vitest";

@@ -1,5 +1,5 @@
 /**
- * Recoverable failures (DESIGN.md "Copy": an error names who, what and the fix): every action the owner takes runs
+ * Recoverable failures (an error names who, what and the fix): every action the owner takes runs
  * through `attempt`, so none fails in silence. A failure says what did not happen and why, in words: the daemon's own
  * refusal when it answered (it says what to change), the page's own when it sent nothing, or that banda on this
  * computer did not answer; and it offers Try again, which runs the same action again.

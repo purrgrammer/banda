@@ -1,5 +1,5 @@
 /**
- * The tools that reach the owner (DESIGN.md "Messages"): the speaking tools, `message_user` for an agent's words in its
+ * The tools that reach the owner: the speaking tools, `message_user` for an agent's words in its
  * own chats (`message_group` in a group's room), `ask_user`, which parks until its question is answered, `react`,
  * `publish`, `connect` and `propose_avatar`; and `effect()`, which wraps a tool whose effect leaves the box so it runs only
  * once the owner approved it. They find their messages and Waits by the tool task, so a rerun, after a restart or once
@@ -51,7 +51,7 @@ export type EffectApi = Pick<ToolExecutionApi, "taskId" | "conversationId" | "no
 };
 
 /**
- * A call parked on its Wait (DESIGN.md "Flows", Waits): pi's park, which holds no process while the owner takes their
+ * A call parked on its Wait: pi's park, which holds no process while the owner takes their
  * time, so no restart counts against the call; pi runs it again from the top once the Wait ends, and the rerun finds the
  * same Wait by name and reads how it ended.
  */
@@ -401,7 +401,7 @@ const partsWords = (parts: readonly MessagePart[]) =>
 const partsParameters = (parts: readonly MessagePart[]) =>
 	Object.assign({}, ...parts.map((part) => part.parameters)) as Record<never, TSchema>;
 
-/** `message_user`: the one way an agent's words reach the person it works for, in its own chats (DESIGN.md "Messages"). */
+/** `message_user`: the one way an agent's words reach the person it works for, in its own chats. */
 export function messageTool({ asking, sending, blobs, limit }: Speaking): ToolRegistration {
 	return defineTool({
 		name: MESSAGE_USER,
@@ -432,7 +432,7 @@ export function messageTool({ asking, sending, blobs, limit }: Speaking): ToolRe
 }
 
 /**
- * `message_group`: how a group member speaks, posting to its group's room (DESIGN.md "Groups"). Its `ask` takes any
+ * `message_group`: how a group member speaks, posting to its group's room. Its `ask` takes any
  * words here; each member's chat selects its own extension (`groups.ts`), whose wrap narrows `ask` to the names of the
  * other members it may ask, or takes it away when there are none.
  */
@@ -510,7 +510,7 @@ export function askUserTool({ asking, sending, blobs, limit, venue }: Speaking):
 	});
 }
 
-/** `react`: one emoji on the owner's message the run answers (DESIGN.md "Messages"). */
+/** `react`: one emoji on the owner's message the run answers. */
 export function reactTool({ asking, sending, blobs, limit, venue }: Speaking): ToolRegistration {
 	const send = speak(asking, sending, blobs, limit, venue, [reaction]);
 	return defineTool({
@@ -540,7 +540,7 @@ export const publishedWords = (made: {
 	`The owner sees “${made.title}” here now, as its card at version ${made.n}; showing it again in this run adds nothing. ` +
 	`Later, \`artifacts: ["${made.id}"]\` in a message shows its card again; \`[words](artifact:${made.id})\` in its text links it by its title.`;
 
-/** `publish`: a file of the box to the owner as its next version, shown as a card in the chat (DESIGN.md "The app"). */
+/** `publish`: a file of the box to the owner as its next version, shown as a card in the chat. */
 export function publishTool({ asking, sending, blobs, limit, venue }: Speaking): ToolRegistration {
 	const send = speak(asking, sending, blobs, limit, venue, [artifact]);
 	return defineTool({
@@ -583,7 +583,7 @@ export function publishTool({ asking, sending, blobs, limit, venue }: Speaking):
 	});
 }
 
-/** `connect`: the app's card that connects a service the agent has no account of (DESIGN.md "Connections"). */
+/** `connect`: the app's card that connects a service the agent has no account of. */
 export function connectTool({ asking, sending, blobs, limit, venue }: Speaking): ToolRegistration {
 	const send = speak(asking, sending, blobs, limit, venue, [connect]);
 	return defineTool({
@@ -619,7 +619,7 @@ export function proposeAvatarTool({ asking, sending, blobs, limit }: Speaking): 
 }
 
 /**
- * A tool whose effect leaves the box (DESIGN.md "Messages", "Trust"). `idempotent`: a rerun after a crash runs it again
+ * A tool whose effect leaves the box. `idempotent`: a rerun after a crash runs it again
  * with the same `key`, which the effect uses to make the second run a no-op. `unsafe`: a run a crash interrupted is never
  * repeated unasked; the owner is asked whether to run it again.
  *

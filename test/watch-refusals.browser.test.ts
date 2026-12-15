@@ -1,10 +1,10 @@
 /**
- * A refused or unread answer on a watch is said where the owner gave it, in the app against a daemon (DESIGN.md
- * "Copy"): Follow from an object's card when GitHub fails its first look, Check now on the panel's row with GitHub
- * down, Stop confirmed on the row and in the watch's detail while the watch's folder cannot be read, and the detail's
- * Pause and Resume, which keep the focus on the button pressed. A line read out (`role="alert"`) beneath what was
- * pressed, the pressed button described by it and still focused, no toast, and the next try clears it. The line is said
- * of how the watch stood: a later look that reads, or a pause from somewhere else, and it is gone for good.
+ * A refused or unread answer on a watch is said where the owner gave it, in the app against a daemon: Follow from an
+ * object's card when GitHub fails its first look, Check now on the panel's row with GitHub down, Stop confirmed on the
+ * row and in the watch's detail while the watch's folder cannot be read, and the detail's Pause and Resume, which keep
+ * the focus on the button pressed. A line read out (`role="alert"`) beneath what was pressed, the pressed button
+ * described by it and still focused, no toast, and the next try clears it. The line is said of how the watch stood: a
+ * later look that reads, or a pause from somewhere else, and it is gone for good.
  */
 import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

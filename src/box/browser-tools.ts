@@ -1,5 +1,5 @@
 /**
- * The `browser` toolset (DESIGN.md "The box", The browser): the agent reads a page as an accessibility snapshot whose
+ * The `browser` toolset: the agent reads a page as an accessibility snapshot whose
  * refs name its elements, and acts on them; a screenshot when the snapshot is not enough.
  *
  * Browsing never asks unless it acts as the owner. Opening an address, clicking, typing and a page's writes run at once
@@ -394,7 +394,7 @@ export function browserTools(options: BrowserToolOptions): ToolRegistration[] {
 		);
 
 	/**
-	 * The call waits for the owner to give the browser back (DESIGN.md "The box", The browser): in Wait `taken:<n>` of
+	 * The call waits for the owner to give the browser back: in Wait `taken:<n>` of
 	 * its own, shown in its chat as the browser in the owner's hands, which their Give back or its Done answers. Then
 	 * its result is the page as they left it.
 	 */

@@ -1,5 +1,5 @@
 /**
- * A routine renamed or moved in the box is a new routine unless the owner allows it as a move (DESIGN.md "Routines"):
+ * A routine renamed or moved in the box is a new routine unless the owner allows it as a move:
  * then it keeps its id, and with it its runs, its allowed versions and its pause.
  */
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";

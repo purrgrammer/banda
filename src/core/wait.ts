@@ -1,5 +1,5 @@
 /**
- * Wait (DESIGN.md "Core", "Flows"): a task a tool call parks on, with an answer slot someone outside fills. The slot
+ * Wait: a task a tool call parks on, with an answer slot someone outside fills. The slot
  * is a document of the Wait's own; whoever answers writes it in one commit, after the checks of law 1: the sender is
  * one the Wait's `who` admits, on a gateway strong enough to carry them, and nobody answered first. The deadline is
  * decided in the commit that reads the slot, so an answer and an expiry never both win. The call that opened it holds
@@ -87,7 +87,7 @@ export type Ask =
 			 */
 			readonly details?: string[];
 			/**
-			 * The object it acts on, where it has one (DESIGN.md "Connections", objects): each kind it may be, by its ref
+			 * The object it acts on, where it has one: each kind it may be, by its ref
 			 * (the first that reads is it), and the account its card reads as.
 			 */
 			readonly on?: { readonly refs: readonly string[]; readonly account?: string };

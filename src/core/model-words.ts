@@ -1,5 +1,5 @@
 /**
- * A model's failure in banda's words (DESIGN.md "Copy"): what the owner reads where a failure leaves the daemon, never
+ * A model's failure in banda's words: what the owner reads where a failure leaves the daemon, never
  * what the provider said, which the store keeps and the log hears. Plain data, so the web reads the same words; the
  * daemon picks one (`modelWords`, `model-failure.ts`). A sentence never says "Try again": the screen offers it once.
  */

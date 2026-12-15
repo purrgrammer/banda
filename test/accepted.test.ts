@@ -1,5 +1,5 @@
 /**
- * The workspace's "before" files (DESIGN.md "The workspace"): an agent file the box writes is data until the owner
+ * The workspace's "before" files: an agent file the box writes is data until the owner
  * accepts the bytes they saw. Whatever the box writes, removes, and the owner accepts, declines or saves, in any order,
  * a chat starts from the accepted version alone: its instructions in the prompt, its tools offered. The core
  * of memory is one too, fact by fact: a fact the box wrote reaches no prompt until the owner accepted it.

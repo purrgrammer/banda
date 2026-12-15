@@ -1,5 +1,5 @@
 /**
- * Agent files in the box against their accepted versions (DESIGN.md "The workspace"): what the web lists, and the
+ * Agent files in the box against their accepted versions: what the web lists, and the
  * owner's accept, decline and save. The box's bytes are data until accepted: an accept binds the hash the owner saw,
  * and only the store's copy ever starts a chat. Files are read without following a symbolic link.
  */

@@ -1,5 +1,5 @@
 /**
- * What harnesses banda can run (DESIGN.md "Connections"): any agent that speaks ACP. Each is a file banda ships
+ * What harnesses banda can run: any agent that speaks ACP. Each is a file banda ships
  * (`shipped/harnesses/<name>.md`), or a command line the owner gave; never a file the box wrote, since the daemon runs
  * it on the owner's computer. A shipped harness is a package banda bundles (run with node) or a command on the PATH;
  * one that is neither is not offered.

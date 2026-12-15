@@ -1,5 +1,5 @@
 /**
- * Text an agent wrote that the owner may edit before accepting it (DESIGN.md "Drafts"): a comment, a pull request's
+ * Text an agent wrote that the owner may edit before accepting it: a comment, a pull request's
  * title, an agent's personality, what a routine asks. It reads as a block with a quiet Edit that turns it into a field;
  * once changed it says "Edited by you", and Undo puts back what the agent wrote. Only text: an order for a machine (a
  * command, a diff, a held request) never comes here.

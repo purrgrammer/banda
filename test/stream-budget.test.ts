@@ -183,7 +183,7 @@ describe("what the daemon sends a client", () => {
 		for (let n = 1; n <= RUNS; n++) {
 			await send(`/routines/${id}/run`, { key: `run-${n}` });
 			routine ??= await until(async () => (await get<ChatRow[]>("/chats")).find((row) => row.agent === "helper")?.chat);
-			// a run is apart from the chat (DESIGN.md "Routines"): it leaves its line and, after it, what it said
+			// a run is apart from the chat: it leaves its line and, after it, what it said
 			const chat = routine;
 			fedChat = await until(async () => {
 				const view = (await get<ControlView>("/control")).routines.find((each) => each.id === id);
