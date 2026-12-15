@@ -109,6 +109,8 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 	let beat: ReturnType<typeof setTimeout> | undefined;
 	/** Until a face at rest goes still: first the time it lingers, then the ease into the still pose. */
 	let settling: ReturnType<typeof setTimeout> | undefined;
+	/** It was sent into the still pose and is not yet drawn still. */
+	let stilling = false;
 	/** The frame after which a waking face may take its look. */
 	let waking: number | undefined;
 	let failed = false;
@@ -141,6 +143,16 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 	const endSettling = () => {
 		clearTimeout(settling);
 		settling = undefined;
+		stilling = false;
+	};
+	/** A settle given up while the scene stays: a face already easing into the still pose goes back to the look on screen. */
+	const unsettle = () => {
+		const back = stilling;
+		endSettling();
+		if (back && shown) {
+			const look = shown;
+			guarded(() => mounted?.update(look));
+		}
 	};
 	const release = () => {
 		endBeat();
@@ -207,6 +219,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 	/** Once a face at rest has lingered, it eases into the pose of its still drawing, which then takes its place. */
 	const settle = () => {
 		settling = setTimeout(() => {
+			stilling = true;
 			guarded(() => mounted?.update({ state: STILL }));
 			settling = setTimeout(() => {
 				if (view) still(view);
@@ -237,7 +250,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 		if (beat !== undefined && pressing(next.state) <= pressing(shown.state)) return;
 		if (same(next, shown)) {
 			if (beat === undefined && settling === undefined && !moves(view)) settle();
-			else if (moves(view)) endSettling();
+			else if (moves(view)) unsettle();
 			return;
 		}
 		endBeat();
@@ -339,7 +352,7 @@ export function createFaceScene(element: HTMLElement): FaceScene {
 				if (another) {
 					endBeat();
 					if (waking === undefined && shown !== undefined && same(wanted(next), shown)) {
-						endSettling();
+						unsettle();
 						begin(next, shown);
 						return;
 					}

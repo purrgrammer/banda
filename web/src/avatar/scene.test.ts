@@ -263,6 +263,29 @@ describe("a face coming alive and going still", () => {
 		vi.advanceTimersByTime(LINGER_MS * 2);
 		expect(live().destroy).not.toHaveBeenCalled();
 	});
+
+	// a face that follows the pointer is always animated: asked for idle, it lives on
+	it.each([
+		["the same face", face.color],
+		["another face", "#56a875"],
+	])("goes back to idle when %s asks for idle while it eases into the still pose", (_, color) => {
+		show("done", "neutral", true, face.definition, "flat", "idle");
+		visibility([{ isIntersecting: true }]);
+		vi.advanceTimersByTime(FRAME_MS + STATE_BEAT_MS.done + LINGER_MS);
+		expect(looks().at(-1)).toBe("banda.still/same");
+		scene.show({
+			definition: face.definition,
+			color,
+			size: 40,
+			animated: true,
+			state: "idle",
+			mood: "neutral",
+			material: "flat",
+		});
+		vi.runAllTimers();
+		expect(looks().at(-1)).toBe("idle/neutral");
+		expect(live().destroy).not.toHaveBeenCalled();
+	});
 });
 
 describe("what cuts a beat short", () => {
