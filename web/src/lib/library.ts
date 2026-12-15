@@ -3,7 +3,7 @@
  * version, the most recently changed first. An artifact is one thing however many versions it has, so a row is never
  * repeated for another version of it.
  */
-import type { ArtifactView } from "./api.ts";
+import type { ArtifactView } from "../../../src/server/api.ts";
 
 export type LibraryRow = {
 	readonly id: string;
@@ -14,21 +14,29 @@ export type LibraryRow = {
 	readonly at: number;
 };
 
-/** The chats an artifact was published from: the one that first published it, and each version's. */
-const chatsOf = (artifact: ArtifactView) => [artifact.chat, ...artifact.versions.flatMap((v) => v.chat ?? [])];
+/** Who published something: an artifact's first version, or one of its versions. */
+type Publisher = { readonly agent?: string; readonly chat?: number };
 
 /**
- * The agent's artifacts (published from one of `chats`), each once by its id at its latest version, newest first,
+ * Whether `agent` published it: by the agent it says. Compatibility path: an artifact or version published before
+ * banda recorded the agent says none, and is the agent's when its chat is one of the agent's `chats`.
+ */
+const publishedBy = (source: Publisher, agent: string, chats: ReadonlySet<number>) =>
+	source.agent !== undefined ? source.agent === agent : source.chat !== undefined && chats.has(source.chat);
+
+/**
+ * The artifacts `agent` published (`publishedBy`), each once by its id at its latest version, newest first,
  * ties by id so the order never wobbles; at most `limit` of them.
  */
 export function libraryOf(
 	artifacts: readonly ArtifactView[],
+	agent: string,
 	chats: ReadonlySet<number>,
 	limit = Number.POSITIVE_INFINITY,
 ): LibraryRow[] {
 	const byId = new Map<string, ArtifactView>();
 	for (const artifact of artifacts) {
-		if (!chatsOf(artifact).some((chat) => chats.has(chat))) continue;
+		if (![artifact, ...artifact.versions].some((source) => publishedBy(source, agent, chats))) continue;
 		const seen = byId.get(artifact.id);
 		if (seen === undefined || artifact.at > seen.at) byId.set(artifact.id, artifact);
 	}

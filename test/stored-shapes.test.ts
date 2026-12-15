@@ -9,6 +9,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import { createRegistry, defineDoc, defineExtension, type JsonObject } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
 import { Accepted, agentPath, LEAD, LEAD_TEXT, shaOf } from "../src/core/agents.ts";
+import { Artifacts } from "../src/core/artifacts.ts";
 import { EffectRun } from "../src/core/ask.ts";
 import { ConnectionCalls } from "../src/core/connection-calls.ts";
 import { acceptedNames, Connected, ToolSettings } from "../src/core/connections.ts";
@@ -944,6 +945,66 @@ it("reads watches stored as version 1 (0.2.0 and earlier) as they are, none told
 			...stored,
 			wabcdefghjk: { ...stored.wabcdefghjk, unreadable: 15 },
 		});
+	} finally {
+		await again.close(context);
+	}
+});
+
+/** Artifacts as every build through format 11 stored them: version 1, no `agent` on an artifact or a version. */
+const ArtifactsV1 = defineDoc<{ artifacts: { [id: string]: JsonObject }; made: number }>({
+	kind: "banda.artifacts",
+	version: 1,
+	scope: "session",
+	initial: () => ({ artifacts: {}, made: 0 }),
+	checkpointWhen: () => true,
+});
+
+it("reads artifacts stored as version 1 (format 11 and earlier) as they are, none saying which agent published", async () => {
+	const home = await tempHome();
+	const sha = "a".repeat(64);
+	const stored: { [id: string]: JsonObject } = {
+		"0123456789abcdef": {
+			gen: 1,
+			title: "Tide tables",
+			path: "/workspace/tides.md",
+			mimeType: "text/markdown",
+			kind: "markdown",
+			chat: 3,
+			at: 9,
+			versions: [
+				{ n: 1, sha, size: 5, at: 8, by: "companion", chat: 3, call: "c1" },
+				{ n: 2, sha: "b".repeat(64), size: 6, at: 9, by: "owner", said: "fixed a line", box: "written" },
+			],
+			published: { "3:c1": 1 },
+			held: "b".repeat(64),
+		},
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const doc = await tx.doc(ArtifactsV1);
+		doc.artifacts = structuredClone(stored);
+		doc.made = 1;
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "11\n");
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Artifacts, context)).toEqual({ artifacts: stored, made: 1 });
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+		// and one says its agent, in today's shape, beside what was stored
+		await after.commit(async (tx) => {
+			const artifact = (await tx.doc(Artifacts)).artifacts["0123456789abcdef"];
+			if (artifact !== undefined)
+				artifact.versions.push({ n: 3, sha, size: 5, at: 10, by: "companion", agent: "mara" });
+		}, context);
+	} finally {
+		await after.close(context);
+	}
+	const again = await open(home);
+	try {
+		expect((await again.snapshot(Artifacts, context))?.artifacts["0123456789abcdef"]?.versions.at(-1)?.agent).toBe(
+			"mara",
+		);
 	} finally {
 		await again.close(context);
 	}
