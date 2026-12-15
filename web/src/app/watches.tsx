@@ -18,6 +18,7 @@ import { Facts } from "../chat/Approval.tsx";
 import { Confirm } from "../chat/Confirm.tsx";
 import { PanelBar, type WatchRowView } from "../chat/Panel.tsx";
 import { Field } from "../chat/RoutineEditor.tsx";
+import { gladOnYes } from "../lib/glad.ts";
 import { NotRead } from "../lib/refusals.ts";
 import { showWatching } from "../lib/shell.ts";
 import { near, watchRows as rows, sawWords, standing, untilWords, wakesADay, watchTitle } from "../lib/watches.ts";
@@ -67,7 +68,10 @@ export const watchDetailAnswers = (id: string, paused: boolean, onDone: () => vo
 
 /** Agent `agent`'s watches as its panel's rows, each answer wired to the daemon. */
 export const watchRows = (all: readonly WatchView[], agent: string, now: number): WatchRowView[] =>
-	rows(all, agent, now, { allow: watchActions.allow, decline: watchActions.decline });
+	rows(all, agent, now, {
+		allow: (id, sha) => watchActions.allow(id, sha).then(gladOnYes(agent)),
+		decline: watchActions.decline,
+	});
 
 /**
  * A watch's words as its editor holds them: what ends it (null: any of its ends), the most times it may wake in a day

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import { DEFAULT_NAME } from "../../../src/core/choices.ts";
+import { useGladBeat } from "../lib/glad.ts";
 import { Face } from "./Face.tsx";
 import { ProviderKeyForm } from "./ProviderKeyForm.tsx";
 import { ProviderMark } from "./ProviderMark.tsx";
@@ -109,6 +110,8 @@ export function FirstRun({
 	// a failure takes the focus, so a screen reader meets it and the keyboard is on its ways out
 	const failure = useRef<HTMLDivElement>(null);
 	const failed = greeting?.state === "failed";
+	const look = greeting === undefined ? "idle" : failed ? "failed" : "working";
+	const [met] = useGladBeat(true);
 	useEffect(() => {
 		if (failed) failure.current?.focus();
 	}, [failed]);
@@ -120,7 +123,7 @@ export function FirstRun({
 	return (
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-paper px-4 py-12">
 			<div className="flex w-full max-w-sm shrink-0 flex-col items-center gap-3 text-center">
-				<Face face={FIRST_FACE} name={name} size="hero" glad />
+				<Face face={FIRST_FACE} name={name} size="hero" state={look} glad={met} follows />
 				<h1 className="mt-2 text-display font-semibold text-ink">{name}</h1>
 				<p className="text-body text-ink-2">
 					{greeting === undefined

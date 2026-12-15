@@ -52,6 +52,8 @@ export type GroupRow = {
 	readonly working: readonly string[];
 	/** The members whose newest run here failed, since the owner last wrote in it; absent when none. */
 	readonly failed?: readonly string[];
+	/** The members whose own ask here waits on the owner, and how: for a permission, or an answer; absent when none. */
+	readonly waiting?: { readonly [agent: string]: "waiting" | "question" };
 	readonly at: number;
 	/** The newest entry of its log, message or notice: it changes whenever the log grows. */
 	readonly latest: number;

@@ -3,9 +3,8 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
-import { Face, FaceStack } from "./Face.tsx";
-import type { Glad } from "./face-words.ts";
-import type { FaceState, Who } from "./types.ts";
+import { Faces } from "./Face.tsx";
+import type { Seen } from "./types.ts";
 
 export type PaneParent = { readonly title: string; readonly href: string };
 
@@ -98,30 +97,19 @@ export function Header({
 	onBack,
 	onPanel,
 	delegated,
-	state,
-	glad = false,
 }: {
 	name: string;
 	face?: AvatarFace | undefined;
-	faces?: readonly Who[] | undefined;
+	/** Its faces as its row shows them (`facesOf`); `face` alone where nothing is known of what it does. */
+	faces?: readonly Seen[] | undefined;
 	delegated?: ReactNode;
 	phone?: boolean;
 	panelOpen?: boolean;
 	onBack?: () => void;
 	onPanel?: () => void;
-	/** Its agent's look, as its row says it, and whether it is glad. */
-	state?: FaceState | undefined;
-	glad?: Glad;
 }) {
-	const first = face ?? faces[0]?.face;
-	const icon =
-		faces.length > 1 ? (
-			<FaceStack faces={faces} name={name} size="message" />
-		) : first === undefined ? (
-			<UsersIcon />
-		) : (
-			<Face face={first} name={name} size="message" state={state ?? "idle"} glad={glad} />
-		);
+	const shown = faces.length === 0 && face !== undefined ? [{ face, name }] : faces;
+	const icon = shown.length === 0 ? <UsersIcon /> : <Faces faces={shown} name={name} size="message" />;
 	return (
 		<PaneHeader
 			title={name}

@@ -3,8 +3,9 @@ import { UsersIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { AvatarFace } from "../../../src/core/avatar-face.ts";
 import { AvatarRenderer } from "../avatar/Renderer.tsx";
-import { faceLabel, type Glad, lookOf, moves, stackLabel, stackOrder } from "./face-words.ts";
-import type { FaceState, Who } from "./types.ts";
+import { useGlad } from "../lib/glad.ts";
+import { faceLabel, type Glad, moves, seenLook, stackLabel, stackOrder } from "./face-words.ts";
+import type { FaceState, Seen } from "./types.ts";
 
 export type { FaceState } from "./types.ts";
 
@@ -12,35 +13,82 @@ export const FACE_SIZE = { mention: 20, message: 28, row: 40, panel: 64, hero: 9
 /** A size in pixels, or `text`: as tall as the words it sits among, whatever their size (a mention in a message). */
 export type FaceSize = keyof typeof FACE_SIZE | "text";
 
+/** One agent's face as it is drawn, alone or in a stack: its look, glad when the owner just did something for it. */
+function Drawing({
+	who,
+	size,
+	glad = false,
+	follows = false,
+	fill = false,
+	className,
+}: {
+	who: Seen;
+	size: number;
+	glad?: Glad;
+	follows?: boolean;
+	fill?: boolean;
+	className?: string;
+}) {
+	const gladdened = useGlad(who.id);
+	const look = seenLook(who, glad || gladdened);
+	return (
+		<span
+			className={cn(
+				fill ? "block size-full" : "inline-flex",
+				"transition-[opacity,filter] duration-[var(--duration-base)] motion-reduce:transition-none",
+				who.paused && "opacity-45 grayscale-[60%]",
+				className,
+			)}
+		>
+			<AvatarRenderer
+				definition={who.face.definition}
+				color={who.face.color}
+				size={size}
+				fill={fill}
+				animated={moves(look)}
+				follows={follows}
+				place={who.place}
+				{...look}
+			/>
+		</span>
+	);
+}
+
 export function Face({
 	face,
 	name,
+	agent,
+	place,
 	size = "row",
 	state = "idle",
 	glad = false,
 	waiting = false,
 	paused = false,
+	follows = false,
 	className,
 }: {
 	face: AvatarFace;
 	name: string;
+	/** Whose face it is, where it shows what that agent does now: it is glad when the agent is. */
+	agent?: string | undefined;
+	/** The chat it is seen in (`Seen.place`). */
+	place?: string | undefined;
 	size?: FaceSize;
-	state?: FaceState;
-	/** Glad, whatever it does: a reply of its just landed, the owner approved its draft, its face was just chosen. */
+	state?: FaceState | undefined;
+	/** Glad, whatever it does: its face was just chosen, it meets the owner. */
 	glad?: Glad;
-	/** Something of its waits on the owner, whatever its state says: a face at work keeps moving, and carries the dot. */
+	/** Something of its waits on the owner, whatever its state says: said in its words alone. */
 	waiting?: boolean;
-	paused?: boolean;
+	paused?: boolean | undefined;
+	/** It looks at the pointer, and stays alive at rest: one large face that is the subject of its screen. */
+	follows?: boolean;
 	className?: string;
 }) {
 	const text = size === "text";
-	const words = faceLabel(name, state, waiting, paused);
-	// a paused agent with nothing going dozes; at work, it shows its work, dimmed
-	const look = lookOf(paused && state === "idle" ? "dozing" : state, glad);
 	return (
 		<span
 			role="img"
-			aria-label={words}
+			aria-label={faceLabel(name, state, waiting, paused)}
 			data-state={state}
 			className={cn(
 				"relative inline-flex shrink-0",
@@ -50,19 +98,39 @@ export function Face({
 				className,
 			)}
 		>
-			<span className={cn(text ? "block size-full" : "inline-flex", paused && "opacity-45 grayscale-[60%]")}>
-				<AvatarRenderer
-					definition={face.definition}
-					color={face.color}
-					size={text ? FACE_SIZE.mention : FACE_SIZE[size]}
-					fill={text}
-					animated={moves(look)}
-					state={look.state}
-					mood={look.mood}
-					rest={look.rest}
-				/>
-			</span>
+			<Drawing
+				who={{ face, name, state, paused, place, ...(agent === undefined ? {} : { id: agent }) }}
+				size={text ? FACE_SIZE.mention : FACE_SIZE[size]}
+				glad={glad}
+				follows={follows}
+				fill={text}
+			/>
 		</span>
+	);
+}
+
+/** A chat's faces, as `facesOf` says them: one agent's, or its members' stack. */
+export function Faces({
+	faces,
+	name,
+	size = "row",
+}: {
+	faces: readonly Seen[];
+	name: string;
+	size?: "message" | "row" | "panel";
+}) {
+	const [first] = faces;
+	if (faces.length !== 1 || first === undefined) return <FaceStack faces={faces} name={name} size={size} />;
+	return (
+		<Face
+			face={first.face}
+			name={name}
+			agent={first.id}
+			place={first.place}
+			size={size}
+			state={first.state}
+			paused={first.paused}
+		/>
 	);
 }
 
@@ -74,7 +142,7 @@ export function FaceStack({
 	waiting: awaiting = false,
 	className,
 }: {
-	faces: readonly (Who & { state?: FaceState | undefined; paused?: boolean | undefined })[];
+	faces: readonly Seen[];
 	name: string;
 	size?: "mention" | "message" | "row" | "panel";
 	waiting?: boolean;
@@ -104,16 +172,10 @@ export function FaceStack({
 				<span
 					key={who.id ?? who.name}
 					aria-hidden="true"
-					className={cn("absolute inline-flex", who.paused && "opacity-45 grayscale-[60%]")}
+					className="absolute inline-flex"
 					style={{ left: i ? offset : 0, top: i ? offset : 0, zIndex: shown.length - i }}
 				>
-					<AvatarRenderer
-						definition={who.face.definition}
-						color={who.face.color}
-						size={faceSize}
-						animated={moves(lookOf(who.state))}
-						{...lookOf(who.state)}
-					/>
+					<Drawing who={who} size={faceSize} />
 				</span>
 			))}
 			{size !== "mention" && faces.length > shown.length && (

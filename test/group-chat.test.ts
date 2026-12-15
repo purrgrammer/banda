@@ -19,7 +19,8 @@ import { CUT_OFF } from "../src/core/cut-off.ts";
 import { MODEL_REMEDY, MODEL_WORDS } from "../src/core/model-words.ts";
 import { startDaemon } from "../src/daemon.ts";
 import { readDaemonFile } from "../src/home.ts";
-import type { GroupRow, GroupView, SearchHit } from "../src/server/api.ts";
+import type { GroupAskView, GroupRow, GroupView, SearchHit } from "../src/server/api.ts";
+import { waitingIn } from "../src/server/routes/groups.ts";
 import { hostBox } from "./fixtures/host-box.ts";
 import { tempHome, until } from "./helpers.ts";
 
@@ -34,6 +35,19 @@ const textOf = (content: unknown) =>
 			: "";
 
 describe("groups", () => {
+	it("says a member waits for a permission if any of its asks is one, else for an answer", () => {
+		const ask = (agent: string, type: "question" | "approval") => ({ agent, wait: { ask: { type } } }) as GroupAskView;
+		expect(waitingIn([ask("mara", "question"), ask("mara", "approval"), ask("otto", "question")])).toEqual({
+			mara: "waiting",
+			otto: "question",
+		});
+		expect(waitingIn([ask("mara", "approval"), ask("mara", "question"), ask("otto", "question")])).toEqual({
+			mara: "waiting",
+			otto: "question",
+		});
+		expect(waitingIn([ask("otto", "question"), ask("otto", "question")])).toEqual({ otto: "question" });
+	});
+
 	it("runs only the mentioned agents, each answering in the room", async () => {
 		const home = await tempHome();
 		await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
@@ -254,6 +268,10 @@ describe("groups", () => {
 			});
 			expect(asked.asks[0]).toMatchObject({ agent: "writer", wait: { ask: { question: "Which one?" } } });
 			expect(asked.asking).toEqual([asked.asks[0]?.wait.key]);
+			// its turn goes on while it waits, so the row says apart that its face waits on the owner, for an answer
+			expect((await api<GroupRow[]>("/groups"))[0]).toMatchObject({ waiting: { writer: "question" } });
+			// and the group's own view says it alike, for the header read before the band's rows
+			expect(asked.waiting).toEqual({ writer: "question" });
 			// asked in the room alone: no message of it went to the owner's other chats
 			expect((await api<{ chat: number }[]>("/chats")).length).toBe(0);
 			const key = asked.asks[0]?.wait.key ?? "";
@@ -275,6 +293,7 @@ describe("groups", () => {
 			const failure = failed.notices.filter((notice) => notice.failed !== undefined);
 			expect(failure).toEqual([expect.objectContaining({ agent: "researcher", failed: MODEL_WORDS.failed })]);
 			expect(failed.latest).toBe(failure[0]?.entry);
+			expect(failed.failed).toEqual(["researcher"]);
 			// one whose provider had no key or sign-in as it failed says that, as recorded beside its answer then
 			models.setProvider({ ...faux.provider, auth: { apiKey: { name: "Faux", resolve: async () => undefined } } });
 			await post(room, { key: randomUUID(), text: "Still there?", mentions: ["researcher"] });
