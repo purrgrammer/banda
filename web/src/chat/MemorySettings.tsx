@@ -621,7 +621,6 @@ function AddFact({
 				maxLength={300}
 				disabled={pending}
 			/>
-			{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 			<label className="flex items-center gap-2.5 text-ui text-ink-2">
 				<Switch checked={others} onCheckedChange={setOthers} disabled={pending} aria-label="About someone else" />
 				About someone else

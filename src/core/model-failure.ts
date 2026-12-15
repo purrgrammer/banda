@@ -13,8 +13,6 @@ import {
 import {
 	type ConversationId,
 	defineExtension,
-	type EntryId,
-	type EntryRecord,
 	GenerationTask,
 	hook,
 	type SubmissionRecord,

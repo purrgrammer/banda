@@ -62,9 +62,7 @@ it.skipIf(!hasChrome())(
 			});
 			return (await response.json()) as T;
 		};
-		const port = process.env.BANDA_PORT;
-		process.env.BANDA_PORT = String(daemon.port);
-		const web = await webServer();
+		const web = await webServer({ daemon: daemon.port });
 		try {
 			await owner("/greeting/skip");
 			const { room } = await owner<{ room: number }>("/groups", { members: ["sancho"], name: "Trip" });
@@ -133,8 +131,6 @@ it.skipIf(!hasChrome())(
 				]);
 			});
 		} finally {
-			if (port === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = port;
 			await web.close();
 			await close();
 		}

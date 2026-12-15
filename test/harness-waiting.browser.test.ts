@@ -21,17 +21,13 @@ const LINE = "You ran Daily digest";
 /** The daemon whose routine's session asks, and the app served against it. */
 async function scene() {
 	const daemon = await routineSession(`ask ${COMMAND}`);
-	const kept = process.env.BANDA_PORT;
-	process.env.BANDA_PORT = String(daemon.port);
-	const web = await webServer();
+	const web = await webServer({ daemon: daemon.port });
 	return {
 		...daemon,
 		web,
 		close: async () => {
 			await web.close();
 			await daemon.close();
-			if (kept === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = kept;
 		},
 	};
 }

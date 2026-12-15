@@ -239,7 +239,6 @@ export function FaceAndName({
 					/>
 				</PopoverContent>
 			</Popover>
-			{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 			<label className="flex flex-1 flex-col gap-1.5">
 				<span className="text-ui font-medium text-ink">Name</span>
 				<Input
@@ -631,7 +630,6 @@ export function Members({ band, picked }: { band: readonly Who[]; picked: readon
 		<Block title="Who's in it" note="A message asks everyone unless it mentions one.">
 			<Rows>
 				{band.map((who) => (
-					// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 					<label key={who.name} className="flex h-12 items-center gap-3 px-3.5">
 						<Face face={who.face} name={who.name} size="message" />
 						<span className="flex-1 text-ui text-ink">{who.name}</span>
@@ -723,7 +721,6 @@ export function PauseAll({ paused, onPause }: { paused: boolean; onPause?: Setti
 		<Block title="Routines">
 			<Rows>
 				<div className="flex flex-col">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 					<label className="flex min-h-12 items-center gap-3 px-3.5">
 						<span className="flex flex-1 flex-col">
 							<span className="text-ui text-ink">Pause all routines</span>
@@ -1084,7 +1081,6 @@ export function AppSettings({
 						<span className="text-meta text-ink-2">Every agent's face, on this device.</span>
 					</div>
 					<Rows>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 						<label className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
 							<span className="flex flex-1 flex-col">
 								<span className="text-ui text-ink">Centre pinned agents</span>
@@ -1097,7 +1093,6 @@ export function AppSettings({
 				{data.notify === undefined ? null : (
 					<Block title="Notifications" note="On this device, when an agent waits on you and banda is not in front.">
 						<Rows>
-							{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 							<label className="flex min-h-12 items-center gap-3 px-3.5">
 								<span className="flex flex-1 flex-col">
 									<span className="text-ui text-ink">Notify me when an agent asks</span>

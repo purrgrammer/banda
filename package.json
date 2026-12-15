@@ -43,7 +43,7 @@
 		"test:docker": "BANDA_TEST_BOX=container vitest run --project box",
 		"test:pbt": "BANDA_PBT_RUNS=20 vitest run --project web --project unit",
 		"prompt:budget": "BANDA_PROMPT_BUDGET=update vitest run --project unit test/prompt-budget.test.ts",
-		"check": "biome check .",
+		"check": "biome check --error-on-warnings .",
 		"fix": "biome check --write .",
 		"cli:pack": "npm run build && node scripts/stage.ts --archive",
 		"desktop:dev": "npm run build && npm --prefix desktop run build && BANDA_HOME=${BANDA_HOME:-$(mktemp -d)} BANDA_PORT=${BANDA_PORT:-0} npm --prefix desktop exec electron desktop",

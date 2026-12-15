@@ -130,9 +130,7 @@ async function flow(width: number, dark: boolean) {
 	type Rows = { id: string; accounts: { id: string; connected: boolean }[] }[];
 	const connected = async (backend: string) =>
 		(await api<Rows>("/providers")).find((row) => row.id === backend)?.accounts.filter((each) => each.connected) ?? [];
-	const port = process.env.BANDA_PORT;
-	process.env.BANDA_PORT = String(daemon.port);
-	const web = await webServer();
+	const web = await webServer({ daemon: daemon.port });
 	const shot = async (page: Page, name: string) => {
 		if (SHOTS !== undefined) await page.shoot(join(SHOTS, `after-${width}-${dark ? "dark" : "light"}-${name}.png`));
 	};
@@ -223,8 +221,6 @@ async function flow(width: number, dark: boolean) {
 			expect(page.errors()).toEqual([]);
 		});
 	} finally {
-		if (port === undefined) delete process.env.BANDA_PORT;
-		else process.env.BANDA_PORT = port;
 		await web.close();
 		await daemon.close();
 	}

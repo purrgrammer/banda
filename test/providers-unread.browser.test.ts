@@ -68,9 +68,8 @@ async function flow(width: number) {
 	};
 	// the page's reads of the providers wait here while `held` is set, before the dev server passes them on
 	const gate: { held?: Promise<void> | undefined } = {};
-	const port = process.env.BANDA_PORT;
-	process.env.BANDA_PORT = String(daemon.port);
 	const web = await webServer({
+		daemon: daemon.port,
 		plugins: [
 			{
 				name: "hold-providers",
@@ -122,8 +121,6 @@ async function flow(width: number) {
 			expect(page.errors()).toEqual([]);
 		});
 	} finally {
-		if (port === undefined) delete process.env.BANDA_PORT;
-		else process.env.BANDA_PORT = port;
 		await web.close();
 		await daemon.close();
 	}

@@ -80,9 +80,7 @@ it.skipIf(!hasChrome())(
 			},
 		});
 		const token = (await readDaemonFile(home))?.token ?? "";
-		const port = process.env.BANDA_PORT;
-		process.env.BANDA_PORT = String(daemon.port);
-		const web = await webServer();
+		const web = await webServer({ daemon: daemon.port });
 		try {
 			await withPage(`${web.origin}/#token=${token}`, { width: 1440, height: 900 }, async (page) => {
 				await page.until("document.body.innerText.trim().length > 0", 90_000);
@@ -110,8 +108,6 @@ it.skipIf(!hasChrome())(
 				expect(page.errors()).toEqual([]);
 			});
 		} finally {
-			if (port === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = port;
 			await web.close();
 			await daemon.close();
 		}

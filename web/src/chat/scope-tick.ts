@@ -12,7 +12,7 @@ export type ScopeTickAction = { readonly type: "tick"; readonly ask: string | un
 export const unticked = (ask: string | undefined): ScopeTick => ({ ask, ticked: false });
 
 /** The owner ticks or unticks the scope of `ask`: a tick of another ask than the one held starts afresh from it. */
-export function scopeTick(state: ScopeTick, action: ScopeTickAction): ScopeTick {
+export function scopeTick(_state: ScopeTick, action: ScopeTickAction): ScopeTick {
 	return { ask: action.ask, ticked: action.on };
 }
 

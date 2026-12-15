@@ -309,7 +309,6 @@ export function ConnectDialog({
 				) : step.kind === "agents" ? (
 					<span className="flex flex-col">
 						{step.agents.map((each) => (
-							// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 							<label
 								key={each.id}
 								className="flex min-h-11 items-center gap-3 border-t border-line-soft pr-2 text-ui text-ink first:border-t-0"

@@ -29,7 +29,8 @@ const BROWSER = ["test/**/*.browser.test.ts"];
 // does the same kind of work (removing a container and its volumes), so it gets more than vitest's 10 s too.
 const timeouts = { testTimeout: 30_000, hookTimeout: 120_000 };
 // A daemon a test starts binds no Iroh endpoint unless the test asks for one, on loopback: tests never need the network.
-const env = { BANDA_REMOTE: "off" };
+// Nor does a page reach a daemon the shell names: a test says which one it started (`webServer`).
+const env = { BANDA_REMOTE: "off", BANDA_PORT: "" };
 const alias = { "@": fileURLToPath(new URL("./web/src", import.meta.url)) };
 
 export default defineConfig({
