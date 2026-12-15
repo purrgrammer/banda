@@ -56,7 +56,7 @@ const standing = (page: Page, control: string, within: string) =>
 it.skipIf(!hasChrome())(
 	"says each refusal under what was pressed, and only there",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(
 				`${web.origin}/#/specimen?section=settings-refused&scheme=light&only=1`,

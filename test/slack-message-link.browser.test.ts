@@ -41,7 +41,7 @@ for (const [width, viewport] of [
 	it.skipIf(!hasChrome())(
 		`shows a long Slack message's words beside its author, with no blank and the sentence after it on its line, at a ${width}'s width`,
 		async () => {
-			const web = await webServer();
+			const web = await webServer({ daemon: null });
 			try {
 				await withPage(
 					`${web.origin}/#/specimen?section=slack&scheme=light&width=${width}&only=1`,

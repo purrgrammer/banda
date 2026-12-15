@@ -166,6 +166,7 @@ async function start() {
 	const computer = (await owner<DevicesView>("/devices")).endpoint!.id;
 	const endpoint = await bridge(computer);
 	const server = await webServer({
+		daemon: null,
 		define: { __BANDA_HOSTED__: "true" },
 		// the decoder a scan may need is known from the start: found in the middle of one, Vite would reload the page
 		optimizeDeps: { include: ["jsqr"] },

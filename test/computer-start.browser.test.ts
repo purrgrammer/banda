@@ -18,7 +18,7 @@ const LABEL = "The band's computer off: docker-stopped";
 it.skipIf(!hasChrome())(
 	"keeps the button and its focus while the press runs, and says what it came to",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(
 				`${web.origin}/#/specimen?section=states&scheme=light&only=1`,

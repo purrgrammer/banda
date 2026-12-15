@@ -34,7 +34,7 @@ for (const [width, viewport] of [
 	it.skipIf(!hasChrome())(
 		`shows a long Slack channel's name whole in its watch's row, and a sentence's reference within its bubble, at a ${width}'s width`,
 		async () => {
-			const web = await webServer();
+			const web = await webServer({ daemon: null });
 			try {
 				await withPage(
 					`${web.origin}/#/specimen?section=slack&scheme=light&width=${width}&only=1`,
