@@ -1,5 +1,5 @@
 /**
- * A fetch that reaches only the public internet, for the daemon's own reads of the web (DESIGN.md "The box", Network: a
+ * A fetch that reaches only the public internet, for the daemon's own reads of the web (a
  * read that is more than a GET runs in the daemon; "Connections": probing a server the companion named): https only,
  * to an address that is no loopback, private, link-local, shared or multicast one, checked on the address it connects
  * to (so a name that resolves elsewhere once checked cannot slip through), never sending a credential, reading at most

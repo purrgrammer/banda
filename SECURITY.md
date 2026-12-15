@@ -2,8 +2,39 @@
 
 banda runs agents that act on your behalf, so its boundaries matter: the box (the agent's computer), the egress proxy
 (the only way out, which adds credentials and holds writes for you), drafts and permissions (what may run without
-asking), and the browser. [DESIGN.md](DESIGN.md) states the rules; [docs/README.md](docs/README.md) indexes the known
-isolation, egress and browser findings. It is early software: do not rely on it to contain untrusted code or content yet.
+asking), and the browser. The laws below are the rules; [docs/findings.md](docs/findings.md) and
+[docs/isolation.md](docs/isolation.md) hold the known gaps. It is early software: do not rely on it to contain untrusted code or content yet.
+
+## Trust
+Laws (property-tested):
+1. **Owner authority.** Only the owner, through a client holding the owner's token, starts owner work or fills an
+   owner Wait or permission.
+2. **Admission.** An effect that leaves the box runs only as an approved draft or within a permission, bound to content:
+   exact arguments, hashes of referenced files, one account. No permission ever covers the floor.
+3. **Least tools.** An agent runs only the tools its accepted file and the owner's switches give it; a group grants no
+   member another's tools.
+4. **Foreign content is data.** Another agent's answer and results from outside (pages, search results, mail, a
+   connection's reads) are framed as data and change nothing about admission.
+5. **Integrity.** Nothing the box wrote is executed by the daemon, or changes who an agent is or what it may do,
+   until the owner accepted it.
+6. **Confidentiality.** Owner data leaves only through an admitted effect, or through what the policy lets go unasked:
+   a read to a public host, and what the browser types and sends acting as nobody. Opening a signed-in site is an
+   admitted effect, and anything sent with the owner's session or a credential is an effect on the floor.
+7. **Structure over judgment.** A reviewer model may triage what to show the owner; it never permits anything.
+
+What a chat read does not change what it may do: a standing permission covers an injected call as it covers any
+other, within its exact arguments, and the floor still asks. So the permissions the daemon offers are worded as their
+consequence, and the owner grants them knowing what they cover. A page that steers the agent can make it browse, type
+and send anonymously, as any visitor could; it can never make it act as the owner unasked.
+
+An approval is always given by a control on screen: speech and typed text never approve anything on the floor, and an
+ask is answered by its control, never by typing its id.
+
+**The model provider** sees every prompt, owner data included. The app names it once, in Settings beside the tiers,
+and the owner can choose a local model.
+
+**Interrupted effects.** A tool declares its effect `idempotent` (retried with its stored key) or `unsafe`. An unsafe
+effect interrupted by a crash opens an owner Wait (retry or skip); the model never re-issues it.
 
 ## What 0.2.0 does not protect
 
@@ -11,6 +42,8 @@ All your agents share one computer. It is a virtual machine apart from your own 
 proxy, but inside it nothing separates one agent or chat from another:
 
 - Code an agent runs can read and change the other agents' files there, their memory included.
+- An agent that joins a group sees the group's whole history; leaving stops its future work there but cannot erase
+  what it saw.
 - A command goes out through the proxy under its chat's login, and a process in the computer can read another chat's
   login. So a site you allowed for one agent can be sent to by code any of your agents runs: the permission is tied
   to the login, not to a boundary the agent cannot cross.

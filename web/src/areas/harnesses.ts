@@ -1,5 +1,5 @@
 /**
- * Harnesses in the app (DESIGN.md "Connections"): Claude Code on the owner's computer, as the daemon last pushed it,
+ * Harnesses in the app: Claude Code on the owner's computer, as the daemon last pushed it,
  * and the owner's calls: connect a folder, steer a session, answer its ask, stop it.
  */
 import { api, type FolderListing, type HarnessesView } from "../lib/api.ts";

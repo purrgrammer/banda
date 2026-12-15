@@ -1,6 +1,6 @@
 # Product scope
 
-banda is one daemon with the product vocabulary DESIGN.md defines: the browser, groups, memory, artifacts, routines,
+banda is one daemon with the words [Docs](README.md#words) defines: the browser, groups, memory, artifacts, routines,
 connections and the provider choices are its scope. A feature that falls short is fixed, never hidden.
 
 The desktop and CLI release targets are macOS 14 or newer on Apple silicon, and Linux x64 on Debian 12 or newer

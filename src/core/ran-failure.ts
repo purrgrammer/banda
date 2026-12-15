@@ -1,5 +1,5 @@
 /**
- * How a run failed, as the owner reads it wherever a failure is shown (DESIGN.md "Copy"): from the task that ran it,
+ * How a run failed, as the owner reads it wherever a failure is shown: from the task that ran it,
  * whose input names its submission, and how that settled and what its run kept (`submittedFailure`); never from the
  * words a row kept of it, which a release before this one wrote as the provider said them and the log keeps.
  */

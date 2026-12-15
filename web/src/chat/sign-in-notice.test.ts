@@ -1,5 +1,5 @@
 /**
- * A provider whose sign-in the daemon calls expired, in an agent's chat (DESIGN.md "The app"): one line at the chat's
+ * A provider whose sign-in the daemon calls expired, in an agent's chat: one line at the chat's
  * foot, a reply that failed at it saying the same with Sign in again, and one notification per provider and outage.
  * Each is drawn from the daemon's view of the chat (`ChatRow.waits`) and of the reply (`Item.signIn`) alone.
  */

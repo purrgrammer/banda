@@ -1,5 +1,5 @@
 /**
- * The backups beside a home (`<home>-backups/`), as the app lists, deletes and restores them (DESIGN.md "Home").
+ * The backups beside a home (`<home>-backups/`), as the app lists, deletes and restores them.
  *
  * A backup is addressed by its folder's name alone, never by a path: a name is plain (no separator, no leading dot),
  * and what it names must be a real folder there, not a link.

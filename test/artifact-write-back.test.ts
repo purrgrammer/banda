@@ -1,5 +1,5 @@
 /**
- * The owner's versions of an artifact (DESIGN.md "The app", "Trust"): written back into the box only over the bytes it
+ * The owner's versions of an artifact: written back into the box only over the bytes it
  * is known to hold, and told to the chat with what the owner changed as their words and everything else as data.
  */
 import { createHash } from "node:crypto";

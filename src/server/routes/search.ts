@@ -1,5 +1,5 @@
 /**
- * Search (DESIGN.md "The app": Cmd/Ctrl+K): one query over what was said in the agents' chats and the groups, and the
+ * Search (Cmd/Ctrl+K): one query over what was said in the agents' chats and the groups, and the
  * artifacts' titles and words. The index catches up before it answers, so what was just said is found. A hit names
  * where it opens: an agent's chat at an entry, a group at an entry, or an artifact. A group member's own execution
  * chat is never a hit: what it said is the group's.

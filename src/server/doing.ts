@@ -1,5 +1,5 @@
 /**
- * Work in progress as one plain line (DESIGN.md "The app"): what a tool call is doing, in the present tense, with no
+ * Work in progress as one plain line: what a tool call is doing, in the present tense, with no
  * tool names, paths or ids. The daemon labels its own tools, so the app never maps a tool name to words.
  */
 import { toolWords } from "../core/ask.ts";

@@ -1,5 +1,5 @@
 /**
- * A face designed in the "+" sheet (DESIGN.md "Agents"), before the agent exists: an inference (`inference.ts`) with
+ * A face designed in the "+" sheet, before the agent exists: an inference (`inference.ts`) with
  * banda's shipped avatar instructions and the owner's description, its answer checked like any candidate, and one
  * revision against the validator's errors. Nothing is stored and nothing is accepted: the definition goes back to the
  * sheet, and only the owner adding the agent writes it, as their own pick.

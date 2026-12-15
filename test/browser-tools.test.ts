@@ -1,5 +1,5 @@
 /**
- * Browsing never asks unless it acts as the owner (DESIGN.md "The box", The browser), without Docker: the browser tools
+ * Browsing never asks unless it acts as the owner, without Docker: the browser tools
  * against a scripted browser and a fake proxy. Opening an address never asks, whatever the chat read before; typing and
  * a page's writes run at once on a page no session of the owner's goes with, each write through the proxy once by its
  * hash; on a site the owner signed in to (`SignedIn`), or with a credential header, each is a draft on the floor; a

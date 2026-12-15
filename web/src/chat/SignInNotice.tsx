@@ -1,6 +1,6 @@
 /**
  * The provider a chat thinks with, said in one line at its foot, above the composer, while the daemon calls its sign-in
- * expired (DESIGN.md "The app"): who can't answer, why, and Sign in again. A line of the chat's own, never a message, so
+ * expired: who can't answer, why, and Sign in again. A line of the chat's own, never a message, so
  * never unread; it goes by itself once a renewal works, since it is drawn from the daemon's view alone.
  */
 import { CircleAlertIcon } from "lucide-react";

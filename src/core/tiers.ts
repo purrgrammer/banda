@@ -1,5 +1,5 @@
 /**
- * Model tiers (DESIGN.md "The companion"): Quick, Balanced and Deep, the three the owner sees, never a model string. Each
+ * Model tiers: Quick, Balanced and Deep, the three the owner sees, never a model string. Each
  * provider banda has a preset for maps them to models of pi-ai's built-in catalog (`test/tiers.test.ts` fails when an
  * id leaves it); a provider without one runs the configured model on every tier. Plain data, shared with the web.
  */

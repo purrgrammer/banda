@@ -1,5 +1,5 @@
 /**
- * DuckDuckGo as a search provider (DESIGN.md "The box", Network; docs/web.md): the default, needing no key and no
+ * DuckDuckGo as a search provider (docs/web.md): the default, needing no key and no
  * sign-up. One POST of the HTML endpoint's own form, as a browser without scripts would send it, naming banda in the
  * User-Agent; the page read for its results (title, address, snippet), ads left out, a link DuckDuckGo wrapped
  * (`/l/?uddg=`) unwrapped. The engine may answer with a bot check instead of results; that page is known by its own

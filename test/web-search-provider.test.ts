@@ -1,5 +1,5 @@
 /**
- * Where web_search searches (DESIGN.md "The box", Network; docs/web.md): the owner's setting, never the model's.
+ * Where web_search searches (docs/web.md): the owner's setting, never the model's.
  * Brave Search is a connection that takes a key and offers the model no tool; against a fake Brave on loopback, the
  * key reaches Brave alone (never the model, the store, config.json or a log), a change of the setting is in effect at
  * the next search, a provider without a key or with a bad one never leaves searching broken, and nothing Brave does

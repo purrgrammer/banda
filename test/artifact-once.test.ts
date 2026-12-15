@@ -1,5 +1,5 @@
 /**
- * An artifact once in the chat (DESIGN.md "Messages"): a message that shows an artifact its own run just published, at
+ * An artifact once in the chat: a message that shows an artifact its own run just published, at
  * that very version, draws no second card; one that shows it in a later run, or another version of it, does. Through a
  * daemon whose faux model publishes and then shows what it published, read back as the app reads it: a chat, and a
  * group's room.

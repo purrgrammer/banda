@@ -1,5 +1,5 @@
 /**
- * `ask_hosts` (DESIGN.md "The box", Network): an agent asks the owner, in one approval, to allow it several hosts at
+ * `ask_hosts`: an agent asks the owner, in one approval, to allow it several hosts at
  * once (a relay list, an API and its CDN), names or patterns (`*.example.com`, `*`). Approved, each is a host permission
  * for the agent that asked, as if the owner had added it to its Hosts: its writes there, WebSockets included, go
  * straight through, a credential its command set included; but for one carrying its own where the proxy sets the

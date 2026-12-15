@@ -1,5 +1,5 @@
 /**
- * The owner never reads "harness" (DESIGN.md "Words"): the word is the code's and the docs', and the app says the
+ * The owner never reads "harness": the word is the code's and the docs', and the app says the
  * harness's own name or "coding agent". Every string and every run of JSX text in the web app and the daemon is read
  * as the compiler parses it; one that holds the word as prose (among other words, or as a title of its own) fails
  * here unless it is listed below as text the owner never reads. Identifiers, routes, ids and kinds are one token and

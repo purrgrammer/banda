@@ -1,5 +1,5 @@
 /**
- * Agents (DESIGN.md "Agents"): `agents/<name>.md` in the workspace, frontmatter and instructions. The box writes them,
+ * Agents: `agents/<name>.md` in the workspace, frontmatter and instructions. The box writes them,
  * so the daemon runs only the version the owner accepted: the store keeps each accepted file whole, bound to the hash
  * of the bytes the owner saw, and a chat starts from it. The lead, `sancho`, is accepted from the start, can
  * never be removed, and gets every tool. Any agent may be archived (`state: archived`) but the last active one, since
@@ -548,7 +548,7 @@ export async function defaultAgent(tx: Tx): Promise<Agent | undefined> {
 }
 
 /**
- * The tier each chat runs on (DESIGN.md "The companion"): the owner's choice, which nothing derives. The model it
+ * The tier each chat runs on: the owner's choice, which nothing derives. The model it
  * names is the chat's agent state, which `startAs` writes and a switch (`switchTier`) writes again between runs.
  * `custom`: the agent's file names its own model, which no tier changes. `inherited`: this is the default a chat
  * started with, not a tier the owner chose; an accepted agent change may replace it.

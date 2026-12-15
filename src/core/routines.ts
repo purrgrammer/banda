@@ -1,5 +1,5 @@
 /**
- * Routines (DESIGN.md "Routines"): `agents/<agent>/routines/<name>.md` in the workspace, in the folder of the agent it
+ * Routines: `agents/<agent>/routines/<name>.md` in the workspace, in the folder of the agent it
  * belongs to, or `routines/<name>.md`, shared by no agent's folder; a "before" file: when it is due (every so
  * long, once, or on a cron-like schedule, its times on the wall of its `zone`, else the daemon's computer's), how many
  * runs a day it may have, and what to ask. The accepted file is what

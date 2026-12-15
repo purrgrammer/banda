@@ -13,7 +13,7 @@ import { useLoad } from "./FilePart.tsx";
 import { hrefOf } from "./where.ts";
 
 /**
- * An artifact a message's words link, `[words](artifact:<id>)` (DESIGN.md "Messages"): drawn by what the Library holds,
+ * An artifact a message's words link, `[words](artifact:<id>)`: drawn by what the Library holds,
  * its title and kind there, never the words, which only the model wrote; a link that opens it as its card does. Until
  * the shell has the Library, the words; once it has, an id it does not hold (removed since, or never one) is the words,
  * marked unavailable.

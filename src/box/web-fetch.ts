@@ -1,5 +1,5 @@
 /**
- * `web_fetch` (DESIGN.md "The box", Network): read one public address and get its text back, HTML reduced to markdown.
+ * `web_fetch`: read one public address and get its text back, HTML reduced to markdown.
  *
  * It is a read, as a command's GET is, and goes the way a command's does: curl in the box, through the egress proxy
  * under the chat's login, so the proxy's rules hold for it (public hosts only, never loopback, private ranges,

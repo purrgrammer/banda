@@ -1,5 +1,5 @@
 /**
- * A watch in the chat (DESIGN.md "Watches"). The card an agent's proposal waits as: the same card as any approval
+ * A watch in the chat. The card an agent's proposal waits as: the same card as any approval
  * (who asks, what, its facts, one verb and a quiet no), since a watch looks on its own once allowed; a change shows
  * what it becomes, a removal asks to stop following. And the line each change the kind's rules say matters draws:
  * who saw what, on which object, as every feed item reads.

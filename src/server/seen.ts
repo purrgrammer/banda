@@ -1,5 +1,5 @@
 /**
- * Who sees a chat (DESIGN.md "Trust"): the model provider every prompt goes to, owner data included, named in
+ * Who sees a chat: the model provider every prompt goes to, owner data included, named in
  * plain words, and whether it runs on this computer, so nothing leaves it. Never a model string.
  */
 import type { ModelRef } from "@earendil-works/pi-durable";

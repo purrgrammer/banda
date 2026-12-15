@@ -1,5 +1,5 @@
 /**
- * Harnesses (DESIGN.md "Connections"): any coding agent that speaks ACP, on the owner's computer, in a folder they
+ * Harnesses: any coding agent that speaks ACP, on the owner's computer, in a folder they
  * picked, for the agents they turned it on for. Those banda ships are files (`shipped/harnesses/`), offered when
  * installed here; the owner may add another by its command line. An agent has a tool per harness it may use
  * (`harness__claude_code`), saying where it works: a call starts a session at once, sends a running one a follow-up, or

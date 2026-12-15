@@ -1,5 +1,5 @@
 /**
- * A change an agent makes to a "before" file (DESIGN.md "The workspace") asks the owner the same way whatever the
+ * A change an agent makes to a "before" file asks the owner the same way whatever the
  * change: made, rewritten or removed, a routine, a watch or the agent's own file. Each draws its card in the chat that
  * made it, makes the agent's row wait on the owner, and so gets the device notice any ask gets.
  */

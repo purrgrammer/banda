@@ -1,5 +1,5 @@
 /**
- * Unattended work that waits for a provider's sign-in (DESIGN.md "The app"): a routine's due run and a watch's wake
+ * Unattended work that waits for a provider's sign-in: a routine's due run and a watch's wake
  * wait while the provider their agent thinks with fails to renew (`failingFor` in ./sign-in-trouble.ts), and go on once
  * it works. Nothing here holds a state of its own: what waits is derived from the store. Kept apart from the
  * credential store, so the web, which reads routines and watches, reads none of it.

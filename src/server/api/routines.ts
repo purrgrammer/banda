@@ -21,7 +21,7 @@ export type RoutineRun = {
  * its turn behind the chat's other inputs, running, ended having said something (`said`, its first line), ended saying
  * nothing, failed (`why`), stopped, or a due time it skipped (`skipped`: its last run still went, its agent was not
  * active, or it reached its runs a day and paused itself). `line` is where the chat draws it, when it does: a quiet run
- * draws nothing (DESIGN.md "Routines"), so it has none.
+ * draws nothing, so it has none.
  */
 export type RoutineRunView = {
 	readonly at: number;

@@ -1,5 +1,5 @@
 /**
- * The box's tools in a chat (DESIGN.md "The box"): they run freely in the box, `bash` with colour off.
+ * The box's tools in a chat: they run freely in the box, `bash` with colour off.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

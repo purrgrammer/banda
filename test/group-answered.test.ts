@@ -1,5 +1,5 @@
 /**
- * The owner is always answered in a group too (DESIGN.md "Messages", "Groups"): a member's run the owner asked for that
+ * The owner is always answered in a group too: a member's run the owner asked for that
  * ended without posting (its final text is notes nobody reads) is nudged once, in the group's words; one that still
  * posts nothing leaves "<name> didn't answer." in the room. A reaction on the owner's message answers too, shown on that
  * message. A run another member asked for may stay silent, and has no owner's message to react to.

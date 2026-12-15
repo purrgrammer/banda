@@ -1,5 +1,5 @@
 /**
- * The connect card (DESIGN.md "Connections"): when the agent needs a service it has no account of, it sends the card
+ * The connect card: when the agent needs a service it has no account of, it sends the card
  * instead of pointing the owner elsewhere. The card is the daemon's, the same as in its panel and Settings: Connect,
  * the code while the site opens, done once the daemon sees the grant, the account on for this agent. The agent names
  * the connection alone; what the card says and does is the app's, so nothing the model writes reaches the owner as a

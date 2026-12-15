@@ -1,5 +1,5 @@
 /**
- * Groups as the owner shapes them (DESIGN.md "Groups"): one may start with nobody in it and lose its last member; the
+ * Groups as the owner shapes them: one may start with nobody in it and lose its last member; the
  * owner's limits in Settings bound how many agents one holds and how far agents ask each other; an archived group takes
  * no message, runs nothing and changes not, until restored.
  */

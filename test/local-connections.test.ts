@@ -1,5 +1,5 @@
 /**
- * A server the owner adds by its command (DESIGN.md "Connections"), run by the daemon on this computer: added from
+ * A server the owner adds by its command, run by the daemon on this computer: added from
  * its command and environment, listed, its tools asking first as any added server's do, a write run once approved; the
  * values of its environment reach the server and nothing else (not the store, the app's view, a result or an error);
  * its one process shared by the calls, started again after it closed, and killed when the connection is removed.

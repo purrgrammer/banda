@@ -1,5 +1,5 @@
 /**
- * Connections (DESIGN.md "Connections"), against a fake MCP server on loopback: nothing the box writes reaches a
+ * Connections, against a fake MCP server on loopback: nothing the box writes reaches a
  * definition; a read runs, a write is a draft that runs once, approved; a tool switched off is refused even mid-run;
  * credentials reach nothing but the server they were given for.
  */

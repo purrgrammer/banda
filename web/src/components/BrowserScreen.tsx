@@ -1,5 +1,5 @@
 /**
- * The companion's browser, live (DESIGN.md "The app", a view; "The box", The browser): the page as its screencast
+ * The companion's browser, live: the page as its screencast
  * draws it. The owner watches while the companion works, and takes control (the panel around it, `BrowserPanel.tsx`,
  * holds the buttons): then their pointer and keys go to the page (and the companion's are refused) until they give it
  * back. Nothing is ever drawn over the page. On a phone, where a tap

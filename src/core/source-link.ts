@@ -1,5 +1,5 @@
 /**
- * Links to what search finds (DESIGN.md "Search"), in schemes the daemon owns, by ids alone: `chat:<chat>/<entry>`, an
+ * Links to what search finds, in schemes the daemon owns, by ids alone: `chat:<chat>/<entry>`, an
  * entry of a chat; `group:<room>/<entry>`, one of a group's room; `artifact:<id>`, an artifact, as a message links one.
  * The daemon gives them in search results, the model writes them into messages, and the app maps each to a place of its
  * own: the daemon never reads the app's routes. Shared by the daemon and the app's renderer.

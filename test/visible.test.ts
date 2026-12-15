@@ -1,7 +1,7 @@
 /**
- * Text the box writes that can reach a prompt or a card the owner answers carries no character nobody sees (DESIGN.md
- * "Trust", law 5): every reader of such text refuses one, and keeps what it reads as NFC. A dismissed title is keyed
- * on what the owner reads, so another form of it, other spacing or case never brings it back.
+ * Text the box writes that can reach a prompt or a card the owner answers carries no character nobody sees: every
+ * reader of such text refuses one, and keeps what it reads as NFC. A dismissed title is keyed on what the owner reads,
+ * so another form of it, other spacing or case never brings it back.
  */
 import { describe, expect, it } from "vitest";
 import { parseAgent } from "../src/core/agents.ts";

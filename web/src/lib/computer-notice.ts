@@ -1,5 +1,5 @@
 /**
- * The band's computer as the chat says it (DESIGN.md "The app": while the box starts, the chat says so in a line):
+ * The band's computer as the chat says it (while the box starts, the chat says so in a line):
  * nothing while it is up, else its state in `computer-words`' words, with the fix and Start it where pressing helps.
  * Only the computer: its browser's download and failures stay in Settings and the agent's work line. And never beside
  * "Can't reach banda": while banda does not answer, what it last said of the computer is not known to be true.

@@ -1,5 +1,5 @@
 /**
- * Watches in the box against their accepted versions, as routines are (DESIGN.md "Watches", "The workspace"). A
+ * Watches in the box against their accepted versions, as routines are. A
  * watch file is a "before" file: the owner allows a change by the hash of the text the app showed them ("Follow this?"),
  * and only the store's copy runs. The owner's own actions (following an object from its card, pausing a watch,
  * removing it, checking now) take effect at once.
@@ -530,7 +530,7 @@ async function retargets(
 /**
  * The watch a request acts on, `id` as its path names it, from a client that speaks `api`. Below API 1 a watch's id was
  * its name alone (before agents had folders): a bare name from such a client may mean the shared watch of that name or
- * an agent's own, so it is refused and told to update, never resolved to whichever exists (DESIGN.md "Watches"). A
+ * an agent's own, so it is refused and told to update, never resolved to whichever exists. A
  * minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one place a watch id's shape is
  * read.
  */

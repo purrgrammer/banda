@@ -38,7 +38,7 @@ export function firstEmoji(text: string): string | undefined {
 
 /**
  * The personality: how the companion speaks, in the owner's own words (no presets), the body of the lead's agent file,
- * as every agent's body is its personality (DESIGN.md "Agents"). The default is where a new companion starts, after
+ * as every agent's body is its personality. The default is where a new companion starts, after
  * its role; the owner rewrites the whole body on About, and the companion may propose new words.
  */
 export const DEFAULT_PERSONALITY =

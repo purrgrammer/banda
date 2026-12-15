@@ -1,5 +1,5 @@
 /**
- * Objects (DESIGN.md "Connections"): things in a connection the owner recognises (a pull request, an issue, a check
+ * Objects: things in a connection the owner recognises (a pull request, an issue, a check
  * run), drawn as cards wherever they are named. A connection declares its objects as data, in its file's ```json block
  * (`"objects"`), never code: for each kind, the URL and id shapes that name it, the reads that fetch it (a tool its file
  * says only reads, and how its arguments come from the match), the fields the card shows (where each is in what the
@@ -126,7 +126,7 @@ export type ObjectKind = {
 	readonly fields: { readonly [field: string]: string };
 	readonly writes?: readonly ObjectWrite[];
 	readonly creates?: readonly ObjectCreate[];
-	/** How a watch follows it (DESIGN.md "Watches"); a kind without it cannot be followed. */
+	/** How a watch follows it; a kind without it cannot be followed. */
 	readonly follow?: Follow;
 };
 

@@ -1,5 +1,5 @@
 /**
- * A model's failure (DESIGN.md "Copy"): the store keeps what the provider said, so pi-durable retries and compacts on
+ * A model's failure: the store keeps what the provider said, so pi-durable retries and compacts on
  * it; every exit toward the owner says it in banda's words; the log hears the provider once, scrubbed.
  */
 import { randomUUID } from "node:crypto";

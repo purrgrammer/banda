@@ -1,5 +1,5 @@
 /**
- * A page's write belongs to the page that made it (DESIGN.md "The box", The browser), whatever order DevTools reports
+ * A page's write belongs to the page that made it, whatever order DevTools reports
  * it in, against a scripted DevTools. Chromium pauses a request in its browser process (`Fetch.requestPaused`) while the
  * page's own news (`Page.frameNavigated`, `Network.requestWillBeSent`) comes from its renderer, so a new page's write
  * can be paused before the browser says the page changed: it is that new page's, held and listed, never dropped as the

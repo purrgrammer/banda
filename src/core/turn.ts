@@ -1,5 +1,5 @@
 /**
- * Turn (DESIGN.md "Flows"): a task per input, which submits it and waits for its run to settle. The run's final text is
+ * Turn: a task per input, which submits it and waits for its run to settle. The run's final text is
  * its notes, never sent: an agent speaks with its speaking tools (`message_user`, `ask_user`, `react`, …), whose messages a Message task delivers at least once and
  * in order per origin.
  */
@@ -647,7 +647,7 @@ export async function referAsk(harness: Harness, gateway: string, message: strin
 }
 
 /**
- * How an agent speaks (DESIGN.md "Messages"): fixed words, so the prompt's prefix never changes. A model left to its
+ * How an agent speaks: fixed words, so the prompt's prefix never changes. A model left to its
  * habits answers in its final text, which nobody receives.
  */
 const speaking: PromptSection = {
@@ -919,7 +919,7 @@ export function defineCore(options: CoreOptions) {
 			if ((await tx.doc(Groups)).byExecution[chat] !== undefined)
 				return { refused: "in a group, message_group posts to the room" };
 
-			// a routine's run says what it sends in its agent's chat (DESIGN.md "Routines")
+			// a routine's run says what it sends in its agent's chat
 			const runs = (await tx.doc(RoutineRuns)).runs;
 			const run = runs[chat];
 			// a run sends where its chat's messages go
@@ -1587,7 +1587,7 @@ export function defineCore(options: CoreOptions) {
 	}
 
 	/**
-	 * A run of routine `routine` for chat `chat`'s agent, in a conversation of its own (DESIGN.md "Routines"): started as
+	 * A run of routine `routine` for chat `chat`'s agent, in a conversation of its own: started as
 	 * that agent, routed nowhere so no list shows it, its input queued at once rather than behind the chat's.
 	 */
 	async function startRun(

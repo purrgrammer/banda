@@ -1,5 +1,5 @@
 /**
- * The daemon's fetch of the public web (DESIGN.md "The box", Network: a read that is more than a GET runs in the daemon
+ * The daemon's fetch of the public web (a read that is more than a GET runs in the daemon
  * under the box's rules). Over a test wire to a local server: a GET and a POST form arrive as sent and without the
  * owner's headers; an answer is bounded in bytes and in time; a redirect is answered as it is unless asked for, then
  * followed within its origin only, each hop judged as the first; a name resolving anywhere private never connects.

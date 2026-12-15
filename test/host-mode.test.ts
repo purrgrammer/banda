@@ -1,5 +1,5 @@
 /**
- * Host mode (DESIGN.md "The box"): asked for by name, the daemon's commands run on its own machine in `<home>/workspace`,
+ * Host mode: asked for by name, the daemon's commands run on its own machine in `<home>/workspace`,
  * with an allow-listed environment, and the app is told; not asked for, no Docker means an offline box, never host mode.
  * The computer banda ships is never installed here, whatever this checkout prepared: its runtime is never started.
  */

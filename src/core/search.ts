@@ -1,5 +1,5 @@
 /**
- * Search (DESIGN.md "State"): the one derived store, `<home>/search.db`, SQLite FTS over memory and what was said in
+ * Search: the one derived store, `<home>/search.db`, SQLite FTS over memory and what was said in
  * the owner's chats. Nothing in it is truth: it is caught up from cursors stored with its rows, in the same
  * transaction, so a crash leaves it either before or after a catch-up, and it can be deleted and rebuilt from scratch.
  * Memory's cursor is each file's hash; the chats' is the newest entry indexed (entry ids grow with the commits

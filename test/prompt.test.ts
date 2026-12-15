@@ -1,5 +1,5 @@
 /**
- * The system prompt and tools in the raw transcript (DESIGN.md "The prompt"): read from the chat's context, the one
+ * The system prompt and tools in the raw transcript: read from the chat's context, the one
  * the request sends, never built a second time; so what the route returns is what the model was sent.
  */
 import { randomUUID } from "node:crypto";

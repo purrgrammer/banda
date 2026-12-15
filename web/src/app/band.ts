@@ -1,5 +1,5 @@
 /**
- * The band as the sidebar lists it (DESIGN.md "The app"): one row per agent and one per group, newest first. An
+ * The band as the sidebar lists it: one row per agent and one per group, newest first. An
  * agent's row is its one chat's; an agent that has said nothing yet still has its row. Pure, for the tests.
  */
 

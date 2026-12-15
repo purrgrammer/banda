@@ -1,5 +1,5 @@
 """
-The egress proxy's addon (DESIGN.md "The box", Network): every request from the box passes here, and only here.
+The egress proxy's addon: every request from the box passes here, and only here.
 
 - A request names its chat by its proxy login, a mark only the daemon can make; without one it is refused.
 - The host is resolved once and pinned: the connection goes to that address, so a name cannot answer differently later.

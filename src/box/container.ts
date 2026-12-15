@@ -1,6 +1,6 @@
 /**
  * The container box: one container per home, made from `box/Dockerfile`, running as the owner's uid with a read-only
- * root, every capability dropped and no new privileges. Its network is closed (DESIGN.md "The box", Network): it sits
+ * root, every capability dropped and no new privileges. Its network is closed: it sits
  * on an internal network whose only other member is the egress proxy (`proxy/`), so it resolves no outside name and has
  * no route out; the proxy alone reaches the internet. The proxy's certificate authority is the only one the box trusts:
  * its trust store is a volume the proxy fills, mounted read-only over the box's own.

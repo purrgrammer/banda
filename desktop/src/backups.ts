@@ -1,5 +1,5 @@
 /**
- * What the desktop app does for the home's backups (DESIGN.md "Home"): it shows one in the system's file manager, and
+ * What the desktop app does for the home's backups: it shows one in the system's file manager, and
  * as it starts it lets a restore the app made ready take the home's place, before it opens anything in the home (its
  * own profile is a folder of the home). The daemon's release does the restore itself (`banda restore --finish`); here
  * is only what decides whether to ask it, and which folder a name is.
