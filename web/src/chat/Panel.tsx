@@ -490,7 +490,6 @@ export function Routines({
 		<PanelSection>
 			<div className="flex items-center gap-2">
 				{routines.length === 0 && !watching ? null : (
-					// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 					<label className="flex flex-1 items-center gap-2.5 text-ui text-ink">
 						<Switch
 							checked={!allPaused}
