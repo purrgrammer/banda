@@ -15,6 +15,8 @@ export function AvatarRenderer({
 	mood = "neutral",
 	rest,
 	finish,
+	place,
+	follows = false,
 	fill = false,
 }: {
 	definition: AvatarDefinition;
@@ -27,6 +29,10 @@ export function AvatarRenderer({
 	rest?: Drawn | undefined;
 	/** A finish to preview; else this device's. */
 	finish?: Finish;
+	/** The chat whose news it shows (`Seen.place`). */
+	place?: string | undefined;
+	/** Looks at the pointer, and stays alive at rest. */
+	follows?: boolean;
 	/** Fill the box around it instead of `size` pixels: a face sized from the text it sits in. */
 	fill?: boolean;
 }) {
@@ -37,8 +43,19 @@ export function AvatarRenderer({
 		const element = host.current;
 		if (!element) return;
 		scene.current ??= createFaceScene(element);
-		scene.current.show({ definition, color, size, animated, state, mood, rest, material });
-	}, [definition, color, size, animated, state, mood, rest, material]);
+		scene.current.show({
+			definition,
+			color,
+			size,
+			animated: animated || follows,
+			state,
+			mood,
+			rest,
+			material,
+			follows,
+			place,
+		});
+	}, [definition, color, size, animated, state, mood, rest, material, follows, place]);
 	useEffect(() => {
 		return () => {
 			scene.current?.destroy();

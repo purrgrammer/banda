@@ -21,7 +21,10 @@ vi.mock("react", async (original) => ({
 		hooks.cleanup = effect() ?? hooks.cleanup;
 	},
 }));
-vi.mock("open-bot-avatar/dom", () => ({ mountAvatar: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })) }));
+vi.mock("open-bot-avatar/dom", () => ({
+	mountAvatar: vi.fn(() => ({ update: vi.fn(), destroy: vi.fn() })),
+	prefersReducedMotion: () => false,
+}));
 // the device's finish is flat here: a material is code the browser loads, not this lifecycle's subject
 vi.mock("./material.ts", () => ({ useMaterial: () => "flat" }));
 
@@ -73,6 +76,7 @@ describe("avatar rendering lifecycle", () => {
 			mood: "neutral",
 			material: "flat",
 			still: false,
+			followPointer: false,
 			reducedMotion: "system",
 			label: "",
 		});
