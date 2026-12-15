@@ -146,7 +146,6 @@ export function NewSheet({
 							<Personality text={personality} starters onChange={setPersonality} />
 						</TabsContent>
 						<TabsContent value="group" className="flex flex-col gap-6">
-							{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 							<label className="flex flex-col gap-1.5">
 								<span className="text-ui font-medium text-ink">Name</span>
 								<Input
@@ -165,7 +164,6 @@ export function NewSheet({
 								</p>
 								<div className="flex flex-col divide-y divide-line-soft overflow-hidden rounded-tile border border-line-soft">
 									{agents.map((agent) => (
-										// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 										<label key={agent.id} className="flex h-12 items-center gap-3 px-3.5">
 											<Face face={agent.face} name={agent.name} size="message" />
 											<span className="flex-1 text-ui text-ink">{agent.name}</span>

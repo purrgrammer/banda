@@ -54,8 +54,7 @@ vi.mock("react", async (original) => {
 				stop?: (() => void) | undefined;
 			};
 			if (!hooks.effects) return;
-			if (kept.deps !== undefined && deps !== undefined && deps.every((dep, n) => Object.is(dep, kept.deps?.[n])))
-				return;
+			if (kept.deps !== undefined && deps?.every((dep, n) => Object.is(dep, kept.deps?.[n]))) return;
 			kept.deps = deps;
 			hooks.ran.push(() => {
 				kept.stop?.();

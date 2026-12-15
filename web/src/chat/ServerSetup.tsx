@@ -606,7 +606,6 @@ export function ServerSetup({
 						) : null}
 						{entry.open || entry.server.images === undefined ? (
 							<span className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-								{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 								<label className="flex items-center gap-2 text-ui text-ink">
 									<Switch
 										checked={entry.images}
@@ -615,7 +614,6 @@ export function ServerSetup({
 									/>
 									Reads images
 								</label>
-								{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 								<label className="flex items-center gap-2 text-ui text-ink">
 									<Switch
 										checked={entry.reasoning}
@@ -678,7 +676,6 @@ export function ServerSetup({
 					)}
 				</FieldOf>
 				<div className="flex flex-col gap-2">
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 					<label className="flex items-center gap-3">
 						<Switch checked={needsKey} onCheckedChange={setNeedsKey} aria-label="Requires an API key" />
 						<span className="text-ui text-ink">Requires an API key</span>
@@ -931,12 +928,10 @@ export function ServerSetup({
 								)}
 							</FieldOf>
 						</div>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 						<label className="flex items-center gap-2 text-ui text-ink">
 							<Switch checked={compat.store} onCheckedChange={(on) => setCompat((was) => ({ ...was, store: on }))} />
 							Send <code className="text-meta">store: false</code>
 						</label>
-						{/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control */}
 						<label className="flex items-center gap-2 text-ui text-ink">
 							<Switch
 								checked={compat.reasoningEffort}

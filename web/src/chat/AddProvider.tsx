@@ -12,7 +12,6 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { cn } from "@/lib/cn";
 import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
 import { checkingWords, type KeyCheck, keyCheckWords } from "../../../src/core/key-check-words.ts";
 import type { FormField, FormMethod } from "../../../src/core/provider-forms.ts";
@@ -774,31 +773,37 @@ function Models({
 						className="flex max-h-[min(22rem,45dvh)] flex-col divide-y divide-line-soft overflow-y-auto rounded-panel border border-line-soft"
 						aria-label={`${provider.name}'s models`}
 					>
-						{shown.slice(0, LIMIT).map((model) => (
-							<li key={model.id}>
-								{/* biome-ignore lint/a11y/noLabelWithoutControl: the radio inside is the control, when it has one */}
-								<label className={cn("flex items-start gap-2.5 px-3 py-2", !provider.presets && "cursor-pointer")}>
-									{provider.presets ? null : (
-										<input
-											type="radio"
-											name="start"
-											className="mt-1 size-4 shrink-0 accent-current"
-											checked={start === model.id}
-											onChange={() => setPicked(model.id)}
-											aria-label={`Start with ${model.name}`}
-										/>
-									)}
-									<span className="flex min-w-0 flex-col">
-										<span className="text-ui break-all text-ink">{model.name}</span>
-										<span className="text-meta break-all text-ink-2">
-											{model.id} · {tokens(model.contextWindow)} context{model.images ? " · reads images" : ""}
-											{model.reasoning ? " · thinks first" : ""}
-										</span>
-										<span className="text-meta text-ink-2">{priceOf(model.cost)}</span>
+						{shown.slice(0, LIMIT).map((model) => {
+							const words = (
+								<span className="flex min-w-0 flex-col">
+									<span className="text-ui break-all text-ink">{model.name}</span>
+									<span className="text-meta break-all text-ink-2">
+										{model.id} · {tokens(model.contextWindow)} context{model.images ? " · reads images" : ""}
+										{model.reasoning ? " · thinks first" : ""}
 									</span>
-								</label>
-							</li>
-						))}
+									<span className="text-meta text-ink-2">{priceOf(model.cost)}</span>
+								</span>
+							);
+							return (
+								<li key={model.id}>
+									{provider.presets ? (
+										<div className="flex items-start gap-2.5 px-3 py-2">{words}</div>
+									) : (
+										<label className="flex cursor-pointer items-start gap-2.5 px-3 py-2">
+											<input
+												type="radio"
+												name="start"
+												className="mt-1 size-4 shrink-0 accent-current"
+												checked={start === model.id}
+												onChange={() => setPicked(model.id)}
+												aria-label={`Start with ${model.name}`}
+											/>
+											{words}
+										</label>
+									)}
+								</li>
+							);
+						})}
 					</ul>
 					{shown.length > LIMIT ? (
 						<span className="text-meta text-ink-2">

@@ -34,11 +34,33 @@
 	},
 	"formatter": { "indentStyle": "tab", "lineWidth": 120 },
 	"css": { "parser": { "tailwindDirectives": true } },
+	"linter": {
+		"domains": { "react": "recommended" },
+		"rules": {
+			"a11y": {
+				"noLabelWithoutControl": {
+					"level": "error",
+					"options": { "inputComponents": ["Switch", "Checkbox", "Input", "InputGroupInput", "Textarea"] }
+				}
+			},
+			"suspicious": { "noTemplateCurlyInString": "off" }
+		}
+	},
 	"assist": { "actions": { "source": { "organizeImports": "on" } } },
 	"overrides": [
 		{
 			"includes": ["web/src/styles/**"],
 			"linter": { "rules": { "complexity": { "noImportantStyles": "off" } } }
+		},
+		{
+			"includes": ["site/index.html"],
+			"linter": {
+				"rules": {
+					"style": { "noDescendingSpecificity": "off" },
+					"complexity": { "noArguments": "off" },
+					"suspicious": { "noAssignInExpressions": "off" }
+				}
+			}
 		},
 		{ "includes": ["test/**"], "linter": { "rules": { "style": { "noNonNullAssertion": "off" } } } },
 		{

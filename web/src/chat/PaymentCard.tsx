@@ -156,7 +156,6 @@ export function PaymentCard({
 			{state.kind === "open" ? (
 				<>
 					{recipient.isNew === true && recipient.name === undefined ? (
-						// biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control
 						<label className="flex flex-col gap-1.5">
 							<span className="text-ui font-medium text-ink">Name this recipient</span>
 							<Input defaultValue={recipient.suggested ?? ""} placeholder="Ana, Weather API…" />

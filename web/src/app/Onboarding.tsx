@@ -11,7 +11,7 @@
  */
 import { useEffect, useState } from "react";
 import { DEFAULT_NAME } from "../../../src/core/choices.ts";
-import { isCustomProvider, SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
+import { SERVER_KINDS, type ServerKind } from "../../../src/core/custom-providers.ts";
 import { requestGreeting, skipGreeting, useGreeting } from "../areas/greeting.ts";
 import { accountIn, useProviderConnect, useTiers, wayLabel } from "../areas/tiers.ts";
 import { AddProvider, type Step, setupWords } from "../chat/AddProvider.tsx";

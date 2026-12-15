@@ -35,7 +35,7 @@ import {
 	WalletIcon,
 	XIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -1076,7 +1076,6 @@ export function RecipientDetail({ recipient, editing = false }: { recipient: Rec
 	const denied = recipient.rules.every((one) => one.rule === "deny");
 	return (
 		<div className="flex flex-col gap-8">
-			{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 			<label className="flex flex-col gap-1.5">
 				<span className="text-ui font-medium text-ink">Name</span>
 				<Input
@@ -1161,7 +1160,6 @@ export function WalletAgents({
 		<Block title="Agents" note="Which agents may spend from this wallet, up to what's in it.">
 			<Rows>
 				{agents.map((one) => (
-					// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 					<label key={one.agent.name} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
 						<Face face={one.agent.face} name={one.agent.name} size="message" />
 						<span className="flex min-w-0 flex-1 flex-col">
@@ -1210,7 +1208,6 @@ export function AgentWallets({
 			) : (
 				<Rows>
 					{wallets.map(({ wallet, on }) => (
-						// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is the control
 						<label key={wallet.address} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
 							<WalletMark />
 							<span className="flex min-w-0 flex-1 flex-col">
@@ -1393,6 +1390,8 @@ export function CreateWallet({
 	phone?: boolean;
 }) {
 	const busy = state === "creating" || state === "waiting";
+	// its radios are one group, apart from any other form's on the page
+	const group = useId();
 	return (
 		<SettingsPage
 			title="New wallet"
@@ -1426,7 +1425,6 @@ export function CreateWallet({
 					body="banda keeps a wallet's key in your system's keychain, never in a file. Run banda in a desktop session to make one."
 				/>
 			) : null}
-			{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 			<label className="flex flex-col gap-1.5">
 				<span className="text-ui font-medium text-ink">Name</span>
 				<Input defaultValue={name} placeholder="Travel, API credits…" disabled={busy} className="text-heading" />
@@ -1434,8 +1432,11 @@ export function CreateWallet({
 			<Block title="Network" note="A wallet stays on the network it's made on.">
 				<Rows>
 					{(["Base", "Base Sepolia"] as const).map((one) => (
-						// biome-ignore lint/a11y/noLabelWithoutControl: the radio inside is the control
-						<label key={one} className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
+						<label
+							key={one}
+							className="relative flex min-h-12 items-center gap-3 px-3.5 py-2.5 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ink"
+						>
+							<input type="radio" name={group} className="sr-only" checked={one === network} disabled={busy} readOnly />
 							<span
 								aria-hidden="true"
 								className={cn(
@@ -1459,7 +1460,6 @@ export function CreateWallet({
 			</Block>
 			{forAgent === undefined ? null : (
 				<Rows>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the checkbox inside is the control */}
 					<label className="flex min-h-12 items-center gap-3 px-3.5 py-2.5">
 						<Face face={forAgent.face} name={forAgent.name} size="message" />
 						<span className="flex flex-1 flex-col">
@@ -1581,7 +1581,6 @@ export function SaveKey({ step, wallet, phone = false }: { step: SaveKeyStep; wa
 							Paste the key you saved. banda checks that it opens this wallet, and keeps nothing of it.
 						</p>
 					</section>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 					<label className="flex flex-col gap-1.5">
 						<span className="text-ui font-medium text-ink">Your saved key</span>
 						<Input
@@ -1759,7 +1758,6 @@ export function Send({
 					</Button>
 				}
 			>
-				{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 				<label className="flex flex-col gap-1.5">
 					<span className="text-ui font-medium text-ink">To</span>
 					<Input
@@ -1777,7 +1775,6 @@ export function Send({
 						))}
 					</span>
 				</label>
-				{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 				<label className="flex flex-col gap-1.5">
 					<span className="text-ui font-medium text-ink">Amount</span>
 					<span className="flex gap-2">
@@ -1869,7 +1866,6 @@ export function Send({
 				</Fact>
 			</Rows>
 			{shown.code === true ? (
-				// biome-ignore lint/a11y/noLabelWithoutControl: the checkbox inside is the control
 				<label className="flex items-start gap-2.5 text-ui text-ink">
 					<Checkbox className="mt-0.5" />I know this wallet's address runs code, and I still want to send.
 				</label>
@@ -1916,7 +1912,6 @@ export function RestoreKey({
 						Paste the key you saved for {wallet.name}. It must open{" "}
 						<span className="font-code text-ink">{short(wallet.address)}</span>.
 					</p>
-					{/* biome-ignore lint/a11y/noLabelWithoutControl: the input inside is the control */}
 					<label className="flex flex-col gap-1.5">
 						<span className="text-ui font-medium text-ink">Your saved key</span>
 						<Input placeholder="0x…" aria-invalid={state === "wrong"} className="font-code" />
