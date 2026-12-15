@@ -80,6 +80,7 @@ export function SettingsProviders({
 }) {
 	const {
 		providers,
+		unread,
 		open,
 		waiting,
 		error,
@@ -142,20 +143,28 @@ export function SettingsProviders({
 				onAdd={(provider, label, value) => void add(provider, label, value)}
 				onRename={(id, label) => void rename(id, label)}
 				{...(serverRows === undefined ? {} : { servers: serverRows })}
+				// until the providers are read, that they are being read (or why they could not be) where Add a provider
+				// goes: drawn under an empty list, the button would move down as the list landed, under a tap on its way
 				add={
-					<Button
-						variant="outline"
-						size="sm"
-						className="self-start"
-						aria-label="Add a provider"
-						onClick={(event) => {
-							opener.current = event.currentTarget;
-							setAdding(true);
-						}}
-					>
-						<PlusIcon />
-						Add a provider
-					</Button>
+					unread !== undefined ? (
+						<p role="status" className="text-ui text-ink-2">
+							{unread}
+						</p>
+					) : (
+						<Button
+							variant="outline"
+							size="sm"
+							className="self-start"
+							aria-label="Add a provider"
+							onClick={(event) => {
+								opener.current = event.currentTarget;
+								setAdding(true);
+							}}
+						>
+							<PlusIcon />
+							Add a provider
+						</Button>
+					)
 				}
 			/>
 			<AddProvider
