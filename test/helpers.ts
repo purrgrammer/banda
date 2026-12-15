@@ -15,6 +15,7 @@ import { type Gateway, type Origin, type Outbound, PermanentSendError } from "..
 import { formOf, type IdentityForm, identityOf } from "../src/core/home-identity.ts";
 import { context } from "../src/core/store.ts";
 import type { WatchView } from "../src/server/api.ts";
+import { daemonProxy } from "../web/scripts/daemon-proxy.ts";
 
 export { echoModels, FAUX_MODEL } from "./fixtures/models.ts";
 
@@ -134,8 +135,9 @@ export interface WebServer {
 /**
  * The web app's Vite dev server, on a port the kernel assigns as it binds. Vite takes `port: 0` as "count up from 5173",
  * and a port found free and bound later can be taken in between, so Vite runs as middleware of a server that binds port 0.
+ * Its API is the daemon's on port `daemon`; with none, it answers that there is no daemon.
  */
-export async function webServer(config: InlineConfig = {}): Promise<WebServer> {
+export async function webServer({ daemon, ...config }: InlineConfig & { daemon?: number } = {}): Promise<WebServer> {
 	// here and not at the top: every test imports this file and few start a server
 	const { createServer } = await import("vite");
 	const listener = createHttpServer((req, res) => vite.middlewares(req, res));
@@ -152,6 +154,7 @@ export async function webServer(config: InlineConfig = {}): Promise<WebServer> {
 		// `middlewareMode.server` is what lets a `ws` entry of `server.proxy` see upgrades
 		server: {
 			...config.server,
+			...(daemon === undefined ? {} : { proxy: daemonProxy(daemon) }),
 			// A worktree may share dependencies through a symlink; Vite serves fonts from their real path.
 			fs: {
 				...config.server?.fs,

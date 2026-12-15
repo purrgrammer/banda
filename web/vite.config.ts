@@ -1,5 +1,5 @@
 // The web UI's build: `npm run build:web` writes web/dist, which the daemon serves. `npm run web:dev` serves it with
-// hot reload and passes the API through to a daemon on BANDA_PORT (default 7787).
+// hot reload and passes the API through to the daemon on BANDA_PORT, if one is named.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
@@ -11,10 +11,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { APP_POLICY, FRAME_POLICY, frameHeaders, HOSTED_POLICY, INERT_POLICY } from "../src/server/policy.ts";
 import { activityFixture } from "./scripts/activity-fixture.ts";
+import { daemonProxy, noDaemon } from "./scripts/daemon-proxy.ts";
 import { flatEyes } from "./scripts/flat-eyes.ts";
 import { PAGE_POLICY, PAGES } from "./src/lib/artifacts.ts";
-
-const daemon = `http://127.0.0.1:${process.env.BANDA_PORT ?? "7787"}`;
 
 /**
  * Whether this build is the one the app's own origin serves (web/vercel.json sets `BANDA_HOSTED`). What only that
@@ -171,6 +170,7 @@ export default defineConfig({
 	plugins: [
 		react(),
 		tailwindcss(),
+		noDaemon(),
 		stampWorker(),
 		policyMeta(),
 		stillIcon(),
@@ -200,15 +200,6 @@ export default defineConfig({
 		// the daemon's frame policy (the rest of its policy would refuse the dev server's own inline script and socket);
 		// no worker runs here, so a page is a sandboxed `srcdoc`
 		headers: { "content-security-policy": FRAME_POLICY },
-		// The daemon checks Host and Origin, so the proxy speaks as the daemon's own origin.
-		proxy: {
-			"/api": { target: daemon, changeOrigin: true, headers: { origin: daemon } },
-			// The daemon derives these from the first active agent's accepted face, including in dev mode.
-			"^/(?:icon(?:-maskable)?\\.svg|icon-(?:192|512|maskable-512)\\.png|apple-touch-icon\\.png|manifest\\.webmanifest)$":
-				{
-					target: daemon,
-					changeOrigin: true,
-				},
-		},
+		...(process.env.BANDA_PORT ? { proxy: daemonProxy(process.env.BANDA_PORT) } : {}),
 	},
 });

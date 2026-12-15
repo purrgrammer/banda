@@ -49,9 +49,7 @@ async function failing(
 		});
 		return (await response.json()) as T;
 	};
-	const port = process.env.BANDA_PORT;
-	process.env.BANDA_PORT = String(daemon.port);
-	const web = await webServer();
+	const web = await webServer({ daemon: daemon.port });
 	try {
 		await run({
 			owner,
@@ -66,8 +64,6 @@ async function failing(
 				}),
 		});
 	} finally {
-		if (port === undefined) delete process.env.BANDA_PORT;
-		else process.env.BANDA_PORT = port;
 		await web.close();
 		await daemon.close();
 	}
