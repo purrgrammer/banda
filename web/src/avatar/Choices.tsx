@@ -37,6 +37,7 @@ export function AvatarChoices({
 					definition={definition}
 					color={color}
 					size={128}
+					follows
 					animated={moves(lookOf(state, glad || cheered))}
 					{...lookOf(state, glad || cheered)}
 				/>

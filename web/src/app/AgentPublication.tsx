@@ -11,6 +11,7 @@ import {
 	retryAgentPublication,
 } from "../lib/api.ts";
 import { failureWords } from "../lib/attempt.ts";
+import { gladOnYes } from "../lib/glad.ts";
 import { withoutFace } from "./agent-preview.ts";
 
 type History =
@@ -131,7 +132,11 @@ export function AgentPublication({
 										variant="outline"
 										size="sm"
 										disabled={acting}
-										onClick={() => void act(() => answerAgent(agent.name, true, change.sha ?? null))}
+										onClick={() =>
+											void act(() =>
+												answerAgent(agent.name, true, change.sha ?? null).then(gladOnYes(agent.accepted?.agent?.id)),
+											)
+										}
 									>
 										Use workspace version
 									</Button>

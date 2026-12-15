@@ -126,8 +126,8 @@ describe("band rows", () => {
 			to: { name: "group", room: 7 },
 		});
 		expect(row?.faces).toEqual([
-			{ ...agents[0], paused: false },
-			{ ...agents[1], paused: false, state: "working" },
+			{ ...agents[0], paused: false, place: "g:7:sancho" },
+			{ ...agents[1], paused: false, state: "working", place: "g:7:mara" },
 		]);
 		// a member's session asks and another's works: the daemon counts one ask, and the row says one coding session
 		const coding = (agent: string, chat: number, asks?: HarnessSessionView["asks"]): HarnessSessionView => ({

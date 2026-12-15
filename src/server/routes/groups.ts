@@ -72,6 +72,14 @@ const openAsks = async (harness: Harness) => (await status(harness)).waits.map(s
 const asksIn = (asks: { readonly [chat: number]: number }, executions: { readonly [agent: string]: number }) =>
 	Object.values(executions).reduce((total, chat) => total + (asks[chat] ?? 0), 0);
 
+/** How each member with an open ask waits on the owner: for a permission if any of its asks is one, else an answer. */
+const waitingIn = (asks: readonly GroupAskView[]): NonNullable<GroupRow["waiting"]> => {
+	const waiting: { [agent: string]: "waiting" | "question" } = {};
+	for (const { agent, wait } of asks)
+		if (waiting[agent] !== "waiting") waiting[agent] = wait.ask.type === "question" ? "question" : "waiting";
+	return waiting;
+};
+
 /** Every group, newest message (else newest group) first. */
 export async function groupRows(groups: GroupsApi, harness: Harness): Promise<GroupRow[]> {
 	const rows: GroupRow[] = [];
@@ -88,6 +96,7 @@ export async function groupRows(groups: GroupsApi, harness: Harness): Promise<Gr
 		rows.push({
 			...room,
 			...(failed.length === 0 ? {} : { failed }),
+			...(asks.length === 0 ? {} : { waiting: waitingIn(asks) }),
 			read,
 			...unreadOf(messages, read),
 			latest: log.at(-1)?.entry ?? 0,

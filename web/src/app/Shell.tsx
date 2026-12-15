@@ -18,11 +18,13 @@ import { Band, BandNotice, OlderBanda } from "../chat/Band.tsx";
 import { Catalogue } from "../chat/Catalogue.tsx";
 import { AgainRefused, againOf, EarlierServers, tileEnds } from "../chat/EarlierServers.tsx";
 import { Face, FaceStack } from "../chat/Face.tsx";
+import { facesOf } from "../chat/face-words.ts";
 import { ChatLoading } from "../chat/Loading.tsx";
 import { MemorySettings, type NewFactSpec } from "../chat/MemorySettings.tsx";
 import { AgentPanel, firstTab, Library, Panel, Routines, Watching, Work, workSections } from "../chat/Panel.tsx";
 import { AppSettings, Archive, Personality, SettingsPage } from "../chat/Settings.tsx";
 import { SkillCatalogue } from "../chat/Skill.tsx";
+import type { Seen } from "../chat/types.ts";
 import {
 	actOnFact,
 	chooseSearch,
@@ -38,6 +40,7 @@ import { attempt, failureWords } from "../lib/attempt.ts";
 import { appBuild } from "../lib/build.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import { desktop } from "../lib/desktop.ts";
+import { gladden } from "../lib/glad.ts";
 import { libraryOf } from "../lib/library.ts";
 import { useMidnight } from "../lib/midnight.ts";
 import { type ArchivedAgent, archivedAgents, chatAgents } from "../lib/navigation.ts";
@@ -193,6 +196,8 @@ function Main() {
 					latest.current = { ...latest.current, agents: updated };
 					showAgents(updated);
 				});
+				// the face the owner chose is its own now, so it is glad wherever it shows
+				if (change.face !== undefined) gladden(agent);
 			}),
 		),
 	);
@@ -436,6 +441,9 @@ function Main() {
 			const agent = agents.find((each) => each.id === where.id);
 			const who = whoOf(agents, where.id);
 			const row = agentMainOf(shell.rows, where.id);
+			// its header and panel show the face its row shows, whatever decides it there
+			const inBand = rows.find((each) => each.to.name === "agent" && each.to.id === where.id);
+			const seen: Seen = (inBand === undefined ? undefined : facesOf(inBand)[0]) ?? who;
 			const chat = (
 				<AgentChat
 					key={where.id}
@@ -447,7 +455,7 @@ function Main() {
 							description: "Showing what came after it.",
 						});
 					}}
-					who={who}
+					who={seen}
 					row={row}
 					phone={phone}
 					panelOpen={panel}
@@ -575,8 +583,7 @@ function Main() {
 						<AgentPanel
 							// a routine's line asks for its routines: the panel opens again on them
 							key={`${where.id}:${focus?.agent === where.id ? focus.n : 0}`}
-							who={who}
-							state={row?.state === "running" ? "working" : row?.state === "waiting" ? "waiting" : "idle"}
+							who={seen}
 							// Access while it can reach nothing (until the daemon says what it can, as if it could); once
 							// opened on Access, connecting there keeps it there, so the card the owner is on stays
 							tab={(() => {

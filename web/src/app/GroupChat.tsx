@@ -46,7 +46,7 @@ import { speakerOf } from "../lib/object-reading.ts";
 import { useShell } from "../lib/shell.ts";
 import { ActivitySheet, type ActivityTarget } from "./Activity.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
-import { whoOf } from "./band.ts";
+import { membersOf, whoOf } from "./band.ts";
 import { DraftApproval } from "./DraftApproval.tsx";
 import { useHarnessMenu } from "./HarnessSession.tsx";
 import { harnessActivity } from "./harness-activity.ts";
@@ -127,21 +127,20 @@ export function GroupChat({
 	}, [group, room]);
 	// an archived member stays in the room, its face paused; only the others may be mentioned or asked
 	const known = [...agents, ...archived];
-	const all = (row?.members ?? group?.members ?? []).map((id) => ({
-		...whoOf(known, id),
-		paused: archived.some((agent) => agent.id === id),
-		...(row?.working.includes(id) ? { state: "working" as const } : {}),
-	}));
+	const pausedAll = shell.control?.paused !== undefined;
+	const said = row ?? group;
+	const all =
+		said === undefined ? [] : membersOf(said, known, (id) => pausedAll || archived.some((agent) => agent.id === id));
 	const members = all.filter((member) => agents.some((agent) => agent.id === member.id));
 	const name = row?.name ?? group?.name ?? "Group";
-	const working = members.filter((member) => member.state === "working");
+	const working = members.filter((member) => row?.working.includes(member.id) === true);
 	const executions = row?.executions ?? group?.executions ?? {};
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], Object.values(executions));
 	// the working line: who works, for as long as it works; a member whose ask is open waits on the owner instead
 	const atWork = workingMembers(
 		since.current,
 		group && { latest: group.latest, asking: group.asks.map((ask) => ask.agent) },
-		working.flatMap((member) => (member.id === undefined ? [] : [member.id])),
+		working.map((member) => member.id),
 		latest,
 	);
 	const onLine = atWork.map((member) => ({ ...whoOf(known, member), id: member }));
@@ -200,7 +199,7 @@ export function GroupChat({
 			<div className="flex min-w-0 flex-1 flex-col bg-paper">
 				<Header
 					name={name}
-					faces={all.map(({ id, name, face }) => ({ id, name, face }))}
+					faces={all}
 					delegated={coding.menu}
 					phone={phone}
 					onBack={onBack}

@@ -54,13 +54,17 @@ export function useGlad(agent: string | undefined): Glad {
 	);
 }
 
-/** A face of its own glad for one beat each time `cheer` is called: a preview whose face was just chosen. */
-export function useGladBeat(): readonly [boolean, () => void] {
-	const [glad, setGlad] = useState(false);
+/**
+ * A face of its own glad for one beat each time `cheer` is called: a preview whose face was just chosen. `met`: glad as
+ * it first shows, too, as an agent is that meets the owner.
+ */
+export function useGladBeat(met = false): readonly [boolean, () => void] {
+	const [glad, setGlad] = useState(met);
 	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => {
+		if (met) timer.current = setTimeout(() => setGlad(false), HAPPY_BEAT_MS);
 		return () => clearTimeout(timer.current);
-	}, []);
+	}, [met]);
 	const cheer = useCallback(() => {
 		clearTimeout(timer.current);
 		setGlad(true);

@@ -254,6 +254,8 @@ describe("groups", () => {
 			});
 			expect(asked.asks[0]).toMatchObject({ agent: "writer", wait: { ask: { question: "Which one?" } } });
 			expect(asked.asking).toEqual([asked.asks[0]?.wait.key]);
+			// its turn goes on while it waits, so the row says apart that its face waits on the owner, for an answer
+			expect((await api<GroupRow[]>("/groups"))[0]).toMatchObject({ waiting: { writer: "question" } });
 			// asked in the room alone: no message of it went to the owner's other chats
 			expect((await api<{ chat: number }[]>("/chats")).length).toBe(0);
 			const key = asked.asks[0]?.wait.key ?? "";
