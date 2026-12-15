@@ -1,10 +1,9 @@
 /**
- * A watch its connection cannot read, in the app against a daemon (DESIGN.md, "A connection says how each kind of
- * object is followed"): GitHub, faked, comes to list no `actions_*` tools. A change waiting that no one can allow, on
- * its card in the chat and on its row in the panel, says why once before any press and offers only Don't, as the main
- * button; a watch that reads a pull request goes on saying how its looks went while such a change waits; one in effect
- * says why whole on its row and its detail, with no look to wait for; and Check now pressed four times with one click
- * lists GitHub once, a listing that fails saying GitHub's problem.
+ * A watch its connection cannot read, in the app against a daemon: GitHub, faked, comes to list no `actions_*` tools. A
+ * change waiting that no one can allow, on its card in the chat and on its row in the panel, says why once before any
+ * press and offers only Don't, as the main button; a watch that reads a pull request goes on saying how its looks went
+ * while such a change waits; one in effect says why whole on its row and its detail, with no look to wait for; and
+ * Check now pressed four times with one click lists GitHub once, a listing that fails saying GitHub's problem.
  *
  * `BANDA_WATCH_SHOTS=<folder>` keeps screenshots of each, at 1280 light and 390 dark.
  */

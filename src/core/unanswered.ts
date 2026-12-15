@@ -1,5 +1,5 @@
 /**
- * Whether a run left the owner unanswered (DESIGN.md "Messages"): it answered the owner (the newest input in its chat is
+ * Whether a run left the owner unanswered: it answered the owner (the newest input in its chat is
  * theirs, a message or a steer, or a task of theirs going on: a nudge), and since the owner last
  * acted there (wrote, or answered an ask: a question, an approval, the browser handed back) no act of the run toward
  * them went through: a speaking call (`message_user`, `ask_user`, `react`, `publish`, `connect`, …), or a

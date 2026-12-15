@@ -1,5 +1,5 @@
 /**
- * The API's shapes for groups (DESIGN.md "Groups"): a chat with several agents as equal participants, whose one log
+ * The API's shapes for groups: a chat with several agents as equal participants, whose one log
  * is what they read. A message asks only the agents it mentions to work. Re-exported by `../api.ts`.
  */
 import type { ShownWait } from "../api.ts";

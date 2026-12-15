@@ -1,5 +1,5 @@
 /**
- * The notification for a sign-in that expired (DESIGN.md "The app"): one per outage, a provider and since when its
+ * The notification for a sign-in that expired: one per outage, a provider and since when its
  * renewal failed, however many chats think with it; said by a device that first looks after it expired; never again
  * after a reload; not while banda is in front. The device's memory of what it said is localStorage, a few keys.
  */

@@ -1,5 +1,5 @@
 /**
- * A mention of an agent in a message (DESIGN.md "Groups"): its face and name; a
+ * A mention of an agent in a message: its face and name; a
  * tap opens the agent's page. `Markdown` draws one for each `[@Name](#/a/<id>)` link `linkMentions` wrote,
  * for the agents the `Mentionable` context names; any other `@` stays words.
  */

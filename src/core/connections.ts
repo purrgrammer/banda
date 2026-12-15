@@ -1,5 +1,5 @@
 /**
- * Connections (DESIGN.md "Connections"): what an agent may use beyond its box. A connection is a definition banda ships
+ * Connections: what an agent may use beyond its box. A connection is a definition banda ships
  * (`definitions.ts`, read from the release) or a server the owner added by address (a record in `Connected`), never a
  * file in the workspace. A remote server is called by the daemon outside the box, with the credentials it keeps in
  * `auth/`; its definition says which of its tools only read, every other tool is a write, a draft the owner approves,
@@ -118,7 +118,7 @@ type ConnectionBase = {
 	 * sign-in is an account of its own, numbered.
 	 */
 	readonly account?: { readonly tool: string; readonly field: string };
-	/** The things it names that the app draws as cards (DESIGN.md "Connections", objects), by kind. */
+	/** The things it names that the app draws as cards, by kind. */
 	readonly objects?: ObjectKinds;
 	/** What it lets the band do, in a line for the owner: a definition banda ships says it. */
 	readonly about?: string;

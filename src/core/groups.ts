@@ -1,5 +1,5 @@
 /**
- * Groups (DESIGN.md "Groups"): one canonical public log, and one hidden execution chat per member. A message names the
+ * Groups: one canonical public log, and one hidden execution chat per member. A message names the
  * members that should work; their turns are serialized per member and run independently across members. Each turn
  * consumes the room only through the entry that triggered it, so concurrent members see the same snapshot. A member
  * speaks with `message_group`, which posts to the room (`say`); whom it may ask is in that tool's schema, the other
@@ -49,8 +49,8 @@ export const GROUP_MESSAGE = "banda.group-message";
 /** A member's turn's input: the room's messages since it last worked there. */
 export const GROUP_INPUT = inputKind("banda.group-input");
 /**
- * The daemon's words to a member whose run the owner asked for ended without posting to the room (DESIGN.md
- * "Messages"): part of the same turn, once.
+ * The daemon's words to a member whose run the owner asked for ended without posting to the room: part of the same
+ * turn, once.
  */
 export const GROUP_NUDGE = inputKind("banda.group-nudge");
 /** How many times a member's run that left the owner unanswered in its room is nudged before the room says so. */
@@ -619,7 +619,7 @@ export function defineGroups(options: GroupOptions) {
 				).wait(ctx);
 				// each submission is a run, whose stats are written when this turn ends: a rerun finds the same ones
 				const ran = [settled];
-				// the owner is always answered (DESIGN.md "Messages"): a run they asked for that ended without posting is
+				// the owner is always answered: a run they asked for that ended without posting is
 				// nudged, its own submission so a rerun finds it; one that still did not leaves the room's notice
 				let silent: { nudged: number } | undefined;
 				for (let nudges = 0; ; nudges++) {
@@ -1097,7 +1097,7 @@ export function defineGroups(options: GroupOptions) {
 	}
 
 	/**
-	 * Archive group `room`, or restore it (DESIGN.md "Groups"). Archived, it leaves the band, takes no messages and runs
+	 * Archive group `room`, or restore it. Archived, it leaves the band, takes no messages and runs
 	 * nothing; its history, members and their chats stay. The switch is committed first, so a turn that starts meanwhile
 	 * already finds it, then its work is stopped. Restored, it goes on where it was: nothing it was doing comes back.
 	 * False when there is no such room.

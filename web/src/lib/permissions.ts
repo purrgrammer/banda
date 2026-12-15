@@ -1,5 +1,5 @@
 /**
- * Permissions in words (DESIGN.md "Messages"): for how long the owner allowed something, as the app says it; the
+ * Permissions in words: for how long the owner allowed something, as the app says it; the
  * scopes an approval offers as buttons (the daemon chose them, the app only draws them); which open asks show as one
  * card; and the standing permissions grouped by what they serve. Pure: no DOM, so it is unit-tested.
  */

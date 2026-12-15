@@ -1,5 +1,5 @@
 /**
- * An answer the owner gives where they gave it (DESIGN.md "Copy": a tap says what it did): while it goes, the button
+ * An answer the owner gives where they gave it (a tap says what it did): while it goes, the button
  * they pressed says so and takes no second press; when the daemon refuses it, one line beside the buttons says what did
  * not happen and the daemon's words for why, and the buttons answer again. The line goes with the next answer, with one
  * that worked, or once what it was said of moves on (`saidOf`). `attempt`'s note is for an action with no place of its

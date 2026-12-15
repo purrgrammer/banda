@@ -1,5 +1,5 @@
 /**
- * Text the box writes that can reach a prompt or a card the owner answers (DESIGN.md "Trust", law 5): what the owner
+ * Text the box writes that can reach a prompt or a card the owner answers: what the owner
  * reads must be every character the model reads. So such text is normalised (NFC) and refused when it holds a
  * character nobody sees: a control (bar tab, and newline where the text has lines), a format character (zero-width
  * ones, bidi controls, Unicode tag characters), a private-use, surrogate or unassigned code point, or a line or

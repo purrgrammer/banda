@@ -1,5 +1,5 @@
 /**
- * One set of facts, never copies (DESIGN.md "Memory"). An agent's Memory tab shows only that agent's facts;
+ * One set of facts, never copies. An agent's Memory tab shows only that agent's facts;
  * Settings shows everything: the band's shared facts first, then each agent's own under a row of its own.
  * Whom a fact is about is declared by the owner when adding, never detected; a fact about someone else stays
  * with its agent. Where a fact came from is the owner's metadata alone: the agent's context never carries it.

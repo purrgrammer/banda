@@ -1,5 +1,5 @@
 /**
- * What first run shows (DESIGN.md "The app"), from what the daemon says: the provider screen until the band can think
+ * What first run shows, from what the daemon says: the provider screen until the band can think
  * with a provider the owner picked and the lead has answered them once (or they entered without a greeting); nothing
  * until both are known. Pure, for the tests: the screens hold no state of their own about it.
  */

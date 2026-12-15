@@ -1,5 +1,5 @@
 /**
- * A request as a person reads it, on an approval card and in the activity (DESIGN.md "Safe by consequence"): its body
+ * A request as a person reads it, on an approval card and in the activity: its body
  * in words and its readable fields, its headers and address with every credential masked. What an approval binds is
  * the request's exact bytes, by their hash or ticket, never these words; so a credential is never written into a draft
  * in full, and no view of the store can show one.

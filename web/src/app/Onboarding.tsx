@@ -1,5 +1,5 @@
 /**
- * First run (DESIGN.md "The app"): until the band thinks with a provider and the lead has answered the owner once, the
+ * First run: until the band thinks with a provider and the lead has answered the owner once, the
  * first agent's screen with the providers to pick from. A provider with a sign-in opens it in a tab of its own (opened
  * from the tap, so it is not blocked) and this screen waits for it, takes the code its page shows when the page never
  * comes back, or cancels it; picked again, it starts over. One without a sign-in takes a key. A provider set from

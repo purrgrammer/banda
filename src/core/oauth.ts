@@ -1,5 +1,5 @@
 /**
- * OAuth for a connection (DESIGN.md "Connections"): the daemon signs in on the owner's behalf with the authorization
+ * OAuth for a connection: the daemon signs in on the owner's behalf with the authorization
  * code flow and PKCE, as the MCP authorization spec asks. It finds the authorization server from the resource's
  * metadata, registers itself as a client when the server lets it, and sends the owner's browser to sign in; the
  * server sends it back to the daemon's own callback on loopback, which trades the code for tokens. A connection whose

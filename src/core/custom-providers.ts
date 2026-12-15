@@ -1,5 +1,5 @@
 /**
- * Servers of the owner's (DESIGN.md "Every provider pi-ai supports is offered, and a server of the owner's"): an address
+ * Servers of the owner's: an address
  * they name, hosted or on a computer of their own, that speaks one of pi-ai's adapters (`CUSTOM_APIS`), with the models
  * it listed or they added, each saying where its facts came from. pi-ai has no loader for such a provider; banda owns
  * its definition, `<home>/custom-providers.json`, outside the box and the store, written only through the owner's API

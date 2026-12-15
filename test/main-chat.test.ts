@@ -1,8 +1,7 @@
 /**
- * The main chat (DESIGN.md "The app"): each agent's one chat, the same whatever is written to it and after a restart;
- * every other chat, older ones included, is a side chat. Which chat is an agent's main chat is the daemon's to say
- * (DESIGN.md "Clients"): a row says so, an app at API 2 names the agent alone, and a released app's threads keep
- * naming it below.
+ * The main chat: each agent's one chat, the same whatever is written to it and after a restart;
+ * every other chat, older ones included, is a side chat. Which chat is an agent's main chat is the daemon's to say: a
+ * row says so, an app at API 2 names the agent alone, and a released app's threads keep naming it below.
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";

@@ -1,5 +1,5 @@
 /**
- * Objects an agent shows (DESIGN.md "Connections", objects): a pull request, an issue, an email, an event, a person, a
+ * Objects an agent shows: a pull request, an issue, an email, an event, a person, a
  * file, named by its link or id. The app draws each as the daemon's card beneath the message, read as the account the
  * agent uses; one named in the text stays in the text, as its name, and opens its card there. The agent names the thing
  * alone: what the card says is the daemon's reading, never the model's words.

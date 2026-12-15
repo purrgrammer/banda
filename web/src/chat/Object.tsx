@@ -373,7 +373,7 @@ function Where({
 }
 
 /**
- * How an object can be followed from its card (DESIGN.md "Watches"): the words for what ends a watch; none for a kind
+ * How an object can be followed from its card: the words for what ends a watch; none for a kind
  * nothing ends (a contact), followed until the owner stops it.
  */
 export type FollowOffer = {

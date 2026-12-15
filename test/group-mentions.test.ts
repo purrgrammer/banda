@@ -1,5 +1,5 @@
 /**
- * Agents asking each other in a group (DESIGN.md "Groups"): a member's `message_group` names others in `ask`, and each
+ * Agents asking each other in a group: a member's `message_group` names others in `ask`, and each
  * starts a turn of its own. The chain is bounded in structure, whatever the agents choose: never deeper than
  * `MAX_DEPTH` from the owner's message, never more than `MAX_CHAIN` turns of agents' asks from it, never oneself, never
  * anyone outside the group (its schema offers only the other members' names). Generated graphs of who asks whom always

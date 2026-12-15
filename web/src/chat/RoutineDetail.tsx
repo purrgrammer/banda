@@ -1,5 +1,5 @@
 /**
- * A routine's detail, in the agent's panel where its row was (DESIGN.md "Routines"): "‹ Work" back to the list, its
+ * A routine's detail, in the agent's panel where its row was: "‹ Work" back to the list, its
  * name, when it runs and its next run, one Pause or Resume that says its state in words, and Edit, which puts the
  * owner's editor in its place. Beneath, its runs, newest first, each one line: when, and what came of it in words
  * (never colour alone). Silence is the default, so a run that said nothing is quiet ink with no chevron; a run whose

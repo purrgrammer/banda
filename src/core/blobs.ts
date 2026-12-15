@@ -1,5 +1,5 @@
 /**
- * Blobs (DESIGN.md "State"): an attachment's bytes on disk at `<root>/<ab>/<sha256>`, beside the store, which holds
+ * Blobs: an attachment's bytes on disk at `<root>/<ab>/<sha256>`, beside the store, which holds
  * every fact about them. A blob is written (to a temporary file, synced, renamed) before the commit that refers to it,
  * so a crash leaves at most a file nothing refers to, never a reference to nothing. A blob is held by the chats that
  * carry it and by the artifacts whose versions it is. Writes and the sweep take one lock: a sweep never deletes a file

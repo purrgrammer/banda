@@ -1,5 +1,5 @@
 /**
- * Pause (DESIGN.md "The app"): the control room's one switch that stops everything at once: every chat's run
+ * Pause: the control room's one switch that stops everything at once: every chat's run
  * and the inputs queued behind it, and every routine, which fires nothing until the owner
  * resumes. The switch is the `Control` doc's `paused`, written first, so a routine that wakes while the rest is being
  * stopped already finds it set; routines' due times missed meanwhile come together as one wake each after the resume. The

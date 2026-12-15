@@ -1,5 +1,5 @@
 /**
- * The agents' browsers (DESIGN.md "The box", The browser): one Chromium per agent, its own profile and proxy login, so
+ * The agents' browsers: one Chromium per agent, its own profile and proxy login, so
  * what one agent signed in to another never acts with; and in it one tab per chat, so an agent's chats never blank
  * each other's page. Each tab stamps its requests with its chat (`TAB_HEADER`, marked by the daemon), and the proxy
  * takes a request of an agent's browser as the chat its stamp names, only while that chat holds a tab there: what a

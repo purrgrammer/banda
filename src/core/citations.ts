@@ -1,5 +1,5 @@
 /**
- * Citations (DESIGN.md "Messages"): a message's numbered notes whose address the chat read. The model only points:
+ * Citations: a message's numbered notes whose address the chat read. The model only points:
  * `[^1]` in its words and `[^1]: <address>` as the note. The daemon checks each address against what `web_search`
  * returned and `web_fetch` read in that chat, and a note that passes is a citation whose every field comes from that
  * read (the address, its host, the title, the description), never from the message. A note that does not pass stays what

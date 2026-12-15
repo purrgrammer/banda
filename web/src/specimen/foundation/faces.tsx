@@ -221,7 +221,7 @@ const REFERENCE: readonly Reference[] = [
 		look: "idle",
 		signals: [
 			{ what: "Nothing runs, waits, failed or spoke", source: "ChatRow.state idle" },
-			{ what: "A coding session works: never the face (DESIGN.md)", source: "Harness session" },
+			{ what: "A coding session works: never the face", source: "Harness session" },
 		],
 		where: "Everywhere",
 	},

@@ -1,5 +1,5 @@
 /**
- * The composer's draft, per chat and local to this device (DESIGN.md "The composer": its draft survives navigation):
+ * The composer's draft, per chat and local to this device (its draft survives navigation):
  * what the owner typed or attached and did not send waits in the browser's storage, by the chat's key, until it is sent
  * or emptied. The words in localStorage, read as the composer opens; the files in IndexedDB, where their bytes fit,
  * put back as soon as they are read. Storage that is unavailable (a private window) or full keeps nothing, quietly.

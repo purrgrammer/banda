@@ -290,7 +290,7 @@ export type RoutineRowView = {
 };
 
 /**
- * What waits for a provider whose sign-in fails to renew says (DESIGN.md "The app"), after `what` waits ("Waits",
+ * What waits for a provider whose sign-in fails to renew says, after `what` waits ("Waits",
  * "Still looking · waking Mara waits"). Until the daemon calls the sign-in expired, banda is still checking and the
  * owner has nothing to do: "Waits for Anthropic · checking again soon". Once it does, it is theirs: "Waits for your
  * Anthropic sign-in".
@@ -302,14 +302,14 @@ export const signInWaits = (what: string, waits: SignInWait) =>
 
 /**
  * What a chat says while the provider its agent thinks with has a sign-in the daemon calls expired, at its foot and on a
- * reply that failed at it (DESIGN.md "The app"): "Mara can't answer: your Anthropic sign-in expired", then Sign in again.
+ * reply that failed at it: "Mara can't answer: your Anthropic sign-in expired", then Sign in again.
  */
 export const cantAnswer = (agent: string, provider: string) =>
 	`${agent} can't answer: your ${provider} sign-in expired`;
 
 /**
- * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
- * (DESIGN.md "Copy"): "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
+ * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired:
+ * "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
  */
 function SignInWaitLine({
 	what,
@@ -646,7 +646,7 @@ export type FollowForm =
 	| { readonly step: "refused"; readonly link: string; readonly why: string };
 
 /**
- * What the agent is watching (DESIGN.md "Watches"), beneath its routines: rows, each with what it follows and what
+ * What the agent is watching, beneath its routines: rows, each with what it follows and what
  * it last saw; Check now, Pause and Remove on the row; tapping opens the watch. Add takes a link: the first look runs
  * before the row appears, and a link nothing can follow is refused under the field.
  */

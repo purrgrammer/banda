@@ -1,7 +1,7 @@
 import { TOOLSETS } from "../../../src/core/toolsets.ts";
 
 /**
- * What an agent's empty chat offers to say first (DESIGN.md "The app"): complete, broadly useful requests a tap sends
+ * What an agent's empty chat offers to say first: complete, broadly useful requests a tap sends
  * as written, none needing a connection, beside the agent's description. They follow its tools (`tools`, as its file
  * names them; undefined for the lead, which gets every tool), so an agent never offers what it cannot do. Nothing here
  * is drawn as a message of the agent's: the lead's first words are its real greeting, and no other agent greets.

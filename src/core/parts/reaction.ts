@@ -1,5 +1,5 @@
 /**
- * A reaction (DESIGN.md "Messages"): one emoji on the owner's message the run answers, beside a reply or as the whole
+ * A reaction: one emoji on the owner's message the run answers, beside a reply or as the whole
  * of it ("got it", "thanks"), where nothing else needs saying. It is still a message: sent at least once like any other,
  * as its emoji where a gateway has no reactions; the app folds it onto the owner's message instead of a bubble.
  */

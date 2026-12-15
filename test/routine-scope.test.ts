@@ -1,5 +1,5 @@
 /**
- * Whose a routine is, is the folder its file is in (DESIGN.md "Routines"): an agent's own are in
+ * Whose a routine is, is the folder its file is in: an agent's own are in
  * `agents/<agent>/routines/`, shared ones in `routines/`. Two agents' routines of one name, and a shared one of it, are
  * separate routines: each its own file, id, card, approval, runs, history and pause, each running as its own agent. The
  * same agent writing the same name again changes its own. A home made before agents had folders keeps its routines

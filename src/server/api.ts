@@ -48,7 +48,7 @@ import type { RoutineRun, RoutineState } from "./api/routines.ts";
 import type { ProvidersShellEvent } from "./api/tiers.ts";
 
 /**
- * The API this build speaks (DESIGN.md "Clients"). The app sends it on every request (`x-banda-api`) and the daemon
+ * The API this build speaks. The app sends it on every request (`x-banda-api`) and the daemon
  * answers it in `GET /api/status`; a request without it is a v0.1.0 app's, API 0. It moves when a request comes to mean
  * something else for a client that speaks the number before: the daemon then keeps the old meaning for requests below
  * the new number, or refuses them in words that say what to do. Anything additive (a route, a field, an event) never
@@ -138,7 +138,7 @@ export type TurnUsage = {
 	readonly cost: number;
 };
 
-/** How full a chat's context is, against the budget it compacts at (DESIGN.md "The prompt"). */
+/** How full a chat's context is, against the budget it compacts at. */
 export type ChatContext = {
 	/** The chat's model, `provider/modelId`, when one is set. */
 	readonly model?: string;
@@ -242,7 +242,7 @@ export type Item =
 			/** What a daemon tool says it committed, for the chat's feed (`Receipt`). */
 			readonly receipt?: Receipt;
 			/**
-			 * A message's citations (DESIGN.md "Messages"): its numbered notes whose address the chat read, each with
+			 * A message's citations: its numbered notes whose address the chat read, each with
 			 * what that read said, never the message's words. A note not listed is a footnote like any other.
 			 */
 			readonly citations?: readonly import("../core/citations.ts").Citation[];
@@ -405,7 +405,7 @@ export type ChatRow = {
 	 * Its face's look once nothing runs or waits, in banda's words: `failed` while its newest turn failed (a provider's
 	 * error, a sign-in that expired, a reply cut off mid tool call), one of its routines keeps failing, or a task of it
 	 * cannot run, until a later turn answers or the owner writes; else `said` while a routine's run spoke here unread.
-	 * Never for a coding session: that is not the agent (DESIGN.md "The app").
+	 * Never for a coding session: that is not the agent.
 	 */
 	readonly look?: "failed" | "said";
 	/**
@@ -828,7 +828,7 @@ export type WatchState = "allow" | "active" | "paused" | "failing" | "done";
 export type WatchTargetView = { readonly name: string; readonly ref?: string; readonly account?: string };
 
 /**
- * A watch (DESIGN.md "Watches"): the version in effect, the change the box holds (allowed with `POST
+ * A watch: the version in effect, the change the box holds (allowed with `POST
  * /api/watches/:id/accept` and the `sha` shown, or null for a removal), what it follows as the store resolved it,
  * and how it stands. `POST /api/watches/:id/check` looks now; `/pause`, `/resume` and `/remove` as routines.
  */
@@ -973,7 +973,7 @@ export type ControlView = {
 };
 
 /**
- * A connection as the owner reads it (DESIGN.md "Connections"): the service in their words, where it is (a host, or
+ * A connection as the owner reads it: the service in their words, where it is (a host, or
  * this computer for a server run by its command), how banda signs in, what it says only reads and what is on the
  * floor. A remote server has its `url`; one run on this computer has `local`, never the values of its environment.
  */

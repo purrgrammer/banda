@@ -1,5 +1,5 @@
 /**
- * Which routine an action lands on (DESIGN.md "Routines", issue #154): a request names its routine by the id the store
+ * Which routine an action lands on: a request names its routine by the id the store
  * holds for it, in its path; a bare name from a client below API 1 is an older app's, which may mean the shared routine
  * or an agent's own of that name, so it is refused and told to update, never resolved to whichever exists. A shared
  * routine and an

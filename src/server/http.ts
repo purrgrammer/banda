@@ -1,5 +1,5 @@
 /**
- * The daemon's HTTP server (DESIGN.md "Clients"), on loopback and over Iroh (`remote.ts`). Who a request is comes from
+ * The daemon's HTTP server, on loopback and over Iroh (`remote.ts`). Who a request is comes from
  * its transport. On loopback, Host and Origin are checked on every request, so a web page cannot reach it through DNS
  * rebinding or a cross-site request, and the API (`/api/`) needs the daemon's token on every request; the web UI's
  * files are public code and are served without it. Over Iroh the socket carries the endpoint id the handshake
@@ -187,7 +187,7 @@ export type Routes = {
 		readonly iss?: string;
 	}) => Promise<{ readonly ok: boolean; readonly words: string }>;
 	/**
-	 * What to draw for the links and objects of a message in chat `chat` (DESIGN.md "Connections", objects): a card read
+	 * What to draw for the links and objects of a message in chat `chat`: a card read
 	 * as the account its agent uses, the connect card, or a plain link; `refresh`, the owner tapped one.
 	 */
 	readonly objects?: (chat: number, asks: readonly ObjectAsk[], refresh: boolean) => Promise<ObjectShown[]>;

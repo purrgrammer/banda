@@ -1,5 +1,5 @@
 /**
- * An artifact (DESIGN.md "The app"): a file of the box the companion made for the owner (a document, a table, a plan,
+ * An artifact: a file of the box the companion made for the owner (a document, a table, a plan,
  * a page), published to their Library as its next version. Read from the box (never through a link), stored as a blob
  * and committed as a version before the message is sent, under the blobs' lock; a rerun after a crash finds the version
  * its call published instead of adding one.

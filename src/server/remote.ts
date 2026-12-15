@@ -1,5 +1,5 @@
 /**
- * Remote reach (DESIGN.md "Clients"): the daemon's one Iroh endpoint, which the owner's devices dial from anywhere
+ * Remote reach: the daemon's one Iroh endpoint, which the owner's devices dial from anywhere
  * without an open port. Its key is `<home>/auth/iroh.key`, so its endpoint id stays the same across restarts. Each
  * bi-stream a connection opens carries one HTTP request to the daemon's own server, the same API as on loopback: the
  * stream is handed to it as a connection, and the socket it becomes carries the remote endpoint id the QUIC handshake

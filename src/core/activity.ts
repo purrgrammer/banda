@@ -1,5 +1,5 @@
 /**
- * The activity log (DESIGN.md "The app"): what routines, effects and the owner did, in the daemon's words, never the
+ * The activity log: what routines, effects and the owner did, in the daemon's words, never the
  * model's. A bookkeeping doc written in the commit of what it records: nothing else holds those facts.
  */
 import { defineDoc, type Tx } from "@earendil-works/pi-durable";

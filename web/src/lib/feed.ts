@@ -1,5 +1,5 @@
 /**
- * The chat's feed (docs/experience.md): one calm, centered line for each consequential change the companion makes
+ * The chat's feed: one calm, centered line for each consequential change the companion makes
  * besides its messages (a fact remembered, an agent, a routine, a change to a "before" file, a hand-off, a
  * document in the Library, an approval). Each area's segmenter (`segments/<area>.ts`) makes its own lines; this file
  * holds what they share. A line's state is how its subject stands now, read from what the store and the workspace hold

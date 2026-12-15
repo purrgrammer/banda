@@ -1,5 +1,5 @@
 /**
- * web_search without the network (DESIGN.md "The box", Network; "Trust" law 4): DuckDuckGo's results page, as it was
+ * web_search without the network (SECURITY.md, Trust law 4): DuckDuckGo's results page, as it was
  * recorded (test/fixtures/duckduckgo/results.html, a real answer cut to four results), read for title, address and
  * snippet; its bot check (challenge.html, real) said for what it is; the results framed as data the page cannot
  * close; the request one POST of the form as nobody, naming banda; a chat that searches asks nothing, and the search

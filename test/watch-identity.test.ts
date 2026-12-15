@@ -1,5 +1,5 @@
 /**
- * A watch is what it follows, never what it is called (DESIGN.md "Watches"): its agent, the connection it reads
+ * A watch is what it follows, never what it is called: its agent, the connection it reads
  * through, the object as that connection canonically names it, and the account it looks with. An agent's own watches
  * are in its folder, `agents/<agent>/watches/`, each named by its connection and kind and a hash of that identity
  * (nothing a label or a card says), so the same object again is the same file and any other is another, whatever

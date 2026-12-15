@@ -1,5 +1,5 @@
 /**
- * What a row's face says once nothing runs or waits (DESIGN.md "The app"): the agent is stopped by a failure the owner
+ * What a row's face says once nothing runs or waits: the agent is stopped by a failure the owner
  * must act on (`failed`), or a routine's run spoke and the owner has not read it yet (`said`). Derived from the chat's
  * own entries, which hold every turn's end, and the routines' records; nothing records it.
  */

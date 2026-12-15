@@ -1,5 +1,5 @@
 /**
- * Archiving an agent (DESIGN.md "Agents"): its accepted file says `state: archived`, and that is the whole switch. In
+ * Archiving an agent: its accepted file says `state: archived`, and that is the whole switch. In
  * the commit that accepts it, its routines are paused and its permissions revoked (`retire`); from that commit on, its
  * chats take no input, nobody may mention it, and a routine of its runs nowhere. What it was already doing is stopped
  * after the commit (`stopArchived`), and again at every start, so a crash between the two leaves nothing running.

@@ -1,6 +1,6 @@
 language js
 
-// An answer the owner gave whose refusal nobody would hear (DESIGN.md "Copy"): a write to the daemon whose rejection is
+// An answer the owner gave whose refusal nobody would hear: a write to the daemon whose rejection is
 // dropped. A write is a call of a function imported from web/src/lib/api.ts or web/src/areas that the test holds to
 // what they export that writes (test/answers-lint.test.ts), called by name or through its module, or one of the
 // panel's watch actions. Dropped is: under `void` (also `void … .then(done)`); a statement of its own; with a

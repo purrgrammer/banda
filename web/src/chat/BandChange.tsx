@@ -1,5 +1,5 @@
 /**
- * What an agent made or changed in the band, in its chat (DESIGN.md "Agents"): one row that says it and links to it,
+ * What an agent made or changed in the band, in its chat: one row that says it and links to it,
  * which opens into a card of what is in effect. The daemon applied it in the agent's call, so there is nothing to
  * answer here: the card informs, and says what the call could not touch. Drawn from the daemon's receipt alone.
  */

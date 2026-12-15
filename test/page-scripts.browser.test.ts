@@ -1,5 +1,5 @@
 /**
- * A page's scripts in the built app (DESIGN.md "The app"): the app as it is built, under its own policy, served by a
+ * A page's scripts in the built app: the app as it is built, under its own policy, served by a
  * real daemon, and by a server that sends no header and answers any other path with the app, as the phone's shell does.
  * A page an agent published runs its scripts and reaches nothing of banda's, wherever its frame goes; where no service
  * worker controls the app, or a frame's load cannot have been the page, the frame is a sandboxed `srcdoc` and the app
