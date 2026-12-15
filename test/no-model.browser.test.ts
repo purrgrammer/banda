@@ -43,9 +43,7 @@ it.skipIf(!hasChrome())(
 			if (!response.ok) throw new Error(`${response.status} ${await response.text()}`);
 			return (await response.json()) as T;
 		};
-		const port = process.env.BANDA_PORT;
-		process.env.BANDA_PORT = String(daemon.port);
-		const web = await webServer();
+		const web = await webServer({ daemon: daemon.port });
 		try {
 			// past first run: the greeting fails as the chat will, and the owner goes in without one
 			await api("/greeting", {});
@@ -89,8 +87,6 @@ it.skipIf(!hasChrome())(
 				expect(page.errors()).toEqual([]);
 			});
 		} finally {
-			if (port === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = port;
 			await web.close();
 			await daemon.close();
 		}

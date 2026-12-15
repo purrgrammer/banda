@@ -36,9 +36,7 @@ it.skipIf(!hasChrome())(
 		models.setProvider(faux.provider);
 		const daemon = await startDaemon({ home, port: 0, models, log: () => {}, box: hostBox(home) });
 		const token = (await readDaemonFile(home))?.token ?? "";
-		const port = process.env.BANDA_PORT;
-		process.env.BANDA_PORT = String(daemon.port);
-		const web = await webServer();
+		const web = await webServer({ daemon: daemon.port });
 		try {
 			await withPage(`${web.origin}/#token=${token}`, { width: 1280, height: 860 }, async (page) => {
 				const tap = button("document", "faux");
@@ -54,8 +52,6 @@ it.skipIf(!hasChrome())(
 				expect(page.errors()).toEqual([]);
 			});
 		} finally {
-			if (port === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = port;
 			await web.close();
 			await daemon.close();
 		}

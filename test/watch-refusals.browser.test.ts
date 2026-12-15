@@ -115,9 +115,7 @@ it.skipIf(!hasChrome())(
 		await mkdir(shipped, { recursive: true });
 		await writeFile(join(shipped, "github.json"), githubObjectDefinition(fake.url, "key"));
 		const daemon = await startDaemon({ home, port: 0, shipped, models, box: hostBox(home), log: () => {} });
-		const port = process.env.BANDA_PORT;
-		process.env.BANDA_PORT = String(daemon.port);
-		const web = await webServer();
+		const web = await webServer({ daemon: daemon.port });
 		try {
 			const token = (await readDaemonFile(home))?.token ?? "";
 			const api = (path: string, body: unknown) =>
@@ -318,8 +316,6 @@ it.skipIf(!hasChrome())(
 				await page.until(`${detailLine}?.textContent === "Couldn't pause it. That watch is gone."`, 10_000);
 			});
 		} finally {
-			if (port === undefined) delete process.env.BANDA_PORT;
-			else process.env.BANDA_PORT = port;
 			await web.close();
 			await daemon.close();
 			await fake.close();
