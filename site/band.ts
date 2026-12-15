@@ -2,6 +2,7 @@
 // pace. Asked for less motion, each stands still in its picture's look and follows nothing.
 import { getExample, renderAvatarSvg } from "open-bot-avatar";
 import { mountAvatar } from "open-bot-avatar/dom";
+import { beatOf } from "../web/src/avatar/scene.ts";
 import { lookOf, stillOf } from "../web/src/chat/face-words.ts";
 import type { FaceState } from "../web/src/chat/types.ts";
 import { BAND, GAP, HEIGHT } from "./band-layout.ts";
@@ -41,7 +42,11 @@ for (const row of document.querySelectorAll<HTMLElement>(".band")) {
 			const next = pick(DRIFT);
 			const look = lookOf(next.look, next.glad);
 			avatar.update({ state: look.state, mood: look.mood });
-			setTimeout(drift, 1800 + Math.random() * 4200);
+			// as in the app: a look plays whole, and news is celebrated once, then rests
+			const beat = beatOf(look);
+			const { rest } = look;
+			if (rest !== undefined) setTimeout(() => avatar.update({ state: rest }), beat);
+			setTimeout(drift, beat + 1800 + Math.random() * 4200);
 		};
 		setTimeout(drift, Math.random() * 2500);
 	});

@@ -373,9 +373,16 @@ answered by a control, never by typing its id.
   its own colour; waiting, its head tilted and its eyes open on the owner, perking up now and then, while something waits on the owner
   (an agent at work beside an ask keeps working, and its row's words say the ask); a question for the owner, apart
   from a permission, gives way to a "?" for a moment and then waits so; failed, a "!" for a moment and then
-  its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a routine's run spoke: it celebrates once and rests until the owner reads it. Glad is a mood on
-  any look, for one beat, after what the owner did that the agent would be glad of: a yes of the owner's, with one nod,
-  choosing its face, first run; never for its own words, which may be bad news. Paused routines dim it, and an agent
+  its own body slumped, eyes down, when its newest turn failed, until a turn answers or the owner writes; said, once a
+  routine's run spoke: it celebrates once and rests until the owner reads it. What plays (the "?", the "!", the
+  celebration) plays once for its news, not each time the face comes back on screen. Every face of an agent that shows
+  what it does (its row, its tile, its chat's header, its panel, a group's stack) says the same at once: one function
+  decides it. A look holds long enough to be seen, but what waits on the owner, a failure and the nod cut in at once.
+  A face never jumps: it wakes out of its still drawing and, at rest, looks about for a moment and eases back into it.
+  Glad is a mood on any look, for one beat, after what the owner did that the agent would be glad of: a yes of the
+  owner's, with one nod, choosing its face, first run; never for its own words, which may be bad news. Where one large
+  face is the subject of the screen (first run, the face picker) it follows the pointer. Paused routines dim it, and
+  an agent
   with nothing going while its routines are paused dozes, eyes closed. Under reduced motion every
   face is a still drawing of its look. There is no disc or
   working icon. Each device picks one finish for every face, flat, fluffy or glass, kept on the device. A finish

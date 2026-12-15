@@ -171,9 +171,8 @@ function AgentPanelOf({
 	return (
 		<Panel name={who.name} phone={phone}>
 			<AgentPanel
-				who={who}
+				who={{ ...who, paused, ...(state === undefined ? {} : { state }) }}
 				onIdentity={() => {}}
-				paused={paused}
 				tab={
 					tab ??
 					firstTab({
@@ -181,7 +180,6 @@ function AgentPanelOf({
 						connected: connections.some((row) => row.accounts.length > 0),
 					})
 				}
-				{...(state === undefined ? {} : { state })}
 				work={
 					<Work
 						agent={who.name}

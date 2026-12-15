@@ -3,7 +3,8 @@
  * (`test/home-upgrade.test.ts` says when one is due): `node test/fixtures/homes/make.ts [name]`, the name by default
  * the version in package.json. A real daemon, on pi-ai's faux provider and the host box, takes two chats from the CLI;
  * then a permission, a device, routines and watches (two of each in effect, two of each removed) are stored through the
- * build's own definitions; the lead's watch was told, once, that its connection cannot read its kind. All of it is invented: the repository
+ * build's own definitions; the lead's watch was told, once, that its connection cannot read its kind; the main chat
+ * published an artifact, which says its agent. All of it is invented: the repository
  * is public. A fixture is made once and never again: it refuses a name that exists.
  */
 import { execFile } from "node:child_process";
@@ -15,6 +16,8 @@ import { promisify } from "node:util";
 import { createModels } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type JsonObject } from "@earendil-works/pi-durable";
 import { Accepted, LEAD, shaOf, unaccept } from "../../../src/core/agents.ts";
+import { Artifacts, publish } from "../../../src/core/artifacts.ts";
+import { BlobStore } from "../../../src/core/blobs.ts";
 import { Connected, type EarlierServer } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { routeKey } from "../../../src/core/gateway.ts";
@@ -51,6 +54,8 @@ export type Expected = {
 	 * format 11.
 	 */
 	readonly unreadable?: { readonly watch: string; readonly at: number; readonly why: string };
+	/** The artifacts, as stored: from format 12, where the one the main chat published says its agent. */
+	readonly artifacts?: unknown;
 	/** Each group's name and members: kept by the 0.1.0-alpha.8 fixtures. */
 	readonly groups?: readonly { readonly name: string; readonly members: readonly string[] }[];
 	/**
@@ -61,7 +66,7 @@ export type Expected = {
 };
 
 /** The home's files a fixture keeps: the store, its format, the config, and the definitions the store accepted. */
-export const KEPT = ["format", "durable.db", "config.json", "workspace/agents"] as const;
+export const KEPT = ["format", "durable.db", "config.json", "workspace/agents", "blobs"] as const;
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await make();
 
@@ -110,6 +115,7 @@ async function make(): Promise<void> {
 			watches: {},
 		};
 		let unreadable: Expected["unreadable"];
+		let artifacts: unknown;
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -190,6 +196,26 @@ async function make(): Promise<void> {
 				});
 				return { watch, at, why };
 			}, context);
+			// an artifact the main chat published, its bytes a blob it holds: it says the agent that chat runs
+			const blobs = new BlobStore(join(home, "blobs"));
+			const bytes = Buffer.from("# Tide tables\n\nThursday: high water at 06:12.\n");
+			await blobs.exclusive(async () => {
+				const sha = await blobs.put(bytes);
+				await store.commit(async (tx) => {
+					const chat = (await tx.doc(Routes)).routes[routeKey({ gateway: "cli", peer: "owner" })]?.chat;
+					if (chat === undefined) throw new Error("the main chat is not routed");
+					await publish(tx, {
+						path: join(home, "workspace", "tides.md"),
+						sha,
+						size: bytes.byteLength,
+						title: "Tide tables",
+						chat,
+						call: "fixture-publish",
+						at: 1_700_000_400_000,
+					});
+				}, context);
+			});
+			artifacts = await store.snapshot(Artifacts, context);
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
 			const routineRecords = (await store.snapshot(Routines, context))?.routines ?? {};
@@ -210,7 +236,17 @@ async function make(): Promise<void> {
 		for (const kept of KEPT) await cp(join(home, kept), join(to, kept), { recursive: true });
 		// the publications folder under agents is the daemon's work in flight, not a definition
 		await rm(join(to, "workspace/agents/.banda-publications"), { recursive: true, force: true });
-		const expected: Expected = { said, permissions, devices, routines, watches, connected, gone, unreadable };
+		const expected: Expected = {
+			said,
+			permissions,
+			devices,
+			routines,
+			watches,
+			connected,
+			gone,
+			unreadable,
+			artifacts,
+		};
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);
 	} finally {

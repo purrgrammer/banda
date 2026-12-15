@@ -13,11 +13,19 @@ export type Who = {
 	readonly id?: string;
 };
 
+/** An agent as its face shows it now: who it is, what it does, and whether its routines are paused. */
+export type Seen = Who & {
+	readonly state?: FaceState | undefined;
+	readonly paused?: boolean | undefined;
+	/** The chat it is seen in: its news there plays once, over every face of it. */
+	readonly place?: string | undefined;
+};
+
 export type RowView = {
 	readonly id: string;
 	readonly name: string;
 	/** One face for an agent; two or more for a group. */
-	readonly faces: readonly (Who & { readonly state?: FaceState | undefined })[];
+	readonly faces: readonly Seen[];
 	readonly excerpt: string;
 	/** Who said the excerpt: "You" when the owner did; in a group, the agent's name. */
 	readonly by?: string | undefined;

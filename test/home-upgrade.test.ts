@@ -26,6 +26,7 @@ import { createRegistry, createSession, defineDoc, type JsonObject } from "@eare
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { describe, expect, it } from "vitest";
 import { Accepted } from "../src/core/agents.ts";
+import { Artifacts } from "../src/core/artifacts.ts";
 import { Connected } from "../src/core/connections.ts";
 import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
@@ -126,6 +127,9 @@ describe("a home an earlier build left", () => {
 			// the watch told that its connection cannot read its kind is still told, so no look draws the line again
 			if (expected.unreadable !== undefined)
 				expect(watches[expected.unreadable.watch]?.unreadable).toBe(expected.unreadable.at);
+			// each artifact as it was stored, the agent that published it among it
+			if (expected.artifacts !== undefined)
+				expect(await store.snapshot(Artifacts, context)).toEqual(expected.artifacts);
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it.
 				// The 0.1.0-alpha.8 fixtures also say what is added, signed in and switched: the connections they had on are

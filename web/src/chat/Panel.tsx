@@ -37,9 +37,10 @@ import type { LibraryRow } from "../lib/library.ts";
 import type { WatchRowView } from "../lib/watches.ts";
 import { type Acted, ActProblem, answering, Going, useAct, useActOn } from "./Act.tsx";
 import { Confirm } from "./Confirm.tsx";
-import { Face, FaceStack, type FaceState } from "./Face.tsx";
+import { Face, FaceStack, Faces } from "./Face.tsx";
 import type { Who } from "./Row.tsx";
 import { pauseAllWords } from "./Settings.tsx";
+import type { Seen } from "./types.ts";
 
 /** The column itself: on the desktop beside the chat; on the phone, full width under a bar that closes it. */
 export function Panel({
@@ -144,8 +145,6 @@ const TAB_SCROLLS = "min-h-0 flex-1 overflow-y-auto";
  */
 export function AgentPanel({
 	who,
-	state = "idle",
-	paused = false,
 	tab,
 	work,
 	access,
@@ -153,11 +152,10 @@ export function AgentPanel({
 	about,
 	onIdentity,
 }: {
-	who: Who;
+	/** Who it is, its face as its row shows it. */
+	who: Seen;
 	/** The owner changed its face or its name, in place at the top: both, as they stand. */
 	onIdentity?: ((who: Who) => void) | undefined;
-	state?: FaceState;
-	paused?: boolean;
 	/** The tab open; `firstTab` picks it. */
 	tab: PanelTab;
 	/** The Work tab: what the agent made, then what it does on its own (`Work`). */
@@ -173,7 +171,7 @@ export function AgentPanel({
 	return (
 		<Tabs value={open} onValueChange={setPicked} className="min-h-0 flex-1">
 			<div className="flex shrink-0 flex-col items-center gap-1.5 px-4 pt-6 pb-4 text-center">
-				<Identity who={who} state={state} paused={paused} onChange={onIdentity} />
+				<Identity who={who} onChange={onIdentity} />
 			</div>
 			<TabsList aria-label={`About ${who.name}`}>
 				<TabsTrigger value="work">Work</TabsTrigger>
@@ -201,20 +199,10 @@ export function AgentPanel({
  * The agent's face and name at the top of its panel, edited where they show: a tap on the face picks another, a tap
  * on the name edits it in place (Enter or leaving keeps it, Escape puts it back; an empty name is not kept).
  */
-function Identity({
-	who,
-	state,
-	paused,
-	onChange,
-}: {
-	who: Who;
-	state: FaceState;
-	paused: boolean;
-	onChange?: ((who: Who) => void) | undefined;
-}) {
+function Identity({ who, onChange }: { who: Seen; onChange?: ((who: Who) => void) | undefined }) {
 	const [naming, setNaming] = useState<string | undefined>(undefined);
 	const [picking, setPicking] = useState(false);
-	const face = <Face face={who.face} name={who.name} size="panel" state={state} paused={paused} />;
+	const face = <Faces faces={[who]} name={who.name} size="panel" />;
 	const keep = () => {
 		const name = naming?.trim();
 		setNaming(undefined);
@@ -1075,11 +1063,7 @@ export function GroupPanel({
 	onArchive,
 }: {
 	name: string;
-	members: readonly (Who & {
-		readonly id: string;
-		readonly state?: FaceState | undefined;
-		readonly paused?: boolean;
-	})[];
+	members: readonly (Seen & { readonly id: string })[];
 	/** Agents of the band not in it, who may be added. */
 	others: readonly (Who & { readonly id: string })[];
 	/** Each change to the group rejects with why the daemon refused it, said where it was asked for. */
@@ -1154,9 +1138,11 @@ export function GroupPanel({
 							<Face
 								face={member.face}
 								name={member.name}
+								agent={member.id}
+								place={member.place}
 								size="message"
-								state={member.state ?? "idle"}
-								paused={member.paused ?? false}
+								state={member.state}
+								paused={member.paused}
 							/>
 							<span className="flex-1 text-ui text-ink">{member.name}</span>
 							{onRemove === undefined ? null : (

@@ -13,6 +13,7 @@ import type { RoutineRowView } from "../chat/Panel.tsx";
 import { RoutineDetail } from "../chat/RoutineDetail.tsx";
 import { type RoutineDraft, RoutineEditor } from "../chat/RoutineEditor.tsx";
 import { attempt } from "../lib/attempt.ts";
+import { gladOnYes } from "../lib/glad.ts";
 import { runRows } from "../lib/routine-runs.ts";
 import { movedAway, movedFrom } from "../lib/segments/routines.ts";
 import { showControl } from "../lib/shell.ts";
@@ -105,7 +106,9 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 													action: "accept",
 													sha: change.kind === "removed" ? null : (change.sha ?? null),
 												})
-										).then(showControl),
+										)
+											.then(gladOnYes(agent))
+											.then(showControl),
 								),
 							onDecline: () =>
 								void attempt("decline it", () => actOnRoutine(routine.id, { action: "decline" }).then(showControl)),

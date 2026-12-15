@@ -250,7 +250,12 @@ const REFERENCE: readonly Reference[] = [
 	},
 	{
 		look: "waiting",
-		signals: [{ what: "A draft or a permission waits on the owner", source: "ChatRow.state waiting, or ChatRow.ask" }],
+		signals: [
+			{
+				what: "A draft or a permission waits on the owner",
+				source: "ChatRow.state waiting, ChatRow.ask, or GroupRow.waiting for a member",
+			},
+		],
 		where: "Row, tile, header, panel; the row's ask chip says it too",
 	},
 	{
@@ -294,7 +299,7 @@ const REFERENCE: readonly Reference[] = [
 				source: "every yes in the feed (lib/glad.ts gladOnYes)",
 			},
 		],
-		where: "Row, header: one glad nod, then the look it has",
+		where: "Row, tile, header, panel, group stack: one glad nod, then the look it has",
 	},
 	{
 		look: "idle",
@@ -303,7 +308,7 @@ const REFERENCE: readonly Reference[] = [
 			{ what: "Its face was just chosen", source: "the face picker and the candidate card" },
 			{ what: "First run: the agent meets the owner", source: "the first-run screen" },
 		],
-		where: "Row, header, face preview, first-run hero; for one beat (two hops), on any look",
+		where: "Row, tile, header, panel, face preview, first-run hero; for one beat (two hops), on any look",
 	},
 	{
 		look: "dozing",
@@ -314,7 +319,7 @@ const REFERENCE: readonly Reference[] = [
 				source: "RowView.paused",
 			},
 		],
-		where: "Row, tile: dozing and dimmed; at work, its work, dimmed",
+		where: "Row, tile, header, panel, group stack: dozing and dimmed; at work, its work, dimmed",
 	},
 ];
 

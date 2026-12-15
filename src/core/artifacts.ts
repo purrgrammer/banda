@@ -29,6 +29,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { AgentChats } from "./agents.ts";
 import { artifactHolder, type BlobStore, hold, release, safeName, sizeOf } from "./blobs.ts";
 import { mimeOf } from "./gateway.ts";
 import { context } from "./store.ts";
@@ -50,6 +51,8 @@ export type Version = {
 	/** The chat it was published from (the companion's), and the call that published it. */
 	readonly chat?: number;
 	readonly call?: string;
+	/** The agent whose chat published it (`AgentChats`): its own, a routine's run's, or its conversation in a group. */
+	readonly agent?: string;
 	/** An owner's restore: the version whose bytes it holds again. */
 	readonly restored?: number;
 	/** An owner's version: what the chat shows of it, as the owner's words. */
@@ -70,6 +73,8 @@ export type Artifact = {
 	readonly kind: ArtifactKind;
 	/** The chat that first published it, where the owner's versions are told. */
 	readonly chat: number;
+	/** The agent whose chat first published it, as each version's `agent`. */
+	readonly agent?: string;
 	/** When it last changed: the Library lists the newest first. */
 	at: number;
 	/** Oldest first, numbered 1..n with no gap; the last is the current one. */
@@ -88,9 +93,11 @@ export type Artifact = {
 /** Every artifact, by id, and how many were ever made: the next one's generation follows it. */
 export const Artifacts = defineDoc<{ artifacts: { [id: string]: Artifact }; made: number }>({
 	kind: "banda.artifacts",
-	version: 1,
+	// 2: an artifact and a companion's version may say `agent`; every version 1 record is one that does not
+	version: 2,
 	scope: "session",
 	initial: () => ({ artifacts: {}, made: 0 }),
+	migrate: (value) => value as { artifacts: { [id: string]: Artifact }; made: number },
 	checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 64,
 });
 
@@ -186,6 +193,8 @@ export async function publish(
 	const doc = await tx.doc(Artifacts);
 	const { artifacts } = doc;
 	const mimeType = mimeOf(file.path);
+	// who published: the agent the chat runs, whether routed, a routine's run or a member's conversation in a group
+	const agent = (await tx.doc(AgentChats)).chats[file.chat];
 	const id = Object.keys(artifacts).find((key) => artifacts[key]?.path === file.path) ?? mint(artifacts);
 	if (artifacts[id] === undefined) doc.made = (doc.made ?? 0) + 1;
 	artifacts[id] ??= {
@@ -195,6 +204,7 @@ export async function publish(
 		mimeType,
 		kind: kindOf(mimeType),
 		chat: file.chat,
+		...(agent === undefined ? {} : { agent }),
 		at: file.at,
 		versions: [],
 		published: {},
@@ -214,6 +224,7 @@ export async function publish(
 			by: "companion",
 			chat: file.chat,
 			call: file.call,
+			...(agent === undefined ? {} : { agent }),
 			...(change === undefined ? {} : { change }),
 		});
 		artifact.at = file.at;

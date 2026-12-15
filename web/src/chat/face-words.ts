@@ -4,8 +4,8 @@
  * other. Pure: no DOM.
  */
 import type { AvatarMood } from "open-bot-avatar";
-import { ASKING, DOZING, type Drawn, NOD, QUESTION, SLUMPED } from "../avatar/states.ts";
-import type { FaceState, RowView } from "./types.ts";
+import { ASKING, DOZING, type Drawn, FAILED, NOD, QUESTION, SLUMPED } from "../avatar/states.ts";
+import type { FaceState, RowView, Seen } from "./types.ts";
 
 /**
  * What a face is drawn as: the library's state and mood, and, for a look that should not keep moving, the state it
@@ -14,8 +14,8 @@ import type { FaceState, RowView } from "./types.ts";
 export type FaceLook = { readonly state: Drawn; readonly mood: AvatarMood; readonly rest?: Drawn };
 
 /**
- * banda's looks, each drawn as one of the library's states. The one place the two vocabularies meet: a surface asks for
- * a look by banda's name, and a change of how a look is drawn is a change here.
+ * banda's looks, each drawn as one of the library's states or of banda's own. The one place the two vocabularies meet:
+ * a surface asks for a look by banda's name, and a change of how a look is drawn is a change here.
  */
 export const LOOKS: readonly {
 	readonly look: FaceState;
@@ -29,7 +29,7 @@ export const LOOKS: readonly {
 	{ look: "working", label: "Working", drawn: "working" },
 	{ look: "waiting", label: "Waiting on you", drawn: ASKING },
 	{ look: "question", label: "Asks you", drawn: QUESTION, rest: ASKING },
-	{ look: "failed", label: "Failed", drawn: "blocked", rest: SLUMPED },
+	{ look: "failed", label: "Failed", drawn: FAILED, rest: SLUMPED },
 	{ look: "said", label: "Said something", drawn: "done", rest: "idle" },
 	{ look: "dozing", label: "Routines paused", drawn: DOZING },
 ];
@@ -49,6 +49,10 @@ export const lookOf = (look: FaceState | undefined, glad: Glad = false): FaceLoo
 	const mood = glad ? "happy" : "neutral";
 	return each.rest === undefined ? { state: each.drawn, mood } : { state: each.drawn, mood, rest: each.rest };
 };
+
+/** An agent's look: what it does; with its routines paused and nothing going, it dozes. */
+export const seenLook = (who: Pick<Seen, "state" | "paused">, glad: Glad = false): FaceLook =>
+	lookOf(who.paused === true && (who.state ?? "idle") === "idle" ? "dozing" : who.state, glad);
 
 /** A look as a still drawing shows it: its rest, when it has one, else its state. */
 export const stillOf = (look: FaceLook): { readonly state: Drawn; readonly mood: AvatarMood } => ({
@@ -79,7 +83,7 @@ export function faceLabel(name: string, state: FaceState, waiting: boolean, paus
 		.join(", ");
 }
 
-type Member = { readonly name: string; readonly state?: FaceState | undefined; readonly paused?: boolean | undefined };
+type Member = Pick<Seen, "name" | "state" | "paused">;
 
 /** A group's faces in the order its stack draws them: a working member always first, so always visible. */
 export const stackOrder = <T extends Member>(faces: readonly T[]): T[] =>
@@ -90,7 +94,8 @@ export function stackLabel(name: string, faces: readonly Member[], awaiting: boo
 	const working = faces.filter((who) => atWork(who.state));
 	const waiting = awaiting || faces.some((who) => asks(who.state));
 	const paused = faces.filter((who) => who.paused);
-	return `${name}: ${faces.map((who) => who.name).join(", ")}${working.length ? `; ${working.map((who) => who.name).join(" and ")} working` : ""}${waiting ? "; waiting on you" : ""}${paused.length ? `; ${paused.map((who) => who.name).join(" and ")} routines paused` : ""}`;
+	const failed = faces.filter((who) => who.state === "failed");
+	return `${name}: ${faces.map((who) => who.name).join(", ")}${working.length ? `; ${working.map((who) => who.name).join(" and ")} working` : ""}${waiting ? "; waiting on you" : ""}${failed.length ? `; ${failed.map((who) => who.name).join(" and ")} failed` : ""}${paused.length ? `; ${paused.map((who) => who.name).join(" and ")} routines paused` : ""}`;
 }
 
 /**
@@ -109,6 +114,22 @@ export function faceOf(row: Pick<RowView, "ask" | "state">): { readonly state: F
 				: (row.state ?? "idle");
 	return { state, waiting };
 }
+
+/**
+ * A row's faces as they are drawn, wherever the chat shows: its row, its tile, its header and its panel. The one place a
+ * face's look is decided, so no two of them say different things of one agent at once.
+ */
+export const facesOf = <T extends Seen>(
+	row: Pick<RowView, "id" | "ask" | "state" | "paused"> & { readonly faces: readonly T[] },
+): readonly T[] =>
+	row.faces.length !== 1
+		? row.faces
+		: row.faces.map((who) => ({
+				...who,
+				state: faceOf({ ask: row.ask, state: who.state ?? row.state }).state,
+				paused: who.paused ?? row.paused ?? false,
+				place: who.place ?? row.id,
+			}));
 
 /**
  * A row's or a pinned tile's words, for a screen reader, which hears them in place of what the row draws: its name,

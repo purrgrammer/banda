@@ -72,6 +72,27 @@ const openAsks = async (harness: Harness) => (await status(harness)).waits.map(s
 const asksIn = (asks: { readonly [chat: number]: number }, executions: { readonly [agent: string]: number }) =>
 	Object.values(executions).reduce((total, chat) => total + (asks[chat] ?? 0), 0);
 
+/** How each member with an open ask waits on the owner: for a permission if any of its asks is one, else an answer. */
+export const waitingIn = (asks: readonly GroupAskView[]): NonNullable<GroupRow["waiting"]> => {
+	const waiting: { [agent: string]: "waiting" | "question" } = {};
+	for (const { agent, wait } of asks)
+		if (waiting[agent] !== "waiting") waiting[agent] = wait.ask.type === "question" ? "question" : "waiting";
+	return waiting;
+};
+
+/** What a group's faces say of its members, alike in its row and its view: who failed, and who waits on the owner. */
+const membersIn = (
+	working: readonly string[],
+	log: Parameters<typeof failedMembers>[0],
+	asks: readonly GroupAskView[],
+): Pick<GroupRow, "failed" | "waiting"> => {
+	const failed = failedMembers(log).filter((member) => !working.includes(member));
+	return {
+		...(failed.length === 0 ? {} : { failed }),
+		...(asks.length === 0 ? {} : { waiting: waitingIn(asks) }),
+	};
+};
+
 /** Every group, newest message (else newest group) first. */
 export async function groupRows(groups: GroupsApi, harness: Harness): Promise<GroupRow[]> {
 	const rows: GroupRow[] = [];
@@ -84,10 +105,9 @@ export async function groupRows(groups: GroupsApi, harness: Harness): Promise<Gr
 		const last = messages.filter(({ message }) => !reactionOnly(message)).at(-1);
 		const asks = await asksOf(room.executions, waits);
 		const read = reads[room.room] ?? 0;
-		const failed = failedMembers(log).filter((member) => !room.working.includes(member));
 		rows.push({
 			...room,
-			...(failed.length === 0 ? {} : { failed }),
+			...membersIn(room.working, log, asks),
 			read,
 			...unreadOf(messages, read),
 			latest: log.at(-1)?.entry ?? 0,
@@ -240,6 +260,7 @@ export async function groupView(groups: GroupsApi, harness: Harness, room: numbe
 	const read = (await harness.snapshot(GroupReads, context))?.rooms[room] ?? 0;
 	return {
 		...row,
+		...membersIn(row.working, log, asks),
 		read,
 		...unreadOf(
 			log.flatMap((line) => ("message" in line ? [line] : [])),

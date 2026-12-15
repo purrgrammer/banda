@@ -5,8 +5,8 @@
 
 import { defaultAvatarFace } from "../../../src/core/avatar-face.ts";
 import type { ChatRow, GroupRow, HarnessSessionView } from "../../../src/server/api.ts";
-import { asksIn, chipCount } from "../chat/face-words.ts";
-import type { FaceState, RowView, Who } from "../chat/types.ts";
+import { asksIn, chipCount, facesOf } from "../chat/face-words.ts";
+import type { FaceState, RowView, Seen, Who } from "../chat/types.ts";
 import { agentMainOf } from "../lib/chats.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { askNotice, harnessActivity } from "./harness-activity.ts";
@@ -46,6 +46,42 @@ export const stateOf = (row: Pick<ChatRow, "state" | "look" | "question"> | unde
 export const whoOf = (agents: readonly ChatAgent[], id: string): Who & { readonly id: string } => {
 	const agent = agents.find((each) => each.id === id);
 	return { id, face: agent?.face ?? defaultAvatarFace(), name: agent?.name ?? id };
+};
+
+/**
+ * A group's members as their faces show them, in its row, its header and its panel. A member whose own ask is open
+ * waits on the owner, though its turn has not ended: so says the group's working line, too.
+ */
+export const membersOf = (
+	group: Pick<GroupRow, "room" | "members" | "working" | "failed" | "waiting"> & {
+		/** A row's count of what waits on the owner, or a group view's open asks themselves. */
+		readonly asks?: number | readonly unknown[];
+	},
+	known: readonly ChatAgent[],
+	paused: (id: string) => boolean,
+): readonly (Seen & { readonly id: string; readonly paused: boolean })[] => {
+	const members = group.members.map((id) => {
+		const state =
+			group.waiting?.[id] ??
+			(group.working.includes(id)
+				? ("working" as const)
+				: (group.failed ?? []).includes(id)
+					? ("failed" as const)
+					: undefined);
+		return {
+			...whoOf(known, id),
+			paused: paused(id),
+			place: `g:${group.room}:${id}`,
+			...(state === undefined ? {} : { state }),
+		};
+	});
+	// alone in it, a member also waits with whatever of its waits there (its coding session's ask), as an agent's row does
+	const asks = typeof group.asks === "number" ? group.asks : (group.asks?.length ?? 0);
+	return facesOf({
+		id: `g:${group.room}`,
+		faces: members,
+		...(asks > 0 ? { ask: "its ask" } : {}),
+	});
 };
 
 export type BandRow = RowView & {
@@ -131,15 +167,7 @@ export function bandRows(
 				id: `g:${group.room}`,
 				to: { name: "group", room: group.room },
 				name: group.name,
-				faces: group.members.map((member) => ({
-					...whoOf(known, member),
-					paused: paused || archived.some((agent) => agent.id === member),
-					...(group.working.includes(member)
-						? { state: "working" as const }
-						: (group.failed ?? []).includes(member)
-							? { state: "failed" as const }
-							: {}),
-				})),
+				faces: membersOf(group, known, (id) => paused || archived.some((agent) => agent.id === id)),
 				// the daemon's `last` is its newest message with words: a reaction alone neither words nor moves the row
 				excerpt: last === undefined ? "Say hello to everyone" : last.text.replace(/\s+/g, " ").slice(0, 160),
 				...(by === undefined ? {} : { by }),

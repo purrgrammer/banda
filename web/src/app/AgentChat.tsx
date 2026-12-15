@@ -19,16 +19,15 @@ import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import type { Who } from "../chat/Row.tsx";
 import { type SignIn, SignInNotice } from "../chat/SignInNotice.tsx";
+import type { Seen } from "../chat/types.ts";
 import { Mentionable } from "../components/MentionChip.tsx";
 import { type ChatRow, type Item, type Posted, postMessage, readChat, startComputer, upload } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
-import { useGlad } from "../lib/glad.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { useShell } from "../lib/shell.ts";
 import { useTranscript } from "../lib/transcript.ts";
 import { ActivitySheet } from "./Activity.tsx";
-import { stateOf } from "./band.ts";
 import { FeedView } from "./Feed.tsx";
 import { useHarnessMenu } from "./HarnessSession.tsx";
 import { harnessActivity } from "./harness-activity.ts";
@@ -101,7 +100,8 @@ export function AgentChat({
 	at?: number | undefined;
 	/** The entry it opened at draws nothing: the nearest after it is shown instead. */
 	onMissing?: ((at: number) => void) | undefined;
-	who: Who;
+	/** Who it is, as its row in the band shows it now. */
+	who: Seen;
 	/** Its chat, once its first message started it. */
 	row: ChatRow | undefined;
 	phone: boolean;
@@ -116,7 +116,6 @@ export function AgentChat({
 	const [activity, setActivity] = useState<{ anchor?: number }>();
 	const shell = useShell();
 	const agents = shell.agents;
-	const glad = useGlad(who.id);
 	const signIn = signInOf(row?.waits, onSignIn);
 	const delegated = harnessActivity(shell.harnesses?.sessions ?? [], row === undefined ? [] : [row.chat]);
 	const coding = useHarnessMenu(delegated.sessions, delegated.waiting);
@@ -148,9 +147,7 @@ export function AgentChat({
 		<div className="flex min-w-0 flex-1 flex-col bg-paper">
 			<Header
 				name={who.name}
-				face={who.face}
-				state={stateOf(row)}
-				glad={glad}
+				faces={[who]}
 				delegated={coding.menu}
 				phone={phone}
 				panelOpen={panelOpen}
