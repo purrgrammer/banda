@@ -5,7 +5,7 @@
  * named by the machine state it shows (docs/wallets/model/transitions.json), so a review can check one against the other.
  */
 import { CircleSlashIcon, ExternalLinkIcon, WalletIcon } from "lucide-react";
-import { type ReactNode, useContext } from "react";
+import { type ComponentProps, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { Line } from "../../chat/Line.tsx";
@@ -15,6 +15,7 @@ import {
 	AgentWallets,
 	CreateWallet,
 	MoveSigning,
+	type Network,
 	OFFLINE,
 	OfflineNotice,
 	PaymentDetail,
@@ -463,6 +464,12 @@ function WalletsSettingsSection() {
 
 // ── Making a wallet and saving its key ─────────────────────────────────────────────────────────────────────────────
 
+/** A CreateWallet whose network picker moves: each keeps its own pick. */
+function PickingCreateWallet(props: Omit<ComponentProps<typeof CreateWallet>, "network" | "onNetwork">) {
+	const [network, setNetwork] = useState<Network>("Base");
+	return <CreateWallet {...props} network={network} onNetwork={setNetwork} />;
+}
+
 function WalletCreateSection() {
 	const phone = usePhone();
 	return (
@@ -472,22 +479,22 @@ function WalletCreateSection() {
 		>
 			<div className="grid gap-6">
 				<Screen label="The form (wallet: none)">
-					<CreateWallet name="" phone={phone} />
+					<PickingCreateWallet name="" phone={phone} />
 				</Screen>
 				<Screen label="From Mara's settings: Give Mara a wallet">
-					<CreateWallet name="Mara's travel" forAgent={MARA} phone={phone} />
+					<PickingCreateWallet name="Mara's travel" forAgent={MARA} phone={phone} />
 				</Screen>
 				<Screen label="Making it (wallet: creating)">
-					<CreateWallet state="creating" name="Travel" phone={phone} />
+					<PickingCreateWallet state="creating" name="Travel" phone={phone} />
 				</Screen>
 				<Screen label="The keychain doesn't answer: it waits, and resumes (wallet: creating, E1)">
-					<CreateWallet state="waiting" name="Travel" phone={phone} />
+					<PickingCreateWallet state="waiting" name="Travel" phone={phone} />
 				</Screen>
 				<Screen label="An item already there, or a read-back that differs: nothing kept (wallet: dropped)">
-					<CreateWallet state="failed" name="Travel" phone={phone} />
+					<PickingCreateWallet state="failed" name="Travel" phone={phone} />
 				</Screen>
 				<Screen label="No keychain">
-					<CreateWallet state="no_keychain" name="Travel" phone={phone} />
+					<PickingCreateWallet state="no_keychain" name="Travel" phone={phone} />
 				</Screen>
 			</div>
 		</Section>

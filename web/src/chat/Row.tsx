@@ -38,7 +38,6 @@ export function Row({
 	/** A long press on the phone: what can be done with the row. */
 	onHold?: (() => void) | undefined;
 }) {
-	const [first] = row.faces;
 	const group = row.faces.length > 1;
 	const unread = (row.unread ?? 0) > 0;
 	// a reaction alone never makes the row loud
