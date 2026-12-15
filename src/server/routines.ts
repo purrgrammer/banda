@@ -333,9 +333,9 @@ function movable(
 /**
  * The routine a request acts on, `id` as its path names it, from a client that speaks `api`. Below API 1 a routine's id
  * was its name alone (before agents had folders): a bare name from such a client may mean the shared routine of that
- * name or an agent's own, and both may exist, so it is refused and told to update, never resolved to whichever exists
- *. A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one
- * place an id's shape is read.
+ * name or an agent's own, and both may exist, so it is refused and told to update, never resolved to whichever exists.
+ * A minted id, or `<agent>/<name>`, is no name that client sent, so it stands. This is the one place an id's shape is
+ * read.
  */
 export function requested(id: string, api: number): string {
 	if (api >= 1 || MINTED.test(id) || id.includes("/")) return id;

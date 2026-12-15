@@ -308,8 +308,8 @@ export const cantAnswer = (agent: string, provider: string) =>
 	`${agent} can't answer: your ${provider} sign-in expired`;
 
 /**
- * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired
- *: "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
+ * A line that says what waits for a provider, with the fix beside it once the daemon calls its sign-in expired:
+ * "Waits for your Anthropic sign-in · Sign in again". Beneath a row's button, never in it.
  */
 function SignInWaitLine({
 	what,

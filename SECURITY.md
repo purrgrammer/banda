@@ -27,6 +27,9 @@ other, within its exact arguments, and the floor still asks. So the permissions 
 consequence, and the owner grants them knowing what they cover. A page that steers the agent can make it browse, type
 and send anonymously, as any visitor could; it can never make it act as the owner unasked.
 
+An approval is always given by a control on screen: speech and typed text never approve anything on the floor, and an
+ask is answered by its control, never by typing its id.
+
 **The model provider** sees every prompt, owner data included. The app names it once, in Settings beside the tiers,
 and the owner can choose a local model.
 
@@ -39,6 +42,8 @@ All your agents share one computer. It is a virtual machine apart from your own 
 proxy, but inside it nothing separates one agent or chat from another:
 
 - Code an agent runs can read and change the other agents' files there, their memory included.
+- An agent that joins a group sees the group's whole history; leaving stops its future work there but cannot erase
+  what it saw.
 - A command goes out through the proxy under its chat's login, and a process in the computer can read another chat's
   login. So a site you allowed for one agent can be sent to by code any of your agents runs: the permission is tied
   to the login, not to a boundary the agent cannot cross.

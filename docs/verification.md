@@ -1,7 +1,7 @@
 # Verification and release acceptance
 
-Use these gates for each production slice and the final candidate. Test code and commit messages hold reproducible
-evidence. An empty evidence slot, skipped required environment or unfinished check means the gate is not passed.
+Use these gates for each production slice and the final candidate. The pull request carries the evidence, in its
+description or a comment, never committed. An empty evidence slot, skipped required environment or unfinished check means the gate is not passed.
 
 ## Required checks
 

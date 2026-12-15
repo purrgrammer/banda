@@ -157,7 +157,8 @@ A banda daemon may be running from another checkout, possibly the one you are ru
 ## Checks by change
 What a change can break sets its checks, not its size: a one-line change in core is a core change. The pull request
 says which kind it is, what ran and what did not; a suite that skipped or could not run is reported as such, never as
-green. A change that fits several kinds takes the strictest.
+green. A change that fits several kinds takes the strictest. Whatever its kind, a change to code adds `npm run build`,
+and one to the palette (`web/src/styles/tokens.css`) adds `npm run web:contrast`: CI runs both on every pull request.
 - **Words** (docs, comments, a string or copy in the UI): `npm run check` when it touches a file Biome covers, and the
   test that holds the words, if one does. A screenshot before and after only when the words show in the app. No
   model, demo or full suite.

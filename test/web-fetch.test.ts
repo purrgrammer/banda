@@ -1,5 +1,5 @@
 /**
- * web_fetch without the network ("Trust" law 4): a page read as markdown, its chrome left
+ * web_fetch without the network (SECURITY.md, Trust law 4): a page read as markdown, its chrome left
  * out, in time linear in what the page sent; an address that is not public refused in every spelling, before anything
  * leaves and at every redirect; what comes back framed as data and bounded; a request that is only ever a GET acting as
  * nobody. The tool runs against a faked request; the request itself runs the real curl, on the host, against a local
