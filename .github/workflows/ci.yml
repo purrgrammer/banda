@@ -1,6 +1,6 @@
-# Ordinary checks on pushes and PRs; fault sweeps nightly; the box suites on main pushes, on the computer banda ships
-# (a microVM, on this runner's KVM) and again on Docker. Manual CI runs provide the expensive suites without occupying
-# local development machines.
+# What runs is decided by the event alone, in each job's `if:`. A pull request runs the ordinary checks; a push to main
+# runs them and the box suites, on the computer banda ships (a microVM, on this runner's KVM) and again on Docker; the
+# nightly runs the fault sweeps; a manual run, the fault and box suites. `gate` is green only when all that ran passed.
 name: ci
 
 on:
@@ -14,11 +14,16 @@ on:
 permissions:
   contents: read
 
-# A pull request's newer push cancels its older run. Every other run (a push to main, the nightly, a manual run) has a
-# group of its own and finishes: in one shared group a third push would still cancel the second while it waits.
+# A pull request's newer push cancels its older run. A stacked one's does not: pushing a stack at once starts two runs on
+# one commit, and cancelling either would leave that commit red for good, so there each commit has a group and its runs
+# take turns. Every other run (a push to main, the nightly, a manual run) has a group of its own and finishes: in one
+# shared group a third push would still cancel the second while it waits.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}-{1}', github.event_name, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.event_name != 'pull_request' && format('ci-{0}', github.run_id)
+    || github.base_ref == 'main' && format('ci-{0}', github.ref)
+    || format('ci-{0}-{1}', github.ref, github.event.pull_request.head.sha) }}
+  cancel-in-progress: ${{ github.base_ref == 'main' }}
 
 jobs:
   check:
@@ -228,3 +233,23 @@ jobs:
           name: computer-evidence
           path: ${{ runner.temp }}/computer-evidence
           if-no-files-found: ignore
+
+  # The one check main requires: every pull request gets it, under this name, and no other run does, since a manual run
+  # shares its commit with the pull request. It always runs, because GitHub counts a required check that was skipped as
+  # passed. No other job waits for one, so a job is skipped only by its own `if:`.
+  gate:
+    needs: [check, test, browser, android, faults, docker, computer]
+    if: always()
+    name: ${{ github.event_name == 'pull_request' && 'gate' || format('gate ({0})', github.event_name) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: node scripts/ci/gate.ts
+        env:
+          NEEDS: ${{ toJSON(needs) }}
