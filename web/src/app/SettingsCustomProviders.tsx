@@ -26,7 +26,8 @@ export function SettingsCustomProviders({ current }: { current: string }) {
 		servers.state === "read" && servers.error !== undefined
 			? `Your own servers could not be read: ${failureWords(servers.error)}`
 			: undefined;
-	if (view === undefined || (view.providers.length === 0 && view.error === undefined)) return null;
+	if (view === undefined || (view.providers.length === 0 && view.error === undefined && stale === undefined))
+		return null;
 	return (
 		<CustomProviders
 			view={view}
