@@ -333,6 +333,53 @@ describe("a harness session", () => {
 		}
 	});
 
+	it("the owner's yes is for this once: never the harness's Always allow, and an ask with nothing else is refused", async () => {
+		const s = await setup();
+		const log = join(s.folder, "requests.jsonl");
+		vi.stubEnv("FAKE_ACP_LOG", log);
+		onTestFinished(() => {
+			vi.unstubAllEnvs();
+		});
+		const begin = (ask: string) =>
+			s.harness.commit(
+				(tx) => s.made.begin(tx, { chat: s.chat, agent: "sancho", harness: "fake", folder: s.folder, ask }),
+				context,
+			);
+		/** What the harness was answered for each permission it asked, as it read it. */
+		const answered = async () =>
+			(await readFile(log, "utf8"))
+				.split("\n")
+				.filter((line) => line !== "")
+				.map((line) => JSON.parse(line) as { permission?: string; answer?: unknown })
+				.flatMap(({ permission, answer }) => (permission === undefined ? [] : [{ permission, answer }]));
+		try {
+			const task = await begin("ask npm test");
+			const ask = await until(async () => (await s.session())[task]?.asks?.[0]);
+			// what the owner is shown is the one-time choice, though the standing one is offered first
+			expect(ask.allow).toEqual({ id: "allow", name: "Allow" });
+			await s.harness.commit((tx) => answerAsk(tx, task, ask.id, true), context);
+			await until(() => s.woke.length === 1);
+			expect(await answered()).toEqual([
+				{ permission: "npm test", answer: { outcome: "selected", optionId: "allow" } },
+			]);
+			const standing = await begin("ask-always npm publish");
+			const ended = await until(async () => {
+				const one = (await s.session())[standing];
+				return one?.ended !== undefined || one?.asks?.[0] !== undefined ? one : undefined;
+			});
+			expect(ended.asks ?? []).toEqual([]);
+			expect(ended.outcome).toContain("persistent permissions are not supported");
+			// refused or cut off with its session, it is never answered with an option that allows
+			expect(
+				(await answered()).filter(
+					({ permission, answer }) => permission === "npm publish" && JSON.stringify(answer).includes("always"),
+				),
+			).toEqual([]);
+		} finally {
+			await s.harness.close(context);
+		}
+	});
+
 	it("runs the ask once, answers its ask from the owner, takes a note, and wakes the agent at the end", async () => {
 		const s = await setup();
 		const task = await s.harness.commit(

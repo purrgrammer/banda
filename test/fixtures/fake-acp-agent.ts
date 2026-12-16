@@ -184,7 +184,7 @@ async function run(sessionId: string, script: string): Promise<string> {
 				locations: [{ path }],
 				_meta: { banda: { added: Number(added.slice(1)), removed: Number(removed.slice(1)) } },
 			});
-		} else if (verb === "ask") {
+		} else if (verb === "ask" || verb === "ask-always") {
 			const command = rest.join(" ");
 			toolCall(sessionId, {
 				toolCallId: id,
@@ -193,9 +193,10 @@ async function run(sessionId: string, script: string): Promise<string> {
 				status: "pending",
 				rawInput: { command },
 			});
+			// the standing choice first, where a client that takes the first that allows would take it
 			const answer = await permission(sessionId, id, command, [
-				{ optionId: "allow", name: "Allow", kind: "allow_once" },
 				{ optionId: "always", name: "Always allow", kind: "allow_always" },
+				...(verb === "ask" ? [{ optionId: "allow", name: "Allow", kind: "allow_once" }] : []),
 				{ optionId: "reject", name: "Reject", kind: "reject_once" },
 			]);
 			const allowed = answer.outcome.outcome === "selected" && answer.outcome.optionId !== "reject";
