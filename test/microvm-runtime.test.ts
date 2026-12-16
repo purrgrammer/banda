@@ -233,6 +233,7 @@ it.skipIf(target === undefined)(
 		);
 		expect(await readFile(join(f.bundle, "msb"), "utf8")).toBe("produced runtime");
 		expect((await readdir(f.cache)).some((name) => name.startsWith("build-"))).toBe(false);
+		expect((await readdir(f.bundle)).some((name) => name.startsWith(".msb-"))).toBe(false);
 	},
 );
 
@@ -305,7 +306,7 @@ it("reuses a kept runtime only when its record names this key and its exact exec
 		await change?.(directory);
 		return keptMicrovmRuntime(directory, key);
 	};
-	expect(await kept("kept")).toBe(join(root, "kept", "msb"));
+	expect(await kept("kept")).toEqual({ binary: join(root, "kept", "msb"), sha256: sum("produced runtime") });
 	expect(await keptMicrovmRuntime(join(root, "kept"), sum("another key"))).toBeUndefined();
 	expect(await keptMicrovmRuntime(join(root, "empty"), key)).toBeUndefined();
 	expect(await kept("partial", (d) => rm(join(d, "msb.json")))).toBeUndefined();
@@ -326,3 +327,25 @@ it("reuses a kept runtime only when its record names this key and its exact exec
 		}),
 	).toBeUndefined();
 });
+
+it.skipIf(target === undefined)(
+	"refuses a kept runtime whose bytes change between its check and its install",
+	async () => {
+		const f = await fixture();
+		await verifiedInputs(f);
+		await buildMicrovmRuntime({ ...f, reuse: true });
+		await writeFile(join(f.bundle, "msb"), "original vendor executable");
+		const hashes = vi.mocked(assets.fileSha256).getMockImplementation();
+		if (hashes === undefined) throw new Error("Missing verified input fixture.");
+		vi.mocked(assets.fileSha256).mockImplementation(async (path) => {
+			const digest = await hashes(path);
+			if (/\/runtimes\/[a-f0-9]{64}\/msb$/.test(path)) writeFileSync(path, "swapped runtime");
+			return digest;
+		});
+		execution.run.mockClear();
+		await expect(buildMicrovmRuntime({ ...f, reuse: true })).rejects.toThrow(/changed before it was installed/);
+		expect(await readFile(join(f.bundle, "msb"), "utf8")).toBe("original vendor executable");
+		expect((await readdir(f.bundle)).some((name) => name.startsWith(".msb-"))).toBe(false);
+		expect(execution.run.mock.calls.some(([program]) => program.includes("/.msb-"))).toBe(false);
+	},
+);

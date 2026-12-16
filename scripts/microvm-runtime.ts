@@ -167,7 +167,10 @@ export async function keepMicrovmRuntime(directory: string, key: string, binary:
 }
 
 /** The executable kept under this key, only if its record names this key and its bytes are the ones recorded. */
-export async function keptMicrovmRuntime(directory: string, key: string): Promise<string | undefined> {
+export async function keptMicrovmRuntime(
+	directory: string,
+	key: string,
+): Promise<{ binary: string; sha256: string } | undefined> {
 	await ownDirectory(directory);
 	const binary = join(directory, "msb");
 	const record: unknown = await readFile(join(directory, "msb.json"), "utf8")
@@ -177,7 +180,7 @@ export async function keptMicrovmRuntime(directory: string, key: string): Promis
 	const entry = await lstat(binary).catch(() => undefined);
 	if (entry === undefined || !entry.isFile() || (entry.mode & 0o111) !== 0o111 || (entry.mode & 0o022) !== 0)
 		return undefined;
-	return (await fileSha256(binary)) === record.sha256 ? binary : undefined;
+	return (await fileSha256(binary)) === record.sha256 ? { binary, sha256: record.sha256 } : undefined;
 }
 
 /**
@@ -253,31 +256,44 @@ export async function buildMicrovmRuntime({
 		features: MICROVM_SOURCE.features,
 	};
 	const kept = join(cacheRoot, "runtimes", key);
-	const install = async (binary: string): Promise<MicrovmRuntimeBuild> => {
-		const sha256 = await fileSha256(binary);
-		await copyFile(binary, join(bundle, "msb"));
-		await chmod(join(bundle, "msb"), 0o755);
-		if ((await fileSha256(join(bundle, "msb"))) !== sha256) throw new Error("The installed native runtime changed.");
+	/** Installs a copy whose bytes are `sha256`, checked as installed, so no later change to the source is installed. */
+	const install = async (
+		binary: string,
+		sha256: string,
+		check: (copy: string) => void = () => {},
+	): Promise<MicrovmRuntimeBuild> => {
+		const staging = await mkdtemp(join(bundle, ".msb-"));
+		const copy = join(staging, "msb");
+		try {
+			await copyFile(binary, copy);
+			await chmod(copy, 0o755);
+			if ((await fileSha256(copy)) !== sha256) throw new Error("The native runtime changed before it was installed.");
+			check(copy);
+			await rename(copy, join(bundle, "msb"));
+		} finally {
+			await rm(staging, { recursive: true, force: true });
+		}
 		return result;
 	};
 	if (reuse) {
 		await ownDirectory(join(cacheRoot, "runtimes"));
-		const binary = await keptMicrovmRuntime(kept, key);
-		if (binary !== undefined) {
+		const found = await keptMicrovmRuntime(kept, key);
+		if (found !== undefined) {
 			if ((await fileSha256(join(bundle, platform.firmware))) !== platform.firmwareSha256)
 				throw new Error("The verified firmware changed.");
 			const home = await mkdtemp(join(cacheRoot, "build-"));
 			try {
-				if (target === "darwin-arm64") verifySigned(binary);
-				verifyCli(binary, {
-					PATH: "/usr/bin:/bin",
-					MSB_HOME: join(home, "msb-home"),
-					MSB_LIBKRUNFW_PATH: join(bundle, platform.firmware),
+				return await install(found.binary, found.sha256, (copy) => {
+					if (target === "darwin-arm64") verifySigned(copy);
+					verifyCli(copy, {
+						PATH: "/usr/bin:/bin",
+						MSB_HOME: join(home, "msb-home"),
+						MSB_LIBKRUNFW_PATH: join(bundle, platform.firmware),
+					});
 				});
 			} finally {
 				await rm(home, { recursive: true, force: true });
 			}
-			return await install(binary);
 		}
 	}
 	const cargoHome = join(cacheRoot, "cargo");
@@ -411,11 +427,12 @@ export async function buildMicrovmRuntime({
 			(await fileSha256(fileURLToPath(import.meta.url))) !== recipeSha256
 		)
 			throw new Error("The native runtime patch or producer changed during compilation.");
+		const sha256 = await fileSha256(binary);
 		if (reuse) {
 			await ownDirectory(join(cacheRoot, "runtimes"));
 			await keepMicrovmRuntime(kept, key, binary);
 		}
-		return await install(binary);
+		return await install(binary, sha256);
 	} finally {
 		await rm(work, { recursive: true, force: true });
 	}
