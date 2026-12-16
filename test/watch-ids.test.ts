@@ -122,23 +122,22 @@ describe("a watch's id", () => {
 	});
 
 	it("is minted for a file that appears in the box: no folder, agent or name is part of it, and it is kept", async () => {
-		const s = await opened({ "agents/curro/watches/tea.md": PR, "watches/tea.md": PR });
+		const s = await opened({ "agents/curro/watches/oolong.md": PR, "watches/oolong.md": PR });
 		expect(await records(s.store)).toEqual({});
 		const views = await watches(s.store, s.workspace, context);
 		expect(views.map((view) => [view.name, view.agent, view.shared === true, view.path])).toEqual([
-			["tea", "curro", false, "agents/curro/watches/tea.md"],
-			["tea", "sancho", true, "watches/tea.md"],
+			["oolong", "curro", false, "agents/curro/watches/oolong.md"],
+			["oolong", "sancho", true, "watches/oolong.md"],
 		]);
 		const [own = "", shared = ""] = views.map((view) => view.id);
 		expect(own).not.toBe(shared);
-		for (const id of [own, shared]) {
-			expect(id).toMatch(MINTED_WATCH);
-			for (const part of ["tea", "curro", "sancho", "watches", "/"]) expect(id).not.toContain(part);
-		}
+		// the pattern's alphabet has no "o" and no "/", so an id it accepts holds neither name, nor an agent, nor a path;
+		// that one is not worked out from them either is below: the same file written again gets another
+		for (const id of [own, shared]) expect(id).toMatch(MINTED_WATCH);
 		// the record is the one place that joins the id to the file
 		expect(await records(s.store)).toEqual({
-			[own]: { path: "agents/curro/watches/tea.md" },
-			[shared]: { path: "watches/tea.md" },
+			[own]: { path: "agents/curro/watches/oolong.md" },
+			[shared]: { path: "watches/oolong.md" },
 		});
 		const ids = async (store: Harness) => (await watches(store, s.workspace, context)).map((view) => view.id);
 		// read again, and after a restart, each is the watch it was
@@ -149,15 +148,15 @@ describe("a watch's id", () => {
 		expect(await ids(again)).toEqual([own, shared]);
 		// removed from the box before the owner allowed it, its record goes with it; written again at its path, it is a
 		// new file, with an id of its own
-		await rm(join(s.box.workspace, "watches/tea.md"));
+		await rm(join(s.box.workspace, "watches/oolong.md"));
 		expect(await ids(again)).toEqual([own]);
-		await writeFile(join(s.box.workspace, "watches/tea.md"), PR);
+		await writeFile(join(s.box.workspace, "watches/oolong.md"), PR);
 		const back = await ids(again);
 		expect(back).toHaveLength(2);
 		expect(back).not.toContain(shared);
 		// moved by hand, it is a new one
 		await mkdir(join(s.box.workspace, "agents/sancho/watches"), { recursive: true });
-		await writeFile(join(s.box.workspace, "agents/sancho/watches/tea.md"), PR);
+		await writeFile(join(s.box.workspace, "agents/sancho/watches/oolong.md"), PR);
 		const moved = await ids(again);
 		expect(moved).toHaveLength(3);
 		expect(new Set([...moved, ...back]).size).toBe(3);

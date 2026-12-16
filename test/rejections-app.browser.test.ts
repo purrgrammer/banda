@@ -17,6 +17,19 @@ import { hasChrome, type Page, withPage } from "./smoke/chrome.ts";
 const named = (name: string, selector = "button") =>
 	`[...document.querySelectorAll(${JSON.stringify(selector)})].find((each) => each.getAttribute("aria-label") === ${JSON.stringify(name)} || each.textContent?.trim() === ${JSON.stringify(name)})`;
 
+/** In the page, before the app: `holdPushes()` keeps what its streams read from it until `passPushes()`. */
+const HOLDABLE = `{
+	const { read } = ReadableStreamDefaultReader.prototype;
+	let held = Promise.resolve();
+	window.passPushes = () => {};
+	window.holdPushes = () => { held = new Promise((resolve) => { window.passPushes = resolve; }); };
+	ReadableStreamDefaultReader.prototype.read = async function () {
+		const chunk = await read.call(this);
+		await held;
+		return chunk;
+	};
+}`;
+
 /** Focus the element `expression` gives and press Enter on it, as a keyboard would. */
 async function enter(page: Page, expression: string) {
 	await page.run(`(${expression}).focus()`);
@@ -82,7 +95,8 @@ it.skipIf(!hasChrome())(
 				expect(window).toMatchObject({ focus: true, described: true });
 				expect(window.lines).toEqual(["Couldn't take over. Browsing is not available on this computer."]);
 				// (a take-over that may have reached the daemon keeps the window until the page is given back, which this
-				// daemon cannot do either: the page is loaded again instead)
+				// daemon cannot do either: the page is loaded again instead, holding what the daemon pushes when told to)
+				await page.input("Page.addScriptToEvaluateOnNewDocument", { source: HOLDABLE });
 				await page.reload();
 				await page.until(`Boolean(${named("Trip: open its panel")})`, 90_000);
 
@@ -94,6 +108,9 @@ it.skipIf(!hasChrome())(
 				await page.until(`Boolean(${name})`);
 				await page.run(`(${name}).focus(), (${name}).select()`);
 				await page.input("Input.insertText", { text: "Lisbon" });
+				// the page hears of the archive only once its refusal was read: told at once, it would swap the chat for its
+				// archived page, and the form with it, before or after Enter as the push's timing has it
+				await page.run("window.holdPushes()");
 				await owner(`/groups/${room}/archive`, { archived: true });
 
 				// renamed with Enter: the form stays, the name as typed, and says why under it in the daemon's words
@@ -110,6 +127,7 @@ it.skipIf(!hasChrome())(
 				// (100 ms): a batch read while the group was archived swaps the chat for its archived page, which drops the
 				// panel, and a restore pushed after the daemon went never comes back to it
 				await owner(`/groups/${room}/archive`, { archived: false });
+				await page.run("window.passPushes()");
 				await page.until(`document.body.innerText.includes("You restored the group")`);
 				if (!(await page.run<boolean>(`Boolean(${named("Remove")})`))) await page.click(named("Trip: open its panel"));
 				await page.until(`Boolean(${named("Remove")})`);
