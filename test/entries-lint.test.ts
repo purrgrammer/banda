@@ -30,7 +30,9 @@ function found(path: string, code: readonly string[]): number[] {
 			cwd: home,
 			encoding: "utf8",
 		});
-		return [...`${run.stdout}${run.stderr}`.matchAll(/sample\.ts:(\d+):\d+ plugin/g)].map((match) => Number(match[1]));
+		return [...`${run.stdout}${run.stderr}`.matchAll(/sample\.ts:(\d+):\d+ plugin/g)]
+			.map((match) => Number(match[1]))
+			.sort((a, b) => a - b);
 	} finally {
 		rmSync(home, { recursive: true, force: true });
 	}
@@ -41,12 +43,20 @@ const CODE = [
 	"const b = entry.data as unknown as WakeData;",
 	"const c = (entry.data as { origin?: Origin } | undefined)?.origin;",
 	"await tx.appendEntry(chat, { kind: WAIT, data: ended as unknown as JsonObject });",
+	"const f = (await tx.entry(id))?.data as WakeData;",
+	"const g = entry?.data as unknown as WakeData;",
+	"const h = (entry?.data as { origin?: Origin } | undefined)?.origin;",
+	"const i = entry.data! as WakeData;",
+	"const j = entry?.data! as WakeData;",
 	"await tx.appendEntry(chat, entryOf(WaitEntry, ended));",
 	"const d = WaitEntry.is(entry) ? entry.data : undefined;",
 	"const e = { kind: WAIT, data: { resumed: true as const } };",
 ];
 
+/** The casts come first in CODE; the lines after them are what the rule lets through. */
+const REFUSED = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
 it("refuses a cast of an entry's data, read or written, and lets the token through", () => {
-	expect(found("src/core/sample.ts", CODE)).toEqual([1, 2, 3, 4]);
-	expect(found("src/server/routes/sample.ts", CODE)).toEqual([1, 2, 3, 4]);
+	expect(found("src/core/sample.ts", CODE)).toEqual(REFUSED);
+	expect(found("src/server/routes/sample.ts", CODE)).toEqual(REFUSED);
 });
