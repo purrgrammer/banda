@@ -33,6 +33,8 @@
 		"web:contrast": "node web/scripts/contrast.mjs",
 		"boxes:sweep": "node scripts/sweep-boxes.ts",
 		"avatar:bench": "node scripts/avatar-bench.ts",
+		"try": "node scripts/dev/try.ts",
+		"proof": "node scripts/dev/proof.ts",
 		"typecheck": "node scripts/typecheck.ts",
 		"test": "vitest run --project web --project unit",
 		"test:fast": "vitest run --project web --project unit",
