@@ -269,6 +269,7 @@ await command("try", async (argv) => {
 			commit,
 			dirty,
 			...(typeof before === "object" ? { base: before.commit } : {}),
+			...(taken.errors.length > 0 ? { errors: [...taken.errors] } : {}),
 			files,
 		};
 		await writeFile(join(out, "manifest.json"), `${JSON.stringify(manifest, null, "\t")}\n`);

@@ -96,6 +96,23 @@ describe("what goes out", () => {
 		expect(named.map((name) => name.slice(2)).sort()).toEqual(Object.keys(manifest.files).sort());
 	});
 
+	it("says what the page logged as an error, on one line, and nothing when it logged none", async () => {
+		const { folder, manifest, words } = await taken();
+		expect(words).not.toContain("logged errors");
+		const errors = [
+			"desktop: TypeError: no `x` ![y](./z.png) at http://127.0.0.1:1/a?token=t#s\n    at draw",
+			"phone: again",
+			"phone: again",
+		];
+		const withErrors = { ...manifest, errors };
+		expect(Value.Check(Manifest, withErrors)).toBe(true);
+		const said = proofWords(withErrors, { about: "A chat.", facts: { after: {} } });
+		expect(said.split("\n").filter((line) => line.includes("logged errors"))).toEqual([
+			"**The page logged errors while it was taken:** `desktop: TypeError: no 'x' !'y'(./z.png) at http://127.0.0.1:1/a`; `phone: again`",
+		]);
+		expect(await attachments(folder, said, manifest)).toHaveLength(4);
+	});
+
 	it("is never a file the manifest does not name, one that changed, or one outside the folder", async () => {
 		const { folder, manifest, words } = await taken();
 		await writeFile(join(folder, "after/mine.png"), "from somewhere else");

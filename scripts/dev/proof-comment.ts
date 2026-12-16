@@ -28,6 +28,8 @@ export const Manifest = Type.Object({
 	dirty: Type.Boolean(),
 	/** Where the images of `before/` were taken. */
 	base: Type.Optional(Commit),
+	/** What the page threw or logged as an error while it was taken, which no image shows. */
+	errors: Type.Optional(Type.Array(Type.String())),
 	files: Type.Record(Type.String({ pattern: "^(before|after)/[a-z0-9-]+\\.(png|json)$" }), Sha, {
 		additionalProperties: false,
 	}),
@@ -49,6 +51,14 @@ export function frameFile(scene: string, width: Width, scheme: Scheme, extra?: s
 		);
 	return `${[scene, ...(extra === undefined ? [] : [extra]), width, scheme].join("-")}.png`;
 }
+
+/** An error of the page as a comment shows it: its first line, with no address's query or fragment, and no markdown. */
+const errorWords = (error: string) =>
+	`\`${(error.split("\n")[0] ?? "")
+		.replace(/(\w+:\/\/[^\s?#"'<>)]*)[?#][^\s"'<>)]*/g, "$1")
+		.replace(/[`[\]]/g, "'")
+		.slice(0, 200)
+		.trim()}\``;
 
 type Facts = { readonly [width in Width]?: Fact };
 
@@ -74,6 +84,9 @@ export function proofWords(
 			manifest.base === undefined ? "" : `, before at ${short(manifest.base)} where the branch started`
 		}, on a throwaway home with a scripted model.${noBefore === undefined ? "" : ` ${noBefore}`}`,
 	];
+	const errors = [...new Set(manifest.errors?.map(errorWords))];
+	if (errors.length > 0)
+		lines.push("", `**The page logged errors while it was taken${compared ? " (after)" : ""}:** ${errors.join("; ")}`);
 	const views = new Map(frames.filter((f) => f.side === "after").map((f) => [`${f.name}, ${f.width}`, f]));
 	for (const [title, { name, width }] of views) {
 		const row = compared
