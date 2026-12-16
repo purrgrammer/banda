@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run. Every other run (a push to main, the nightly, a manual run) has a
+# group of its own and finishes: in one shared group a third push would still cancel the second while it waits.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.ref) || format('ci-{0}-{1}', github.event_name, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -35,14 +37,36 @@ jobs:
       - run: npm run check
       - run: npm run web:contrast
       - run: npm run typecheck
-      - run: npm run test:fast
       - run: npm run build
 
-  # Beside the ordinary suites: the files whose subject is the browser itself (AGENTS.md), in the runner's Chrome.
+  # The ordinary suites on a runner of their own: the longest of these jobs, so nothing else waits behind them.
+  test:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run test:fast
+
+  # Beside the ordinary suites: the files whose subject is the browser itself (AGENTS.md), in the runner's Chrome, split
+  # by file across two runners, balanced by each file's seconds on a runner (test/shard-sequencer.ts,
+  # test/fault/weights.json). A failed half does not cancel the other: as separate jobs, each reports its own files.
   browser:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    name: browser (${{ matrix.shard }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +84,7 @@ jobs:
           test -x "$chrome"
           "$chrome" --version
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
-      - run: npm run test:browser
+      - run: npm run test:browser -- --shard=${{ matrix.shard }}/2
 
   # The phone's shell, built as the release's android job builds it (release.yml), unsigned and without secrets: main
   # proves the APK compiles before any tag does, and fills the Gradle cache a tag's release run restores. The cache is
@@ -95,7 +119,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # one sweep can take minutes on a CI runner, so the suite is split by file across runners side by side,
-    # balanced by each file's seconds on a runner (test/shard-sequencer.ts, test/fault/weights.json)
+    # balanced by each file's seconds on a runner (test/shard-sequencer.ts, test/fault/weights.json); after a fault run,
+    # `node test/fault/weights.ts <run id>` rewrites the weights from its log and shows the shards before and after
     strategy:
       fail-fast: false
       matrix:
