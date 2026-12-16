@@ -6,6 +6,7 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, sep } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, promisify } from "node:util";
 
 /** The answer is no: said in plain words, exit 1. */
@@ -101,10 +102,20 @@ async function start(main: string, branch: string, from: string | undefined): Pr
 	if (!(await holds(main, "check-ref-format", "--branch", branch)))
 		throw new Refused(`${branch} cannot be a branch's name. Try something like fix/what-it-fixes.`);
 	const checkedOut = async () => (await worktrees(main)).find((each) => each.branch === branch)?.path;
+	// Someone else may take the branch after any look here: git lets one of the two have it. It makes the folder a moment
+	// before it names the branch there, so whoever finds the folder, or is refused by git, gives it that moment.
+	const beaten = async () => {
+		for (const end = Date.now() + 3_000; ; await sleep(50)) {
+			const now = await checkedOut();
+			if (now !== undefined) return taken(branch, now);
+			if (Date.now() >= end) return undefined;
+		}
+	};
 	const there = await checkedOut();
 	if (there !== undefined) throw taken(branch, there);
 	const path = join(main, ".worktrees", ...branch.split("/"));
-	if (existsSync(path)) throw new Refused(`${path} is in the way: it is there, and no worktree of ${branch}.`);
+	if (existsSync(path))
+		throw (await beaten()) ?? new Refused(`${path} is in the way: it is there, and no worktree of ${branch}.`);
 
 	// a branch deleted on origin once merged must not pass for one that is still there
 	await git(main, "fetch", "--quiet", "--prune", "origin");
@@ -130,10 +141,7 @@ async function start(main: string, branch: string, from: string | undefined): Pr
 	try {
 		await git(main, ...add);
 	} catch (error) {
-		// someone else may have taken the branch since the look above: git lets one of the two have it
-		const now = await checkedOut();
-		if (now !== undefined) throw taken(branch, now);
-		throw error;
+		throw (await beaten()) ?? error;
 	}
 	console.error(`Installing dependencies in ${path}`);
 	if (!(await install(path)))

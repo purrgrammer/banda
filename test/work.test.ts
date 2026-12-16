@@ -42,10 +42,26 @@ async function checkout() {
 			({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
 			(error: Ran) => error,
 		);
+	// once `work` has looked for the branch, another takes it: its folder first, and the branch named there after
+	const overtake = async (branch: string) => {
+		const [real, seen, path] = [
+			execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
+			join(dir, "looks"),
+			join(main, ".worktrees", branch),
+		];
+		await script(
+			"git",
+			`"${real}" "$@" || exit
+case "$*" in *"worktree list"*) echo >> "${seen}"; [ "$(grep -c "" "${seen}")" = 2 ] || exit 0;; *) exit 0;; esac
+mkdir -p "${path}"
+(sleep 0.3; "${real}" -C "${main}" worktree add -q -b "${branch}" "${path}" origin/main) > /dev/null 2>&1 &`,
+		);
+	};
 	return {
 		main,
 		origin,
 		work,
+		overtake,
 		at: (branch: string) => join(main, ".worktrees", branch),
 		merged: (...heads: string[]) =>
 			writeFile(pulls, JSON.stringify(heads.map((headRefOid, at) => ({ number: at + 7, headRefOid })))),
@@ -78,6 +94,15 @@ describe("npm run work", () => {
 		expect(both.map(({ code }) => code).sort()).toEqual([0, 1]);
 		expect(both.find(({ code }) => code === 1)!.stderr).toContain("one writer per branch");
 		for (const name of ["main", "no..good", "-x"]) expect((await work("--", name)).code).toBe(1);
+	});
+
+	it("says who has the branch when another takes it between the look and the start", async () => {
+		const { work, at, overtake } = await checkout();
+		await overtake("fix/c");
+		expect(await work("fix/c")).toMatchObject({
+			code: 1,
+			stderr: `fix/c is already checked out at ${at("fix/c")}: one writer per branch. Work there, or pick another name.\n`,
+		});
 	});
 
 	it("reopens a branch where it was left, here or on origin, and stacks one on another", async () => {
