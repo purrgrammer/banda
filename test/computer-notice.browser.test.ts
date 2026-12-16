@@ -26,7 +26,7 @@ const section = (origin: string, width: "desktop" | "phone") =>
 it.skipIf(!hasChrome())(
 	"keeps the button and its focus while the press runs, and says still off with its fix",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(section(web.origin, "desktop"), { width: 1440, height: 900 }, async (page) => {
 				await page.until(`Boolean(${button})`, 90_000);
@@ -59,7 +59,7 @@ it.skipIf(!hasChrome())(
 it.skipIf(!hasChrome())(
 	"puts the button beneath the words on a phone, across the width and 44px tall",
 	async () => {
-		const web = await webServer();
+		const web = await webServer({ daemon: null });
 		try {
 			await withPage(section(web.origin, "phone"), { width: 390, height: 844 }, async (page) => {
 				await page.until(`Boolean(${button})`, 90_000);
@@ -133,7 +133,7 @@ it.skipIf(!hasChrome())(
 describe.skipIf(!hasChrome())("the notice, driven", () => {
 	let web: WebServer;
 	beforeAll(async () => {
-		web = await webServer();
+		web = await webServer({ daemon: null });
 	}, 120_000);
 	afterAll(() => web?.close());
 	const OFF = { state: "offline", problem: "docker-stopped" } as const;

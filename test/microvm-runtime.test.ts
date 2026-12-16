@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Value } from "typebox/value";
 import { afterEach, expect, it, vi } from "vitest";
-import { buildMicrovmRuntime } from "../scripts/microvm-runtime.ts";
+import {
+	buildMicrovmRuntime,
+	keepMicrovmRuntime,
+	keptMicrovmRuntime,
+	microvmRuntimeKey,
+} from "../scripts/microvm-runtime.ts";
 import * as assets from "../src/box/microvm-assets.ts";
 
 const execution = vi.hoisted(() => ({
@@ -208,3 +213,139 @@ it.skipIf(target === undefined)("rejects a patch change during compilation befor
 	await expect(buildMicrovmRuntime(f)).rejects.toThrow(/changed during compilation/);
 	expect(await readFile(join(f.bundle, "msb"), "utf8")).toBe("original vendor executable");
 });
+
+const compiled = () =>
+	execution.run.mock.calls.some(([program]) => program.endsWith("/bin/cargo") || program === "docker");
+
+it.skipIf(target === undefined)(
+	"a development build installs the runtime it kept for the same inputs, without compiling",
+	async () => {
+		const f = await fixture();
+		await verifiedInputs(f);
+		const first = await buildMicrovmRuntime({ ...f, reuse: true });
+		expect(compiled()).toBe(true);
+		await writeFile(join(f.bundle, "msb"), "original vendor executable");
+		execution.run.mockClear();
+		expect(await buildMicrovmRuntime({ ...f, reuse: true })).toEqual(first);
+		expect(compiled()).toBe(false);
+		expect(execution.run.mock.calls.some(([program, args]) => program.endsWith("/msb") && args[0] === "exec")).toBe(
+			true,
+		);
+		expect(await readFile(join(f.bundle, "msb"), "utf8")).toBe("produced runtime");
+		expect((await readdir(f.cache)).some((name) => name.startsWith("build-"))).toBe(false);
+		expect((await readdir(f.bundle)).some((name) => name.startsWith(".msb-"))).toBe(false);
+	},
+);
+
+it.skipIf(target === undefined)("a release compiles its own runtime even when one is kept", async () => {
+	const f = await fixture();
+	await verifiedInputs(f);
+	await buildMicrovmRuntime({ ...f, reuse: true });
+	execution.run.mockClear();
+	await buildMicrovmRuntime(f);
+	expect(compiled()).toBe(true);
+});
+
+it.skipIf(target === undefined)("a changed patch compiles again instead of reusing the kept runtime", async () => {
+	const f = await fixture();
+	await verifiedInputs(f);
+	await buildMicrovmRuntime({ ...f, reuse: true });
+	const hashes = vi.mocked(assets.fileSha256).getMockImplementation();
+	if (hashes === undefined) throw new Error("Missing verified input fixture.");
+	vi.mocked(assets.fileSha256).mockImplementation(async (path) =>
+		basename(path) === "microvm-runtime.patch" ? sum("new patch") : hashes(path),
+	);
+	execution.run.mockClear();
+	expect((await buildMicrovmRuntime({ ...f, reuse: true })).patchSha256).toBe(sum("new patch"));
+	expect(compiled()).toBe(true);
+});
+
+it.skipIf(target === undefined)("a changed toolchain compiles again instead of reusing the kept runtime", async () => {
+	const f = await fixture();
+	await verifiedInputs(f);
+	await buildMicrovmRuntime({ ...f, reuse: true });
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn<typeof fetch>()
+			.mockImplementation(async (input) =>
+				String(input).endsWith(".sha256")
+					? new Response(`${sum("another compiler archive")}  compiler.tar.xz\n`)
+					: new Response("another compiler archive"),
+			),
+	);
+	execution.run.mockClear();
+	expect((await buildMicrovmRuntime({ ...f, reuse: true })).compiler.rustc).toBe(sum("another compiler archive"));
+	expect(compiled()).toBe(true);
+});
+
+it.skipIf(target === undefined)("the build key changes with every input of the executable", () => {
+	if (target === undefined) return;
+	const base = { target, patchSha256: sum("patch"), recipeSha256: sum("recipe"), components: [sum("rustc")] };
+	const key = microvmRuntimeKey(base);
+	const other = target === "linux-x64" ? "linux-arm64" : "linux-x64";
+	for (const changed of [
+		{ ...base, patchSha256: sum("another patch") },
+		{ ...base, recipeSha256: sum("another recipe") },
+		{ ...base, components: [sum("another rustc")] },
+		{ ...base, target: other },
+	] as const)
+		expect(microvmRuntimeKey(changed)).not.toBe(key);
+	expect(microvmRuntimeKey({ ...base })).toBe(key);
+});
+
+it("reuses a kept runtime only when its record names this key and its exact executable bytes", async () => {
+	const root = await mkdtemp(join(tmpdir(), "banda-kept-runtime-"));
+	homes.push(root);
+	const key = sum("key");
+	const built = join(root, "built");
+	await writeFile(built, "produced runtime");
+	const kept = async (name: string, change?: (directory: string) => Promise<void>) => {
+		const directory = join(root, name);
+		await keepMicrovmRuntime(directory, key, built);
+		await change?.(directory);
+		return keptMicrovmRuntime(directory, key);
+	};
+	expect(await kept("kept")).toEqual({ binary: join(root, "kept", "msb"), sha256: sum("produced runtime") });
+	expect(await keptMicrovmRuntime(join(root, "kept"), sum("another key"))).toBeUndefined();
+	expect(await keptMicrovmRuntime(join(root, "empty"), key)).toBeUndefined();
+	expect(await kept("partial", (d) => rm(join(d, "msb.json")))).toBeUndefined();
+	expect(await kept("missing", (d) => rm(join(d, "msb")))).toBeUndefined();
+	expect(await kept("truncated", (d) => writeFile(join(d, "msb"), "produced"))).toBeUndefined();
+	expect(await kept("not executable", (d) => chmod(join(d, "msb"), 0o644))).toBeUndefined();
+	expect(await kept("writable", (d) => chmod(join(d, "msb"), 0o777))).toBeUndefined();
+	expect(await kept("garbled", (d) => writeFile(join(d, "msb.json"), "{"))).toBeUndefined();
+	expect(
+		await kept("other key", (d) =>
+			writeFile(join(d, "msb.json"), JSON.stringify({ key: sum("another key"), sha256: sum("produced runtime") })),
+		),
+	).toBeUndefined();
+	expect(
+		await kept("linked", async (d) => {
+			await rm(join(d, "msb"));
+			await symlink(built, join(d, "msb"));
+		}),
+	).toBeUndefined();
+});
+
+it.skipIf(target === undefined)(
+	"refuses a kept runtime whose bytes change between its check and its install",
+	async () => {
+		const f = await fixture();
+		await verifiedInputs(f);
+		await buildMicrovmRuntime({ ...f, reuse: true });
+		await writeFile(join(f.bundle, "msb"), "original vendor executable");
+		const hashes = vi.mocked(assets.fileSha256).getMockImplementation();
+		if (hashes === undefined) throw new Error("Missing verified input fixture.");
+		vi.mocked(assets.fileSha256).mockImplementation(async (path) => {
+			const digest = await hashes(path);
+			if (/\/runtimes\/[a-f0-9]{64}\/msb$/.test(path)) writeFileSync(path, "swapped runtime");
+			return digest;
+		});
+		execution.run.mockClear();
+		await expect(buildMicrovmRuntime({ ...f, reuse: true })).rejects.toThrow(/changed before it was installed/);
+		expect(await readFile(join(f.bundle, "msb"), "utf8")).toBe("original vendor executable");
+		expect((await readdir(f.bundle)).some((name) => name.startsWith(".msb-"))).toBe(false);
+		expect(execution.run.mock.calls.some(([program]) => program.includes("/.msb-"))).toBe(false);
+	},
+);

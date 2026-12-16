@@ -118,7 +118,7 @@ const run = (command: string, args: string[], cwd?: string) =>
 // Windows' own bsdtar reads and writes zip; Git's GNU tar, often first on a runner's PATH, does neither
 const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 
-async function stageApp(root: string, out: string, target: Target): Promise<void> {
+export async function stageApp(root: string, out: string, target: Target): Promise<void> {
 	await stat(join(root, "dist", "cli", "index.js")).catch(() => {
 		throw new Error("dist/ is missing: run `npm run build` first");
 	});

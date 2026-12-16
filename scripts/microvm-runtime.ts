@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, rename, rm, symlink } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import {
 	fileSha256,
 	MICROSANDBOX_VERSION,
@@ -52,7 +54,6 @@ async function download(path: string, url: string, expected: string): Promise<vo
 	if (!response.ok) throw new Error(`Native runtime input ${url}: HTTP ${response.status}`);
 	const temporary = `${path}.${randomUUID()}.partial`;
 	try {
-		const { writeFile } = await import("node:fs/promises");
 		await writeFile(temporary, Buffer.from(await response.arrayBuffer()), { flag: "wx", mode: 0o600 });
 		if ((await fileSha256(temporary)) !== expected) throw new Error(`Native runtime input failed SHA-256: ${url}`);
 		await rename(temporary, path);
@@ -112,14 +113,90 @@ function verifyCli(binary: string, env: NodeJS.ProcessEnv): void {
 		throw new Error("The produced native runtime cannot borrow an existing VM.");
 }
 
+function verifySigned(binary: string): void {
+	command("/usr/bin/codesign", ["--verify", "--strict", binary]);
+	const entitlements = command("/usr/bin/codesign", ["-d", "--entitlements", ":-", binary]);
+	for (const name of ["com.apple.security.hypervisor", "com.apple.security.cs.disable-library-validation"])
+		if (!entitlements.includes(`<key>${name}</key><true/>`)) throw new Error(`The built runtime lacks ${name}.`);
+	const libraries = command("/usr/bin/otool", ["-L", binary]);
+	for (const line of libraries.split("\n").slice(1))
+		if (line.trim() !== "" && !/^\s*\/(?:usr\/lib|System\/Library)\//.test(line))
+			throw new Error(`The runtime depends on a non-system library: ${line}`);
+}
+
+/** The build's identity: every input that changes the produced executable, this recipe (and its build arguments) included. */
+export function microvmRuntimeKey(inputs: {
+	target: MicrovmTarget;
+	patchSha256: string;
+	recipeSha256: string;
+	components: readonly string[];
+}): string {
+	const identity = {
+		source: MICROVM_SOURCE,
+		platform: MICROVM_PLATFORMS[inputs.target],
+		patchSha256: inputs.patchSha256,
+		recipeSha256: inputs.recipeSha256,
+		target: inputs.target,
+		components: inputs.components,
+	};
+	return createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+}
+
+const KeptRuntime = Type.Object(
+	{ key: Type.String({ pattern: "^[a-f0-9]{64}$" }), sha256: Type.String({ pattern: "^[a-f0-9]{64}$" }) },
+	{ additionalProperties: false },
+);
+
+/** Keeps a verified executable under its build key: the bytes first, then the record naming their hash, each renamed into place. */
+export async function keepMicrovmRuntime(directory: string, key: string, binary: string): Promise<void> {
+	await ownDirectory(directory);
+	const sha256 = await fileSha256(binary);
+	const partial = join(directory, `msb.${randomUUID()}.partial`);
+	const record = join(directory, `msb.json.${randomUUID()}.partial`);
+	try {
+		await copyFile(binary, partial);
+		await chmod(partial, 0o755);
+		if ((await fileSha256(partial)) !== sha256) throw new Error("The kept native runtime differs from the built one.");
+		await rename(partial, join(directory, "msb"));
+		await writeFile(record, JSON.stringify({ key, sha256 }), { flag: "wx", mode: 0o600 });
+		await rename(record, join(directory, "msb.json"));
+	} finally {
+		await rm(partial, { force: true });
+		await rm(record, { force: true });
+	}
+}
+
+/** The executable kept under this key, only if its record names this key and its bytes are the ones recorded. */
+export async function keptMicrovmRuntime(
+	directory: string,
+	key: string,
+): Promise<{ binary: string; sha256: string } | undefined> {
+	await ownDirectory(directory);
+	const binary = join(directory, "msb");
+	const record: unknown = await readFile(join(directory, "msb.json"), "utf8")
+		.then((text) => JSON.parse(text))
+		.catch(() => undefined);
+	if (!Value.Check(KeptRuntime, record) || record.key !== key) return undefined;
+	const entry = await lstat(binary).catch(() => undefined);
+	if (entry === undefined || !entry.isFile() || (entry.mode & 0o111) !== 0o111 || (entry.mode & 0o022) !== 0)
+		return undefined;
+	return (await fileSha256(binary)) === record.sha256 ? { binary, sha256: record.sha256 } : undefined;
+}
+
+/**
+ * Builds the native runtime into the bundle. With `reuse` (the development computer, never a release), an executable
+ * this recipe built from the same inputs is installed instead of compiling again.
+ */
 export async function buildMicrovmRuntime({
 	bundle,
 	target,
 	cache = defaultCache,
+	reuse = false,
 }: {
 	bundle: string;
 	target: MicrovmTarget;
 	cache?: string;
+	reuse?: boolean;
 }): Promise<MicrovmRuntimeBuild> {
 	const cacheRoot = resolve(cache);
 	const platform = MICROVM_PLATFORMS[target];
@@ -155,15 +232,70 @@ export async function buildMicrovmRuntime({
 		"manylinux" in platform
 			? { platform: "linux", image: platform.manylinux, glibc: "2.28" }
 			: { platform: "darwin", minimumVersion: "14.0" };
-	const identity = {
-		source: MICROVM_SOURCE,
-		platform,
+	const key = microvmRuntimeKey({
+		target,
 		patchSha256,
 		recipeSha256,
-		target,
 		components: components.map((entry) => entry.sha256),
+	});
+	const result: MicrovmRuntimeBuild = {
+		execution: "require-running",
+		source: { commit: MICROVM_SOURCE.commit, sha256: MICROVM_SOURCE.archiveSha256 },
+		patchSha256,
+		lockSha256: MICROVM_SOURCE.lockSha256,
+		recipeSha256,
+		environment,
+		compiler: {
+			version: MICROVM_SOURCE.rust,
+			target: platform.rustTarget,
+			rustc: rustc.sha256,
+			cargo: cargo.sha256,
+			std: std.sha256,
+		},
+		agentdSha256: platform.agentd.sha256,
+		features: MICROVM_SOURCE.features,
 	};
-	const key = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+	const kept = join(cacheRoot, "runtimes", key);
+	/** Installs a copy whose bytes are `sha256`, checked as installed, so no later change to the source is installed. */
+	const install = async (
+		binary: string,
+		sha256: string,
+		check: (copy: string) => void = () => {},
+	): Promise<MicrovmRuntimeBuild> => {
+		const staging = await mkdtemp(join(bundle, ".msb-"));
+		const copy = join(staging, "msb");
+		try {
+			await copyFile(binary, copy);
+			await chmod(copy, 0o755);
+			if ((await fileSha256(copy)) !== sha256) throw new Error("The native runtime changed before it was installed.");
+			check(copy);
+			await rename(copy, join(bundle, "msb"));
+		} finally {
+			await rm(staging, { recursive: true, force: true });
+		}
+		return result;
+	};
+	if (reuse) {
+		await ownDirectory(join(cacheRoot, "runtimes"));
+		const found = await keptMicrovmRuntime(kept, key);
+		if (found !== undefined) {
+			if ((await fileSha256(join(bundle, platform.firmware))) !== platform.firmwareSha256)
+				throw new Error("The verified firmware changed.");
+			const home = await mkdtemp(join(cacheRoot, "build-"));
+			try {
+				return await install(found.binary, found.sha256, (copy) => {
+					if (target === "darwin-arm64") verifySigned(copy);
+					verifyCli(copy, {
+						PATH: "/usr/bin:/bin",
+						MSB_HOME: join(home, "msb-home"),
+						MSB_LIBKRUNFW_PATH: join(bundle, platform.firmware),
+					});
+				});
+			} finally {
+				await rm(home, { recursive: true, force: true });
+			}
+		}
+	}
 	const cargoHome = join(cacheRoot, "cargo");
 	const targetDirectory = join(cacheRoot, "targets", key);
 	await ownDirectory(cargoHome);
@@ -224,14 +356,7 @@ export async function buildMicrovmRuntime({
 				join(source, "msb-entitlements.plist"),
 				binary,
 			]);
-			command("/usr/bin/codesign", ["--verify", "--strict", binary]);
-			const entitlements = command("/usr/bin/codesign", ["-d", "--entitlements", ":-", binary]);
-			for (const name of ["com.apple.security.hypervisor", "com.apple.security.cs.disable-library-validation"])
-				if (!entitlements.includes(`<key>${name}</key><true/>`)) throw new Error(`The built runtime lacks ${name}.`);
-			const libraries = command("/usr/bin/otool", ["-L", binary]);
-			for (const line of libraries.split("\n").slice(1))
-				if (line.trim() !== "" && !/^\s*\/(?:usr\/lib|System\/Library)\//.test(line))
-					throw new Error(`The runtime depends on a non-system library: ${line}`);
+			verifySigned(binary);
 			verifyCli(binary, env);
 		} else {
 			if (!("manylinux" in platform)) throw new Error("The Linux runtime has no baseline builder.");
@@ -302,25 +427,12 @@ export async function buildMicrovmRuntime({
 			(await fileSha256(fileURLToPath(import.meta.url))) !== recipeSha256
 		)
 			throw new Error("The native runtime patch or producer changed during compilation.");
-		await copyFile(binary, join(bundle, "msb"));
-		await chmod(join(bundle, "msb"), 0o755);
-		return {
-			execution: "require-running",
-			source: { commit: MICROVM_SOURCE.commit, sha256: MICROVM_SOURCE.archiveSha256 },
-			patchSha256,
-			lockSha256: MICROVM_SOURCE.lockSha256,
-			recipeSha256,
-			environment,
-			compiler: {
-				version: MICROVM_SOURCE.rust,
-				target: platform.rustTarget,
-				rustc: rustc.sha256,
-				cargo: cargo.sha256,
-				std: std.sha256,
-			},
-			agentdSha256: platform.agentd.sha256,
-			features: MICROVM_SOURCE.features,
-		};
+		const sha256 = await fileSha256(binary);
+		if (reuse) {
+			await ownDirectory(join(cacheRoot, "runtimes"));
+			await keepMicrovmRuntime(kept, key, binary);
+		}
+		return await install(binary, sha256);
 	} finally {
 		await rm(work, { recursive: true, force: true });
 	}

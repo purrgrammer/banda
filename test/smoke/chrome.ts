@@ -38,6 +38,17 @@ export type Page = {
  */
 export const COMMAND_MS = 20_000;
 
+/** How many failed or pending requests and log errors a timed-out `until` names, newest last. */
+const NAMED = 20;
+
+/** A URL as a timed-out `until` names it: no query or fragment (they may carry a token), a `data:` URL cut short. */
+const bare = (url: string) => (url.startsWith("data:") ? `${url.slice(0, 40)}…` : url.replace(/[?#].*$/s, ""));
+
+/** Text with every URL in it bared. */
+const scrub = (text: string) => text.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, bare);
+
+type Request = { method: string; url: string; status?: number; error?: string };
+
 export type Chrome = { readonly cdp: Cdp; readonly stop: () => Promise<void> };
 
 /** A Chrome of its own. It exits when its pipe closes, so a test process that dies, however it dies, takes Chrome along. */
@@ -91,6 +102,39 @@ export async function withPage<T>(
 		await send("Runtime.enable", {}, sessionId);
 		await send("Page.enable", {}, sessionId);
 		await send("Page.setLifecycleEventsEnabled", { enabled: true }, sessionId);
+		// what a timed-out `until` names besides the page's text: the requests that failed or never finished, and the
+		// browser's own errors (a module that did not load), kept as method, bare URL and status, never a body or header
+		const requests = new Map<string, Request>();
+		const logged: string[] = [];
+		chrome.cdp.on(({ method, params, sessionId: from }) => {
+			if (from !== sessionId) return;
+			const event = params as {
+				requestId?: string;
+				request?: { method: string; url: string };
+				response?: { status: number };
+				errorText?: string;
+				entry?: { level: string; text: string; url?: string };
+			};
+			const id = event.requestId ?? "";
+			if (method === "Network.requestWillBeSent" && event.request !== undefined) {
+				requests.delete(id);
+				requests.set(id, { method: event.request.method, url: bare(event.request.url) });
+				// a page that keeps requesting holds only its newest
+				for (const old of requests.keys()) if (requests.size > 200) requests.delete(old);
+			}
+			const request = requests.get(id);
+			if (method === "Network.responseReceived" && request !== undefined) request.status = event.response?.status;
+			if (method === "Network.loadingFailed" && request !== undefined) request.error = event.errorText ?? "failed";
+			if (method === "Network.loadingFinished" && request !== undefined && (request.status ?? 0) < 400)
+				requests.delete(id);
+			if (method === "Log.entryAdded" && event.entry?.level === "error") {
+				const { text, url } = event.entry;
+				logged.push(scrub(url ? `${text} (${url})` : text));
+				logged.splice(0, logged.length - NAMED);
+			}
+		});
+		await send("Network.enable", {}, sessionId);
+		await send("Log.enable", {}, sessionId);
 		const clickKey = JSON.stringify(`banda-click-${randomUUID()}`);
 		// A blocked press is safe to resample only when no application capture handler has received it.
 		await send(
@@ -132,8 +176,27 @@ export async function withPage<T>(
 						// what the page was showing, and what went wrong in it, say why the state never came
 						const shown = await run<string>("document.body?.innerText.slice(0, 300) ?? ''").catch(() => "?");
 						const at = await run<string>("location.href").catch(() => "?");
+						// a blank page is one of three: the app never ran (#root empty, a module failed: see log), it waits on
+						// its daemon (#root drawn, a request pending) or Vite's overlay covers it (shadow DOM, no innerText)
+						const dom = await run<string>(
+							"'#root children: ' + (document.getElementById('root')?.childElementCount ?? 'no #root') + '; vite error overlay: ' + (document.querySelector('vite-error-overlay') !== null)",
+						).catch(() => "?");
+						const unfinished = [...requests.values()]
+							.slice(-NAMED)
+							.map(
+								({ method, url, status, error }) =>
+									`${method} ${url} ${error === undefined ? (status === undefined ? "pending" : status >= 400 ? status : `${status}, body pending`) : `${status ?? ""} ${error}`.trim()}`,
+							);
+						const screenshot = join(tmpdir(), `banda-until-${randomUUID()}.png`);
+						const shot = await chrome.cdp
+							.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId, 5_000)
+							.then(({ data }) => writeFile(screenshot, Buffer.from(data, "base64")))
+							.then(
+								() => screenshot,
+								(error: unknown) => `none (${error instanceof Error ? error.message : String(error)})`,
+							);
 						throw new Error(
-							`timed out waiting for ${expression}\nat ${at}\nshowing: ${JSON.stringify(shown)}\nerrors: ${JSON.stringify(errors.slice(-5))}`,
+							`timed out waiting for ${expression}\nat ${at}\nshowing: ${JSON.stringify(shown)}\nerrors: ${JSON.stringify(errors.slice(-5))}\n${dom}\nrequests failed or unfinished: ${JSON.stringify(unfinished)}\nlog errors: ${JSON.stringify(logged)}\nscreenshot: ${shot}`,
 						);
 					}
 					await new Promise((resolve) => setTimeout(resolve, 25));
