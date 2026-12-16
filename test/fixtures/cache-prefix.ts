@@ -6,13 +6,14 @@
 import { randomUUID } from "node:crypto";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { anthropicProvider } from "@earendil-works/pi-ai/providers/anthropic";
-import { createRegistry, type Harness, type ModelRef, type TaskId } from "@earendil-works/pi-durable";
+import { createRegistry, type Harness, type ModelRef, type Registry, type TaskId } from "@earendil-works/pi-durable";
 import { vi } from "vitest";
 import { defineTierSwitch } from "../../src/core/agents.ts";
 import { type Origin, OWNER } from "../../src/core/gateway.ts";
 import { nowExtension } from "../../src/core/now.ts";
 import { context, openStore } from "../../src/core/store.ts";
 import { presetOf, TIERS } from "../../src/core/tiers.ts";
+import { toolRegistry } from "../../src/core/tool-discovery.ts";
 import { defineCore, type TurnResult } from "../../src/core/turn.ts";
 import { blobStore, FakeGateway, tempHome } from "../helpers.ts";
 
@@ -28,8 +29,14 @@ export type Captured = {
 	readonly options: { readonly reasoning?: string };
 };
 
-/** A chat on a faux Anthropic, the status line really installed, that keeps every request it was asked. */
-export function fauxChat(clock: () => number = () => 1_800_000_000_000) {
+/**
+ * A chat on a faux Anthropic, the status line really installed, that keeps every request it was asked. `install` adds
+ * what else a test's agent has (over the daemon's own registry); the owner's `call:<tool>:<json>` makes it call a tool.
+ */
+export function fauxChat(
+	clock: () => number = () => 1_800_000_000_000,
+	install?: (registry: Registry, home: string) => void,
+) {
 	const requests: Captured[] = [];
 	const faux = fauxProvider({
 		provider: "anthropic",
@@ -38,7 +45,7 @@ export function fauxChat(clock: () => number = () => 1_800_000_000_000) {
 	const models = createModels();
 	models.setProvider(faux.provider);
 	const respond = (
-		ctx: { messages: readonly { role: string }[] },
+		ctx: { messages: readonly { role: string; content?: unknown }[] },
 		options: { reasoning?: string } | undefined,
 		_state: unknown,
 		model: { id: string },
@@ -48,18 +55,27 @@ export function fauxChat(clock: () => number = () => 1_800_000_000_000) {
 			context: JSON.parse(JSON.stringify(ctx)),
 			options: options?.reasoning === undefined ? {} : { reasoning: options.reasoning },
 		});
+		const said = ctx.messages.filter((message) => message.role !== "system").at(-1);
+		const asked = said?.role === "user" ? /call:([a-z_]+):(\{.*\})/.exec(String(said.content)) : null;
+		if (asked !== null)
+			return fauxAssistantMessage([fauxToolCall(asked[1] ?? "", JSON.parse(asked[2] ?? "{}"))], {
+				stopReason: "toolUse",
+			});
 		if (ctx.messages.at(-1)?.role === "user")
 			return fauxAssistantMessage([fauxToolCall("message_user", { text: "on it" })], { stopReason: "toolUse" });
 		return fauxAssistantMessage("done");
 	};
 	faux.setResponses(Array.from({ length: 1000 }, () => respond as never));
 	const core = defineCore({ blobs: blobStore(), gateway: () => new FakeGateway(), model: () => CONFIGURED });
-	const open = async (home?: string) => {
-		const registry = createRegistry();
+	const tiers = defineTierSwitch(() => CONFIGURED);
+	const open = async (given?: string) => {
+		const home = given ?? (await tempHome());
+		const registry = install === undefined ? createRegistry() : toolRegistry();
 		registry.install(core.extension);
-		registry.install(defineTierSwitch(() => CONFIGURED).extension);
+		registry.install(tiers.extension);
+		install?.(registry, home);
 		registry.install(nowExtension(clock));
-		const harness = await openStore(home ?? (await tempHome()), { models, registry });
+		const harness = await openStore(home, { models, registry });
 		harness.resume();
 		return harness;
 	};
@@ -69,7 +85,7 @@ export function fauxChat(clock: () => number = () => 1_800_000_000_000) {
 		await harness.waitForTask(got.turn as TaskId<TurnResult>, context);
 		return got.chat;
 	};
-	return { requests, models, open, say };
+	return { requests, models, open, say, switchTier: tiers.switchTier };
 }
 
 type Block = { readonly type?: string; readonly cache_control?: unknown };
@@ -132,6 +148,9 @@ function flatten(payload: Payload): Flat[] {
 	}
 	return flat;
 }
+
+/** A request as the bytes a provider's cache matches, block by block: its tools, its system prompt, its messages. */
+export const blocksOf = (payload: Payload): string[] => flatten(payload).map(({ key }) => key);
 
 export type Prediction = {
 	readonly read: number;

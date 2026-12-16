@@ -320,8 +320,12 @@ describe("Wait", () => {
 			errand: { chat, input: expect.any(Number) },
 			scopes: ["task", "hour", "today", "always"].map((scope) => ({ scope, words: expect.any(String) })),
 		});
-		// plain text never approves: it is a message, queued behind the ask
-		expect("turn" in (await s.core.receive(harness, msg("m2", "yes")))).toBe(true);
+		// plain text never approves, once the ask is in front of the owner too: it is a message, queued behind the ask
+		await until(() => s.gateway.sent.find((sent) => sent.out.ask?.key === wait?.key));
+		for (const word of ["yes", "approve"])
+			expect("turn" in (await s.core.receive(harness, msg(`typed-${word}`, word)))).toBe(true);
+		expect((await openWaits(harness)).map(({ key }) => key)).toEqual([wait?.key]);
+		expect(s.runs).toEqual([]);
 		const pressed = await s.core.receive(
 			harness,
 			msg("p1", "", owner, { press: { key: wait!.key, value: "approve" } }),

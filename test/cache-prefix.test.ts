@@ -1,7 +1,18 @@
+import { join } from "node:path";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import fc from "fast-check";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
+import { Accepted, shaOf } from "../src/core/agents.ts";
+import { type MemoryFiles, MemoryLock, memoryExtension } from "../src/core/memory.ts";
 import { nowLine } from "../src/core/now.ts";
+import { Search } from "../src/core/search.ts";
+import { SKILL_FILE, skillsExtension } from "../src/core/skills.ts";
 import { context } from "../src/core/store.ts";
-import { fauxChat, simulate, wirePayload } from "./fixtures/cache-prefix.ts";
+import { TIERS } from "../src/core/tiers.ts";
+import { toolDiscoveryExtension, toolSearchExtension } from "../src/core/tool-discovery.ts";
+import { blocksOf, fauxChat, simulate, wirePayload } from "./fixtures/cache-prefix.ts";
+import { pbtRuns, pbtTimeout } from "./pbt.ts";
 
 /** The chat's requests so far, in order, as Anthropic's cache would serve them. */
 async function predicted(s: ReturnType<typeof fauxChat>) {
@@ -53,6 +64,104 @@ describe("what the provider's cache can reuse of banda's requests", () => {
 		}
 	});
 });
+
+/** What the agent of the property below has: memory, a skill, and tools it loads on demand. */
+const LOADED = ["weather", "trains"];
+function equipped(clock: () => number) {
+	const kept = new Map<string, string>();
+	const files: MemoryFiles = {
+		read: async (path) => kept.get(path),
+		write: async (path, text) => void kept.set(path, text),
+		list: async () => [...kept.keys()],
+	};
+	return fauxChat(clock, (registry, home) => {
+		registry.install(toolSearchExtension);
+		registry.install(skillsExtension);
+		registry.install(memoryExtension({ files, search: new Search(join(home, "search.db")), lock: new MemoryLock() }));
+		registry.install(
+			defineExtension({
+				name: "test.on-demand",
+				tools: LOADED.map((name) =>
+					defineTool({
+						name,
+						description: `Look up ${name}`,
+						parameters: Type.Object({}),
+						execute: async () => ({ output: [{ type: "text", text: `${name} looked up` }] }),
+					}),
+				),
+			}),
+		);
+		registry.install(toolDiscoveryExtension);
+	});
+}
+
+it(
+	"property: whatever changes in a chat, each request begins with the one before it, byte for byte",
+	async () => {
+		const call = (tool: string, args: object) => `call:${tool}:${JSON.stringify(args)}`;
+		const step = fc.oneof(
+			fc.record({ kind: fc.constant("say" as const), text: fc.constantFrom("hi", "and then?") }),
+			fc.record({
+				kind: fc.constant("say" as const),
+				text: fc.oneof(
+					fc.nat(20).map((n) => call("remember", { fact: `Likes number ${n}`, scope: "global" })),
+					fc.constantFrom(...LOADED).map((name) => call("tool_search", { query: name, limit: 1 })),
+					fc.constantFrom(...LOADED).map((name) => call(name, {})),
+					fc.constant(call("skill", { name: "notes" })),
+				),
+			}),
+			fc.record({ kind: fc.constant("tier" as const), tier: fc.constantFrom(...TIERS) }),
+			fc.record({ kind: fc.constant("skill" as const), about: fc.constantFrom("Short notes.", "Long notes.") }),
+			fc.record({ kind: fc.constant("hour" as const) }),
+		);
+		await fc.assert(
+			fc.asyncProperty(fc.array(step, { minLength: 2, maxLength: 8 }), async (steps) => {
+				let at = 1_800_000_000_000;
+				const s = equipped(() => at);
+				const harness = await s.open();
+				try {
+					const chat = await s.say(harness, "hi");
+					for (const one of steps) {
+						if (one.kind === "say") await s.say(harness, one.text);
+						else if (one.kind === "hour") at += 3_600_000;
+						else if (one.kind === "tier") await s.switchTier(harness, chat, one.tier);
+						else
+							await harness.commit(async (tx) => {
+								const text = `---\nname: notes\ndescription: ${one.about}\n---\nKeep them.\n`;
+								(await tx.doc(Accepted)).files[SKILL_FILE("notes")] = { text, sha: shaOf(text), at };
+							}, context);
+					}
+					// a request after the last change
+					await s.say(harness, "bye");
+					const requests = (await Promise.all(s.requests.map(wirePayload))).map(blocksOf);
+					for (const [n, request] of requests.entries())
+						if (n > 0) expect(request.slice(0, requests[n - 1]!.length)).toEqual(requests[n - 1]);
+				} finally {
+					await harness.close(context);
+				}
+			}),
+			{
+				numRuns: pbtRuns(15),
+				examples: [
+					[
+						[
+							{ kind: "skill", about: "Short notes." },
+							{ kind: "say", text: call("remember", { fact: "Likes tea", scope: "global" }) },
+							{ kind: "say", text: call("tool_search", { query: "weather", limit: 1 }) },
+							{ kind: "say", text: call("weather", {}) },
+							{ kind: "say", text: call("skill", { name: "notes" }) },
+							{ kind: "tier", tier: "deep" },
+							{ kind: "say", text: "hi" },
+							{ kind: "hour" },
+							{ kind: "tier", tier: "quick" },
+						],
+					],
+				],
+			},
+		);
+	},
+	pbtTimeout(60_000),
+);
 
 describe("the simulator's rule", () => {
 	const text = (t: string, marked = false) => ({
