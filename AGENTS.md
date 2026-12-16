@@ -4,6 +4,16 @@ docs/README.md says what banda is for, its words, and where each area's rules ar
 SECURITY.md holds the trust laws. Work is tracked in GitHub issues and pull requests, never in the docs.
 
 ## From a task to a merge
+**Where the work stands** is on GitHub alone: an issue says what and why, a milestone which release, and the
+[`Banda` Project](https://github.com/users/purrgrammer/projects/1) how it flows (Status, Priority, Waiting on). A chat,
+a file in a home, a branch or a private note is no source of truth: a decision goes in the issue it settles.
+- Before starting, find the work's issue and read its Status and linked pull requests. In progress with a live pull
+  request: do not start it, say so. No issue: open one first, with nothing read from a home ([Changes](#changes)).
+- To take it, open the draft pull request early with `Closes #n` (the link is what moves the issue) and move the issue
+  to In progress. All agents act as one GitHub account, so the assignee says nothing: the linked draft is the claim.
+- New issues enter as Triage. Priority and Waiting on are set by the owner, or by an agent the owner asked to; any
+  other agent proposes a priority in a comment. A bug is P0 by definition: it is fixed before new features.
+
 1. **Start.** Node 26 (`mise install`). `npm run work -- <branch>` makes a worktree from fresh `main`, ready to work in;
    `--from <parent>` starts a stacked one. One writer per branch. Already given a worktree: `npm ci` there.
 2. **See the app.** `npm run try` lists the scenes; `npm run try -- <scene>` opens one on a throwaway home with a
