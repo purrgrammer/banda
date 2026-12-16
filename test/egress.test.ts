@@ -1906,14 +1906,17 @@ describe("a held write's release", () => {
 		}
 	});
 
-	it("property: whatever is held again, by a command or recovered, an ACK lost or not, a request waiting on the owner has one card and one send", async () => {
+	it("property: whatever is held again, by a command or recovered, an ACK lost or not, a request waiting on the owner has one card and one send, and losing an authority while it waits neither sends nor answers it", async () => {
 		const scenario = fc.array(
 			fc.record({
-				variant: fc.integer({ min: 0, max: 2 }),
+				// the last carries a credential of its own: on the floor while the proxy sets the owner's for its host
+				variant: fc.integer({ min: 0, max: 3 }),
 				via: fc.constantFrom("tool", "recovery"),
 				lostAck: fc.boolean(),
-				// what the owner answers the variant's open card with, before it is held again
-				answer: fc.constantFrom("approve", "deny", undefined),
+				// what the owner answers the variant's open card with, before it is held again; allowed, its route is from then on
+				answer: fc.constantFrom("approve", "allow", "deny", undefined),
+				// what the owner takes back once it is held: every permission, or the sign-in the proxy sets for the host
+				lost: fc.constantFrom("permissions", "sign-in", undefined),
 			}),
 			{ minLength: 2, maxLength: 6 },
 		);
@@ -1925,26 +1928,52 @@ describe("a held write's release", () => {
 					const first = await s.say(harness);
 					await until(() => done(harness, first.turn));
 					const chat = first.chat;
-					const waiting = new Map<number, string>();
+					let signedIn = true;
+					s.proxy.swaps = async () => signedIn;
+					/** A card the owner may allow from then on: a command's, and not on the floor as it was drawn. */
+					const waiting = new Map<number, { ticket: string; allowable: boolean }>();
+					let allowed = false;
 					const approved: string[] = [];
 					const repeats: string[] = [];
 					const asks: string[] = [];
+					const cards = () => [...waiting.values()].map((one) => one.ticket).sort();
 					for (const step of steps) {
 						const open = waiting.get(step.variant);
 						if (open !== undefined && step.answer !== undefined) {
 							const wait = (await openWaits(harness)).find(
-								(w) => w.ask.type === "approval" && w.ask.args._ticket === open,
+								(w) => w.ask.type === "approval" && w.ask.args._ticket === open.ticket,
 							);
-							await answer(harness, wait!.key, step.answer, web, "bearer");
-							if (step.answer === "approve") approved.push(open);
-							waiting.delete(step.variant);
-							await quiet(harness, chat, open);
+							const allowing = step.answer === "allow" && open.allowable;
+							await answer(
+								harness,
+								wait!.key,
+								step.answer === "deny" ? "deny" : "approve",
+								web,
+								"bearer",
+								allowing ? { approving: { permission: { scope: "always" } } } : {},
+							);
+							// the route allowed, every other card the permission covers is answered with it
+							const settled = allowing
+								? [...waiting].filter(([, one]) => one.allowable)
+								: [[step.variant, open] as const];
+							if (allowing) allowed = true;
+							for (const [variant, { ticket }] of settled) {
+								if (step.answer !== "deny") approved.push(ticket);
+								waiting.delete(variant);
+								await quiet(harness, chat, ticket);
+							}
 						}
-						const request = held(chat, { body: Buffer.from(`variant ${step.variant}`).toString("base64") });
+						const own = step.variant === 3;
+						const request = held(chat, {
+							body: Buffer.from(`variant ${step.variant}`).toString("base64"),
+							...(own ? { headers: [["Authorization", "Bearer its-own"]] as [string, string][] } : {}),
+						});
+						const allowable = step.via === "tool" && !(own && signedIn);
 						if (waiting.has(step.variant)) repeats.push(request.ticket);
 						else {
-							waiting.set(step.variant, request.ticket);
 							asks.push(request.ticket);
+							if (allowed && allowable) approved.push(request.ticket);
+							else waiting.set(step.variant, { ticket: request.ticket, allowable });
 						}
 						s.proxy.pending.set(chat, [...(s.proxy.pending.get(chat) ?? []), request]);
 						if (step.via === "tool") {
@@ -1961,9 +1990,16 @@ describe("a held write's release", () => {
 							if (step.lostAck) await expect(sweep).rejects.toThrow("lost ACK");
 							else await sweep;
 						}
-						await quiet(harness, chat);
-						// one card for each request that waits on the owner, whatever was held again or taken again
-						expect(await asked(harness)).toEqual([...waiting.values()].sort());
+						await quiet(harness, chat, approved.includes(request.ticket) ? request.ticket : undefined);
+						if (step.lost === "permissions") {
+							for (const id of Object.keys((await harness.snapshot(Permissions, context))?.permissions ?? {}))
+								expect(await revoke(harness, id, Date.now())).toBe(true);
+							allowed = false;
+						} else if (step.lost === "sign-in") signedIn = false;
+						// one card for each request that waits on the owner, whatever was held again, taken again or taken back, and
+						// only what they approved or allowed has left
+						expect(await asked(harness)).toEqual(cards());
+						expect(s.proxy.sent.map((one) => one.ticket).sort()).toEqual([...approved].sort());
 					}
 					const stored = (await harness.snapshot(Tickets, context))?.tickets ?? {};
 					expect(Object.keys(stored).sort()).toEqual([...asks, ...repeats].sort());
@@ -1985,7 +2021,29 @@ describe("a held write's release", () => {
 					await close();
 				}
 			}),
-			{ numRuns: pbtRuns(8) },
+			{
+				numRuns: pbtRuns(8),
+				examples: [
+					[
+						[
+							// one on the floor waits while the route of another is allowed, used and taken back, and the sign-in goes
+							{ variant: 3, via: "tool", lostAck: false, answer: undefined, lost: undefined },
+							{ variant: 0, via: "tool", lostAck: false, answer: undefined, lost: undefined },
+							{ variant: 0, via: "tool", lostAck: false, answer: "allow", lost: "permissions" },
+							{ variant: 1, via: "tool", lostAck: false, answer: undefined, lost: "sign-in" },
+							{ variant: 3, via: "tool", lostAck: false, answer: "approve", lost: undefined },
+						],
+					],
+					[
+						[
+							// what is recovered asks, its route allowed or not, and still waits once that is taken back
+							{ variant: 0, via: "tool", lostAck: false, answer: undefined, lost: undefined },
+							{ variant: 0, via: "recovery", lostAck: false, answer: "allow", lost: "permissions" },
+							{ variant: 0, via: "recovery", lostAck: true, answer: undefined, lost: undefined },
+						],
+					],
+				],
+			},
 		);
 	}, 180_000);
 
