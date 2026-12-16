@@ -17,6 +17,7 @@
 	},
 	"scripts": {
 		"work": "node scripts/dev/work.ts",
+		"prove": "node scripts/dev/prove.ts",
 		"eval:journeys": "node scripts/journeys.ts",
 		"home:fork": "node scripts/fork-home.ts",
 		"cache:audit": "node scripts/cache-audit.ts",

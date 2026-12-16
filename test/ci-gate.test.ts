@@ -20,9 +20,8 @@ const judged = [...jobs.keys()].filter((id) => id !== "gate");
 it("runs no fault or box suite on a pull request, and each of them somewhere", () => {
 	const runs = (event: string) =>
 		judged.filter((id) => /^ {4}if: (.+)$/m.exec(jobs.get(id) ?? "")?.[1]?.includes(`github.event_name == '${event}'`));
-	const ordinary = ["check", "test", "browser", "android"];
-	expect(runs("pull_request")).toEqual(ordinary);
-	expect(runs("push")).toEqual([...ordinary, "docker", "computer"]);
+	expect(runs("pull_request")).toEqual(["check", "test", "browser", "prove", "android"]);
+	expect(runs("push")).toEqual(["check", "test", "browser", "android", "docker", "computer"]);
 	expect(runs("schedule")).toEqual(["faults"]);
 	expect(runs("workflow_dispatch")).toEqual(["faults", "docker", "computer"]);
 });

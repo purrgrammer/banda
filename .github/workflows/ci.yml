@@ -1,6 +1,7 @@
-# What runs is decided by the event alone, in each job's `if:`. A pull request runs the ordinary checks; a push to main
-# runs them and the box suites, on the computer banda ships (a microVM, on this runner's KVM) and again on Docker; the
-# nightly runs the fault sweeps; a manual run, the fault and box suites. `gate` is green only when all that ran passed.
+# What runs is decided by the event alone, in each job's `if:`. A pull request runs the ordinary checks, and `prove` when
+# its title says it is a fix; a push to main runs the ordinary checks and the box suites, on the computer banda ships (a
+# microVM, on this runner's KVM) and again on Docker; the nightly runs the fault sweeps; a manual run, the fault and box
+# suites. `gate` is green only when all that ran passed.
 name: ci
 
 on:
@@ -91,6 +92,36 @@ jobs:
           "$chrome" --version
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
       - run: npm run test:browser -- --shard=${{ matrix.shard }}/2
+
+  # A fix brings a test that fails without it: the changed test files run on the code before the pull request, then on it
+  # (scripts/dev/prove-ci.ts), or the description says why none can, read when the job runs. The fault and box files are
+  # not run here.
+  prove:
+    if: github.event_name == 'pull_request' && startsWith(github.event.pull_request.title, 'fix')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      # the merge commit and its first parent, the base
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - name: Find the runner's Chrome binary
+        run: |
+          chrome="$(dirname "$(readlink -f "$(command -v google-chrome)")")/chrome"
+          test -x "$chrome"
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
+      - run: node scripts/dev/prove-ci.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   # The phone's shell, built as the release's android job builds it (release.yml), unsigned and without secrets: main
   # proves the APK compiles before any tag does, and fills the Gradle cache a tag's release run restores. The cache is
@@ -239,7 +270,7 @@ jobs:
   # shares its commit with the pull request. It always runs, because GitHub counts a required check that was skipped as
   # passed. No other job waits for one, so a job is skipped only by its own `if:`.
   gate:
-    needs: [check, test, browser, android, faults, docker, computer]
+    needs: [check, test, browser, prove, android, faults, docker, computer]
     if: always()
     name: ${{ github.event_name == 'pull_request' && 'gate' || format('gate ({0})', github.event_name) }}
     runs-on: ubuntu-latest
