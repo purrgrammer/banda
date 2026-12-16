@@ -18,12 +18,13 @@ permissions:
 # one commit, and cancelling either would leave that commit red for good, so there each commit has a group and its runs
 # take turns. Every other run (a push to main, the nightly, a manual run) has a group of its own and finishes: in one
 # shared group a third push would still cancel the second while it waits.
+# The base is read from the event: in a GitHub stack the context's base_ref is the branch the whole stack targets.
 concurrency:
   group: >-
     ${{ github.event_name != 'pull_request' && format('ci-{0}', github.run_id)
-    || github.base_ref == 'main' && format('ci-{0}', github.ref)
+    || github.event.pull_request.base.ref == 'main' && format('ci-{0}', github.ref)
     || format('ci-{0}-{1}', github.ref, github.event.pull_request.head.sha) }}
-  cancel-in-progress: ${{ github.base_ref == 'main' }}
+  cancel-in-progress: ${{ github.event.pull_request.base.ref == 'main' }}
 
 jobs:
   check:

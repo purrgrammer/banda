@@ -27,6 +27,12 @@ it("runs no fault or box suite on a pull request, and each of them somewhere", (
 	expect(runs("workflow_dispatch")).toEqual(["faults", "docker", "computer"]);
 });
 
+it("tells a stacked pull request by its own base, so two runs on its commit never cancel each other", () => {
+	// in a GitHub stack `github.base_ref` is the branch the whole stack targets, main, for every pull request in it
+	expect(workflow).not.toContain("github.base_ref");
+	expect(workflow).toMatch(/^ {2}cancel-in-progress: \$\{\{ github\.event\.pull_request\.base\.ref == 'main' \}\}$/m);
+});
+
 it("has a gate that always runs and needs every job, none of which waits for another", () => {
 	expect(/^ {4}needs: \[(.+)\]$/m.exec(gate)?.[1]?.split(", ")).toEqual(judged);
 	expect(gate).toMatch(/^ {4}if: always\(\)$/m);
