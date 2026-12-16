@@ -7,14 +7,16 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import fc from "fast-check";
+import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
 import {
 	attachments,
 	type Comment,
 	commentOf,
+	frameFile,
 	type Gh,
 	MARKER,
-	type Manifest,
+	Manifest,
 	planFor,
 	postProof,
 	proofWords,
@@ -101,6 +103,32 @@ describe("what goes out", () => {
 			await expect(attachments(folder, `${words}\n![x](${name})`, manifest)).rejects.toThrow(/not in manifest\.json/);
 		await writeFile(join(folder, "after/chat-phone-dark.png"), "retouched");
 		await expect(attachments(folder, words, manifest)).rejects.toThrow(/changed since/);
+	});
+
+	it("takes no frame whose name the manifest then refuses, and says which names it takes", () => {
+		const held = (file: string) =>
+			Value.Check(Manifest, {
+				scene: "chat",
+				commit: HEAD,
+				dirty: false,
+				files: { [`after/${file}`]: "0".repeat(64) },
+			});
+		expect(frameFile("chat", "desktop", "light", "after-allow-2")).toBe("chat-after-allow-2-desktop-light.png");
+		for (const name of ["Big_Card", "afterAllow", "two words", "v1.2", "../card", "card\n", ""])
+			expect(() => frameFile("chat", "phone", "dark", name), name).toThrow(/lowercase words and numbers joined by "-"/);
+		const name = fc.oneof(fc.string(), fc.stringMatching(/^[a-zA-Z0-9_. -]{1,8}$/));
+		fc.assert(
+			fc.property(name, (extra) => {
+				let file: string;
+				try {
+					file = frameFile("chat", "phone", "dark", extra);
+				} catch {
+					return;
+				}
+				expect(held(file), file).toBe(true);
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
 	});
 
 	it("refuses a manifest that names what no scene makes", async () => {

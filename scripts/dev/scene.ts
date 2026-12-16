@@ -6,6 +6,9 @@
  */
 import type { Page as ChromePage } from "../../test/smoke/chrome.ts";
 
+/** How a scene, and an extra frame of one, may be named: lowercase words and numbers joined by `-`, as their files are. */
+export const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
 export type Width = "desktop" | "phone";
 export type Scheme = "light" | "dark";
 
@@ -43,14 +46,14 @@ export type Screen = Stage & {
 	readonly go: (hash: string) => Promise<void>;
 	/** Type `text` into the composer on screen and send it. */
 	readonly say: (text: string) => Promise<void>;
-	/** An extra frame, in each colour scheme, beside the last one: `<scene>-<name>-<width>-<scheme>.png`. */
+	/** An extra frame, in each colour scheme, beside the last one: `<scene>-<name>-<width>-<scheme>.png`. `name` as `NAME` says. */
 	readonly shoot: (name: string) => Promise<void>;
 };
 
 export type Fact = { readonly [name: string]: string | number | boolean };
 
 export type Scene = {
-	/** As its file: lowercase words joined by `-`. */
+	/** As its file, and as `NAME` says. */
 	readonly name: string;
 	/** One line: what it shows. */
 	readonly about: string;

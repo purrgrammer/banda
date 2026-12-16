@@ -18,7 +18,7 @@ import type { Captured } from "./capture.ts";
 import { command, output, ROOT, Stop, wordsOf } from "./command.ts";
 import { checkInstall } from "./install.ts";
 import type { Manifest } from "./proof-comment.ts";
-import type { Scene } from "./scene.ts";
+import { NAME, type Scene } from "./scene.ts";
 
 const BASE = "origin/main";
 const SCENES = join(import.meta.dirname, "scenes");
@@ -66,7 +66,7 @@ async function loadScene(file: string): Promise<Scene> {
 		throw new Stop(2, `${file} could not be read: ${wordsOf(error)}`);
 	}
 	if (
-		!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(scene?.name ?? "") ||
+		!NAME.test(scene?.name ?? "") ||
 		typeof scene?.about !== "string" ||
 		typeof scene.shows?.desktop !== "string" ||
 		typeof scene.shows.phone !== "string" ||
@@ -74,7 +74,7 @@ async function loadScene(file: string): Promise<Scene> {
 	)
 		throw new Stop(
 			2,
-			`${file} is no scene: it exports by default a name, about, shows and fact (scripts/dev/scene.ts).`,
+			`${file} is no scene: it exports by default a name (lowercase words joined by "-"), about, shows and fact (scripts/dev/scene.ts).`,
 		);
 	return scene as Scene;
 }

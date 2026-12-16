@@ -15,6 +15,7 @@ import { demoEffects, type Ran } from "../../test/fixtures/effects.ts";
 import { githubObjectDefinition, startGithubObjects } from "../../test/fixtures/github-objects.ts";
 import { withPage } from "../../test/smoke/chrome.ts";
 import { wordsOf } from "./command.ts";
+import { frameFile } from "./proof-comment.ts";
 import type { Fact, Scene, Scheme, Screen, Stage, Width } from "./scene.ts";
 import { scripted } from "./scripted.ts";
 
@@ -199,11 +200,11 @@ export async function capture(
 							{ name: "prefers-reduced-motion", value: "reduce" },
 						],
 					});
-				const shoot = async (name: string) => {
+				const shoot = async (extra?: string) => {
 					for (const scheme of schemes) {
+						const file = frameFile(scene.name, width, scheme, extra);
 						await colour(scheme);
 						await page.run(STILL);
-						const file = `${name}-${width}-${scheme}.png`;
 						await page.shoot(join(out, file));
 						frames.push(file);
 					}
@@ -222,7 +223,7 @@ export async function capture(
 						await page.until(`${form}.querySelector("button[type=submit]:not(:disabled)")`);
 						await page.click(`${form}.querySelector("button[type=submit]")`);
 					},
-					shoot: (name) => shoot(`${scene.name}-${name}`),
+					shoot,
 				};
 				await colour(schemes[0] ?? "light");
 				// a page nobody looks at runs no animation, and one that never ends holds what waits on it
@@ -232,7 +233,7 @@ export async function capture(
 				await scene.steps?.(screen);
 				await page.until(scene.shows[width], PATIENCE_MS);
 				facts[width] = await scene.fact(stage);
-				await shoot(scene.name);
+				await shoot();
 				errors.push(...page.errors().map((error) => `${width}: ${error}`));
 			});
 		} catch (error) {

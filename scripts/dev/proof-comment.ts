@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { type Ended, Stop } from "./command.ts";
-import type { Fact, Width } from "./scene.ts";
+import { type Fact, NAME, type Scheme, type Width } from "./scene.ts";
 
 /** In the comment, unseen: how the next run finds it. */
 export const MARKER = "<!-- banda:proof -->";
@@ -37,6 +37,18 @@ export type Manifest = Type.Static<typeof Manifest>;
 export const shaOf = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const FRAME = /^(before|after)\/(.+)-(desktop|phone)-(light|dark)\.png$/;
+
+/**
+ * The file of a scene's frame, `extra` being the name it gave `shoot`. A name the manifest could not hold is refused
+ * here, as it is taken: later, all there is to say is that the folder cannot be posted.
+ */
+export function frameFile(scene: string, width: Width, scheme: Scheme, extra?: string): string {
+	if (extra !== undefined && !NAME.test(extra))
+		throw new Error(
+			`shoot(${JSON.stringify(extra)}) cannot name a frame: use lowercase words and numbers joined by "-", as in shoot("after-allow").`,
+		);
+	return `${[scene, ...(extra === undefined ? [] : [extra]), width, scheme].join("-")}.png`;
+}
 
 type Facts = { readonly [width in Width]?: Fact };
 
