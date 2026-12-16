@@ -1,7 +1,7 @@
 /**
  * `npm run try`: the app open on a scene, with no setup, no key and nothing of the owner's. It takes the scene's images
  * at two widths in two colour schemes, a fact the store holds, and the words to show them with, into one folder that
- * `npm run proof` posts; or, with `--keep`, serves it to click around.
+ * `npm run proof` publishes; or, with `--keep`, serves it to click around.
  *
  * Nothing of this machine reaches it. Its daemon runs on a home made for it, and the process around it has no variable
  * of the shell's but the few a program needs: no key, no `BANDA_*`, and a HOME of its own, so no screen shows what the
@@ -17,7 +17,7 @@ import { withBase } from "./base.ts";
 import type { Captured } from "./capture.ts";
 import { command, output, ROOT, Stop, wordsOf } from "./command.ts";
 import { checkInstall } from "./install.ts";
-import type { Manifest } from "./proof-comment.ts";
+import type { Manifest } from "./proof-artifact.ts";
 import { NAME, type Scene } from "./scene.ts";
 
 const BASE = "origin/main";
@@ -253,7 +253,7 @@ await command("try", async (argv) => {
 
 		const before = values.base ? await takeBefore(file, join(out, "before"), signal) : undefined;
 		signal.throwIfAborted();
-		const { proofWords, shaOf } = await import("./proof-comment.ts");
+		const { proofWords, shaOf } = await import("./proof-artifact.ts");
 		const noBefore = typeof before === "string" ? before : undefined;
 		if (noBefore !== undefined) await rm(join(out, "before"), { recursive: true, force: true });
 		const factsIn = async (side: string) =>
