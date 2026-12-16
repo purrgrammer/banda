@@ -1,18 +1,22 @@
 /**
- * Rewrites test/fault/weights.json from the logs of fault runs on CI, and says what the change does to the shards:
+ * Rewrites test/fault/weights.json from the logs of `ci` runs, and says what the change does to the shards:
  *
  *     node test/fault/weights.ts <run id>...
  *
- * A run is a `ci` workflow run whose fault shards ran (nightly, or dispatched by hand), read through `gh run view --log`.
- * A file's weight is its longest time across the runs given (its `✓ … ms` line, in whole seconds, at least 1), so every
- * fault file a run ran gets one and a file no run ran (gone since) loses its own. The table compares each runner's
- * seconds, as those runs measured them, under the weights before and after.
+ * Give a run whose fault shards ran (nightly, or dispatched by hand) and one whose browser jobs ran (a push or a pull
+ * request), read through `gh run view --log`. A file's weight is its longest time across the runs given (its `✓ … ms`
+ * line, in whole seconds, at least 1); a file none of them ran keeps the weight it had, and a file that is gone loses
+ * it. The tables compare each runner's seconds, as those runs measured them, under the weights before and after.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, writeFileSync } from "node:fs";
 import { readWeights, shardByWeight } from "../shard-sequencer.ts";
 
-const RUNNERS = 6; // the fault job's matrix in .github/workflows/ci.yml
+/** Each sharded project's files and its runners in .github/workflows/ci.yml. */
+const PROJECTS = {
+	faults: { suffix: ".faults.test.ts", runners: 6 },
+	browser: { suffix: ".browser.test.ts", runners: 2 },
+};
 const path = new URL("./weights.json", import.meta.url);
 
 const runs = process.argv.slice(2);
@@ -23,7 +27,7 @@ if (runs.length === 0 || runs.some((run) => !/^\d+$/.test(run))) {
 
 const measured: Record<string, number> = {};
 // a file's result line, colours removed: ` ✓  faults  test/watch.faults.test.ts (2 tests) 777726ms`
-const LINE = /[✓×] +faults +(test\/\S+\.faults\.test\.ts) .*?(\d+)ms\s*$/;
+const LINE = /[✓×] +(?:faults|browser) +(test\/\S+\.(?:faults|browser)\.test\.ts) .*?(\d+)ms\s*$/;
 for (const run of runs) {
 	const log = execFileSync("gh", ["run", "view", run, "--repo", "purrgrammer/banda", "--log"], {
 		encoding: "utf8",
@@ -37,28 +41,39 @@ for (const run of runs) {
 	}
 }
 
-const files = readdirSync(new URL("..", import.meta.url))
-	.filter((name) => name.endsWith(".faults.test.ts"))
-	.map((name) => `test/${name}`)
-	.sort();
-const missing = files.filter((file) => measured[file] === undefined);
-if (missing.length === files.length) throw new Error(`no fault file's time in runs ${runs.join(", ")}`);
-if (missing.length > 0) console.warn(`no time in these runs for ${missing.join(", ")}: each weighs the median`);
+const names = readdirSync(new URL("..", import.meta.url));
+const filesOf = (suffix: string) =>
+	names
+		.filter((name) => name.endsWith(suffix))
+		.map((name) => `test/${name}`)
+		.sort();
+const files = Object.values(PROJECTS).flatMap(({ suffix }) => filesOf(suffix));
+if (!files.some((file) => measured[file] !== undefined))
+	throw new Error(`no test file's time in runs ${runs.join(", ")}`);
 
 const before = readWeights(path);
-const after = Object.fromEntries(
-	Object.keys(measured)
-		.filter((file) => files.includes(file))
-		.sort()
-		.map((file) => [file, Math.max(1, Math.round(measured[file] / 1000))]),
-);
+const after: Record<string, number> = {};
+for (const file of files) {
+	const weight = measured[file] === undefined ? before[file] : Math.max(1, Math.round(measured[file] / 1000));
+	if (weight !== undefined) after[file] = weight;
+}
 writeFileSync(path, `${JSON.stringify(after, null, "\t")}\n`);
 
-const seconds = (file: string) => Math.round((measured[file] ?? 0) / 1000);
-const loads = (weights: Record<string, number>) =>
-	Array.from({ length: RUNNERS }, (_, k) =>
-		shardByWeight(files, weights, k + 1, RUNNERS).reduce((sum, file) => sum + seconds(file), 0),
-	);
-console.log(`${Object.keys(after).length} of ${files.length} files weighed; seconds per runner, as measured:`);
-console.log(`  before: ${loads(before).join(" ")}  (longest ${Math.max(...loads(before))})`);
-console.log(`  after:  ${loads(after).join(" ")}  (longest ${Math.max(...loads(after))})`);
+for (const [project, { suffix, runners }] of Object.entries(PROJECTS)) {
+	const mine = filesOf(suffix);
+	const timed = mine.filter((file) => measured[file] !== undefined);
+	if (timed.length === 0) {
+		console.log(`${project}: no file timed in these runs, weights kept`);
+		continue;
+	}
+	const untimed = mine.filter((file) => after[file] === undefined);
+	if (untimed.length > 0) console.warn(`${project}: no weight for ${untimed.join(", ")}: each weighs the median`);
+	const seconds = (file: string) => Math.round((measured[file] ?? 0) / 1000);
+	const loads = (weights: Record<string, number>) =>
+		Array.from({ length: runners }, (_, k) =>
+			shardByWeight(mine, weights, k + 1, runners).reduce((sum, file) => sum + seconds(file), 0),
+		);
+	console.log(`${project}: ${timed.length} of ${mine.length} files timed; seconds per runner, as measured:`);
+	console.log(`  before: ${loads(before).join(" ")}  (longest ${Math.max(...loads(before))})`);
+	console.log(`  after:  ${loads(after).join(" ")}  (longest ${Math.max(...loads(after))})`);
+}
