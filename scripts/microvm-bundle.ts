@@ -325,6 +325,22 @@ export async function stageMicrovmBundle(options: {
 	await readMicrovmAssets(bundle);
 }
 
+/** The development computer (`--prepare`): this host's bundle, reusing a native runtime kept from an identical build. */
+export async function prepareDevelopmentComputer({ root, out }: { root: string; out: string }): Promise<void> {
+	const stage = await mkdtemp(join(tmpdir(), "banda-computer-stage-"));
+	try {
+		await stageMicrovmBundle({
+			root,
+			out: stage,
+			target: { platform: process.platform, arch: process.arch },
+			reuseRuntime: true,
+		});
+		await cp(join(stage, "app", "computer"), out, { recursive: true });
+	} finally {
+		await rm(stage, { recursive: true, force: true });
+	}
+}
+
 if (import.meta.main) {
 	const { values } = parseArgs({
 		options: {
@@ -340,17 +356,6 @@ if (import.meta.main) {
 		if (arch !== "arm64" && arch !== "x64") throw new Error("Computer images require --arch arm64 or x64.");
 		await buildMicrovmImages({ out: resolve(values.out ?? join(root, "release", `computer-images-${arch}`)), arch });
 	} else if (values.prepare) {
-		const out = await mkdtemp(join(tmpdir(), "banda-computer-stage-"));
-		try {
-			await stageMicrovmBundle({
-				root,
-				out,
-				target: { platform: process.platform, arch: process.arch },
-				reuseRuntime: true,
-			});
-			await cp(join(out, "app", "computer"), resolve(values.out ?? join(root, "computer")), { recursive: true });
-		} finally {
-			await rm(out, { recursive: true, force: true });
-		}
+		await prepareDevelopmentComputer({ root, out: resolve(values.out ?? join(root, "computer")) });
 	} else throw new Error("Use --images to build pinned images, or --prepare for an explicit development bundle.");
 }
