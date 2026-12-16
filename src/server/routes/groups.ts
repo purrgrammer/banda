@@ -16,8 +16,9 @@ import { type ArtifactKind, Artifacts, publishedBy } from "../../core/artifacts.
 import { type Attachment, safeName } from "../../core/blobs.ts";
 import { GroupReads, readGroup } from "../../core/chat-reads.ts";
 import { mimeOf } from "../../core/gateway.ts";
-import { type GroupLine, type GroupMessage, Groups, runsOf } from "../../core/groups.ts";
+import { GroupInputEntry, type GroupLine, type GroupMessage, Groups, runsOf } from "../../core/groups.ts";
 import { ranWords } from "../../core/ran-failure.ts";
+import { SkillLoadEntry } from "../../core/skills.ts";
 import { status } from "../../core/status.ts";
 import { context } from "../../core/store.ts";
 import type { defineCore } from "../../core/turn.ts";
@@ -162,12 +163,12 @@ async function loadedIn(tx: Tx, room: number, executions: Record<string, number>
 		do {
 			const page = await tx.scanEntries({ conversationId: chat as ConversationId, order: "ascending" }, 100, cursor);
 			for (const entry of page.items) {
-				if (entry.kind === "banda.group-input") {
-					const data = entry.data as { room?: unknown; through?: unknown } | undefined;
+				if (GroupInputEntry.is(entry)) {
+					const { data } = entry;
 					if (data?.room === room && typeof data.through === "number") input.add(data.through);
 				}
-				if (entry.kind !== "banda.skill-load") continue;
-				const data = entry.data as { name?: unknown; group?: { room?: unknown; key?: unknown } } | undefined;
+				if (!SkillLoadEntry.is(entry)) continue;
+				const { data } = entry;
 				if (data?.group?.room === room && typeof data.group.key === "string" && typeof data.name === "string")
 					pending.push({ key: data.group.key, name: data.name });
 			}

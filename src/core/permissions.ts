@@ -33,7 +33,7 @@ import { connectionTool, sameToolAuthority, type ToolAuthority, validToolAuthori
 
 import { FLOOR_WORDS, type Floor } from "./floor.ts";
 import { allowedHost, hostCovers } from "./hosts.ts";
-import { RoutineRuns, WAKE, type WakeData } from "./routines.ts";
+import { RoutineRuns, RoutineWakeEntry, WAKE } from "./routines.ts";
 import { context } from "./store.ts";
 
 export { FLOOR_WORDS, FLOORS, type Floor } from "./floor.ts";
@@ -56,7 +56,7 @@ export type PermissionShape = {
 	readonly match: JsonObject;
 	readonly what: string;
 	/** The scopes it may be given for, when not every one but a host's: opening a signed-in site lasts a task at most. */
-	readonly lasts?: readonly ScopeKind[];
+	readonly lasts?: ScopeKind[];
 };
 
 /**
@@ -524,8 +524,8 @@ export async function servesOf(tx: Tx, errand: Errand): Promise<Serves | undefin
 	if (errand.input === 0) return undefined;
 	const entry = await tx.entry(errand.input as EntryId);
 	if (entry === undefined) return undefined;
-	if (entry.kind === WAKE) {
-		const wake = entry.data as unknown as WakeData;
+	if (RoutineWakeEntry.is(entry)) {
+		const wake = entry.data;
 		return { kind: "routine", routine: wake.routine, title: wake.description || wake.routine };
 	}
 	const content = entry.model?.[0]?.content;

@@ -8,6 +8,7 @@
 import type { Context } from "@earendil-works/chord/context";
 import {
 	defineDoc,
+	defineEntry,
 	defineTool,
 	type JsonObject,
 	type TaskId,
@@ -23,6 +24,7 @@ import { Artifacts, publishedBy } from "./artifacts.ts";
 import { type Attachment, attachmentLine, type BlobStore, safeName, sizeOf, tooBig } from "./blobs.ts";
 import { oneEmoji } from "./choices.ts";
 import { sameToolAuthority, type ToolAuthority, validToolAuthority } from "./connections.ts";
+import { entryOf } from "./entries.ts";
 import { mimeOf } from "./gateway.ts";
 import { AVATAR_GEOMETRY } from "./parts/avatar.ts";
 import { artifact, avatar, connect, MESSAGE_PARTS, reaction } from "./parts/index.ts";
@@ -659,7 +661,7 @@ export type EffectTool<P extends TSchema, A extends EffectApi = ToolExecutionApi
 		readonly what?: (args: Static<P>) => string;
 		readonly host?: { readonly arg: string; readonly what: (host: string) => string };
 		/** The scopes a permission from it may be given for, when not every one. */
-		readonly lasts?: readonly ScopeKind[];
+		readonly lasts?: ScopeKind[];
 	};
 	/**
 	 * The whole effect from the call's arguments, when they only name it (a held request by its ticket): what the
@@ -684,6 +686,7 @@ export type EffectRan = {
 	readonly permission: { readonly what: string; readonly scope: PermissionScope["scope"]; readonly until?: number };
 	readonly at: number;
 };
+export const EffectEntry = defineEntry<EffectRan>(EFFECT);
 
 /**
  * An effect's run, under its tool task: the draft that runs (as approved, edits included), and each attempt that
@@ -867,7 +870,7 @@ export function effectRun<P extends TSchema, A extends EffectApi>(
 				},
 				at: now,
 			};
-			await tx.appendEntry(api.conversationId, { kind: EFFECT, data: ran as unknown as JsonObject });
+			await tx.appendEntry(api.conversationId, entryOf(EffectEntry, ran));
 			// it left the box for the owner: the app labels it sent by the companion
 			await log(tx, { at: now, what: `Ran without asking: ${draft.label ?? permission.what}`, chat, outside: "sent" });
 			return found.id;

@@ -12,11 +12,11 @@ import {
 	CompactionEntry,
 	type ConversationId,
 	defineDoc,
+	defineEntry,
 	defineExtension,
 	defineTask,
 	type EntryId,
 	type Harness,
-	type JsonObject,
 	type ModelRef,
 	type PromptSection,
 	type Registry,
@@ -34,7 +34,8 @@ import { type Attachment, blobLink, hold } from "./blobs.ts";
 import { nameOf } from "./companion.ts";
 import { connectionToolsOf } from "./connections.ts";
 import { CUT_OFF, cutOff } from "./cut-off.ts";
-import { inputKind } from "./inputs.ts";
+import { entryOf } from "./entries.ts";
+import { defineInput, inputKind } from "./inputs.ts";
 import { answerWords, runFailure, settledFailure } from "./model-failure.ts";
 import { failureWords } from "./model-words.ts";
 import { RunStats, recordRun } from "./run-stats.ts";
@@ -48,6 +49,7 @@ import { type Row, unanswered } from "./unanswered.ts";
 export const GROUP_MESSAGE = "banda.group-message";
 /** A member's turn's input: the room's messages since it last worked there. */
 export const GROUP_INPUT = inputKind("banda.group-input");
+export const GroupInputEntry = defineInput<{ readonly room: number; readonly through: number }>(GROUP_INPUT);
 /**
  * The daemon's words to a member whose run the owner asked for ended without posting to the room: part of the same
  * turn, once.
@@ -78,6 +80,7 @@ export type GroupNotice = { readonly at: number } & (
 	| { readonly archived: true }
 	| { readonly restored: true }
 );
+export const GroupNoticeEntry = defineEntry<GroupNotice>(GROUP_NOTICE);
 
 /** How a member's run ended, when not as it should: it failed (why), or it was stopped. Undefined when it answered. */
 async function endOf(
@@ -104,22 +107,23 @@ export type GroupAuthor = { readonly owner: true } | { readonly agent: string };
 export type GroupMessage = {
 	readonly key: string;
 	readonly author: GroupAuthor;
-	readonly objects?: readonly string[];
+	readonly objects?: string[];
 	readonly text: string;
-	readonly mentions: readonly string[];
+	readonly mentions: string[];
 	/** Exact accepted instruction snapshots for an owner's explicit invocations. */
-	readonly skills?: readonly Skill[];
+	readonly skills?: Skill[];
 	/** When it was posted, in milliseconds. */
 	readonly at?: number;
 	/** The files it carries, as blobs the room holds. */
-	readonly files?: readonly Attachment[];
+	readonly files?: Attachment[];
 	/** A member's: the `message_group` call that sent it, by which what it published (an artifact) is found. */
 	readonly call?: string;
 	/** A member's: one emoji on the owner's message its run answered (`on`, its entry); alone, its whole answer. */
 	readonly reaction?: { readonly emoji: string; readonly on: number };
 	/** A member's: artifacts it showed again, each at the version current when it was posted. */
-	readonly artifacts?: readonly { readonly id: string; readonly n: number }[];
+	readonly artifacts?: { readonly id: string; readonly n: number }[];
 };
+export const GroupMessageEntry = defineEntry<GroupMessage>(GROUP_MESSAGE);
 
 type Execution = { chat: number; cursor?: number; lastTurn?: number };
 type Group = {
@@ -386,10 +390,8 @@ async function logThrough(tx: Tx, room: number, after: number, through: number):
 			cursor,
 		);
 		for (const entry of page.items) {
-			if (entry.kind === GROUP_MESSAGE)
-				messages.push({ entry: Number(entry.id), message: entry.data as unknown as GroupMessage });
-			if (entry.kind === GROUP_NOTICE)
-				messages.push({ entry: Number(entry.id), notice: entry.data as unknown as GroupNotice });
+			if (GroupMessageEntry.is(entry)) messages.push({ entry: Number(entry.id), message: entry.data });
+			if (GroupNoticeEntry.is(entry)) messages.push({ entry: Number(entry.id), notice: entry.data });
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
@@ -609,10 +611,7 @@ export function defineGroups(options: GroupOptions) {
 							content: input,
 							requestId,
 							whenBusy: "followUp",
-							entry: {
-								kind: GROUP_INPUT,
-								data: { room: task.input.room, through: task.input.through },
-							},
+							entry: entryOf(GroupInputEntry, { room: task.input.room, through: task.input.through }),
 						},
 						ctx,
 					)
@@ -675,10 +674,10 @@ export function defineGroups(options: GroupOptions) {
 					// answer that is not coming
 					const said = ended ?? (silent === undefined ? undefined : { unanswered: true as const });
 					if (said !== undefined)
-						await tx.appendEntry(task.input.room as ConversationId, {
-							kind: GROUP_NOTICE,
-							data: { agent: task.input.agent, ...said, at: Date.now() } as unknown as JsonObject,
-						});
+						await tx.appendEntry(
+							task.input.room as ConversationId,
+							entryOf(GroupNoticeEntry, { agent: task.input.agent, ...said, at: Date.now() }),
+						);
 					return { status: "terminal", outcome: { status: "completed", result: null } };
 				}, ctx);
 			},
@@ -746,9 +745,9 @@ export function defineGroups(options: GroupOptions) {
 			),
 		];
 		const skills = invoked.flatMap((name) => catalogue.filter((skill) => skill.name === name));
-		const entry = await tx.appendEntry(message.room as ConversationId, {
-			kind: GROUP_MESSAGE,
-			data: {
+		const entry = await tx.appendEntry(
+			message.room as ConversationId,
+			entryOf(GroupMessageEntry, {
 				key: message.key,
 				author: message.author,
 				text: message.text,
@@ -760,8 +759,8 @@ export function defineGroups(options: GroupOptions) {
 				...(message.objects === undefined ? {} : { objects: [...message.objects] }),
 				...(message.reaction === undefined ? {} : { reaction: { ...message.reaction } }),
 				...(message.artifacts === undefined ? {} : { artifacts: message.artifacts.map(({ id, n }) => ({ id, n })) }),
-			} as unknown as JsonObject,
-		});
+			}),
+		);
 		// its place in its chain: an owner's message begins one; a member's is one deeper than what it answers
 		const here = Number(entry.id);
 		doc.chains ??= {};
@@ -939,8 +938,7 @@ export function defineGroups(options: GroupOptions) {
 				throw new Error(`a group holds ${most} agents at most`);
 			group.members = members;
 			// the room says what changed, in the order the owner made it
-			for (const notice of notices)
-				await tx.appendEntry(room as ConversationId, { kind: GROUP_NOTICE, data: notice as unknown as JsonObject });
+			for (const notice of notices) await tx.appendEntry(room as ConversationId, entryOf(GroupNoticeEntry, notice));
 		}, ctx);
 		// whom each member may ask changed with it
 		await asks(harness, ctx);
@@ -958,8 +956,8 @@ export function defineGroups(options: GroupOptions) {
 					key: message.key,
 					author: { owner: true },
 					text: message.text,
-					mentions: message.mentions ?? [],
-					...(message.files === undefined ? {} : { files: message.files }),
+					mentions: [...(message.mentions ?? [])],
+					...(message.files === undefined ? {} : { files: [...message.files] }),
 				}),
 			ctx,
 		);
@@ -980,7 +978,7 @@ export function defineGroups(options: GroupOptions) {
 				key: `call:${api.conversationId}:${api.callId}`,
 				author: { agent: execution.agent },
 				text,
-				mentions,
+				mentions: [...mentions],
 			});
 		}, ctx);
 	}
@@ -1037,7 +1035,7 @@ export function defineGroups(options: GroupOptions) {
 		let on: number | undefined;
 		if (reaction !== undefined) {
 			const asked = answering === undefined ? undefined : await tx.entry(answering.through as EntryId);
-			const what = asked?.kind === GROUP_MESSAGE ? (asked.data as unknown as GroupMessage) : undefined;
+			const what = GroupMessageEntry.is(asked) ? asked.data : undefined;
 			if (what === undefined || !("owner" in what.author))
 				return { refused: "a reaction goes on the owner's message, and this turn answers none: say it in words" };
 			on = Number(asked?.id);
@@ -1049,10 +1047,10 @@ export function defineGroups(options: GroupOptions) {
 					room: at.room,
 					key,
 					author: { agent: at.agent },
-					...(objects.length === 0 ? {} : { objects }),
+					...(objects.length === 0 ? {} : { objects: [...objects] }),
 					text,
-					mentions,
-					...(files.length === 0 ? {} : { files }),
+					mentions: [...mentions],
+					...(files.length === 0 ? {} : { files: [...files] }),
 					...(call === undefined ? {} : { call }),
 					...(reaction === undefined || on === undefined ? {} : { reaction: { emoji: reaction, on } }),
 					...(artifacts.length === 0 ? {} : { artifacts: artifacts.map(({ id, n }) => ({ id, n })) }),
@@ -1111,7 +1109,7 @@ export function defineGroups(options: GroupOptions) {
 			if (archived) group.archived = at;
 			else delete group.archived;
 			const notice: GroupNotice = archived ? { archived: true, at } : { restored: true, at };
-			await tx.appendEntry(room as ConversationId, { kind: GROUP_NOTICE, data: notice as unknown as JsonObject });
+			await tx.appendEntry(room as ConversationId, entryOf(GroupNoticeEntry, notice));
 			return true;
 		}, ctx);
 		if (found && archived) await stop(harness, room, undefined, ctx);

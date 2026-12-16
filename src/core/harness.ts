@@ -30,6 +30,7 @@ import {
 	startAcp,
 } from "./acp.ts";
 import { type DiffPart, V2Updates } from "./acp-v2.ts";
+import { entryOf } from "./entries.ts";
 import { freeId } from "./free-id.ts";
 import {
 	type BackgroundItem,
@@ -40,7 +41,7 @@ import {
 	SETTLE_MS,
 } from "./harness-lifecycle.ts";
 import { homeIdentity, ownRecord } from "./home-identity.ts";
-import { type InputKind, inputKind } from "./inputs.ts";
+import { defineInput, type InputKind, inputKind } from "./inputs.ts";
 import { killGroups, killMarked, MARKER, type ProcessGroup, treeGroups } from "./processes.ts";
 
 /** Host supervision currently relies on POSIX process groups and the platform's process listing. */
@@ -263,6 +264,14 @@ export const Harnesses = defineDoc<{
 
 /** The entry a session's end leaves in its agent's chat. */
 export const HARNESS_ENDED = inputKind("banda.harness-ended");
+export const HarnessEndedEntry = defineInput<{
+	readonly task: number;
+	readonly harness: string;
+	readonly service: string;
+	readonly folder: string;
+	readonly state: HarnessState;
+	readonly at?: number;
+}>(HARNESS_ENDED);
 
 /** How many steps a session keeps; older ones are counted, not kept. */
 export const MAX_STEPS = 200;
@@ -877,10 +886,14 @@ export function defineHarnesses(options: HarnessOptions) {
 		const woke = await options.followUp(tx, session.chat, {
 			key: `harness:${task}`,
 			text,
-			entry: {
-				kind: HARNESS_ENDED,
-				data: { task, harness: session.harness, service, folder: session.folder, state, at: session.ended },
-			},
+			entry: entryOf(HarnessEndedEntry, {
+				task,
+				harness: session.harness,
+				service,
+				folder: session.folder,
+				state,
+				at: session.ended,
+			}),
 		});
 		if (woke === undefined)
 			options.log(`coding agents: session ${task} ended with nobody to tell in chat ${session.chat}`);

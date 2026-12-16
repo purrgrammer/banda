@@ -21,6 +21,7 @@ import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
+	defineEntry,
 	defineExtension,
 	defineTask,
 	type Extension,
@@ -31,6 +32,7 @@ import {
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { AgentChats } from "./agents.ts";
 import { artifactHolder, type BlobStore, hold, release, safeName, sizeOf } from "./blobs.ts";
+import { entryOf } from "./entries.ts";
 import { mimeOf } from "./gateway.ts";
 import { context } from "./store.ts";
 import { hiddenIn } from "./visible.ts";
@@ -379,6 +381,9 @@ const TOLD_BYTES = 24 * 1024;
 
 /** The entry telling a chat of the owner's version, at the next boundary of its run. */
 export const ARTIFACT_EDIT = "banda.artifact-edit";
+export const ArtifactEditEntry = defineEntry<{ readonly id: string; readonly n: number; readonly said: string }>(
+	ARTIFACT_EDIT,
+);
 
 /** What holds the blobs a write-back writes and tells (`blobs.ts`'s holders) until it ends, removed or not. */
 export const writeBackHolder = (task: number) => `task:${task}`;
@@ -628,8 +633,7 @@ export function defineArtifacts(options: {
 							type: "write",
 							requestId: `artifact:${input.id}:v${input.n}`,
 							entry: {
-								kind: ARTIFACT_EDIT,
-								data: { id: input.id, n: input.n, said },
+								...entryOf(ArtifactEditEntry, { id: input.id, n: input.n, said }),
 								model: [
 									{
 										role: "user",

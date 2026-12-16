@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, Tx } from "@earendil-works/pi-durable";
+import { hasOrigin } from "./inputs.ts";
 import { allFactsByFile, type Fact, type MemoryFiles, parseFacts } from "./memory.ts";
 import { isMessageTool, messageArgs } from "./toolsets.ts";
 import { Routes } from "./turn.ts";
@@ -194,11 +195,11 @@ export class Search {
 						newest = Math.max(newest, entryId);
 						const message = entry.model?.[0];
 						if (message === undefined) continue;
-						const data = entry.data as { origin?: unknown; message?: unknown; said?: unknown } | undefined;
-						if (message.role === "user" && data?.origin !== undefined && data.message !== undefined) {
+						if (message.role === "user" && hasOrigin(entry) && entry.data.message !== undefined) {
+							const { said } = entry.data;
 							const text =
-								typeof data.said === "string"
-									? data.said
+								typeof said === "string"
+									? said
 									: typeof message.content === "string"
 										? message.content
 										: message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
