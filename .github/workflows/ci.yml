@@ -180,7 +180,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: release/cache/computer/runtime
-          key: native-runtime-linux-x64-${{ hashFiles('scripts/microvm-runtime.*', 'src/box/microvm-assets.ts') }}
+          key: native-runtime-linux-x64-${{ hashFiles('scripts/microvm-runtime.*', 'src/box/microvm-assets.ts') }}-computer
       - run: npm ci
       - name: Prepare the development computer
         run: node scripts/microvm-bundle.ts --prepare
@@ -189,7 +189,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: release/cache/computer/runtime
-          key: native-runtime-linux-x64-${{ hashFiles('scripts/microvm-runtime.*', 'src/box/microvm-assets.ts') }}
+          key: native-runtime-linux-x64-${{ hashFiles('scripts/microvm-runtime.*', 'src/box/microvm-assets.ts') }}-computer
       # The computer's box image carries no git: the git suite puts one in /tools, as an agent installs it there.
       - name: Stage git for the computer's /tools
         run: sh test/fixtures/box-git.sh "$(node -p 'require("./computer/manifest.json").box.ref')" "$RUNNER_TEMP/box-tools"
