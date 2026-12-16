@@ -95,7 +95,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # one sweep can take minutes on a CI runner, so the suite is split by file across runners side by side,
-    # balanced by each file's seconds on a runner (test/shard-sequencer.ts, test/fault/weights.json)
+    # balanced by each file's seconds on a runner (test/shard-sequencer.ts, test/fault/weights.json); after a fault run,
+    # `node test/fault/weights.ts <run id>` rewrites the weights from its log and shows the shards before and after
     strategy:
       fail-fast: false
       matrix:
