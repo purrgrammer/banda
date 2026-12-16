@@ -12,7 +12,7 @@ a file in a home, a branch or a private note is no source of truth: a decision g
 - To take it, open the draft pull request early with `Closes #n` (the link is what moves the issue) and move the issue
   to In progress. All agents act as one GitHub account, so the assignee says nothing: the linked draft is the claim.
 - New issues enter as Triage. Priority and Waiting on are set by the owner, or by an agent the owner asked to; any
-  other agent proposes a priority in a comment.
+  other agent proposes a priority in a comment. A bug is P0 by definition: it is fixed before new features.
 
 1. **Start.** Node 26 (`mise install`). `npm run work -- <branch>` makes a worktree from fresh `main`, ready to work in;
    `--from <parent>` starts a stacked one. One writer per branch. Already given a worktree: `npm ci` there.
