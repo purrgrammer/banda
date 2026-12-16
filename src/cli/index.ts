@@ -7,6 +7,7 @@ import { BANDA_VERSION as version } from "../core/version.ts";
 import { type Ask, fieldLines } from "../core/wait.ts";
 import { ownerToken, readDaemonFile, resolveHome, webLink } from "../home.ts";
 import { API } from "../server/api.ts";
+import { checkoutPort, homeNamed, isCheckout, LIVE_HOME_REFUSED, portTaken } from "./checkout.ts";
 
 export const usage = `banda ${version}
 
@@ -67,17 +68,24 @@ async function main(argv: string[]): Promise<number> {
 		console.log(usage);
 		return 0;
 	}
+	const checkout = isCheckout(join(import.meta.dirname, "..", ".."));
+	if (checkout && !homeNamed(values.home, process.env.BANDA_HOME)) {
+		console.error(LIVE_HOME_REFUSED);
+		return 1;
+	}
 	if (command === "serve") {
 		// only serve loads the daemon: the other commands are clients, quick to start
 		const { startDaemon } = await import("../daemon.ts");
 		const { boxKind } = await import("../box/box.ts");
 		// An unknown value is refused; a failed isolated runtime never falls back to the host.
 		const kind = boxKind(values.box ?? process.env.BANDA_BOX);
-		const daemon = await startDaemon({
-			home,
-			boxKind: kind,
-			...(values.port === undefined ? {} : { port: Number(values.port) }),
-		});
+		const port = values.port !== undefined ? Number(values.port) : checkout ? checkoutPort(home) : undefined;
+		const daemon = await startDaemon({ home, boxKind: kind, ...(port === undefined ? {} : { port }) }).catch(
+			(error: NodeJS.ErrnoException & { port?: number }) => {
+				if (!checkout || error.code !== "EADDRINUSE" || error.port === undefined) throw error;
+				throw new Error(portTaken(error.port, values.port !== undefined));
+			},
+		);
 		console.error(`banda ${version} serving ${home}\nweb: ${webLink(daemon.port, await ownerToken(home))}`);
 		const signalled = new Promise<void>((resolve) => {
 			process.once("SIGINT", resolve);
