@@ -106,8 +106,14 @@ it.skipIf(!hasChrome())(
 				expect(renamed.described).toBe(true);
 				expect(await page.run(`(${name}).value`)).toBe("Lisbon");
 
-				// restored, then the daemon goes and the page has no way to it: what is pressed now gets no answer
+				// restored, and the page shown the restore before the daemon goes. The daemon pushes its changes in batches
+				// (100 ms): a batch read while the group was archived swaps the chat for its archived page, which drops the
+				// panel, and a restore pushed after the daemon went never comes back to it
 				await owner(`/groups/${room}/archive`, { archived: false });
+				await page.until(`document.body.innerText.includes("You restored the group")`);
+				if (!(await page.run<boolean>(`Boolean(${named("Remove")})`))) await page.click(named("Trip: open its panel"));
+				await page.until(`Boolean(${named("Remove")})`);
+				// then the daemon goes and the page has no way to it: what is pressed now gets no answer
 				await close();
 				await page.input("Network.enable", {});
 				await page.input("Network.emulateNetworkConditions", {
