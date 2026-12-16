@@ -169,7 +169,7 @@ describe("the audit of a home", () => {
 		const live = await mkdtemp(join(tmpdir(), "banda-cache-live-"));
 		vi.stubEnv("BANDA_HOME", live);
 		try {
-			await expect(auditHome(live)).rejects.toThrow("npm run home:fork -- --no-volumes");
+			await expect(auditHome(live)).rejects.toThrow("a fork that the owner makes (npm run home:fork -- --no-volumes)");
 		} finally {
 			vi.unstubAllEnvs();
 		}

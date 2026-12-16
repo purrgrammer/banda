@@ -166,7 +166,7 @@ function report(audit: TurnAudit): string {
 
 const usage = `Audit what a forked home's runs took, against the launch budgets (Node 26)
   npm run turn:audit -- --home <dir> [--since <date>] [--until <date>] [--window <minutes>] [--json]
---home is required and must be a fork: npm run home:fork -- --no-volumes
+--home is required and must be a fork that the owner makes: npm run home:fork -- --no-volumes
 --since and --until take any date Date.parse reads, and count only what happened between them.
 --window is how long a prompt stays cached after its last use: 5 minutes unless given.`;
 

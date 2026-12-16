@@ -24,7 +24,7 @@ export async function refuseLive(home: string): Promise<void> {
 	for (const live of [resolveHome(), join(homedir(), ".banda")])
 		if (target === (await canonical(live)))
 			throw new Error(
-				`${home} is the live home, which this never opens. Fork it first (npm run home:fork -- --no-volumes) and pass the fork as --home.`,
+				`${home} is the live home, which this never opens. It needs a fork that the owner makes (npm run home:fork -- --no-volumes), given as --home.`,
 			);
 }
 
@@ -140,7 +140,7 @@ function report(audit: CacheAudit): string {
 
 const usage = `Audit a forked home's prompt cache use (Node 26)
   npm run cache:audit -- --home <dir> [--since <date>] [--until <date>] [--window <minutes>] [--json | --rows]
---home is required and must be a fork: npm run home:fork -- --no-volumes
+--home is required and must be a fork that the owner makes: npm run home:fork -- --no-volumes
 --since and --until take any date Date.parse reads, and count only the requests between them.
 --window is how long a prompt stays cached after its last use: 5 minutes unless given, 60 for the one-hour cache.
 --rows prints every input and request as one JSON line, numbers only, for a closer look.`;

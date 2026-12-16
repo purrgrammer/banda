@@ -20,8 +20,8 @@ SECURITY.md holds the trust laws. Work is tracked in GitHub issues and pull requ
 6. **Mark it ready** (`gh pr ready`) when `gate` is green, about five minutes after a push, what its kind of change asks
    is done and nothing is left to push. Red and not your change: rerun the failed jobs once, name the test in the pull
    request and open an issue for it. Red again is real, or the owner's to decide.
-7. **After the merge**, `npm run work -- --done <branch>`, and rebase the next branch of the stack onto `main` and push
-   it.
+7. **After the merge**, `npm run work -- --done <branch>` prints the tip it was at. Squashed, its commits are not on
+   `main`: move the next branch with `git fetch`, `git rebase --onto origin/main <that tip>`, and push it.
 
 **The owner merges, releases and deploys; agents never do**, nor turn on auto-merge, use the ruleset's bypass or change
 the repository's settings. GitHub cannot tell you from the owner, so this rule is what holds it.
@@ -86,7 +86,8 @@ owner reads).
 - Never run the fault sweeps or the box suites (`test:faults`, `test:computer`, `test:docker`) whole on a development
   machine: many agents share it. CI runs the box suites on every push to `main` and the fault sweeps nightly, never on
   a pull request. One fault file you changed is fine: `npm run test:faults -- <file>`.
-- A red nightly, or a red `main`, is fixed first, before new core work.
+- A red nightly, or a red `main`, is fixed first, before new core work. Nothing tells you of one, so look:
+  `gh run list --workflow ci --branch main --limit 5`.
 - Tests are few and of high value. A test earns its place by the bug it catches that no other test catches; none,
   and it goes. Prefer a fast-check property over a list of examples. Test banda's logic only, never a dependency's
   (React, Radix and shadcn, Vite, the browser, pi-ai and pi-durable, TypeBox): what a library does is its own tests'.

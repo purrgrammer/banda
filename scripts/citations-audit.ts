@@ -4,7 +4,8 @@
  * the live home: of the messages sent after a search or a page read, how many carried numbered notes, how many only
  * linked a page they had read, and how many notes named a page the chat read. Counts, and no message text.
  *
- * It is how the model's citing is measured: use the app with the real model for a while, fork the home, run this.
+ * It is how the model's citing is measured: use the app with the real model for a while, then run this on a fork that
+ * the owner makes.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -88,7 +89,7 @@ function report(audit: CitationAudit): string {
 async function main(): Promise<void> {
 	const { values } = parseArgs({ options: { home: { type: "string" }, json: { type: "boolean" } } });
 	if (values.home === undefined)
-		throw new Error("usage: npm run citations:audit -- --home <a fork of a home> [--json]");
+		throw new Error("usage: npm run citations:audit -- --home <a fork that the owner makes> [--json]");
 	const audit = await auditHome(values.home);
 	console.log(values.json === true ? JSON.stringify(audit, null, 2) : report(audit));
 }
