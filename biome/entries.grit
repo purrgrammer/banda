@@ -1,0 +1,15 @@
+language js
+
+// An entry's data cast to a type, read (`entry.data as WakeData`) or written (`{ kind, data: wake as JsonObject }`):
+// the compiler then no longer says that a kind and its data belong together. The kind's token says it instead. It
+// reads every `.data` and `data:` of the daemon's core and server; what it cannot see is data cast before it is put
+// in a variable and then written.
+or {
+	`$_.data as $_`,
+	JsPropertyObjectMember(name = `data`, value = TsAsExpression())
+} as $cast where {
+	register_diagnostic(
+		span = $cast,
+		message = "An entry's data is not cast: read it through its kind's token (WaitEntry.is(entry), isDraftOf) and write it with entryOf (src/core/entries.ts)."
+	)
+}
