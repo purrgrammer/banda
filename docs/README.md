@@ -71,7 +71,7 @@ One word per thing, in code, docs and the UI ([AGENTS.md](../AGENTS.md#words) li
 | [Memory](memory.md) | Memory's audiences and rules |
 | [Isolation](isolation.md) | What the box shares between chats |
 | [Findings](findings.md) | Known gaps: browser, egress, workspace, recovery, performance |
-| [Operations](operations.md) | Installation, native packaging, sources and notices |
+| [Operations](operations.md) | Installation, native packaging, sources and notices; for the owner, a fork of the home; building the apps |
 | [Verification](verification.md) | Fault, adversarial, browser and release gates; launch budgets |
 | [Substrate](substrate.md) | Rules for pi-durable, pi-env and chord and their upstream gaps |
 | [Wallets](wallets.md) | An RFC: EVM wallets agents can spend from, with its analysis under [wallets/](wallets/README.md) |

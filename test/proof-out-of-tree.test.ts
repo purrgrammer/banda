@@ -1,6 +1,6 @@
 /**
  * Proof of a change (screenshots, recordings, measurements) lives in a pull request comment, never in the tree or a
- * branch (AGENTS.md, Changes, the proof paragraph). Images and video may sit only where the product ships or is
+ * branch (AGENTS.md, Changes). Images and video may sit only where the product ships or is
  * documented, a file in docs/screenshots only while README.md, docs/ or site/ names it, and no evidence/ folder exists.
  * Untracked files count too, so the check fails before the commit.
  */
@@ -20,7 +20,7 @@ const SHIPPED = [
 	"docs/screenshots/",
 ];
 const FIX =
-	"put it in a pull request comment with `gh pr comment <n> --body-file proof.md --attach …` (AGENTS.md, the proof paragraph), not in the tree";
+	"post it with `npm run proof -- <PR> <folder>`, or a GIF with `gh pr comment <PR> --attach ./<file>.gif`, not in the tree";
 
 const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
 	cwd: ROOT,

@@ -128,7 +128,7 @@ async function gap(models: MutableModels, target: string, retention: "short" | "
 
 const usage = `Probe a provider's prompt cache with banda's request shape. Spends real tokens (Node 26)
   node scripts/cache-probe.ts --home <fork> --model <provider/id> [--model ...] [--gap <seconds>]
---home must be a fork: npm run home:fork -- --no-volumes
+--home must be a fork that the owner makes: npm run home:fork -- --no-volumes
 --gap sends two requests that far apart under the 5-minute and the 1-hour cache, instead of the status comparison.`;
 
 async function main() {
@@ -143,7 +143,8 @@ async function main() {
 	if (values.help || values.home === undefined || values.model === undefined) return console.log(usage);
 	const target = await canonical(values.home);
 	for (const live of [resolveHome(), join(homedir(), ".banda")])
-		if (target === (await canonical(live))) throw new Error(`${values.home} is the live home. Pass a fork.`);
+		if (target === (await canonical(live)))
+			throw new Error(`${values.home} is the live home. It needs a fork that the owner makes.`);
 	const credentials = new FileCredentialStore(values.home);
 	const models = builtinModels({ credentials });
 	for (const { providerId } of await credentials.list()) registerAccount(models, providerId);
