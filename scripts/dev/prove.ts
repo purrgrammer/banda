@@ -63,10 +63,11 @@ const children = new Set<ReturnType<typeof spawn>>();
 const stopChildren = () => {
 	for (const child of children) child.kill("SIGTERM");
 };
-/** Stops what runs at once; `withBase`, when it holds a worktree, then removes it and leaves in the same turn. */
+/** While `withBase` holds a worktree it is the one that leaves: once what runs there has ended, and the worktree is gone. */
+let holdsBase = false;
 const interrupted = (signal: NodeJS.Signals) => {
 	stopChildren();
-	setImmediate(() => process.exit(signal === "SIGINT" ? 130 : 143));
+	if (!holdsBase) process.exit(signal === "SIGINT" ? 130 : 143);
 };
 
 /** vitest in `dir`, as a run of its own: nothing of a run this one is inside of. */
@@ -255,6 +256,7 @@ export async function prove(options: {
 			return { verdicts: files.map((file) => ({ file, says: "fails here", why: first(stray.message) })), left };
 		if (verdicts.some(({ says }) => says === "fails here")) return { verdicts, left };
 		log(`They pass. Running them on the code before this change (${options.base}).`);
+		holdsBase = true;
 		return await withBase(options.base, async (dir) => {
 			for (const path of changed) {
 				const to = join(dir, path);
@@ -271,6 +273,7 @@ export async function prove(options: {
 			};
 		});
 	} finally {
+		holdsBase = false;
 		process.off("SIGINT", interrupted);
 		process.off("SIGTERM", interrupted);
 		process.off("exit", stopChildren);

@@ -1,4 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -7,7 +8,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { excuse, owesProof, settle } from "../scripts/dev/prove-ci.ts";
-import { tempHome } from "./helpers.ts";
+import { tempHome, until } from "./helpers.ts";
 
 /** A product with a bug, and the branch that fixes it. */
 const BEFORE = {
@@ -233,6 +234,42 @@ describe("npm run prove", () => {
 		const { code, stdout } = await prove(other);
 		expect(code).toBe(1);
 		expect(stdout).toContain("test/caught.test.ts: fails on this branch");
+	});
+
+	it("stopped while the base runs, ends what runs there and leaves no worktree", async () => {
+		const other = await product();
+		const there = join(other, "tmp", "there");
+		await write(other, {
+			"src/sum.ts": AFTER["src/sum.ts"],
+			"test/hangs.test.ts": using(
+				"sum",
+				`it("adds", async () => {
+					if (sum(1, 2) === 3) return;
+					(await import("node:fs")).writeFileSync(${JSON.stringify(there)}, String(process.pid));
+					await new Promise(() => {});
+				}, 60_000);`,
+			),
+		});
+		const child = spawn(process.execPath, [join(process.cwd(), "scripts/dev/prove.ts"), "--base", "main"], {
+			cwd: other,
+			env: { ...process.env, TMPDIR: join(other, "tmp") },
+			stdio: "ignore",
+		});
+		const ended = new Promise((resolve) => child.once("close", resolve));
+		await until(() => existsSync(there) && readFileSync(there, "utf8") !== "");
+		child.kill("SIGTERM");
+		expect(await ended).toBe(143);
+		expect(git(other, "worktree", "list").split("\n")).toHaveLength(1);
+		expect((await readdir(join(other, "tmp"))).filter((name) => name.startsWith("banda-"))).toEqual([]);
+		const worker = Number(readFileSync(there, "utf8"));
+		await until(() => {
+			try {
+				process.kill(worker, 0);
+				return false;
+			} catch {
+				return true;
+			}
+		});
 	});
 });
 
