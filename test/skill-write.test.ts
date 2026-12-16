@@ -62,6 +62,12 @@ it("puts a skill in effect whether written, edited or left by a command, and tel
 		// 8 a command removes a skill's file: the skill stays in effect, and the model is told so, not that it could
 		// not be read; a file that never was in effect leaves no note
 		call("bash", { command: "rm skills/notes/SKILL.md skills/broken/SKILL.md" }),
+		// 9 a link to a skill elsewhere is never followed, whoever made it
+		call("bash", {
+			command:
+				"printf -- '---\\nname: linked\\ndescription: From elsewhere.\\n---\\nDo it.\\n' > ../elsewhere.md && " +
+				"mkdir skills/linked && ln -s ../../../elsewhere.md skills/linked/SKILL.md && cat skills/linked/SKILL.md",
+		}),
 		fauxAssistantMessage("Done."),
 	]);
 	try {
@@ -102,11 +108,13 @@ it("puts a skill in effect whether written, edited or left by a command, and tel
 					/^skill-removed: skills\/notes\/SKILL\.md is gone from the workspace, but the skill \/notes stays in effect/,
 				),
 			],
+			[expect.stringMatching(/^skill-waits: skills\/linked\/SKILL\.md is not in effect: it could not be read back/)],
 		]);
 		const accepted = (await harness.snapshot(Accepted, context))?.files ?? {};
 		expect(accepted["skills/notes/SKILL.md"]).toMatchObject({ text: third, sha: shaOf(third) });
 		expect(accepted["skills/broken/SKILL.md"]).toBeUndefined();
 		expect(accepted["skills/sneaky/SKILL.md"]).toBeUndefined();
+		expect(accepted["skills/linked/SKILL.md"]).toBeUndefined();
 		expect(accepted["agents/writer.md"]).toBeUndefined();
 		expect(acceptedSkills(accepted).map((skill) => [skill.name, skill.body])).toEqual([
 			["notes", "Keep notes short, dated and signed.\n"],
