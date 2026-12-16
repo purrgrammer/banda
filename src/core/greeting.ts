@@ -22,7 +22,8 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { LEAD } from "./agent-id.ts";
-import { GREETING } from "./inputs.ts";
+import { entryOf } from "./entries.ts";
+import { GREETING, GreetingEntry, type InputKind } from "./inputs.ts";
 import type { Failure, Fix } from "./model-words.ts";
 import { ranFailure } from "./ran-failure.ts";
 import { context } from "./store.ts";
@@ -76,7 +77,7 @@ export type GreetingCore = {
 	readonly followUp: (
 		tx: Tx,
 		chat: number,
-		input: { key: string; text: string; entry: { kind: typeof GREETING; data: { tries: number } } },
+		input: { key: string; text: string; entry: { kind: InputKind; data: { tries: number } } },
 	) => Promise<number>;
 };
 
@@ -148,7 +149,7 @@ async function spokeIn(reads: Reads, chat: number, tries: number): Promise<boole
 	do {
 		const page = await reads.entries(chat, cursor);
 		for (const entry of page.items) {
-			if (entry.kind === GREETING && (entry.data as { tries?: number } | undefined)?.tries === tries) {
+			if (GreetingEntry.is(entry) && entry.data?.tries === tries) {
 				inRun = true;
 				continue;
 			}
@@ -219,7 +220,7 @@ export async function greet(
 		doc.turn = await core.followUp(tx, chat, {
 			key: `greeting:${tries}`,
 			text: GREETING_TEXT,
-			entry: { kind: GREETING, data: { tries } },
+			entry: entryOf(GreetingEntry, { tries }),
 		});
 		doc.tries = tries;
 		doc.provider = provider;

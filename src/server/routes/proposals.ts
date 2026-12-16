@@ -1,8 +1,9 @@
 /** Owner review and acceptance for agent-authored proposals. Nothing in a pending proposal is effective. */
 import type { ConversationId, Harness, JsonObject, Tx } from "@earendil-works/pi-durable";
 import { Accepted, type Agent, agentPath, agentText, shaOf } from "../../core/agents.ts";
+import { entryOf } from "../../core/entries.ts";
 import { freeId } from "../../core/free-id.ts";
-import { editProposal, PROPOSAL_RESULT, type Proposal, Proposals, proposalSummary } from "../../core/proposals.ts";
+import { editProposal, type Proposal, ProposalResultEntry, Proposals, proposalSummary } from "../../core/proposals.ts";
 import { context } from "../../core/store.ts";
 import type { defineCore } from "../../core/turn.ts";
 import { supersedeAgentPublication } from "../agent-publication.ts";
@@ -28,16 +29,16 @@ async function finish(tx: Tx, proposal: Proposal, state: "accepted" | "declined"
 	const decided = state === "accepted" ? proposal : current;
 	const edited = decided.kind === "group" ? [] : (decided.edited ?? []);
 	doc.proposals[proposal.id] = { ...decided, state } as unknown as JsonObject;
-	await tx.appendEntry(current.chat as ConversationId, {
-		kind: PROPOSAL_RESULT,
-		data: {
+	await tx.appendEntry(
+		current.chat as ConversationId,
+		entryOf(ProposalResultEntry, {
 			proposal: proposal.id,
 			state,
 			...(edited.length === 0 || decided.kind === "group"
 				? {}
 				: { edited: Object.fromEntries(edited.map((field) => [field, decided[field] ?? ""])) }),
-		},
-	});
+		}),
+	);
 	await core.proposalDecided(tx, decided, state);
 	return true;
 }

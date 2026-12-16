@@ -29,14 +29,15 @@ import {
 	type SubmissionRecord,
 	type TaskGraph,
 	type TaskGraphNode,
+	ToolResultEntry,
 	type ToolSlot,
 	UsageDoc,
 } from "@earendil-works/pi-durable";
 import type { AgentBrowserView } from "../box/browsers.ts";
 import { ActivityLog } from "../core/activity.ts";
 import { Accepted, AgentChats, ChatTier } from "../core/agents.ts";
-import { ARTIFACT_EDIT } from "../core/artifacts.ts";
-import { EFFECT, type EffectRan } from "../core/ask.ts";
+import { ArtifactEditEntry } from "../core/artifacts.ts";
+import { EffectEntry } from "../core/ask.ts";
 import { readBandReceipt } from "../core/band-tools.ts";
 import type { Attachment } from "../core/blobs.ts";
 import { ChatReads } from "../core/chat-reads.ts";
@@ -44,64 +45,53 @@ import { readCitations } from "../core/citations.ts";
 import { budgetPolicy } from "../core/compaction.ts";
 import { Companion } from "../core/companion.ts";
 import { Connected } from "../core/connections.ts";
-import { isAgentMain, type Origin, type Outbound, OWNER } from "../core/gateway.ts";
+import { isDraftOf } from "../core/entries.ts";
+import { isAgentMain, type Outbound, OWNER } from "../core/gateway.ts";
 import { Groups } from "../core/groups.ts";
 import { HARNESS_ENDED } from "../core/harness.ts";
-import { GREETING, INBOUND, isInputKind } from "../core/inputs.ts";
+import { GREETING, hasOrigin, INBOUND, InboundEntry, isInputKind } from "../core/inputs.ts";
 import { answerWords, modelWords, NO_MODEL, signInOutage } from "../core/model-failure.ts";
 import { failureWords } from "../core/model-words.ts";
 import { Permissions } from "../core/permissions.ts";
 import {
 	PROPOSAL_DECIDED,
-	PROPOSAL_ENTRY,
-	PROPOSAL_RESULT,
 	PROPOSAL_TEXT,
-	type Proposal,
 	type ProposalEdits,
+	ProposalEntry,
+	ProposalResultEntry,
 } from "../core/proposals.ts";
 import { ranWords } from "../core/ran-failure.ts";
 import { RELEASED } from "../core/release.ts";
 import { endedWords, routineTitle } from "../core/routine-title.ts";
 import {
 	Control,
-	type EndedData,
-	ROUTINE_ENDED,
-	ROUTINE_SAID,
 	ROUTINE_TASK,
+	RoutineEndedEntry,
 	RoutineRuns,
-	type RoutineSaidData,
+	RoutineSaidEntry,
 	Routines,
-	TROUBLE,
+	RoutineTroubleEntry,
+	RoutineWakeEntry,
 	type TroubleData,
-	WAKE,
-	type WakeData,
 	wakeAsk,
 } from "../core/routines.ts";
 import { type RunEntry, startsRun } from "../core/runs.ts";
 import { localTime } from "../core/schedule.ts";
 import { SignInTrouble } from "../core/sign-in-trouble.ts";
 import { signInWait } from "../core/sign-in-waits.ts";
+import { SkillLoadEntry } from "../core/skills.ts";
 import { openWaits, status } from "../core/status.ts";
 import { context } from "../core/store.ts";
 import { thinkingMs, thinkingTimes } from "../core/timing.ts";
 import { isMessageTool, MESSAGE_GROUP, messageArgs } from "../core/toolsets.ts";
-import {
-	AGENT_MESSAGE,
-	goesOn,
-	Routes,
-	type Unanswered,
-	type Undelivered,
-	unansweredText,
-	undeliveredText,
-} from "../core/turn.ts";
-import { type Ask, WAIT, type WaitEnded } from "../core/wait.ts";
+import { AgentMessageEntry, goesOn, NoticeEntry, Routes, unansweredText, undeliveredText } from "../core/turn.ts";
+import { type Ask, WaitEntry } from "../core/wait.ts";
 import {
 	WATCH_TASK,
-	TELL as WATCH_TELL,
-	TROUBLE as WATCH_TROUBLE,
-	WAKE as WATCH_WAKE,
+	WatchTellEntry,
 	type WatchTroubleData,
-	type WatchWakeData,
+	WatchTroubleEntry,
+	WatchWakeEntry,
 } from "../core/watches.ts";
 import type {
 	AgentView,
@@ -289,16 +279,15 @@ export function chatRunEntry(entry: EntryRecord): RunEntry | undefined {
  * wrote it (`ranWords`), never the words it kept, which a release before this one wrote as the provider said them.
  */
 async function told(harness: Harness, entry: EntryRecord, ctx: Context): Promise<EntryRecord> {
-	const data = entry.data as unknown as TroubleData | undefined;
-	if (entry.kind !== TROUBLE || data?.trouble !== "failed") return entry;
+	if (!RoutineTroubleEntry.is(entry) || entry.data?.trouble !== "failed") return entry;
 	const why = await harness.commit((tx) => ranWords(tx, entry.byTaskId), ctx);
-	return { ...entry, data: { ...data, why } as unknown as NonNullable<EntryRecord["data"]> };
+	return { ...entry, data: { ...entry.data, why } };
 }
 
 export function itemOf(entry: EntryRecord): Item | undefined {
 	const id = Number(entry.id);
-	if (entry.kind === WAIT) {
-		const ended = entry.data as unknown as WaitEnded;
+	if (WaitEntry.is(entry)) {
+		const ended = entry.data;
 		return {
 			id,
 			role: "wait",
@@ -308,8 +297,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 				: {}),
 		};
 	}
-	if (entry.kind === EFFECT) {
-		const ran = entry.data as unknown as EffectRan;
+	if (EffectEntry.is(entry)) {
+		const ran = entry.data;
 		return {
 			id,
 			role: "effect",
@@ -318,8 +307,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			at: ran.at,
 		};
 	}
-	if (entry.kind === PROPOSAL_RESULT) {
-		const data = entry.data as { proposal?: unknown; state?: unknown; edited?: unknown } | undefined;
+	if (ProposalResultEntry.is(entry)) {
+		const { data } = entry;
 		if (typeof data?.proposal !== "string" || (data.state !== "accepted" && data.state !== "declined"))
 			return undefined;
 		const edited = proposalEdits(data.edited);
@@ -331,8 +320,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(edited === undefined ? {} : { edited }),
 		};
 	}
-	if (entry.kind === PROPOSAL_ENTRY) {
-		const proposal = proposalView(entry.data as unknown as Proposal);
+	if (ProposalEntry.is(entry)) {
+		const proposal = proposalView(entry.data);
 		return proposal === undefined
 			? { id, role: "notice", text: "Couldn't show this agent change: its recorded definition is invalid." }
 			: { id, role: "proposal", proposal };
@@ -343,8 +332,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 	if (entry.kind === GREETING) return undefined;
 	// a held request's end wakes its agent; its approval's card and the activity already say how it ended
 	if (entry.kind === RELEASED) return undefined;
-	if (entry.kind === AGENT_MESSAGE) {
-		const data = entry.data as { from?: unknown; text?: unknown; at?: unknown; call?: unknown } | undefined;
+	if (AgentMessageEntry.is(entry)) {
+		const { data } = entry;
 		if (typeof data?.from !== "string" || typeof data.text !== "string") return undefined;
 		return {
 			id,
@@ -355,16 +344,16 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			...(typeof data.call === "string" ? { call: data.call } : {}),
 		};
 	}
-	if (entry.kind === "banda.notice") {
-		const data = entry.data as { undelivered?: Undelivered; unanswered?: Unanswered } | undefined;
+	if (NoticeEntry.is(entry)) {
+		const { data } = entry;
 		if (data?.unanswered !== undefined) return { id, role: "notice", text: unansweredText(data.unanswered) };
 		return data?.undelivered === undefined
 			? undefined
 			: { id, role: "notice", text: undeliveredText(data.undelivered) };
 	}
-	const message: Message | undefined = entry.kind === "banda.skill-load" ? entry.model?.[1] : entry.model?.[0];
-	if (entry.kind === CompactionEntry.kind) {
-		const reason = (entry.data as { reason?: unknown } | undefined)?.reason;
+	const message: Message | undefined = SkillLoadEntry.is(entry) ? entry.model?.[1] : entry.model?.[0];
+	if (CompactionEntry.is(entry)) {
+		const reason = entry.data?.reason;
 		return {
 			id,
 			role: "compaction",
@@ -381,8 +370,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			text: message ? textOf(message.content) : "",
 			...(message ? { at: message.timestamp } : {}),
 		};
-	if (entry.kind === WAKE) {
-		const data = entry.data as unknown as WakeData;
+	if (RoutineWakeEntry.is(entry)) {
+		const { data } = entry;
 		const ask = message === undefined ? undefined : wakeAsk(textOf(message.content));
 		return {
 			id,
@@ -398,8 +387,8 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		};
 	}
 	// what a routine's run sent, drawn as the agent's message
-	if (entry.kind === ROUTINE_SAID) {
-		const data = entry.data as unknown as RoutineSaidData;
+	if (RoutineSaidEntry.is(entry)) {
+		const { data } = entry;
 		return {
 			id,
 			role: "assistant",
@@ -408,12 +397,12 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			at: data.at,
 		};
 	}
-	if (entry.kind === TROUBLE) {
-		const data = entry.data as unknown as TroubleData;
+	if (RoutineTroubleEntry.is(entry)) {
+		const { data } = entry;
 		return { id, role: "notice", text: troubleText(data), routine: data, at: data.at };
 	}
-	if (entry.kind === ROUTINE_ENDED) {
-		const data = entry.data as unknown as EndedData;
+	if (RoutineEndedEntry.is(entry)) {
+		const { data } = entry;
 		return {
 			id,
 			role: "ended",
@@ -424,12 +413,12 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			at: data.at,
 		};
 	}
-	if (entry.kind === WATCH_TROUBLE) {
-		const data = entry.data as unknown as WatchTroubleData;
+	if (WatchTroubleEntry.is(entry)) {
+		const { data } = entry;
 		return { id, role: "notice", text: watchTroubleText(data), watch: data, at: data.at };
 	}
-	if (entry.kind === WATCH_WAKE || entry.kind === WATCH_TELL) {
-		const data = entry.data as unknown as WatchWakeData;
+	if (WatchWakeEntry.is(entry) || WatchTellEntry.is(entry)) {
+		const { data } = entry;
 		return {
 			id,
 			role: "watch",
@@ -437,7 +426,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 			object: data.object,
 			changes: data.changes,
 			text: `${data.object.name}: ${data.changes.join(", ")}`,
-			...(entry.kind === WATCH_TELL ? { tell: true as const } : {}),
+			...(WatchTellEntry.is(entry) ? { tell: true as const } : {}),
 			...(data.ended === undefined ? {} : { ended: data.ended }),
 			...(data.resumed === true ? { resumed: true as const } : {}),
 			...(data.gap === true ? { gap: true as const } : {}),
@@ -446,23 +435,20 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		};
 	}
 	if (message?.role === "user") {
-		const data = entry.data as { origin?: Origin; message?: string; files?: Attachment[]; said?: string } | undefined;
+		const data = hasOrigin(entry) ? entry.data : undefined;
+		const edit = ArtifactEditEntry.is(entry) ? entry.data : undefined;
 		const images = typeof message.content === "string" ? 0 : message.content.filter((p) => p.type === "image").length;
 		return {
 			id,
 			role: "user",
 			// what the sender wrote: the model's text also names the attachments, which show as files
-			text: data?.said ?? textOf(message.content),
+			text: data?.said ?? edit?.said ?? textOf(message.content),
 			...(images === 0 ? {} : { images }),
 			at: message.timestamp,
 			...(data?.origin === undefined ? {} : { origin: data.origin }),
 			...(data?.message === undefined ? {} : { message: data.message }),
 			...(data?.files === undefined ? {} : { files: data.files }),
-			...(entry.kind === ARTIFACT_EDIT
-				? {
-						artifact: { id: String((entry.data as { id?: unknown }).id), n: Number((entry.data as { n?: unknown }).n) },
-					}
-				: {}),
+			...(edit === undefined ? {} : { artifact: { id: edit.id, n: edit.n } }),
 		};
 	}
 	if (message?.role === "assistant") {
@@ -496,7 +482,7 @@ export function itemOf(entry: EntryRecord): Item | undefined {
 		};
 	}
 	if (message?.role === "toolResult") {
-		const diagnostics = (entry.data as { diagnostics?: unknown } | undefined)?.diagnostics;
+		const diagnostics = ToolResultEntry.is(entry) ? entry.data?.diagnostics : undefined;
 		const notes = (Array.isArray(diagnostics) ? diagnostics : []).flatMap((d): ToolNote[] =>
 			typeof d === "object" && d !== null && typeof d.message === "string"
 				? [{ severity: d.severity ?? "info", code: typeof d.code === "string" ? d.code : "", text: d.message }]
@@ -1272,11 +1258,8 @@ export async function chatPrompt(
 export async function queuedInputs(harness: Harness, id: number, ctx: Context = context): Promise<Queued[]> {
 	const inbox = await harness.snapshot(InboxDoc, id as ConversationId, ctx);
 	return (inbox?.items ?? []).flatMap((queued): Queued[] => {
-		if (queued.mode === "write" || queued.entry?.kind !== "banda.inbound") return [];
-		const data = queued.entry.data as
-			| { origin?: Origin; message?: string; files?: Attachment[]; said?: string }
-			| null
-			| undefined;
+		if (queued.mode === "write" || !isDraftOf(InboundEntry, queued.entry)) return [];
+		const { data } = queued.entry;
 		if (data?.origin?.peer !== OWNER) return [];
 		const content = queued.content as string | readonly { type: string; text?: string }[];
 		const images = typeof content === "string" ? 0 : content.filter((part) => part.type === "image").length;

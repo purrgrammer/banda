@@ -6,16 +6,17 @@
 
 import type { AssistantMessage, Message, ToolResultMessage, Usage } from "@earendil-works/pi-ai";
 import {
+	defineEntry,
 	defineExtension,
 	defineTool,
 	GenerationTask,
 	hook,
-	type JsonObject,
 	section,
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { Accepted, type AcceptedFile, shaOf } from "./agents.ts";
+import { entryOf } from "./entries.ts";
 import { parseSkill, SKILL_FILE, SKILL_NAME, type Skill } from "./skill-file.ts";
 import { hiddenError } from "./visible.ts";
 
@@ -84,6 +85,15 @@ const usage: Usage = {
 /** Both the agent's tool and an owner's pre-request load return these exact accepted bytes. */
 export const skillOutput = (skill: Skill) => skill.body;
 
+/** A skill the owner named in a message, loaded before its input: `group`, the room and message that named it. */
+export const SkillLoadEntry = defineEntry<{
+	readonly name: string;
+	readonly sha: string;
+	readonly by: "owner";
+	readonly at: number;
+	readonly group?: { readonly room: number; readonly key: string };
+}>("banda.skill-load");
+
 /** One complete synthetic tool round in one write: no request can see a call without its result. */
 export function ownerSkillEntry(
 	skill: Skill,
@@ -124,14 +134,13 @@ export function ownerSkillEntry(
 		timestamp: now,
 	};
 	return {
-		kind: "banda.skill-load",
-		data: {
+		...entryOf(SkillLoadEntry, {
 			name: skill.name,
 			sha: skill.sha,
 			by: "owner",
 			at: now,
 			...(group === undefined ? {} : { group }),
-		} as JsonObject,
+		}),
 		model: [assistant, result],
 	};
 }

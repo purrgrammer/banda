@@ -4,7 +4,8 @@
  * pending proposal stays data, never a definition in effect, until the owner answers its card, and nothing else
  * applies it.
  */
-import { defineDoc, type JsonObject } from "@earendil-works/pi-durable";
+import type { JsonRepresentation } from "@earendil-works/chord/json";
+import { defineDoc, defineEntry, type JsonObject } from "@earendil-works/pi-durable";
 import type { Agent } from "./agents.ts";
 import { agentText, MAX_AGENT_BYTES, parseAgent } from "./agents.ts";
 import type { AvatarFace } from "./avatar-face.ts";
@@ -69,6 +70,19 @@ export type Proposal =
 			/** The text the owner edited before accepting: what is in effect is theirs. */
 			readonly edited?: readonly ProposalText[];
 	  };
+
+export const ProposalEntry = defineEntry<JsonRepresentation<Proposal>>(PROPOSAL_ENTRY);
+export const ProposalResultEntry = defineEntry<{
+	readonly proposal: string;
+	readonly state: "accepted" | "declined";
+	/** The text the owner edited before accepting, by field. */
+	readonly edited?: { readonly [field: string]: string };
+}>(PROPOSAL_RESULT);
+/** Of a proposal, or of a routine the owner edited before allowing it. */
+export const ProposalDecidedEntry = defineEntry<
+	| { readonly proposal: string; readonly state: "accepted" | "declined" }
+	| { readonly routine: string; readonly state: "accepted" }
+>(PROPOSAL_DECIDED);
 
 /**
  * The text of a proposal the owner may edit before accepting: what the agent wrote as an agent's description and

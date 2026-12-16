@@ -24,10 +24,10 @@ import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
+	defineEntry,
 	defineTask,
 	defineTool,
 	type Harness,
-	type JsonObject,
 	type RunningTask,
 	type TaskId,
 	type TaskRuntime,
@@ -37,7 +37,8 @@ import {
 import { Type } from "typebox";
 import { log } from "./activity.ts";
 import { Accepted, AGENT_NAME, agentWords, ChatAgent, frontmatter, isArchived, LEAD, shaOf } from "./agents.ts";
-import { inputKind } from "./inputs.ts";
+import { entryOf } from "./entries.ts";
+import { defineInput, inputKind } from "./inputs.ts";
 import { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
 import {
 	hostZone,
@@ -420,6 +421,7 @@ export type WakeData = {
 	readonly owner?: true;
 };
 export const WAKE = inputKind("banda.routine-wake");
+export const RoutineWakeEntry = defineInput<WakeData>(WAKE);
 
 export { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
 
@@ -429,10 +431,7 @@ export { type RoutineRun, RoutineRuns } from "./routine-runs.ts";
  */
 export async function runLine(tx: Tx, run: RoutineRun): Promise<void> {
 	if (run.line !== undefined) return;
-	const line = await tx.appendEntry(run.chat as ConversationId, {
-		kind: WAKE,
-		data: run.wake as unknown as JsonObject,
-	});
+	const line = await tx.appendEntry(run.chat as ConversationId, entryOf(RoutineWakeEntry, run.wake));
 	run.line = Number(line.id);
 }
 
@@ -442,10 +441,11 @@ export type RoutineSaidData = {
 	readonly run: number;
 	readonly call: string;
 	readonly text: string;
-	readonly files?: readonly string[];
+	readonly files?: string[];
 	readonly at: number;
 };
 export const ROUTINE_SAID = "banda.routine-said";
+export const RoutineSaidEntry = defineEntry<RoutineSaidData>(ROUTINE_SAID);
 
 /**
  * A run ended its routine (`end_routine`), as its chat's entry says it: which routine, its name and what it was for (its
@@ -460,6 +460,7 @@ export type EndedData = {
 	readonly at: number;
 };
 export const ROUTINE_ENDED = "banda.routine-ended";
+export const RoutineEndedEntry = defineEntry<EndedData>(ROUTINE_ENDED);
 
 /**
  * A routine in trouble, as its chat's entry says it: its newest run failed (`why`, in the daemon's words), a due time
@@ -476,13 +477,14 @@ export type TroubleData = {
 	| { readonly trouble: "limit"; readonly runsADay: number }
 );
 export const TROUBLE = "banda.routine-trouble";
+export const RoutineTroubleEntry = defineEntry<TroubleData>(TROUBLE);
 
 /** A run's failure as words that stay the same when only its numbers change (ids, counts, times). */
 export const failureKey = (why: string): string => why.toLowerCase().replace(/\d+/g, "#").replace(/\s+/g, " ").trim();
 
 /** Tell chat `chat` that a routine is in trouble, in the commit that decided it. */
 export async function troubleIn(tx: Tx, chat: number, data: TroubleData): Promise<void> {
-	await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+	await tx.appendEntry(chat as ConversationId, entryOf(RoutineTroubleEntry, data));
 }
 
 /**
@@ -1057,8 +1059,7 @@ export function defineRoutines(options: RoutinesOptions) {
 				const data: EndedData = { routine: ran.routine, name, description: ran.wake.description, why, at: now };
 				// the chat's model reads it too, so the chat never promises a routine that no longer runs
 				await tx.appendEntry(ran.chat as ConversationId, {
-					kind: ROUTINE_ENDED,
-					data: data as unknown as JsonObject,
+					...entryOf(RoutineEndedEntry, data),
 					model: [
 						{ role: "user", content: `Your routine ${JSON.stringify(name)} ended itself: ${why}`, timestamp: now },
 					],

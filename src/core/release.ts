@@ -53,7 +53,8 @@ import {
 	webSocket,
 	wordsOf,
 } from "./egress.ts";
-import { type InputKind, inputKind } from "./inputs.ts";
+import { entryOf } from "./entries.ts";
+import { defineInput, type InputKind, inputKind } from "./inputs.ts";
 import { covering, offering } from "./permissions.ts";
 import { addressWords } from "./request-words.ts";
 import { Answers, type Ask, liveWaits, TasksOf } from "./wait.ts";
@@ -61,6 +62,7 @@ import { Answers, type Ask, liveWaits, TasksOf } from "./wait.ts";
 export const RELEASE = "banda.release";
 /** The entry that wakes an agent with how held requests ended: the Wait's card and the activity already show it. */
 export const RELEASED = inputKind("banda.released");
+export const ReleasedEntry = defineInput<{ readonly tickets: string[] }>(RELEASED);
 
 type ReleaseInput = { readonly ticket: string; readonly label: string };
 /** How one held request ended, as the agent is told. */
@@ -158,7 +160,7 @@ export function releasedText(told: readonly Told[]): string {
 const told = (batch: readonly Told[]) => ({
 	key: `${RELEASED}:${batch.at(-1)?.ticket ?? ""}`,
 	text: releasedText(batch),
-	entry: { kind: RELEASED, data: { tickets: batch.map((one) => one.ticket) } },
+	entry: entryOf(ReleasedEntry, { tickets: batch.map((one) => one.ticket) }),
 });
 
 /** The live releases of `chat` that are still in their first phase, oldest first. Reads only. */

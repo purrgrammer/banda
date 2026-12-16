@@ -23,6 +23,7 @@ import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
+	defineEntry,
 	defineTask,
 	defineTool,
 	type Harness,
@@ -48,6 +49,7 @@ import {
 	namesIn,
 	signsIn,
 } from "./connections.ts";
+import { entryOf } from "./entries.ts";
 import {
 	BUSY_EVERY,
 	canonical,
@@ -70,7 +72,7 @@ import {
 	walkOn,
 	withLastAnswers,
 } from "./follow.ts";
-import { type InputKind, inputKind } from "./inputs.ts";
+import { defineInput, type InputKind, inputKind } from "./inputs.ts";
 import { fileNameFor } from "./names.ts";
 import {
 	kindReadable,
@@ -610,8 +612,10 @@ export type WatchWakeData = {
 	readonly burst?: number;
 };
 export const WAKE = inputKind("banda.watch-wake");
+export const WatchWakeEntry = defineInput<WatchWakeData>(WAKE);
 /** Changes that only tell: the line and the card in the chat, no run. */
 export const TELL = "banda.watch-tell";
+export const WatchTellEntry = defineEntry<WatchWakeData>(TELL);
 
 /**
  * A watch in trouble, as its chat's error line says it: unable to look for an hour (what it follows, why, and since
@@ -631,6 +635,7 @@ export type WatchTroubleData = {
 	readonly unreadable?: true;
 };
 export const TROUBLE = "banda.watch-trouble";
+export const WatchTroubleEntry = defineEntry<WatchTroubleData>(TROUBLE);
 
 /** Whose authority a watch looks with: a connection, one account of it (by its key), one agent given it. */
 export type Authority = { readonly connection: string; readonly account?: string; readonly agent?: string };
@@ -1436,7 +1441,7 @@ export function defineWatches(options: WatchesOptions) {
 					since,
 					at: now,
 				};
-				await tx.appendEntry(target as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+				await tx.appendEntry(target as ConversationId, entryOf(WatchTroubleEntry, data));
 				// the line counts as unread, and the app learns of it through the activity: a chat's entry moves no doc
 				// the shell stream watches, and a timer's task waking is no news to it
 				await log(tx, {
@@ -1484,7 +1489,7 @@ export function defineWatches(options: WatchesOptions) {
 			at: now,
 			unreadable: true,
 		};
-		await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+		await tx.appendEntry(chat as ConversationId, entryOf(WatchTroubleEntry, data));
 		await log(tx, { at: now, watch: name, what: why, chat });
 		record.unreadable = now;
 	}
@@ -1954,7 +1959,7 @@ export function defineWatches(options: WatchesOptions) {
 						at: now,
 						wakesADay: decision.limit,
 					};
-					await tx.appendEntry(chat as ConversationId, { kind: TROUBLE, data: data as unknown as JsonObject });
+					await tx.appendEntry(chat as ConversationId, entryOf(WatchTroubleEntry, data));
 					outcome = { outcome: "held", why: "paused" };
 					return;
 				}
@@ -1999,13 +2004,13 @@ export function defineWatches(options: WatchesOptions) {
 						gap,
 						...(burst === undefined ? {} : { burst }),
 					}),
-					entry: { kind: WAKE, data: data as unknown as JsonObject },
+					entry: entryOf(WatchWakeEntry, data),
 				});
 				record.wakes = [...(record.wakes ?? []).filter((at) => at > now - DAY), now];
 				record.last = now;
 				await log(tx, { at: now, watch: name, what: `${data.object.name}: ${changes.join(", ")}`, chat });
 			} else if (decision.does === "tell") {
-				await tx.appendEntry(chat as ConversationId, { kind: TELL, data: data as unknown as JsonObject });
+				await tx.appendEntry(chat as ConversationId, entryOf(WatchTellEntry, data));
 			}
 			if (changes.length > 0) {
 				record.saw = [...changes];

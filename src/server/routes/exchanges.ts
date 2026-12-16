@@ -10,7 +10,7 @@ import type { Context } from "@earendil-works/chord/context";
 import type { ConversationId, EntryId, EntryRecord, Harness } from "@earendil-works/pi-durable";
 import { Accepted, agentPath } from "../../core/agents.ts";
 import { context } from "../../core/store.ts";
-import { AGENT_MESSAGE } from "../../core/turn.ts";
+import { AgentMessageEntry } from "../../core/turn.ts";
 import type { ExchangeMessage, ExchangeView } from "../api.ts";
 import { BadRequest } from "../http.ts";
 import type { AreaModule } from "./area.ts";
@@ -40,8 +40,8 @@ export type Fetched = {
 
 /** The message an entry holds for this side, or nothing: any other entry of the chat is not the pair's. */
 export function messageOf(entry: EntryRecord, side: Side): ExchangeMessage | undefined {
-	if (entry.kind !== AGENT_MESSAGE || side.chat === undefined) return undefined;
-	const data = entry.data as { from?: unknown; text?: unknown; at?: unknown; call?: unknown } | undefined;
+	if (!AgentMessageEntry.is(entry) || side.chat === undefined) return undefined;
+	const { data } = entry;
 	if (data?.from !== side.from || typeof data.text !== "string" || typeof data.at !== "number") return undefined;
 	return {
 		chat: side.chat,

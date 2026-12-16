@@ -3,7 +3,8 @@
 	"plugins": [
 		"./biome/effects.grit",
 		{ "path": "./biome/answers.grit", "includes": ["**/web/src/**"] },
-		{ "path": "./biome/reads.grit", "includes": ["**/web/src/**", "!**/web/src/lib/use-read.ts"] }
+		{ "path": "./biome/reads.grit", "includes": ["**/web/src/**", "!**/web/src/lib/use-read.ts"] },
+		{ "path": "./biome/entries.grit", "includes": ["**/src/core/**", "**/src/server/**"] }
 	],
 	"files": {
 		"includes": [

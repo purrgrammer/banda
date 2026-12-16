@@ -11,6 +11,7 @@ import type { Context } from "@earendil-works/chord/context";
 import {
 	type ConversationId,
 	defineDoc,
+	defineEntry,
 	defineTask,
 	type Harness,
 	type JsonObject,
@@ -18,6 +19,7 @@ import {
 	type Tx,
 } from "@earendil-works/pi-durable";
 import { type ToolAuthority, validToolAuthority } from "./connections.ts";
+import { entryOf } from "./entries.ts";
 import { type Origin, OWNER, type Strength } from "./gateway.ts";
 import {
 	agentOfChat,
@@ -46,7 +48,7 @@ export type Field = {
 	readonly name: string;
 	/** Default `text`. `choice` picks one of `options`. */
 	readonly type?: "text" | "number" | "boolean" | "choice";
-	readonly options?: readonly string[];
+	readonly options?: string[];
 	/** Default required. */
 	readonly optional?: boolean;
 	/** A line under the field saying what it wants. */
@@ -59,11 +61,11 @@ export type Ask =
 			readonly type: "question";
 			readonly question: string;
 			/** Suggested answers, shown as buttons; an answer in other words is still an answer. */
-			readonly options?: readonly string[];
+			readonly options?: string[];
 			/** Any number of the options may be picked together. */
 			readonly multiple?: boolean;
 			/** A form: the values to fill. */
-			readonly fields?: readonly Field[];
+			readonly fields?: Field[];
 			/**
 			 * The browser handed to the owner: to sign in to `site` (their session then stays in the browser's profile), or
 			 * to do something only they can (a passkey, a CAPTCHA). Answered when they give the browser back. `taken`: not
@@ -90,11 +92,11 @@ export type Ask =
 			 * The object it acts on, where it has one: each kind it may be, by its ref
 			 * (the first that reads is it), and the account its card reads as.
 			 */
-			readonly on?: { readonly refs: readonly string[]; readonly account?: string };
+			readonly on?: { readonly refs: string[]; readonly account?: string };
 			/** The account it acts as, in words: "@bandarra on GitHub". */
 			readonly as?: string;
 			/** Arguments the card says another way (the account, the object it draws): not listed as well. */
-			readonly hidden?: readonly string[];
+			readonly hidden?: string[];
 			/** The effect's own verb, the card's button: "Comment". */
 			readonly verb?: string;
 			/** On the floor: it asks every time, and no permission is given for it or covers it. */
@@ -114,7 +116,7 @@ export type Ask =
 			 * The scopes a permission given with it may have, in order (the task's first), each in words of its consequence;
 			 * none on the floor or for a run again. The daemon's, never the app's choice.
 			 */
-			readonly scopes?: readonly OfferedScope[];
+			readonly scopes?: OfferedScope[];
 	  };
 
 /** What an owner may give with an approval: the draft's text as they edited it, and a permission for later effects. */
@@ -178,6 +180,7 @@ export type WaitEnded = {
 };
 
 export const WAIT = "banda.wait";
+export const WaitEntry = defineEntry<WaitEnded>(WAIT);
 
 /** A message that carries an ask: where it went (its route key and origin) and the gateway's id for it. */
 export type Delivery = { readonly route: string; readonly origin: Origin; readonly message: string };
@@ -721,7 +724,7 @@ export const defineWait = (
 			await: async (task, runtime, ctx) => {
 				const chat = runtime.conversationId;
 				const end = async (tx: Tx, entry: WaitEnded) => {
-					await tx.appendEntry(chat, { kind: WAIT, data: entry as unknown as JsonObject });
+					await tx.appendEntry(chat, entryOf(WaitEntry, entry));
 					await ended(tx, Number(chat), entry, (await tx.doc(Answers, runtime.taskId)).delivered ?? []);
 				};
 				/** The Wait's end, when the slot is filled or the deadline passed; decided in the commit that reads the slot. */
@@ -835,7 +838,7 @@ export const defineWait = (
 			runtime.commit(async (tx) => {
 				const slot = await tx.doc(Answers, runtime.taskId);
 				const entry = cancelledEnd(task.input, slot, runtime.now());
-				await tx.appendEntry(runtime.conversationId, { kind: WAIT, data: entry as unknown as JsonObject });
+				await tx.appendEntry(runtime.conversationId, entryOf(WaitEntry, entry));
 				await ended(tx, Number(runtime.conversationId), entry, slot.delivered ?? []);
 				return { status: "terminal", outcome: { status: "aborted", reason: "aborted" } };
 			}, ctx),

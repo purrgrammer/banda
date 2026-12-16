@@ -19,7 +19,8 @@ import {
 } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { AGENT_NAME, AgentChats } from "./agents.ts";
-import { WAKE, type WakeData } from "./routines.ts";
+import { hasOrigin } from "./inputs.ts";
+import { RoutineWakeEntry } from "./routines.ts";
 import type { Search } from "./search.ts";
 import { hiddenIn, nfc } from "./visible.ts";
 
@@ -348,9 +349,8 @@ export async function sourceOf(tx: Tx, chat: number): Promise<Source> {
 		const page = await tx.scanEntries({ conversationId: chat as ConversationId }, 50, cursor);
 		for (const item of page.items) {
 			if (item.model?.[0]?.role !== "user") continue;
-			if (item.kind === WAKE) return { chat, routine: (item.data as unknown as WakeData).routine };
-			const data = item.data as { origin?: unknown; message?: unknown } | undefined;
-			if (data?.origin !== undefined && data.message !== undefined) return { chat, entry: Number(item.id) };
+			if (RoutineWakeEntry.is(item)) return { chat, routine: item.data.routine };
+			if (hasOrigin(item) && item.data.message !== undefined) return { chat, entry: Number(item.id) };
 		}
 		cursor = page.next;
 	} while (cursor !== undefined);
