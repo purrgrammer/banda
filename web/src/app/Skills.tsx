@@ -40,8 +40,7 @@ const store = (() => {
 			again = true;
 			return reading;
 		}
-		// a list once read stays as it is while it is read again, which is most of the time: nothing is told
-		if (held.read.state === "failed") tell({ type: "asked", key });
+		tell({ type: "asked", key, quiet: true });
 		reading = (async () => {
 			try {
 				do {
@@ -59,13 +58,18 @@ const store = (() => {
 		return reading;
 	};
 	const quietly = () => void reload().catch(() => {});
+	/** The owner's Try again. */
+	const retry = () => {
+		tell({ type: "asked", key });
+		quietly();
+	};
 	const fronted = () => {
 		if (document.visibilityState === "visible") quietly();
 	};
 	return {
 		get: () => held.read,
 		reload,
-		quietly,
+		retry,
 		subscribe(reader: () => void) {
 			readers.add(reader);
 			if (readers.size === 1) {
@@ -89,7 +93,7 @@ const store = (() => {
 /** The skills: `list` is those read so far, for a place that only looks one up; a page that says there are none asks `read`. */
 export function useSkills() {
 	const read = useSyncExternalStore(store.subscribe, store.get);
-	return { read, list: read.state === "read" ? read.value : EMPTY, reload: store.reload, again: store.quietly };
+	return { read, list: read.state === "read" ? read.value : EMPTY, reload: store.reload, again: store.retry };
 }
 
 const changed = () => dispatchEvent(new Event(CHANGED));

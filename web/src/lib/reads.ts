@@ -18,8 +18,9 @@ export type Next<T> = (was: T | undefined) => T;
 /** A read and what it is of: what was read for one key says nothing of another. */
 export type Held<T> = { readonly key: string | undefined; readonly read: Read<T> };
 
+/** Asked `quiet`, by no one's hand (a poll), what is shown stays until the answer, a failure included. */
 export type ReadEvent<T> = { readonly key: string } & (
-	| { readonly type: "asked" }
+	| { readonly type: "asked"; readonly quiet?: boolean }
 	| { readonly type: "answered"; readonly next: Next<T> }
 	| { readonly type: "refused"; readonly error: unknown }
 	/** The value changed by other than a read: the answer to the owner's change, an earlier page. */
@@ -34,7 +35,8 @@ const readSoFar = <T>(read: Read<T>): T | undefined => (read.state === "read" ? 
 
 export function readState<T>(held: Held<T>, event: ReadEvent<T>): Held<T> {
 	const { key } = event;
-	if (event.type === "asked")
+	if (event.type === "asked") {
+		if (event.quiet === true && held.key === key) return held;
 		return {
 			key,
 			read:
@@ -42,6 +44,7 @@ export function readState<T>(held: Held<T>, event: ReadEvent<T>): Held<T> {
 					? { state: "read", value: held.read.value, reading: true }
 					: READING,
 		};
+	}
 	// what is held is of another key by now: this says nothing of it
 	if (held.key !== key) return held;
 	const { read } = held;

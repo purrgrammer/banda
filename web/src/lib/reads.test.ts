@@ -56,6 +56,32 @@ describe("a read's state", () => {
 			{ numRuns: pbtRuns(200) },
 		);
 	});
+
+	it("stays as it is while asked quietly, whatever was shown", () => {
+		fc.assert(
+			fc.property(events, key, (all, shown) => {
+				const held = after(all);
+				const [quiet, loud] = [true, false].map((each) => readState(held, { type: "asked", key: shown, quiet: each }));
+				expect(quiet).toEqual(held.key === shown ? held : loud);
+			}),
+			{ numRuns: pbtRuns(200) },
+		);
+	});
+
+	it("leaves a failure up through quiet askings until one answers, and clears it when the owner asks", () => {
+		const asked = { type: "asked", key: "a", quiet: true } as const;
+		const refused = { type: "refused", key: "a", error: "no answer" } as const;
+		const failed = [asked, refused, asked, refused, asked];
+		expect(failed.map((_, n) => after(failed.slice(0, n + 1)).read.state)).toEqual([
+			"reading",
+			"failed",
+			"failed",
+			"failed",
+			"failed",
+		]);
+		expect(after([...failed, { type: "answered", key: "a", next: () => [] }]).read.state).toBe("read");
+		expect(after([...failed, { type: "asked", key: "a" }]).read.state).toBe("reading");
+	});
 });
 
 describe("asking", () => {
