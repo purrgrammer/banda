@@ -7,14 +7,17 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { ExchangeMessage, ExchangeView } from "../../../src/server/api/exchanges.ts";
 import { pbtRuns } from "../../../test/pbt.ts";
+import { Refused, Unauthorized } from "../lib/refusals.ts";
 import {
-	type ExchangeEvent,
+	type ExchangeSeen,
 	exchangeLine,
 	exchangeNotice,
-	exchangeState,
+	exchangeOf,
 	focusStep,
 	mergePage,
-	NO_EXCHANGE,
+	newestPage,
+	olderPage,
+	openedAt,
 	saysEmpty,
 } from "./exchange-state.ts";
 import { parse } from "./where.ts";
@@ -36,14 +39,7 @@ const page: fc.Arbitrary<ExchangeView> = fc.record(
 	{ requiredKeys: ["agents", "items"] },
 );
 const call = fc.option(fc.constantFrom("c1", "c2", "c3"), { nil: undefined });
-const event: fc.Arbitrary<ExchangeEvent> = fc.oneof(
-	fc.constant({ type: "reading" as const }),
-	page.map((one) => ({ type: "read" as const, page: one })),
-	page.map((one) => ({ type: "older" as const, page: one })),
-	fc.constant({ type: "gone" as const }),
-	fc.constant({ type: "opened" as const }),
-	call.map((one) => ({ type: "missing" as const, call: one })),
-);
+const empty = (seen: ExchangeSeen) => saysEmpty({ ...seen, older: seen.next !== undefined });
 const keyOf = (item: ExchangeMessage) => `${item.chat}:${item.entry}`;
 
 describe("the exchange's pages", () => {
@@ -66,15 +62,17 @@ describe("the exchange's pages", () => {
 
 	it("say the two have not messaged only once read, with nothing in them and no earlier page behind", () => {
 		fc.assert(
-			fc.property(fc.array(event, { maxLength: 10 }), (events) => {
-				const state = events.reduce(exchangeState, NO_EXCHANGE);
-				expect(saysEmpty(state)).toBe(state.loaded && state.items.length === 0 && state.next === undefined);
-				// an empty newest page with more behind it says nothing
-				const quiet = exchangeState(state, {
-					type: "read",
-					page: { agents: ["mara", "atlas"], items: [], next: "7.7" },
-				});
-				expect(saysEmpty(quiet)).toBe(false);
+			fc.property(page, fc.array(page, { maxLength: 4 }), (newest, earlier) => {
+				const pages = earlier.reduce(olderPage, newestPage(newest));
+				const last = earlier.at(-1) ?? newest;
+				const seen = exchangeOf({ state: "read", value: pages, reading: false });
+				expect(seen.next).toBe(last.next);
+				expect(empty(seen)).toBe(
+					[newest, ...earlier].every((one) => one.items.length === 0) && last.next === undefined,
+				);
+				// not read, or not readable: nothing is said of what they wrote
+				expect(empty(exchangeOf({ state: "reading" }))).toBe(false);
+				expect(empty(exchangeOf({ state: "failed", error: new Error("no answer") }))).toBe(false);
 			}),
 			{ numRuns: pbtRuns(200) },
 		);
@@ -84,31 +82,32 @@ describe("the exchange's pages", () => {
 describe("the exchange's notices and reads", () => {
 	it("say a message is not here only for the call it opened at, so opening at another needs no reset", () => {
 		fc.assert(
-			fc.property(fc.array(event, { maxLength: 10 }), call, call, (events, missing, opened) => {
-				const state = exchangeState(events.filter((one) => one.type !== "failed").reduce(exchangeState, NO_EXCHANGE), {
-					type: "missing",
-					call: missing,
-				});
-				const notice = exchangeNotice({ ...state, failed: undefined }, opened);
-				expect(notice).toBe(
+			fc.property(call, call, (missing, opened) => {
+				expect(exchangeNotice({ failed: undefined, missing }, opened)).toBe(
 					missing !== undefined && missing === opened ? "The message this opened at isn't here." : undefined,
 				);
 			}),
-			{ numRuns: pbtRuns(200) },
+			{ numRuns: pbtRuns(50) },
 		);
+	});
+
+	it("say why the messages could not be read, but for a pair the daemon does not know and a lost sign-in", () => {
+		const seen = (error: Error) => exchangeOf({ state: "failed", error });
+		expect(seen(new Refused("no such pair", 404))).toMatchObject({ gone: true, failed: undefined, loaded: false });
+		expect(seen(new Unauthorized())).toMatchObject({ gone: false, failed: undefined, loaded: false });
+		expect(seen(new Refused("busy", 503))).toMatchObject({ gone: false, failed: "busy" });
+		expect(exchangeNotice({ failed: "busy", missing: undefined }, undefined)).toContain("Couldn't read these messages");
 	});
 
 	it("read a pair again when it opens elsewhere only while the daemon said it is gone", () => {
 		fc.assert(
-			fc.property(fc.array(event, { maxLength: 10 }), (events) => {
-				const state = events.reduce(exchangeState, NO_EXCHANGE);
-				const opened = exchangeState(state, { type: "opened" });
-				if (state.gone) expect(opened.reads).toBe(state.reads + 1);
-				else expect(opened).toBe(state);
-				// a read clears what the daemon said before
-				expect(exchangeState(state, { type: "reading" })).toMatchObject({ gone: false, loaded: false, items: [] });
+			fc.property(call, call, fc.boolean(), (was, now, gone) => {
+				const opened = openedAt({ call: was, reads: 3 }, now, gone);
+				expect(opened).toEqual({ call: now, reads: gone && was !== now ? 4 : 3 });
+				// settled: the same message asks nothing more, or the page would read without end
+				expect(openedAt(opened, now, gone)).toBe(opened);
 			}),
-			{ numRuns: pbtRuns(200) },
+			{ numRuns: pbtRuns(50) },
 		);
 	});
 

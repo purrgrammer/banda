@@ -13,6 +13,7 @@ import { failureWords } from "../lib/attempt.ts";
 import { view } from "../lib/chat.ts";
 import { useReadTranscript } from "../lib/transcript.ts";
 import { readOutcome } from "../lib/transcript-items.ts";
+import { useRead } from "../lib/use-read.ts";
 import { ActivitySheet } from "./Activity.tsx";
 import { FeedView } from "./Feed.tsx";
 import { useViewContext } from "./view-context.ts";
@@ -40,24 +41,19 @@ export function RunLine({
 	agent?: string | undefined;
 }) {
 	const [open, setOpen] = useState(false);
-	const [run, setRun] = useState<number>();
-	const [trouble, setTrouble] = useState<Exclude<RunRead, string>>();
+	// asked for once, as the line is first opened
 	const [asked, setAsked] = useState(false);
-	const ask = () => {
-		setAsked(true);
-		setTrouble(undefined);
-		api<RoutineLineRun>(`/chats/${chat}/items/${entry}/run`).then(
-			(found) => setRun(found.run),
-			(error: unknown) =>
-				setTrouble(
-					// a run from before runs had conversations of their own: what it did is in this chat, around its line
-					readOutcome(error) === "missing"
-						? { none: "This run worked here in the chat: what it did is around this line" }
-						: { failed: "The run could not be read" },
-				),
-		);
-	};
-	const read: RunRead = trouble ?? (run === undefined ? "reading" : "read");
+	const found = useRead(asked ? `${chat}:${entry}` : undefined, () =>
+		api<RoutineLineRun>(`/chats/${chat}/items/${entry}/run`),
+	);
+	const run = found.state === "read" ? found.value.run : undefined;
+	const read: RunRead =
+		found.state !== "failed"
+			? found.state
+			: // a run from before runs had conversations of their own: what it did is in this chat, around its line
+				readOutcome(found.error) === "missing"
+				? { none: "This run worked here in the chat: what it did is around this line" }
+				: { failed: "The run could not be read" };
 	return (
 		<RoutineRun
 			words={words}
@@ -67,10 +63,10 @@ export function RunLine({
 			open={open}
 			onOpenChange={(next) => {
 				setOpen(next);
-				if (next && !asked) ask();
+				if (next) setAsked(true);
 			}}
 			run={read}
-			onTryAgain={ask}
+			onTryAgain={found.again}
 		>
 			{run === undefined ? null : <RunConversation run={run} who={who} agent={agent} />}
 		</RoutineRun>

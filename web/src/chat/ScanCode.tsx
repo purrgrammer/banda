@@ -36,7 +36,7 @@ export function ScanCode({
 	told.current = { onCode, onClose };
 
 	useEffect(() => {
-		let over = false;
+		const over = new AbortController();
 		let stream: MediaStream | undefined;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		void (async () => {
@@ -44,15 +44,15 @@ export function ScanCode({
 				// the camera is this view's to stop from the moment it opens, whatever else then fails
 				const [opened, read] = await Promise.all([camera().then((given) => (stream = given)), reader()]);
 				const view = video.current;
-				if (over || view === null) return;
+				if (over.signal.aborted || view === null) return;
 				view.srcObject = opened;
 				await view.play();
-				if (over) return;
+				if (over.signal.aborted) return;
 				setState("reading");
 				const look = async () => {
-					if (over) return;
+					if (over.signal.aborted) return;
 					const text = await read(view).catch(() => undefined);
-					if (over) return;
+					if (over.signal.aborted) return;
 					if (text !== undefined) return told.current.onCode(text);
 					timer = setTimeout(() => void look(), EVERY);
 				};
@@ -60,13 +60,13 @@ export function ScanCode({
 			} catch {
 				// the owner said no, the browser has no camera to give, or another page holds it
 				for (const track of stream?.getTracks() ?? []) track.stop();
-				if (!over) setState("refused");
+				if (!over.signal.aborted) setState("refused");
 			} finally {
-				if (over) for (const track of stream?.getTracks() ?? []) track.stop();
+				if (over.signal.aborted) for (const track of stream?.getTracks() ?? []) track.stop();
 			}
 		})();
 		return () => {
-			over = true;
+			over.abort();
 			clearTimeout(timer);
 			for (const track of stream?.getTracks() ?? []) track.stop();
 		};

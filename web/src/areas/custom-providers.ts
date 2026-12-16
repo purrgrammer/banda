@@ -4,12 +4,13 @@
  * owner's doing: connecting it, asking a server for its list of models, a check; saving reaches neither, and nothing is
  * used until the owner picks Use.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CustomProvider, ServerKind } from "../../../src/core/custom-providers.ts";
 import type { KeyCheck } from "../../../src/core/key-check-words.ts";
 import { knowServerKinds } from "../chat/ProviderMark.tsx";
 import { api, type Checked, type CustomProvidersView, type ListingView, type ModelsListView } from "../lib/api.ts";
-import { changeModels, connectProvider, type ProviderView, readProviders, readTiers } from "./tiers.ts";
+import { useRead } from "../lib/use-read.ts";
+import { changeModels, readTiers } from "./tiers.ts";
 
 export type { Checked, CustomProvidersView, ListingView, ModelsListView };
 export type CustomProviderView = CustomProvidersView["providers"][number];
@@ -82,41 +83,21 @@ export const serversChanged = () => changes.dispatchEvent(new Event("changed"));
  * refused, or nothing, and reads them and the tiers again after.
  */
 export function useCustomProviders(current: string) {
-	const [view, setView] = useState<CustomProvidersView | undefined>(undefined);
-	const [providers, setProviders] = useState<readonly ProviderView[]>([]);
+	const servers = useRead("servers", readCustomProviders, { moved: current });
+	const { again, put } = servers;
 	const [checking, setChecking] = useState<string | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
-	const reload = useCallback(
-		() =>
-			Promise.all([
-				readCustomProviders().then(
-					(next) => setView(next),
-					() => {},
-				),
-				readProviders().then(
-					(next) => setProviders(next),
-					() => {},
-				),
-			]),
-		[],
-	);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: read again when the provider in use changes
 	useEffect(() => {
-		void reload();
-	}, [reload, current]);
-	useEffect(() => {
-		const again = () => void reload();
 		changes.addEventListener("changed", again);
 		return () => changes.removeEventListener("changed", again);
-	}, [reload]);
-	const after = async () => {
-		await Promise.all([reload(), readTiers()]);
-	};
+	}, [again]);
+	/** The servers after an action, which waits for them; one that fails is asked for once more, and that says why. */
+	const reload = () => readCustomProviders().then((next) => put(() => next), again);
 	/** Run `act`; undefined when it went through, else why not. */
 	const attempt = async (act: () => Promise<unknown>): Promise<string | undefined> => {
 		try {
 			await act();
-			await after();
+			await Promise.all([reload(), readTiers()]);
 			return undefined;
 		} catch (thrown) {
 			await reload();
@@ -124,16 +105,9 @@ export function useCustomProviders(current: string) {
 		}
 	};
 	return {
-		view,
-		providers,
+		servers,
 		checking,
 		error,
-		reload,
-		add: async (save: CustomProviderSave) => {
-			const { id } = await addCustomProvider(save);
-			await after();
-			return id;
-		},
 		edit: (id: string, save: CustomProviderSave) => attempt(() => editCustomProvider(id, save)),
 		remove: (id: string) => attempt(() => removeCustomProvider(id)),
 		use: async (id: string) => {
@@ -148,10 +122,5 @@ export function useCustomProviders(current: string) {
 			setChecking(undefined);
 			setError(why);
 		},
-		start: async (provider: string, model: string) => {
-			await startProvider(provider, model);
-			await after();
-		},
-		connect: connectProvider,
 	};
 }

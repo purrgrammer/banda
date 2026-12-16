@@ -44,6 +44,7 @@ import { mentionParts, mentionsIn } from "../lib/mentions.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
 import { speakerOf } from "../lib/object-reading.ts";
 import { useShell } from "../lib/shell.ts";
+import { useRead } from "../lib/use-read.ts";
 import { ActivitySheet, type ActivityTarget } from "./Activity.tsx";
 import { ArtifactPart } from "./ArtifactPart.tsx";
 import { membersOf, whoOf } from "./band.ts";
@@ -90,10 +91,6 @@ export function GroupChat({
 }) {
 	const shell = useShell();
 	const row = shell.groups?.find((group) => group.room === room);
-	const [group, setGroup] = useState<GroupView | undefined>(undefined);
-	/** Its log could not be read: said, with Try again. */
-	const [unread, setUnread] = useState(false);
-	const [attempted, setAttempted] = useState(0);
 	// closed by default, like an agent's: the screen is the conversation; the face or the name opens it
 	const [panel, setPanel] = useState(false);
 	const [activity, setActivity] = useState<readonly ActivityTarget[]>();
@@ -102,21 +99,9 @@ export function GroupChat({
 	const since = useRef(noneWorking());
 	const latest = row?.latest;
 	const asking = row?.asking.join(",");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: read again whenever the row says the log or its asks changed
-	useEffect(() => {
-		let gone = false;
-		setUnread(false);
-		void groupOf(room)
-			.then((view) => {
-				if (!gone) setGroup(view);
-			})
-			.catch(() => {
-				if (!gone) setUnread(true);
-			});
-		return () => {
-			gone = true;
-		};
-	}, [room, latest, asking, attempted]);
+	// read again whenever the row says the log or its asks changed
+	const read = useRead(String(room), () => groupOf(room), { moved: `${latest}:${asking}` });
+	const group = read.state === "read" ? read.value : undefined;
 	// what was shown is read once the window has focus
 	useEffect(() => {
 		if (group === undefined || group.latest <= group.read) return;
@@ -163,7 +148,9 @@ export function GroupChat({
 		.map((agent) => ({ id: agent.id, face: agent.face, name: agent.name }));
 	// a change the daemon refuses rejects with why, for the panel to say where it was asked for
 	const change = (body: { name?: string; add?: string[]; remove?: string[] }) =>
-		api<GroupView>(`/groups/${room}`, { method: "PUT", body: JSON.stringify(body) }).then(setGroup);
+		api<GroupView>(`/groups/${room}`, { method: "PUT", body: JSON.stringify(body) }).then((view) =>
+			read.put(() => view),
+		);
 	const panelView = (
 		<Panel name={name} phone={!panelBeside} onClose={() => setPanel(false)}>
 			<GroupPanel
@@ -211,17 +198,7 @@ export function GroupChat({
 						scrollClassName="min-h-0 flex-1 overflow-y-auto"
 						className="mx-auto w-full max-w-[44rem] px-4 pt-4 pb-[calc(1.25rem+var(--floats,0px))]"
 					>
-						{group === undefined && unread ? (
-							<Line
-								icon={CircleAlertIcon}
-								tone="danger"
-								action={{ label: "Try again", onClick: () => setAttempted((n) => n + 1) }}
-							>
-								Couldn't read {name}: banda on this computer didn't answer
-							</Line>
-						) : group === undefined ? (
-							<ChatLoading />
-						) : null}
+						{read.state === "reading" ? <ChatLoading /> : null}
 						{group !== undefined && group.messages.length === 0 ? <GroupEmpty hasMembers={all.length > 0} /> : null}
 						{foldFailures(logOf(group)).map((folded) => {
 							if (folded.kind === "run")
@@ -344,6 +321,12 @@ export function GroupChat({
 								)}
 							</Run>
 						))}
+						{/* under what was read, when there is some: what came since is not in it */}
+						{read.state === "reading" || read.error === undefined ? null : (
+							<Line icon={CircleAlertIcon} tone="danger" action={{ label: "Try again", onClick: read.again }}>
+								Couldn't read {name}: banda on this computer didn't answer
+							</Line>
+						)}
 						<WorkingLine
 							who={onLine}
 							onOpen={

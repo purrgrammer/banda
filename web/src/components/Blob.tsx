@@ -3,12 +3,13 @@
  * these: a message's files, the owner's, and a `[name](sha256:<hex>)` link in markdown.
  */
 import { DownloadIcon, FileIcon } from "lucide-react";
-import { type MouseEvent, useEffect, useState } from "react";
+import type { MouseEvent } from "react";
 import Zoom from "react-medium-image-zoom";
 import "react-medium-image-zoom/dist/styles.css";
 import { blobFile } from "../lib/api.ts";
 import { linkedBlob } from "../lib/link-targets.ts";
 import { inNativeShell, saveAndSay } from "../lib/save-file.ts";
+import { useRead } from "../lib/use-read.ts";
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -24,28 +25,17 @@ export const isImage = (name: string) => IMAGE.test(name);
 
 export { linkedBlob };
 
-/** A blob's object URL once fetched; undefined meanwhile, or when it cannot be. */
-export function useBlobUrl(sha: string | undefined): string | undefined {
-	const [url, setUrl] = useState<string>();
-	useEffect(() => {
-		if (sha === undefined) return;
-		let gone = false;
-		void blobFile(sha).then(
-			(loaded) => {
-				if (!gone) setUrl(loaded);
-			},
-			() => undefined,
-		);
-		return () => {
-			gone = true;
-		};
-	}, [sha]);
-	return url;
-}
-
-/** A file's chip: it downloads the file once its bytes are here, and only names it before. */
-export function FileChip({ name, url }: { name: string; url?: string }) {
+/** A file's chip: it downloads the file once its bytes are here, and only names it before, or says they would not load. */
+export function FileChip({ name, url, onRetry }: { name: string; url?: string; onRetry?: (() => void) | undefined }) {
 	const chip = "inline-flex h-8 max-w-full items-center gap-2 rounded-chip bg-sa-surface px-3 align-middle text-sm";
+	if (onRetry !== undefined)
+		return (
+			<button type="button" onClick={onRetry} className={`${chip} cursor-pointer text-sa-muted hover:text-sa-text`}>
+				<FileIcon aria-hidden="true" className="size-4 shrink-0" />
+				<span className="truncate">{name}</span>
+				<span className="shrink-0">couldn't load · Try again</span>
+			</button>
+		);
 	return url === undefined ? (
 		<span className={`${chip} text-sa-muted`}>
 			<FileIcon aria-hidden="true" className="size-4 shrink-0" />
@@ -109,7 +99,9 @@ export function ImageAttachment({
 
 /** A blob by its sha: an image as an image (its download on `download`'s side), anything else as its chip. */
 export function BlobFile({ sha, name, download }: { sha: string; name: string; download?: "left" | "right" }) {
-	const url = useBlobUrl(sha);
-	if (!isImage(name) || url === undefined) return <FileChip name={name} {...(url === undefined ? {} : { url })} />;
-	return <ImageAttachment name={name} url={url} {...(download === undefined ? {} : { download })} />;
+	const bytes = useRead(sha, () => blobFile(sha));
+	if (bytes.state !== "read")
+		return <FileChip name={name} onRetry={bytes.state === "failed" ? bytes.again : undefined} />;
+	if (!isImage(name)) return <FileChip name={name} url={bytes.value} />;
+	return <ImageAttachment name={name} url={bytes.value} {...(download === undefined ? {} : { download })} />;
 }

@@ -3,10 +3,10 @@
  * is, and the object it acted on read as a rich ref. And which cards were seen open on this page, so one answered
  * here folds as the owner watches while one already answered when the chat opened is a row from the start.
  */
-import { useEffect, useState } from "react";
 import type { ObjectShown } from "../../../src/server/objects.ts";
 import { ObjectLink } from "../chat/Object.tsx";
 import { api } from "../lib/api.ts";
+import { useRead } from "../lib/use-read.ts";
 import { approvalKind, didNotWords, didWords, openCards, past } from "./done-rows.ts";
 
 const cards = openCards();
@@ -19,8 +19,6 @@ export const wasOpen = cards.wasOpen;
 export const sawFold = cards.sawFold;
 
 export { approvalKind, didNotWords, didWords, past };
-
-type Readable = Extract<ObjectShown, { shown: "card" }>["card"];
 
 /**
  * The object an effect acted on, as a message draws it: the service's mark, its state, its title, linked. Read once;
@@ -35,26 +33,12 @@ export function AskRef({
 	on: { readonly refs: readonly string[]; readonly account?: string };
 	agent?: string | undefined;
 }) {
-	const [card, setCard] = useState<Readable | undefined>();
 	const request = JSON.stringify({ ...on, ...(agent === undefined ? {} : { agent }) });
-	useEffect(() => {
-		let gone = false;
-		api<ObjectShown[]>("/objects", {
-			method: "POST",
-			body: JSON.stringify({ chat, asks: [JSON.parse(request)] }),
-		}).then(
-			(shown) => {
-				const first = shown[0];
-				if (!gone && first?.shown === "card") setCard(first.card);
-			},
-			() => {
-				// no preview: the words stand alone
-			},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [chat, request]);
+	const read = useRead(`${chat}:${request}`, () =>
+		api<ObjectShown[]>("/objects", { method: "POST", body: JSON.stringify({ chat, asks: [JSON.parse(request)] }) }),
+	);
+	const first = read.state === "read" ? read.value[0] : undefined;
+	const card = first?.shown === "card" ? first.card : undefined;
 	if (card === undefined || card.card === "notification") return null;
 	return <ObjectLink object={card} href={("url" in card ? card.url : undefined) ?? ""} />;
 }

@@ -3,7 +3,7 @@
  * personal data live in this file.
  */
 import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -11,6 +11,7 @@ import type { Item, ToolCall } from "../../../../src/server/api.ts";
 import { ActivitySheet } from "../../app/Activity.tsx";
 import { Face } from "../../chat/Face.tsx";
 import { Bubble, Run } from "../../chat/Feed.tsx";
+import { useRead } from "../../lib/use-read.ts";
 import { SANCHO } from "../fixtures.ts";
 import { transcriptOf } from "./activity.tsx";
 import type { RecordedActivity, RecordedRun } from "./recorded-types.ts";
@@ -34,22 +35,15 @@ function clock(at: number | undefined) {
 }
 
 export function RecordedActivityPreview() {
-	const [data, setData] = useState<RecordedActivity>();
-	const [error, setError] = useState<string>();
+	const recorded = useRead("recorded", async () => {
+		const response = await fetch("/__specimen/activity", { cache: "no-store" });
+		if (!response.ok) throw new Error("No private conversation loaded in this preview.");
+		return (await response.json()) as RecordedActivity;
+	});
+	const data = recorded.state === "read" ? recorded.value : undefined;
+	const error = recorded.state === "reading" ? undefined : recorded.error?.message;
 	const [scheme, setScheme] = useState("light");
 	const [width, setWidth] = useState("desktop");
-	useEffect(() => {
-		const controller = new AbortController();
-		void fetch("/__specimen/activity", { signal: controller.signal, cache: "no-store" })
-			.then(async (response) => {
-				if (!response.ok) throw new Error("No private conversation loaded in this preview.");
-				setData((await response.json()) as RecordedActivity);
-			})
-			.catch((err) => {
-				if (!controller.signal.aborted) setError(String(err.message ?? err));
-			});
-		return () => controller.abort();
-	}, []);
 	return (
 		<div style={{ colorScheme: scheme }} className="flex h-svh flex-col bg-paper-2 text-ink">
 			<header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line-soft bg-paper px-4 py-3">

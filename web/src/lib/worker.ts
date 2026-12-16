@@ -10,9 +10,10 @@
  * the same way, from what the app hands it (`storePage` and `pageServed` of `BandaPlugin`).
  */
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { PAGES } from "./artifacts.ts";
 import { nativeShell } from "./transport.ts";
+import { useRead } from "./use-read.ts";
 
 const RELOADED = "banda.reloaded";
 
@@ -75,19 +76,11 @@ export const useWorkerControl = () => useSyncExternalStore(onControl, framesAnsw
  */
 export function useWorkerOnReload(): boolean {
 	const served = useWorkerControl();
-	const [ready, setReady] = useState(false);
-	useEffect(() => {
-		if (served || !("serviceWorker" in navigator)) return;
-		let gone = false;
-		void navigator.serviceWorker.getRegistration().then(
-			(registration) => !gone && setReady(registration?.active != null),
-			() => undefined,
-		);
-		return () => {
-			gone = true;
-		};
-	}, [served]);
-	return served || ready;
+	const active = useRead(served || !("serviceWorker" in navigator) ? undefined : "worker", async () => {
+		const registration = await navigator.serviceWorker.getRegistration();
+		return registration?.active != null;
+	});
+	return served || (active.state === "read" && active.value);
 }
 
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */

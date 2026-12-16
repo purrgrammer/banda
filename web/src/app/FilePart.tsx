@@ -3,7 +3,7 @@
  * sheet's rows, a document's or code's first lines, audio and video playing. A tap opens it whole in a sheet (full
  * screen on the phone) with Download. A preview that cannot load says so, with Try again; the file still downloads.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
 	AudioPlayer,
@@ -33,6 +33,7 @@ import type { SegmentFile } from "../lib/chat.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
 import { saveAndSay } from "../lib/save-file.ts";
 import { sizeOf } from "../lib/size.ts";
+import { useRead } from "../lib/use-read.ts";
 
 /** A language as people name it, by the highlighter's id. */
 const LANGUAGE_NAMES: Record<string, string> = {
@@ -76,44 +77,12 @@ function bytesOf(chat: number, file: SegmentFile): Promise<string> {
 			: image(chat, file.item, file.n);
 }
 
-const previewOf = (chat: number, file: SegmentFile, full: boolean): Promise<FilePreview> | undefined =>
+const previewOf = (chat: number, file: SegmentFile, full: boolean): Promise<FilePreview> =>
 	file.kind === "blob"
 		? blobPreview(file.sha, file.name, full)
 		: file.kind === "sent"
 			? sentPreview(chat, file.call, file.n, full)
-			: undefined;
-
-type Loaded<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "failed"; why: string };
-
-/** Load once per key; `retry` loads again. */
-export function useLoad<T>(
-	key: string | undefined,
-	load: () => Promise<T> | undefined,
-): Loaded<T> & { retry: () => void } {
-	const [loaded, setLoaded] = useState<Loaded<T>>({ state: "loading" });
-	const [attempt, setAttempt] = useState(0);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: the key names what is loaded
-	useEffect(() => {
-		if (key === undefined) return;
-		let gone = false;
-		setLoaded({ state: "loading" });
-		const pending = load();
-		if (pending === undefined) return;
-		pending.then(
-			(value) => {
-				if (!gone) setLoaded({ state: "ready", value });
-			},
-			(error: unknown) => {
-				if (!gone) setLoaded({ state: "failed", why: error instanceof Error ? error.message : String(error) });
-			},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [key, attempt]);
-	const retry = useCallback(() => setAttempt((n) => n + 1), []);
-	return { ...loaded, retry };
-}
+			: Promise.reject(new Error("an image in the chat shows itself"));
 
 const keyOf = (chat: number, file: SegmentFile) =>
 	file.kind === "blob"
@@ -126,7 +95,7 @@ const keyOf = (chat: number, file: SegmentFile) =>
 function useBytes(chat: number, file: SegmentFile, mimeType: string | undefined, wanted: boolean) {
 	const ready = file.kind !== "sent" || file.ready;
 	const key = wanted && ready ? `${keyOf(chat, file)}:${mimeType ?? ""}` : undefined;
-	return useLoad(key, () =>
+	return useRead(key, () =>
 		bytesOf(chat, file).then((url) => (mimeType === undefined || file.image ? url : typedUrl(url, mimeType))),
 	);
 }
@@ -137,36 +106,36 @@ const download = (chat: number, file: SegmentFile) => saveAndSay({ name: file.na
 export function FilePart({ chat, file }: { chat: number; file: SegmentFile }) {
 	const [open, setOpen] = useState(false);
 	const ready = file.kind !== "sent" || file.ready;
-	const drawn = useLoad(file.image || !ready ? undefined : keyOf(chat, file), () => previewOf(chat, file, false));
-	const kind = drawn.state === "ready" ? drawn.value.preview.kind : undefined;
+	const drawn = useRead(file.image || !ready ? undefined : keyOf(chat, file), () => previewOf(chat, file, false));
+	const kind = drawn.state === "read" ? drawn.value.preview.kind : undefined;
 	const media = kind === "audio" || kind === "video";
 	const bytes = useBytes(
 		chat,
 		file,
-		drawn.state === "ready" ? drawn.value.mimeType : undefined,
-		file.image || (media && drawn.state === "ready"),
+		drawn.state === "read" ? drawn.value.mimeType : undefined,
+		file.image || (media && drawn.state === "read"),
 	);
 	if (file.image)
-		return bytes.state === "ready" ? (
+		return bytes.state === "read" ? (
 			<ImageFile src={bytes.value} alt={file.name} width={MESSAGE_IMAGE_WIDTH} />
 		) : bytes.state === "failed" ? (
-			<PlainFile file={{ name: file.name, size: "" }} kind="Image, couldn't load · Try again" onOpen={bytes.retry} />
+			<PlainFile file={{ name: file.name, size: "" }} kind="Image, couldn't load · Try again" onOpen={bytes.again} />
 		) : (
 			<ImageLoading name={file.name} />
 		);
-	if (!ready || drawn.state === "loading")
+	if (!ready || drawn.state === "reading")
 		return <PlainFile file={{ name: file.name, size: "" }} kind={ready ? "Opening…" : "Sending…"} />;
 	if (drawn.state === "failed")
 		return (
 			<PlainFile
 				file={{ name: file.name, size: "" }}
 				kind="No preview: couldn't reach banda · Try again"
-				onOpen={drawn.retry}
+				onOpen={drawn.again}
 			/>
 		);
 	const { value } = drawn;
 	const meta: FileMeta = { name: file.name, size: sizeOf(value.size) };
-	if (media && bytes.state === "ready")
+	if (media && bytes.state === "read")
 		return kind === "audio" ? (
 			<AudioPlayer file={meta} src={bytes.value} />
 		) : (
@@ -253,12 +222,12 @@ function FileSheet({
 }) {
 	// opened from state (the file's card), with no Radix trigger: closed, focus returns to the card
 	const returnFocus = useReturnFocus(open);
-	const whole = useLoad(open ? `${keyOf(chat, file)}:full` : undefined, () => previewOf(chat, file, true));
+	const whole = useRead(open ? `${keyOf(chat, file)}:full` : undefined, () => previewOf(chat, file, true));
 	const shown: OpenFile =
-		whole.state === "ready"
+		whole.state === "read"
 			? openFileOf(file.name, whole.value.preview)
 			: whole.state === "failed"
-				? { kind: "none", name: file.name, why: "Couldn't open it: banda didn't answer.", retry: whole.retry }
+				? { kind: "none", name: file.name, why: "Couldn't open it: banda didn't answer.", retry: whole.again }
 				: { kind: "none", name: file.name, why: "Opening…" };
 	return (
 		<Sheet open={open} onOpenChange={onOpenChange}>

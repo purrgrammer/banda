@@ -4,7 +4,7 @@
  * them, at that message: scrolled to it and marked for a moment. There is no composer: only the two write here.
  */
 import { ChevronLeftIcon, MessageCircleIcon, MessagesSquareIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FaceStack } from "../chat/Face.tsx";
 import { Bubble, DaySeparator, Run } from "../chat/Feed.tsx";
@@ -13,9 +13,10 @@ import { Line } from "../chat/Line.tsx";
 import { ChatLoading } from "../chat/Loading.tsx";
 import type { Who } from "../chat/types.ts";
 import { Markdown } from "../components/Markdown.tsx";
-import { type ExchangeMessage, exchange, Refused, Unauthorized } from "../lib/api.ts";
+import { type ExchangeMessage, exchange } from "../lib/api.ts";
 import { attempt } from "../lib/attempt.ts";
-import { exchangeNotice, exchangeState, focusStep, hasOlder, NO_EXCHANGE, saysEmpty } from "./exchange-state.ts";
+import { useRead } from "../lib/use-read.ts";
+import { exchangeNotice, exchangeOf, focusStep, newestPage, olderPage, openedAt, saysEmpty } from "./exchange-state.ts";
 import { day, dayLabel, time } from "./Feed.tsx";
 
 export type Pair = readonly [Who & { readonly id: string }, Who & { readonly id: string }];
@@ -117,7 +118,7 @@ export function ExchangeFeed({
 				) : null}
 				{loaded ? null : <ChatLoading />}
 				{/* only once every page was read: a long chat of other work gives an empty page with more behind it */}
-				{saysEmpty({ ...NO_EXCHANGE, loaded, items, next: older ? "" : undefined }) ? (
+				{saysEmpty({ loaded, items, older }) ? (
 					<Line icon={MessageCircleIcon} className="my-auto">
 						{pair[0].name} and {pair[1].name} haven't messaged each other yet.
 					</Line>
@@ -178,49 +179,35 @@ export function ExchangePage({
 	/** What to show when the daemon knows no such pair: one of them is no agent of this band. */
 	gone: ReactNode;
 }) {
-	const [state, dispatch] = useReducer(exchangeState, NO_EXCHANGE);
 	const [a, b] = [pair[0].id, pair[1].id];
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `state.reads` counts the reads asked for; each reads again
-	useEffect(() => {
-		let left = false;
-		dispatch({ type: "reading" });
-		exchange(a, b).then(
-			(page) => {
-				if (!left) dispatch({ type: "read", page });
-			},
-			(error: unknown) => {
-				if (left || error instanceof Unauthorized) return;
-				if (error instanceof Refused && error.status === 404) dispatch({ type: "gone" });
-				else dispatch({ type: "failed", message: error instanceof Error ? error.message : String(error) });
-			},
-		);
-		return () => {
-			left = true;
-		};
-	}, [a, b, state.reads]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `call` changing is what asks for the read again
-	useEffect(() => {
-		dispatch({ type: "opened" });
-	}, [call]);
-	const next = state.next;
+	const [opened, setOpened] = useState({ call, reads: 0 });
+	const read = useRead(`${a}/${b}`, async () => newestPage(await exchange(a, b)), { moved: opened.reads });
+	const state = exchangeOf(read);
+	const now = openedAt(opened, call, state.gone);
+	if (now !== opened) setOpened(now);
+	/** The call said to be missing: a notice for that call alone. */
+	const [missing, setMissing] = useState<string>();
+	const { next } = state;
+	const { put } = read;
 	const loadOlder = useCallback(async () => {
 		if (next === undefined) return;
-		dispatch({ type: "older", page: await exchange(a, b, next) });
-	}, [a, b, next]);
-	const onMissing = useCallback(() => dispatch({ type: "missing", call }), [call]);
+		const page = await exchange(a, b, next);
+		put((was) => olderPage(was, page));
+	}, [a, b, next, put]);
+	const onMissing = useCallback(() => setMissing(call), [call]);
 	if (state.gone) return gone;
 	return (
 		<ExchangeScreen
 			pair={pair}
 			items={state.items}
 			loaded={state.loaded}
-			older={hasOlder(state)}
+			older={next !== undefined}
 			onOlder={loadOlder}
 			focus={call}
 			onMissing={onMissing}
 			phone={phone}
 			onBack={onBack}
-			notice={exchangeNotice(state, call)}
+			notice={exchangeNotice({ failed: state.failed, missing }, call)}
 		/>
 	);
 }

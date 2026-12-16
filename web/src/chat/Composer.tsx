@@ -38,6 +38,7 @@ import { localPreview, type Preview } from "../lib/api.ts";
 import { applyMention, insertSkill, sendable, skillChoices } from "../lib/composer.ts";
 import { readDraft, readDraftFiles, saveDraft, saveDraftFiles } from "../lib/drafts.ts";
 import { mentionQuery } from "../lib/mentions.ts";
+import { useRead } from "../lib/use-read.ts";
 import { Face } from "./Face.tsx";
 import type { SkillSummary } from "./Skill.tsx";
 import type { Who } from "./types.ts";
@@ -182,20 +183,13 @@ function KeepDraft({ chat }: { chat: string }) {
 		saveDraft(chat, text);
 	}, [chat, text]);
 	// the files kept are put back before any is saved, so an empty composer opening never forgets them
-	const [restored, setRestored] = useState(false);
 	const add = useRef(attachments.add);
 	add.current = attachments.add;
-	useEffect(() => {
-		let gone = false;
-		void readDraftFiles(chat).then((files) => {
-			if (gone) return;
-			if (files.length > 0) add.current(files);
-			setRestored(true);
-		});
-		return () => {
-			gone = true;
-		};
-	}, [chat]);
+	const restored =
+		useRead(chat, async (signal) => {
+			const files = await readDraftFiles(chat);
+			if (files.length > 0 && !signal.aborted) add.current(files);
+		}).state === "read";
 	const parts = attachments.files;
 	useEffect(() => {
 		if (restored) void saveDraftFiles(chat, () => Promise.all(parts.map((part) => fileOf(part))));
@@ -466,10 +460,7 @@ export function glimpseWords(preview: Preview): string | undefined {
  * PDF's pages, a sheet's rows, a document's first line. An image shows itself; a file the daemon cannot read has none.
  */
 function Glimpse({ part }: { part: FileUIPart & { id: string } }) {
-	const [words, setWords] = useState<string | undefined>(undefined);
-	useEffect(() => {
-		if (part.mediaType.startsWith("image/")) return;
-		let gone = false;
+	const words = useRead(part.mediaType.startsWith("image/") ? undefined : part.id, () => {
 		let drawn = glimpses.get(part.id);
 		if (drawn === undefined) {
 			drawn = fileOf(part)
@@ -477,15 +468,10 @@ function Glimpse({ part }: { part: FileUIPart & { id: string } }) {
 				.then(glimpseWords, () => undefined);
 			glimpses.set(part.id, drawn);
 		}
-		void drawn.then((said) => {
-			if (!gone) setWords(said);
-		});
-		return () => {
-			gone = true;
-		};
-	}, [part]);
-	if (words === undefined) return null;
-	return <span className="max-w-40 truncate text-meta text-ink-2">{words}</span>;
+		return drawn;
+	});
+	if (words.state !== "read" || words.value === undefined) return null;
+	return <span className="max-w-40 truncate text-meta text-ink-2">{words.value}</span>;
 }
 
 /** The files attached: those the owner added, and any shown. */

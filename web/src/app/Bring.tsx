@@ -3,7 +3,8 @@
  * only: at first run, and in Settings any time. A harness with nothing that could come
  * along is not offered. Each harness says how the band can hand it coding work (the harnesses view).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import {
 	BringBlock,
 	type BringHarness,
@@ -16,8 +17,15 @@ import {
 } from "../chat/FirstBring.tsx";
 import { Block } from "../chat/Settings.tsx";
 import { api, type BringView, bringable, chooseBring, type HarnessesView } from "../lib/api.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { desktop } from "../lib/desktop.ts";
+import { useRead } from "../lib/use-read.ts";
 import { skillsChanged } from "./Skills.tsx";
+
+const BRING = {
+	title: "Bring skills and agents",
+	note: "Copy them from the other coding agents on this computer; the originals stay where they are.",
+};
 
 type Found = { view: BringView; harnesses?: HarnessesView };
 
@@ -28,6 +36,8 @@ async function find(): Promise<Found | undefined> {
 	return { view: found, ...(harnesses === undefined ? {} : { harnesses }) };
 }
 
+const NONE_TO_BRING: Found = { view: { chosen: true, harnesses: [] } };
+
 const openItem = (item: { added: boolean; problem?: string | undefined }) => !item.added && item.problem === undefined;
 
 /**
@@ -35,25 +45,13 @@ const openItem = (item: { added: boolean; problem?: string | undefined }) => !it
  * bring, outside the desktop app, or when the daemon could not say, so the app is never held on this step.
  */
 export function useBring() {
-	const [view, setView] = useState<Found>();
-	useEffect(() => {
-		let gone = false;
-		const done = { view: { chosen: true, harnesses: [] } };
-		find().then(
-			(found) => {
-				if (gone) return;
-				const any = found?.view.harnesses.some((one) => [...one.skills, ...one.agents].some(openItem)) === true;
-				setView(any && found !== undefined ? found : done);
-			},
-			() => {
-				if (!gone) setView(done);
-			},
-		);
-		return () => {
-			gone = true;
-		};
-	}, []);
-	return [view, setView] as const;
+	const bring = useRead("bring", async () => {
+		const found = await find();
+		const any = found?.view.harnesses.some((one) => [...one.skills, ...one.agents].some(openItem)) === true;
+		return any && found !== undefined ? found : NONE_TO_BRING;
+	});
+	const view = bring.state === "reading" ? undefined : bring.state === "failed" ? NONE_TO_BRING : bring.value;
+	return [view, (next: Found) => bring.put(() => next)] as const;
 }
 
 /** The harnesses as the picker shows them: marks and how each connects, those with nothing to bring left out. */
@@ -151,29 +149,29 @@ export function BringOnboarding({
 	);
 }
 
-/** In Settings, desktop only: null elsewhere, and until read. */
+/** In Settings, desktop only: null elsewhere, and until read; a read that failed says so, with Try again. */
 export function BringSettings() {
-	const [found, setFound] = useState<Found>();
+	const read = useRead("bring", find);
 	const [done, setDone] = useState<string>();
-	useEffect(() => {
-		let gone = false;
-		find().then(
-			(next) => {
-				if (!gone) setFound(next);
-			},
-			() => {},
+	if (read.state === "failed")
+		return (
+			<Block {...BRING}>
+				<div role="alert" className="flex flex-wrap items-center gap-3 text-ui text-ink-2">
+					The coding agents on this computer could not be read: {failureWords(read.error)}
+					<Button size="sm" variant="outline" onClick={read.again}>
+						Try again
+					</Button>
+				</div>
+			</Block>
 		);
-		return () => {
-			gone = true;
-		};
-	}, []);
+	const found = read.state === "read" ? read.value : undefined;
 	if (found === undefined) return null;
 	return (
 		<BringSettingsBlock
 			found={found}
 			done={done}
 			onBrought={(next, words) => {
-				setFound({ ...found, view: next });
+				read.put(() => ({ ...found, view: next }));
 				setDone(words);
 			}}
 		/>
@@ -191,10 +189,7 @@ function BringSettingsBlock({
 }) {
 	const { props, rows, bring } = usePicker(found.view, found.harnesses);
 	return (
-		<Block
-			title="Bring skills and agents"
-			note="Copy them from the other coding agents on this computer; the originals stay where they are."
-		>
+		<Block {...BRING}>
 			<BringBlock {...props} done={done} onBring={() => bring(rows(), onBrought)} />
 		</Block>
 	);

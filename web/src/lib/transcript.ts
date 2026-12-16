@@ -17,6 +17,7 @@ import {
 } from "./api.ts";
 import { orderedWork } from "./ordered-work.ts";
 import { mergeItems, readOutcome } from "./transcript-items.ts";
+import { useRead } from "./use-read.ts";
 
 export type Transcript = {
 	readonly items: readonly Item[];
@@ -214,43 +215,15 @@ export type ReadTranscript = Transcript & {
  * (`one-stream.ts`); reading another chat live would take it away. What is read is what was there when it was opened.
  */
 export function useReadTranscript(chat: number): ReadTranscript {
-	const [items, setItems] = useState<readonly Item[]>([]);
-	const [next, setNext] = useState<number>();
-	const [loaded, setLoaded] = useState(false);
-	const [missing, setMissing] = useState(false);
-	const [failed, setFailed] = useState<Error>();
-	const [attempt, setAttempt] = useState(0);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` counts the reads asked for; each reads again
-	useEffect(() => {
-		let gone = false;
-		setItems([]);
-		setNext(undefined);
-		setLoaded(false);
-		setMissing(false);
-		setFailed(undefined);
-		api<ItemPage>(`/chats/${chat}/items`).then(
-			(page) => {
-				if (gone) return;
-				setItems(page.items);
-				setNext(page.next);
-				setLoaded(true);
-			},
-			(error: unknown) => {
-				if (gone) return;
-				// a lost sign-in is the page's to say (App), as the live transcript leaves it; only the daemon's own word
-				// makes it gone; anything else may pass when read again
-				const outcome = readOutcome(error);
-				if (outcome === "missing") setMissing(true);
-				else if (outcome !== "signed-out") setFailed(outcome);
-			},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [chat, attempt]);
-
-	const retry = useCallback(() => setAttempt((n) => n + 1), []);
+	const { again: retry, put, ...read } = useRead(String(chat), () => api<ItemPage>(`/chats/${chat}/items`));
+	const items = read.state === "read" ? read.value.items : NO_ITEMS;
+	const next = read.state === "read" ? read.value.next : undefined;
+	const loaded = read.state === "read";
+	// a lost sign-in is the page's to say (App), as the live transcript leaves it; only the daemon's own word makes it
+	// gone; anything else may pass when read again
+	const outcome = read.state === "failed" ? readOutcome(read.error) : undefined;
+	const missing = outcome === "missing";
+	const failed = outcome instanceof Error ? outcome : undefined;
 
 	useEffect(() => {
 		itemsByChat.set(chat, items);
@@ -263,9 +236,8 @@ export function useReadTranscript(chat: number): ReadTranscript {
 	const loadOlder = useCallback(async () => {
 		if (next === undefined) return;
 		const page = await api<ItemPage>(`/chats/${chat}/items?before=${next}`);
-		setItems((now) => merge(now, page.items));
-		setNext(page.next);
-	}, [chat, next]);
+		put((was) => ({ ...page, items: merge(was?.items ?? [], page.items) }));
+	}, [chat, next, put]);
 
 	return useMemo(
 		() => ({

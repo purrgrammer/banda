@@ -3,8 +3,8 @@
  * it, so a flat face costs nothing. Until it arrives, and where it cannot load, the face is flat.
  */
 import type { AvatarMaterial, CanvasMaterial } from "open-bot-avatar/dom";
-import { useEffect, useState } from "react";
 import { type Finish, useFinish } from "../lib/prefs.ts";
+import { useRead } from "../lib/use-read.ts";
 
 const loaded = new Map<Finish, AvatarMaterial>([["flat", "flat"]]);
 /** Under way, so the faces that ask together are given one material: the library keeps what it drew per material. */
@@ -57,15 +57,7 @@ export function loadMaterial(name: Finish): Promise<AvatarMaterial> {
 export function useMaterial(asked?: Finish): AvatarMaterial {
 	const device = useFinish();
 	const name = asked ?? device;
-	const [material, setMaterial] = useState<AvatarMaterial>(() => loaded.get(name) ?? "flat");
-	useEffect(() => {
-		let current = true;
-		void loadMaterial(name).then((next) => {
-			if (current) setMaterial(next);
-		});
-		return () => {
-			current = false;
-		};
-	}, [name]);
-	return material;
+	// another finish is read over the one drawn, which stays until it loads
+	const material = useRead("material", () => loadMaterial(name), { moved: name });
+	return material.state === "read" ? material.value : (loaded.get(name) ?? "flat");
 }

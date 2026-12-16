@@ -3,19 +3,12 @@
  * daemon's ids (`src/core/source-link.ts`); the app opens it at a place of its own (`placeOf`).
  */
 import { FileTextIcon, MessageSquareIcon, UsersIcon } from "lucide-react";
-import {
-	type ComponentProps,
-	createContext,
-	isValidElement,
-	type ReactNode,
-	useContext,
-	useEffect,
-	useState,
-} from "react";
+import { type ComponentProps, createContext, isValidElement, type ReactNode, useContext } from "react";
 import { type SourceLink as Source, sourceLink } from "../../../src/core/source-link.ts";
 import { hrefOf, mainChatAgent, placeOf } from "../app/where.ts";
 import { api } from "../lib/api.ts";
 import { useShellPart } from "../lib/shell.ts";
+import { useRead } from "../lib/use-read.ts";
 
 const TYPES = {
 	message: { Icon: MessageSquareIcon, name: "Message" },
@@ -46,19 +39,8 @@ export function SourceReference({ href, children, ...props }: ComponentProps<"a"
 	const rows = useShellPart("rows");
 	const agentOf = useContext(SourceAgents) ?? mainChatAgent(rows);
 	const place = placeOf(source, agentOf);
-	const [resolved, setResolved] = useState<{ href: string; label: string }>();
-	useEffect(() => {
-		if (explicit) return;
-		let gone = false;
-		void load(href)
-			.then((value) => {
-				if (!gone && value?.label.trim()) setResolved({ href, label: value.label });
-			})
-			.catch(() => {});
-		return () => {
-			gone = true;
-		};
-	}, [href, explicit, load]);
+	const named = useRead(explicit ? undefined : href, () => load(href));
+	const label = named.state === "read" ? named.value?.label : undefined;
 	return (
 		<a
 			{...props}
@@ -70,7 +52,7 @@ export function SourceReference({ href, children, ...props }: ComponentProps<"a"
 		>
 			<Icon aria-hidden="true" className="mr-1 inline size-[1em] align-[-0.125em]" />
 			<span className="sr-only">{name}: </span>
-			{explicit ? children : resolved?.href === href ? resolved.label : name}
+			{explicit ? children : label?.trim() ? label : name}
 		</a>
 	);
 }

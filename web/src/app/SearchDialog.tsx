@@ -9,7 +9,9 @@ import type { Who } from "../chat/Row.tsx";
 import { Search } from "../chat/Search.tsx";
 import { api, type SearchHit } from "../lib/api.ts";
 import type { ChatAgent } from "../lib/navigation.ts";
+import { pause } from "../lib/reads.ts";
 import { useReturnFocus } from "../lib/return-focus.ts";
+import { useRead } from "../lib/use-read.ts";
 import type { BandRow } from "./band.ts";
 import { matchAgents, matchPages, matchSkills } from "./palette.ts";
 import { staleOf, targetOf } from "./search-target.ts";
@@ -54,49 +56,24 @@ export function SearchDialog({
 }) {
 	const returnFocus = useReturnFocus(open);
 	const [query, setQuery] = useState("");
-	/** The newest answer, and the query it answered: hits stay (dimmed) while the next search runs. */
-	const [found, setFound] = useState<{ hits: readonly SearchHit[]; for: string }>();
-	const [searching, setSearching] = useState(false);
-	const [failed, setFailed] = useState(false);
-	const [tries, setTries] = useState(0);
 	const trimmed = query.trim();
 	// closed, it forgets: reopening starts at Recent, not at the last query
 	useEffect(() => {
-		if (open) return;
-		setQuery("");
-		setFound(undefined);
-		setSearching(false);
-		setFailed(false);
+		if (!open) setQuery("");
 	}, [open]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `tries` searches again after a failure
-	useEffect(() => {
-		if (trimmed === "") {
-			setFound(undefined);
-			setSearching(false);
-			setFailed(false);
-			return;
-		}
-		setSearching(true);
-		setFailed(false);
-		let gone = false;
-		const timer = setTimeout(() => {
-			void api<SearchHit[]>(`/search?q=${encodeURIComponent(trimmed)}`)
-				.then((hits) => {
-					if (gone) return;
-					setFound({ hits, for: trimmed });
-					setSearching(false);
-				})
-				.catch(() => {
-					if (gone) return;
-					setFailed(true);
-					setSearching(false);
-				});
-		}, 200);
-		return () => {
-			gone = true;
-			clearTimeout(timer);
-		};
-	}, [trimmed, tries]);
+	/** The newest answer, and the query it answered: hits stay (dimmed) while the next search runs; none for no query. */
+	const search = useRead(
+		"search",
+		async (signal) => {
+			if (trimmed === "") return undefined;
+			await pause(200, signal);
+			return { hits: await api<SearchHit[]>(`/search?q=${encodeURIComponent(trimmed)}`), for: trimmed };
+		},
+		{ moved: trimmed },
+	);
+	const found = trimmed === "" || search.state !== "read" ? undefined : search.value;
+	const searching = trimmed !== "" && (search.state === "reading" || (search.state === "read" && search.reading));
+	const failed = trimmed !== "" && search.state !== "reading" && search.error !== undefined;
 	const hits = (found?.hits ?? []).map((hit, index) => {
 		const when = "at" in hit ? new Date(hit.at).toLocaleDateString([], { day: "numeric", month: "short" }) : "Artifact";
 		const who =
@@ -136,7 +113,7 @@ export function SearchDialog({
 					hits={hits}
 					searching={searching}
 					stale={staleOf(found, trimmed)}
-					onRetry={failed ? () => setTries((n) => n + 1) : undefined}
+					onRetry={failed ? search.again : undefined}
 					onPick={pick}
 					phone={phone}
 					onCancel={close}

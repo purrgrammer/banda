@@ -23,7 +23,7 @@ import { context, openStore } from "../src/core/store.ts";
 import { defineCore, Routes } from "../src/core/turn.ts";
 import type { Item, RoutineRunView } from "../src/server/api.ts";
 import { RUNS_PAGE, routineRuns, runSaid } from "../src/server/routine-runs.ts";
-import { runRows, runTime, runWords } from "../web/src/lib/routine-runs.ts";
+import { newestRuns, runRows, runTime, runWords } from "../web/src/lib/routine-runs.ts";
 import { FAUX_MODEL } from "./fixtures/models.ts";
 import { blobStore, FakeGateway, tempHome, until } from "./helpers.ts";
 
@@ -220,6 +220,21 @@ describe("a routine's history from the store", () => {
 });
 
 describe("a routine's runs in its detail", () => {
+	it("read again, keep the earlier pages the owner read, each run once, and where the next one starts", () => {
+		const runs = (...at: number[]): RoutineRunView[] => at.map((each) => ({ at: each, state: "quiet" }));
+		const back = { runs: runs(5, 4, 3, 2, 1), earlier: 1 };
+		expect(newestRuns(back, { runs: runs(7, 6, 5, 4), earlier: 4, full: true })).toEqual({
+			runs: runs(7, 6, 5, 4, 3, 2, 1),
+			earlier: 1,
+			full: true,
+		});
+		// every page was read: the newest one's cursor must not offer them again
+		expect(newestRuns({ runs: runs(3, 2, 1) }, { runs: runs(4, 3), earlier: 3 })).toEqual({ runs: runs(4, 3, 2, 1) });
+		const first = { runs: runs(4, 3), earlier: 3 };
+		expect(newestRuns(undefined, first)).toEqual(first);
+		expect(newestRuns({ runs: runs(4, 3), earlier: 3 }, first)).toEqual(first);
+	});
+
 	const now = new Date(2026, 10, 12, 9, 0).getTime();
 	const day = 86_400_000;
 
