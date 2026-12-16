@@ -1,22 +1,26 @@
 /**
- * The proof comment of a pull request: its words from what `npm run try` took, which files may go with them, and
- * whether to edit the one that is there or post another. GitHub is asked through `gh`, given by the caller, so all of
- * it is tested with none.
+ * The proof of a pull request, as one of its artifacts: its words from what `npm run try` took, which files may go
+ * with them, and the artifact that holds them, tied to the commit it proves. GitHub is asked through `gh` and its
+ * pr-artifact extension, given by the caller, so all of it is tested with none.
  */
 import { createHash } from "node:crypto";
-import { lstat, readFile, writeFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { type Ended, Stop } from "./command.ts";
 import { type Fact, NAME, type Scheme, type Width } from "./scene.ts";
 
-/** In the comment, unseen: how the next run finds it. */
-export const MARKER = "<!-- banda:proof -->";
+/** The artifact's name: one proof a pull request, so a run again makes a new version of it. */
+export const ARTIFACT = "proof";
 
-/** GitHub's limits on what a comment attaches. */
-const MOST_FILES = 50;
-const MOST_BYTES = 10 * 1024 * 1024;
+/**
+ * A guess at what an artifact takes, words and images together: GitHub names no limit. A 12 MB body was refused, as
+ * "storage is temporarily unavailable", and images of 5 MB went.
+ */
+export const MOST_BYTES = 8 * 1024 * 1024;
+
+export const INSTALL = "gh extension install github/gh-pr-artifact";
 
 const Sha = Type.String({ pattern: "^[0-9a-f]{64}$" });
 const Commit = Type.String({ pattern: "^[0-9a-f]{40}$" });
@@ -131,11 +135,7 @@ const shown = (words: string) => [
 export async function attachments(folder: string, words: string, manifest: Manifest): Promise<string[]> {
 	const named = shown(words);
 	if (named.length === 0) throw new Stop(1, "proof.md shows no image: it has nothing to prove with.");
-	if (named.length > MOST_FILES)
-		throw new Stop(
-			1,
-			`proof.md shows ${named.length} images and GitHub takes ${MOST_FILES} a comment: leave some out.`,
-		);
+	let bytes = Buffer.byteLength(words);
 	for (const name of named) {
 		const file = name.replace(/^\.\//, "");
 		const sha = Object.hasOwn(manifest.files, file) ? manifest.files[file] : undefined;
@@ -145,45 +145,40 @@ export async function attachments(folder: string, words: string, manifest: Manif
 		const plain = await lstat(path).catch(() => undefined);
 		if (plain?.isFile() !== true || shaOf(await readFile(path)) !== sha)
 			throw new Stop(1, `${name} is not the file manifest.json names: it is gone or changed since. ${own}`);
-		if (plain.size > MOST_BYTES) throw new Stop(1, `${name} is over the 10 MB GitHub takes: leave it out.`);
+		bytes += plain.size;
 	}
+	if (bytes > MOST_BYTES)
+		throw new Stop(
+			1,
+			`proof.md and its images come to ${(bytes / 1024 / 1024).toFixed(1)} MB, over the ${MOST_BYTES / 1024 / 1024} MB this sends to an artifact (a guess: GitHub names no limit): leave some out.`,
+		);
 	return named;
-}
-
-export type Comment = { readonly id: number; readonly author: string; readonly body: string; readonly url: string };
-
-export type Plan =
-	| { readonly kind: "edit"; readonly comment: Comment }
-	/** `replaces`: an earlier proof that cannot be edited, as a newer comment of the account stands after it. */
-	| { readonly kind: "post"; readonly replaces?: Comment };
-
-const isProof = (comment: Comment) => comment.body.includes(MARKER);
-
-/**
- * `gh` edits only the account's newest comment, and the owner's own comments come from the same account: it is edited
- * only when it is the proof. `comments` are the pull request's, oldest first.
- */
-export function planFor(comments: readonly Comment[], me: string): Plan {
-	const mine = comments.filter((comment) => comment.author === me);
-	const newest = mine.at(-1);
-	if (newest !== undefined && isProof(newest)) return { kind: "edit", comment: newest };
-	const earlier = mine.filter(isProof).at(-1);
-	return { kind: "post", ...(earlier === undefined ? {} : { replaces: earlier }) };
-}
-
-/** The comment whole: marked, and saying which earlier one it replaces. */
-export function commentOf(words: string, plan: Plan): string {
-	const replaces =
-		plan.kind === "post" && plan.replaces !== undefined
-			? `This replaces [the earlier proof](${plan.replaces.url}).\n\n`
-			: "";
-	return `${MARKER}\n${replaces}${words.replaceAll(MARKER, "").trim()}\n`;
 }
 
 export type Gh = (args: readonly string[], cwd?: string) => Promise<Ended>;
 
-/** Put the proof of `folder` on pull request `pr`; what to say of it. With `dryRun` nothing is sent. */
-export async function postProof({
+/** What a pull request artifact is, as `gh pr-artifact` gives it. */
+type Artifact = {
+	readonly number: number;
+	readonly name: string;
+	readonly commitOid: string;
+	readonly body: string;
+	readonly url: string;
+};
+
+/** gh's words, and the one thing to do when they say the preview is not on. */
+const failed = (stderr: string) => {
+	const words = stderr.trim() || "gh said nothing";
+	return /\b404\b|not found|preview/i.test(words)
+		? `${words}\nIf Pull Request Artifacts is not on for this account: enable Pull Request Artifacts in GitHub Feature preview.`
+		: words;
+};
+
+/**
+ * Publish the proof of `folder` as artifact `proof` of pull request `pr`, tied to the head it read; what to say of it.
+ * With `dryRun` nothing is sent.
+ */
+export async function publishProof({
 	gh,
 	pr,
 	folder,
@@ -209,43 +204,14 @@ export async function postProof({
 	const words = await read("proof.md");
 	const files = await attachments(folder, words, manifest);
 
+	const help = await gh(["pr-artifact", "publish", "--help"]);
+	if (!dryRun && (help.code !== 0 || !help.stdout.includes("--commit")))
+		throw new Stop(2, `This gh has no pr-artifact extension that takes --commit. Install it: ${INSTALL}`);
 	const asked = async (what: string, args: readonly string[]) => {
 		const { code, stdout, stderr } = await gh(args);
-		if (code !== 0) throw new Stop(2, `Could not read ${what}: ${stderr.trim() || "gh said nothing"}`);
+		if (code !== 0) throw new Stop(2, `Could not read ${what}: ${failed(stderr)}`);
 		return stdout.trim();
 	};
-	const commentsOf = async (repo: string): Promise<Comment[]> =>
-		(
-			await asked(`pull request #${pr}`, [
-				"api",
-				"--paginate",
-				`repos/${repo}/issues/${pr}/comments?per_page=100`,
-				"--jq",
-				".[] | {id, author: .user.login, body, url: .html_url} | tojson",
-			])
-		)
-			.split("\n")
-			.filter((line) => line !== "")
-			.map((line) => JSON.parse(line) as Comment);
-	const argsFor = (plan: Plan, repo: string) => [
-		"pr",
-		"comment",
-		pr,
-		"-R",
-		repo,
-		...(plan.kind === "edit" ? ["--edit-last"] : []),
-		"--body-file",
-		"comment.md",
-		...files.flatMap((file) => ["--attach", file]),
-	];
-
-	const help = await gh(["pr", "comment", "--help"]);
-	const attaches = help.code === 0 && help.stdout.includes("--attach");
-	if (!attaches && !dryRun)
-		throw new Stop(
-			2,
-			`This gh cannot attach files: it takes 2.99.0 or later. Post these words by hand; the media are still to attach.\n\n${commentOf(words, { kind: "post" })}\nStill to attach, from ${folder}:\n${files.join("\n")}`,
-		);
 	const repo = await asked("which repository this is", [
 		"repo",
 		"view",
@@ -254,49 +220,75 @@ export async function postProof({
 		"--jq",
 		".nameWithOwner",
 	]);
-	// a comment goes on an issue of that number too: this one must be a pull request
-	const about = JSON.parse(
-		await asked(`pull request #${pr}`, ["pr", "view", pr, "-R", repo, "--json", "headRefOid,state"]),
-	) as { headRefOid: string; state: string };
-	const me = await asked("which account gh uses", ["api", "user", "--jq", ".login"]);
-	const before = await commentsOf(repo);
-	const plan = planFor(before, me);
-	const comment = commentOf(words, plan);
+	const headOf = async () =>
+		JSON.parse(await asked(`pull request #${pr}`, ["pr", "view", pr, "-R", repo, "--json", "headRefOid,state"])) as {
+			headRefOid: string;
+			state: string;
+		};
+	const about = await headOf();
+	const head = about.headRefOid;
+	const args = [
+		"pr-artifact",
+		"publish",
+		pr,
+		"-R",
+		repo,
+		"--name",
+		ARTIFACT,
+		"--body-file",
+		"proof.md",
+		// the head it read, never the one there when GitHub gets to it: the artifact names the commit it proves
+		"--commit",
+		head,
+		...files.flatMap((file) => ["--attach", file]),
+	];
 	const notes = [
 		...(about.state === "OPEN" ? [] : [`Note: #${pr} is ${about.state.toLowerCase()}.`]),
-		...(about.headRefOid === manifest.commit && !manifest.dirty
+		...(head === manifest.commit && !manifest.dirty
 			? []
 			: [
-					`Note: the images were taken at ${manifest.commit.slice(0, 10)}${manifest.dirty ? " with uncommitted changes" : ""} and #${pr} is at ${about.headRefOid.slice(0, 10)}. The comment says where they were taken.`,
+					`Note: the images were taken at ${manifest.commit.slice(0, 10)}${manifest.dirty ? " with uncommitted changes" : ""} and #${pr} is at ${head.slice(0, 10)}. proof.md says where they were taken.`,
 				]),
 	];
 	if (dryRun)
 		return [
 			...notes,
-			plan.kind === "edit" ? `It would edit ${plan.comment.url} to:` : `It would post on #${pr}:`,
-			"",
-			comment,
-			`From ${folder}, with the words above in comment.md:`,
-			`gh ${argsFor(plan, repo).join(" ")}`,
+			`It would publish artifact ${ARTIFACT} on #${pr}, at ${head}, from ${folder}:`,
+			`gh ${args.join(" ")}`,
 			"Nothing was sent.",
 		].join("\n");
 
-	await writeFile(join(folder, "comment.md"), comment);
-	const sent = await gh(argsFor(plan, repo), folder);
-	const why = sent.stderr.trim() || "gh said nothing";
-	// what is there now decides, never the exit code: gh posts with the files that went up before one failed
-	const after = await commentsOf(repo).catch(() => undefined);
-	if (after === undefined)
-		throw new Stop(2, `Could not tell whether it was posted (${why}). Open #${pr} before trying again.`);
-	const now = after.filter((each) => each.author === me).at(-1);
-	const was = plan.kind === "edit" ? plan.comment : before.filter((each) => each.author === me).at(-1);
-	if (now === undefined || !isProof(now) || (now.id === was?.id && now.body === was.body && sent.code !== 0))
-		throw new Stop(2, `Nothing was posted: ${why}\nFix that and run the same command again.`);
-	const missing = Object.keys(manifest.files).filter((file) => now.body.includes(`${file})`));
-	if (sent.code !== 0 || missing.length > 0)
+	const sent = await gh(args, folder);
+	if (sent.code !== 0)
+		throw new Stop(2, `Nothing was published: ${failed(sent.stderr)}\nFix that and run the same command again.`);
+	const listed = await asked(`the artifacts of #${pr}`, [
+		"pr-artifact",
+		"list",
+		pr,
+		"-R",
+		repo,
+		"--commit",
+		head,
+		"--json",
+		"number,name,commitOid,body,url",
+	]);
+	const proof = (JSON.parse(listed) as Artifact[]).find((each) => each.name === ARTIFACT && each.commitOid === head);
+	if (proof === undefined)
 		throw new Stop(
 			2,
-			`Posted, but not whole: ${now.url}\n${missing.length > 0 ? `Still to attach: ${missing.join(", ")}\n` : ""}${why}\nFix that and run the same command again: it edits that comment.`,
+			`gh said it published, but #${pr} has no ${ARTIFACT} at ${head.slice(0, 10)}. Open its Artifacts tab.`,
 		);
-	return [...notes, `${plan.kind === "edit" ? "Edited" : "Posted"}: ${now.url}`].join("\n");
+	const missing = files.filter((file) => proof.body.includes(`(${file})`));
+	if (missing.length > 0)
+		throw new Stop(
+			2,
+			`Published, but not whole: ${proof.url}\nStill to attach: ${missing.join(", ")}\nRun the same command again: it makes a new version.`,
+		);
+	const now = (await headOf()).headRefOid;
+	if (now !== head)
+		throw new Stop(
+			1,
+			`Published at ${head.slice(0, 10)}, but #${pr} moved to ${now.slice(0, 10)} meanwhile, so its Artifacts tab does not show it: ${proof.url}\nTake the images again at the new head.`,
+		);
+	return [...notes, `Published: ${proof.url}`].join("\n");
 }

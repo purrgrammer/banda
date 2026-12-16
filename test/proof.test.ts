@@ -1,27 +1,24 @@
 /**
- * The proof comment (scripts/dev/proof-comment.ts): only what `npm run try` took goes out; there is one proof a pull
- * request, and no run of it edits the owner's own comment or posts a second one blindly; and what is said of a run is
- * what the pull request then holds, whatever `gh` said. GitHub is a list of comments here, with `gh`'s own behaviour:
- * it edits only the account's newest comment, and posts with the files that went up before one failed.
+ * The proof artifact (scripts/dev/proof-artifact.ts): only what `npm run try` took goes out, within a size it sends;
+ * there is one proof a pull request, tied to the head it read; and what is said of a run is what the pull request then
+ * holds. GitHub is a list of artifacts here, with what gh's pr-artifact extension was seen to do.
  */
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import fc from "fast-check";
 import { Value } from "typebox/value";
 import { describe, expect, it } from "vitest";
+import { Stop } from "../scripts/dev/command.ts";
 import {
 	attachments,
-	type Comment,
-	commentOf,
 	frameFile,
 	type Gh,
-	MARKER,
 	Manifest,
-	planFor,
-	postProof,
+	MOST_BYTES,
 	proofWords,
+	publishProof,
 	shaOf,
-} from "../scripts/dev/proof-comment.ts";
+} from "../scripts/dev/proof-artifact.ts";
 import { tempHome } from "./helpers.ts";
 import { pbtRuns } from "./pbt.ts";
 
@@ -53,39 +50,51 @@ async function taken(sides: readonly ("before" | "after")[] = ["after"]) {
 	return { folder, manifest, words };
 }
 
-/** GitHub and `gh`, with `uploads` of the files going up before the rest fail. */
-function github({ attach = true, uploads = Number.POSITIVE_INFINITY } = {}) {
-	const comments: Comment[] = [];
-	const state = { uploads, sent: 0, unread: false };
-	const say = (author: string, body: string) => {
-		const id = comments.length + 1;
-		comments.push({ id, author, body, url: `https://github.com/o/r/pull/7#issuecomment-${id}` });
-	};
+/**
+ * GitHub and `gh` with its pr-artifact extension, as measured: a name publishes again in place, as a new version tied to
+ * the commit given; `uploads` of the files go up before the rest fail; `heads` are what the pull request's head reads
+ * as, one read after another, the last staying.
+ */
+function github({ extension = true, refuse = "", uploads = Number.POSITIVE_INFINITY, heads = [HEAD] } = {}) {
+	const artifacts: { number: number; name: string; commitOid: string; body: string; url: string }[] = [];
+	const state = { uploads, sent: [] as (readonly string[])[], heads: [...heads] };
 	const gh: Gh = async (args, cwd = "") => {
 		const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 		const [first, second] = args;
-		if (args.includes("--help")) return ok(attach ? "--attach file" : "--body-file file");
+		const value = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+		if (first === "pr-artifact" && args.includes("--help"))
+			return extension
+				? ok("--commit OID   Associate with a full commit OID")
+				: { code: 1, stdout: "", stderr: 'unknown command "pr-artifact"' };
 		if (first === "repo") return ok("o/r\n");
-		if (second === "user") return ok("me\n");
-		if (first === "pr" && second === "view") return ok(JSON.stringify({ headRefOid: HEAD, state: "OPEN" }));
-		if (first === "api")
-			return state.unread && state.sent > 0
-				? { code: 1, stdout: "", stderr: "offline" }
-				: ok(comments.map((comment) => `${JSON.stringify(comment)}\n`).join(""));
-		state.sent++;
-		let body = await readFile(join(cwd, args[args.indexOf("--body-file") + 1] ?? ""), "utf8");
+		if (first === "pr" && second === "view") {
+			const head = state.heads.length > 1 ? state.heads.shift() : state.heads[0];
+			return ok(JSON.stringify({ headRefOid: head, state: "OPEN" }));
+		}
+		if (refuse !== "") return { code: 1, stdout: "", stderr: refuse };
+		if (second === "list") return ok(JSON.stringify(artifacts.filter((each) => each.commitOid === value("--commit"))));
+		state.sent.push(args);
+		let body = await readFile(join(cwd, value("--body-file")), "utf8");
 		const files = args.flatMap((arg, n) => (args[n - 1] === "--attach" ? [arg] : []));
 		const up = files.slice(0, state.uploads);
-		const failed = { code: 1, stdout: "", stderr: "upload failed: too slow" };
-		if (up.length === 0) return failed;
+		if (up.length < files.length) return { code: 1, stdout: "", stderr: "upload failed: too slow" };
 		for (const file of up)
-			body = body.replaceAll(`(${file})`, `(https://github.com/user-attachments/${shaOf(Buffer.from(file))})`);
-		const newest = comments.map((comment) => comment.author).lastIndexOf("me");
-		if (args.includes("--edit-last")) comments[newest] = { ...(comments[newest] as Comment), body };
-		else say("me", body);
-		return up.length < files.length ? failed : ok("");
+			body = body.replaceAll(`(${file})`, `(https://github.com/user-attachments/assets/${shaOf(Buffer.from(file))})`);
+		const name = value("--name");
+		const found = artifacts.find((each) => each.name === name);
+		const number = found?.number ?? artifacts.length + 1;
+		const artifact = {
+			number,
+			name,
+			commitOid: value("--commit"),
+			body,
+			url: `https://github.com/o/r/pull/7/artifacts/${number}`,
+		};
+		if (found === undefined) artifacts.push(artifact);
+		else Object.assign(found, artifact);
+		return ok(`created 1 ${name}`);
 	};
-	return { gh, comments, say, state };
+	return { gh, artifacts, state };
 }
 
 describe("what goes out", () => {
@@ -154,81 +163,88 @@ describe("what goes out", () => {
 			join(folder, "manifest.json"),
 			JSON.stringify({ ...manifest, files: { "../../home/secret.png": "0".repeat(64) } }),
 		);
-		await expect(postProof({ gh: github().gh, pr: "7", folder })).rejects.toThrow(/not one npm run try wrote/);
+		await expect(publishProof({ gh: github().gh, pr: "7", folder })).rejects.toThrow(/not one npm run try wrote/);
 	});
 });
 
-it("edits only a proof that is the account's newest comment, whatever was said on the pull request", () => {
-	const comment = fc.record({
-		author: fc.constantFrom("me", "ana"),
-		body: fc.constantFrom("looks good", `${MARKER}\nproof`),
-	});
-	fc.assert(
-		fc.property(fc.array(comment, { maxLength: 8 }), (said) => {
-			const comments = said.map((each, n) => ({ ...each, id: n, url: `u${n}` }));
-			const mine = comments.filter((each) => each.author === "me");
-			const plan = planFor(comments, "me");
-			if (plan.kind === "edit") {
-				expect(plan.comment).toBe(mine.at(-1));
-				expect(plan.comment.body).toContain(MARKER);
-			} else {
-				expect(mine.at(-1)?.body.includes(MARKER) ?? false).toBe(false);
-				expect(plan.replaces).toBe(mine.filter((each) => each.body.includes(MARKER)).at(-1));
-			}
-			// what it writes is found again as the proof
-			expect(commentOf("words", plan).startsWith(MARKER)).toBe(true);
-		}),
-		{ numRuns: pbtRuns(100) },
-	);
-});
-
-describe("posting", () => {
-	it("posts once, then edits it, and after the owner spoke posts one that says what it replaces", async () => {
+describe("publishing", () => {
+	it("publishes one artifact tied to the exact head it read, and a run again updates it in place", async () => {
 		const { folder } = await taken();
-		const { gh, comments, say } = github();
-		expect(await postProof({ gh, pr: "7", folder })).toMatch(/^Posted: .*-1$/);
-		expect(await postProof({ gh, pr: "7", folder })).toMatch(/^Edited: .*-1$/);
-		expect(comments).toHaveLength(1);
-		say("me", "Please make the button bigger.");
-		expect(await postProof({ gh, pr: "7", folder })).toMatch(/^Posted: .*-3$/);
-		expect(comments[1]?.body).toBe("Please make the button bigger.");
-		expect(comments[2]?.body).toContain(
-			"This replaces [the earlier proof](https://github.com/o/r/pull/7#issuecomment-1)",
+		const head = fc.stringMatching(/^[0-9a-f]{40}$/);
+		await fc.assert(
+			fc.asyncProperty(fc.array(head, { minLength: 1, maxLength: 3 }), async (pushed) => {
+				const { gh, artifacts, state } = github();
+				for (const at of pushed) {
+					state.heads = [at];
+					expect(await publishProof({ gh, pr: "7", folder })).toMatch(/Published: .*\/artifacts\/1$/);
+					const args = state.sent.at(-1) ?? [];
+					expect(args[args.indexOf("--commit") + 1]).toBe(at);
+				}
+				expect(artifacts).toHaveLength(1);
+				expect(artifacts[0]?.commitOid).toBe(pushed.at(-1));
+				expect(artifacts[0]?.body).not.toContain("](./");
+			}),
+			{ numRuns: pbtRuns(20) },
 		);
-		expect(comments[2]?.body).not.toContain("](./");
 	});
 
-	it("says what is there after a failed upload, and the same command again leaves one whole comment", async () => {
+	it("refuses when the head moved while it published: the artifact names the head it read", async () => {
 		const { folder } = await taken();
-		const none = github({ uploads: 0 });
-		await expect(postProof({ gh: none.gh, pr: "7", folder })).rejects.toThrow(/^Nothing was posted: upload failed/);
-		const some = github({ uploads: 2 });
-		await expect(postProof({ gh: some.gh, pr: "7", folder })).rejects.toThrow(/^Posted, but not whole: .*-1\nStill to/);
-		some.state.uploads = Number.POSITIVE_INFINITY;
-		expect(await postProof({ gh: some.gh, pr: "7", folder })).toMatch(/^Edited/);
-		expect(some.comments).toHaveLength(1);
-		// what was posted cannot be read back: it never says which, so nobody posts again blindly
-		const blind = github();
-		blind.state.unread = true;
-		await expect(postProof({ gh: blind.gh, pr: "7", folder })).rejects.toThrow(/^Could not tell .*Open #7/);
+		const later = "c".repeat(40);
+		const { gh, artifacts } = github({ heads: [HEAD, later] });
+		const refused = await publishProof({ gh, pr: "7", folder }).catch((error: Stop) => error);
+		expect(refused).toBeInstanceOf(Stop);
+		expect((refused as Stop).code).toBe(1);
+		expect((refused as Stop).message).toMatch(/^Published at aaaaaaaaaa, but #7 moved to cccccccccc/);
+		expect(artifacts[0]?.commitOid).toBe(HEAD);
+	});
+
+	it("without the extension says how to install it, and sends nothing", async () => {
+		const { folder } = await taken();
+		const { gh, state } = github({ extension: false });
+		await expect(publishProof({ gh, pr: "7", folder })).rejects.toThrow(
+			"Install it: gh extension install github/gh-pr-artifact",
+		);
+		expect(state.sent).toEqual([]);
+	});
+
+	it("says to turn the preview on when GitHub does not know artifacts", async () => {
+		const { folder } = await taken();
+		const { gh } = github({ refuse: "HTTP 404: Not Found" });
+		await expect(publishProof({ gh, pr: "7", folder })).rejects.toThrow(
+			"enable Pull Request Artifacts in GitHub Feature preview",
+		);
+	});
+
+	it("refuses words and images over the limit before sending any", async () => {
+		const { folder, manifest } = await taken();
+		const file = "after/chat-desktop-light.png";
+		await writeFile(join(folder, file), Buffer.alloc(MOST_BYTES));
+		const big = { ...manifest, files: { ...manifest.files, [file]: shaOf(await readFile(join(folder, file))) } };
+		await writeFile(join(folder, "manifest.json"), JSON.stringify(big));
+		const { gh, state } = github();
+		await expect(publishProof({ gh, pr: "7", folder })).rejects.toThrow(/over the 8 MB .*a guess/);
+		expect(state.sent).toEqual([]);
+	});
+
+	it("says what is there after a failed upload, and the same command again makes it whole", async () => {
+		const { folder } = await taken();
+		const { gh, state, artifacts } = github({ uploads: 2 });
+		await expect(publishProof({ gh, pr: "7", folder })).rejects.toThrow(/^Nothing was published: upload failed/);
+		state.uploads = Number.POSITIVE_INFINITY;
+		expect(await publishProof({ gh, pr: "7", folder })).toMatch(/^Published/);
+		expect(artifacts).toHaveLength(1);
 	});
 
 	it("with --dry-run sends nothing and writes nothing", async () => {
 		const { folder } = await taken();
 		const { gh, state } = github();
 		const before = await readdir(folder);
-		const said = await postProof({ gh, pr: "7", folder, dryRun: true });
-		expect(said).toContain("gh pr comment 7 -R o/r --body-file comment.md --attach ./after/chat-desktop-light.png");
-		expect(state.sent).toBe(0);
+		const said = await publishProof({ gh, pr: "7", folder, dryRun: true });
+		expect(said).toContain(
+			`gh pr-artifact publish 7 -R o/r --name proof --body-file proof.md --commit ${HEAD} --attach ./after/chat-desktop-light.png`,
+		);
+		expect(state.sent).toEqual([]);
 		expect(await readdir(folder)).toEqual(before);
-	});
-
-	it("with a gh that cannot attach gives the words, says the media are still to attach, and sends nothing", async () => {
-		const { folder, words } = await taken();
-		const { gh, state } = github({ attach: false });
-		const refused = await postProof({ gh, pr: "7", folder }).catch((error: Error) => error.message);
-		expect(refused).toContain("the media are still to attach");
-		expect(refused).toContain(words.trim());
-		expect(state.sent).toBe(0);
 	});
 });

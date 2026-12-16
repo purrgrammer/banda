@@ -36,7 +36,8 @@ Working on banda needs no keys, accounts or real data.
    with their result, and what you did not or could not run. A suite that skipped is reported as skipped, never as
    passed.
 4. Images at desktop and phone width only when something visible changes: `npm run try -- <scene> --base` takes them
-   before and after, and `npm run proof -- <PR> <folder>` posts them (a GIF, where motion is the change, by hand).
+   before and after, and `npm run proof -- <PR> <folder>` publishes them as an artifact of the pull request (a GIF,
+   where motion is the change, by hand).
    Where no test can show a fix, say so on a line of the description: `Not proven: <why, and how you saw it>`.
 5. Never attach or paste a token, a pairing link or code, anything from a real home, or a log or transcript of one.
 6. Mark it ready when `gate` is green: the one check that says whether all that ran passed

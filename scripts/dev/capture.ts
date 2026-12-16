@@ -15,7 +15,7 @@ import { demoEffects, type Ran } from "../../test/fixtures/effects.ts";
 import { githubObjectDefinition, startGithubObjects } from "../../test/fixtures/github-objects.ts";
 import { withPage } from "../../test/smoke/chrome.ts";
 import { wordsOf } from "./command.ts";
-import { frameFile } from "./proof-comment.ts";
+import { frameFile } from "./proof-artifact.ts";
 import type { Fact, Scene, Scheme, Screen, Stage, Width } from "./scene.ts";
 import { scripted } from "./scripted.ts";
 

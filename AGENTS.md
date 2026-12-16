@@ -153,7 +153,7 @@ and one to the palette (`web/src/styles/tokens.css`) adds `npm run web:contrast`
 - The commit message carries the why: what changed, the decisions taken and the caveats left (principle 8).
 - Rebase and `git push --force-with-lease` are fine on your own branch, never on another's; never plain `--force`. Once
   the owner has commented, put changes in new commits, so they can see them.
-- Proof goes in a pull request comment, never in the tree or a branch, and shows only invented data on a throwaway home.
+- Proof goes in a pull request artifact (`npm run proof`), never in the tree or a branch, and shows only invented data on a throwaway home.
 - What a home holds stays on the machine: the repo is public, and so is everything written into it. A commit
   message, a pull request, an issue, a comment and a test never carry what was read from the owner's home or a
   fork of it: no routine's, chat's or agent's name, no id of a conversation, task or session, no time
