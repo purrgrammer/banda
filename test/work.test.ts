@@ -1,6 +1,6 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
@@ -96,6 +96,19 @@ describe("npm run work", () => {
 		for (const name of ["main", "no..good", "-x"]) expect((await work("--", name)).code).toBe(1);
 	});
 
+	it("says how to start again a branch whose folder was deleted by hand", async () => {
+		const { main, work, at } = await checkout();
+		await work("fix/a");
+		const tip = await commit(at("fix/a"), "one");
+		await rm(at("fix/a"), { recursive: true });
+		const refused = await work("fix/a");
+		expect(refused.code).toBe(1);
+		expect(refused.stderr).toContain("that folder is gone. By hand: git worktree prune.");
+		git(main, "worktree", "prune");
+		expect(await work("fix/a")).toMatchObject({ code: 0 });
+		expect(git(at("fix/a"), "rev-parse", "HEAD")).toBe(tip);
+	});
+
 	it("says who has the branch when another takes it between the look and the start", async () => {
 		const { work, at, overtake } = await checkout();
 		await overtake("fix/c");
@@ -187,6 +200,9 @@ describe("npm run work", () => {
 		git(other, "push", "-q", "origin", "HEAD:refs/pull/7/head");
 		git(main, "push", "-q", "origin", "--delete", "fix/a");
 		await merged(last);
+		const onMerged = await work("fix/b", "--from", "fix/a");
+		expect(onMerged.code).toBe(1);
+		expect(onMerged.stderr).toContain("fix/a was merged in #7. Leave out --from");
 		expect(await work("--done", "fix/a")).toMatchObject({ code: 0 });
 	});
 

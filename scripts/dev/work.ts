@@ -94,14 +94,18 @@ async function list(cwd: string): Promise<void> {
 	console.log("\nStart one: npm run work -- <branch>    Remove a finished one: npm run work -- --done <branch>");
 }
 
-const taken = (branch: string, path: string) =>
-	new Refused(`${branch} is already checked out at ${path}: one writer per branch. Work there, or pick another name.`);
+const taken = (branch: string, { path, gone }: Worktree) =>
+	new Refused(
+		gone
+			? `${branch} is checked out at ${path}, and that folder is gone. By hand: git worktree prune. Then start it again.`
+			: `${branch} is already checked out at ${path}: one writer per branch. Work there, or pick another name.`,
+	);
 
 async function start(main: string, branch: string, from: string | undefined): Promise<void> {
 	if (branch === "main") throw new Refused("main takes no work of its own: name a branch.");
 	if (!(await holds(main, "check-ref-format", "--branch", branch)))
 		throw new Refused(`${branch} cannot be a branch's name. Try something like fix/what-it-fixes.`);
-	const checkedOut = async () => (await worktrees(main)).find((each) => each.branch === branch)?.path;
+	const checkedOut = async () => (await worktrees(main)).find((each) => each.branch === branch);
 	// Someone else may take the branch after any look here: git lets one of the two have it. It makes the folder a moment
 	// before it names the branch there, so whoever finds the folder, or is refused by git, gives it that moment.
 	const beaten = async () => {
@@ -167,10 +171,9 @@ async function parent(main: string, from: string): Promise<string> {
 			`There is no branch ${from} here or on origin. If it was merged, leave out --from: origin/main has it.`,
 		);
 	const ahead = local === undefined || (remote !== undefined && (await within(main, local, remote)));
-	const tip = ahead ? remote : local;
-	const pull = (await mergedPulls(main, from))?.find((each) => each.headRefOid === tip);
-	if (pull !== undefined)
-		throw new Refused(`${from} was merged in #${pull.number}. Leave out --from: origin/main has it.`);
+	const { number } = await merged(main, from, (ahead ? remote : local) as string);
+	if (number !== undefined)
+		throw new Refused(`${from} was merged in #${number}. Leave out --from: origin/main has it.`);
 	return ahead ? `origin/${from}` : from;
 }
 
@@ -215,14 +218,19 @@ async function done(main: string, branch: string): Promise<void> {
 async function kept(main: string, branch: string, head: string): Promise<{ at?: string; asked: boolean }> {
 	for (const ref of [`origin/${branch}`, "origin/main"])
 		if (await within(main, head, `refs/remotes/${ref}`)) return { at: `on ${ref}`, asked: true };
+	const { number, asked } = await merged(main, branch, head);
+	return number === undefined ? { asked } : { at: `merged in #${number}`, asked };
+}
+
+/** The merged pull request of `branch` that holds `head`, if any; `asked` is whether gh could say. */
+async function merged(main: string, branch: string, head: string): Promise<{ number?: number; asked: boolean }> {
 	const pulls = await mergedPulls(main, branch);
 	for (const { number, headRefOid } of pulls ?? []) {
-		const at = `merged in #${number}`;
-		if (headRefOid === head) return { at, asked: true };
+		if (headRefOid === head) return { number, asked: true };
 		// the pull request may have gone on from here: its last commits are on origin, under its own ref
 		if ((await commitOf(main, headRefOid)) === undefined)
 			await holds(main, "fetch", "--quiet", "--no-write-fetch-head", "origin", `refs/pull/${number}/head`);
-		if (await within(main, head, headRefOid)) return { at, asked: true };
+		if (await within(main, head, headRefOid)) return { number, asked: true };
 	}
 	return { asked: pulls !== undefined };
 }
