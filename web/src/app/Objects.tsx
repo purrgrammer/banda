@@ -1,6 +1,6 @@
 /** Message refs are only names. Every displayed fact comes from the daemon's account-bound reading. */
 import { EyeIcon } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { EmailCard as EmailObject } from "../../../src/core/objects.ts";
@@ -47,6 +47,7 @@ import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
 import { type Shell, useShellPart, useShellPick } from "../lib/shell.ts";
 import { sizeOf } from "../lib/size.ts";
+import { useQuietRead, useRead } from "../lib/use-read.ts";
 import { ArtifactReference } from "./ArtifactPart.tsx";
 import { ConnectFlow, ConnectFlowCard } from "./ConnectFlow.tsx";
 import { FilePart } from "./FilePart.tsx";
@@ -87,22 +88,13 @@ export function FollowedObject({
 	/** In a quiet line (a watch's), the object stands out: primary text, its title a link. */
 	strong?: boolean;
 }) {
-	const [shown, setShown] = useState<ObjectShown>();
 	const agentId = agent?.id;
 	const moved = useShellPick(watchesMoved);
-	useEffect(() => {
-		if (chat === undefined) return;
-		let gone = false;
-		void readObject(chat, reference, agentId, moved).then(
-			(next) => {
-				if (!gone) setShown(next);
-			},
-			() => {},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [chat, reference, agentId, moved]);
+	const shown = useQuietRead(
+		chat === undefined ? undefined : JSON.stringify([chat, reference, agentId]),
+		() => (chat === undefined ? Promise.resolve(undefined) : readObject(chat, reference, agentId, moved)),
+		{ moved },
+	);
 	const drawn =
 		shown?.shown === "card" && shown.card.card !== "notification" ? (
 			<ObjectLink object={shown.card} href={("url" in shown.card ? shown.card.url : undefined) ?? reference} />
@@ -265,71 +257,34 @@ function ReadObjects({
 	explicit: readonly string[];
 	inlineText?: string;
 }) {
-	const initial = useRef<Promise<ObjectShown[]> | undefined>(undefined);
-	const [shown, setShown] = useState<ObjectShown[] | undefined>();
-	const [failure, setFailure] = useState<string>();
-	const [busy, setBusy] = useState<number | "all" | undefined>("all");
-	const load = (asks: readonly ObjectAsk[], refresh: boolean) =>
+	const load = (asks: readonly ObjectAsk[], refresh?: true) =>
 		api<ObjectShown[]>("/objects", { method: "POST", body: JSON.stringify({ chat, asks, refresh }) });
-	useEffect(() => {
-		let gone = false;
-		initial.current ??= api<ObjectShown[]>("/objects", {
-			method: "POST",
-			body: JSON.stringify({ chat, asks: JSON.parse(request) }),
-		});
-		void initial.current.then(
-			(next) => {
-				if (!gone) {
-					setShown(next);
-					setBusy(undefined);
-				}
-			},
-			() => {
-				if (!gone) {
-					setFailure("banda on this computer didn't answer. Try again to read the previews.");
-					setBusy(undefined);
-				}
-			},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [chat, request]);
 	// a card of a kind that can be followed shows its newest reading and who follows it: a change a watch saw reads the
 	// kept reading again (from the daemon's store, not the service), so a card shown before never goes stale
 	const moved = useShellPick(watchesMoved);
+	const [seenMoved, setSeenMoved] = useState(moved);
+	const read = useRead(`${chat}:${request}`, () => load(JSON.parse(request)), { moved: seenMoved });
+	const shown = read.state === "read" ? read.value : undefined;
 	// and one whose account must sign in again is read again when the connections change: it clears as the owner signs in
-	const followable = readsAgain(shown);
-	const seenMoved = useRef(moved);
-	useEffect(() => {
-		if (seenMoved.current === moved) return;
-		seenMoved.current = moved;
-		if (!followable) return;
-		let gone = false;
-		api<ObjectShown[]>("/objects", { method: "POST", body: JSON.stringify({ chat, asks: JSON.parse(request) }) }).then(
-			(next) => {
-				if (!gone) setShown(next);
-			},
-			() => {},
-		);
-		return () => {
-			gone = true;
-		};
-	}, [moved, followable, chat, request]);
+	if (moved !== seenMoved && readsAgain(shown)) setSeenMoved(moved);
+	/** The owner's own refresh: what is being read again, and whether the last one failed. */
+	const [asked, setAsked] = useState<{ busy?: number | "all"; failed?: true }>({});
+	const busy = asked.busy ?? (read.state === "reading" ? "all" : undefined);
+	const failed =
+		asked.busy === undefined && (asked.failed === true || (read.state !== "reading" && read.error !== undefined));
+	const failure = failed ? "banda on this computer didn't answer. Try again to read the previews." : undefined;
 	const refresh = async (indices?: readonly number[]) => {
 		if (busy !== undefined) return;
-		setBusy(indices?.[0] ?? "all");
-		setFailure(undefined);
+		setAsked({ busy: indices?.[0] ?? "all" });
 		const asks = JSON.parse(request) as ObjectAsk[];
 		try {
 			const next = await load(indices === undefined ? asks : indices.map((index) => asks[index] as ObjectAsk), true);
-			setShown((previous) =>
-				indices === undefined ? next : previous?.map((value, i) => next[indices.indexOf(i)] ?? value),
+			read.put((was) =>
+				indices === undefined || was === undefined ? next : was.map((value, i) => next[indices.indexOf(i)] ?? value),
 			);
+			setAsked({});
 		} catch {
-			setFailure("banda on this computer didn't answer. Try again to read the previews.");
-		} finally {
-			setBusy(undefined);
+			setAsked({ failed: true });
 		}
 	};
 	if (inlineText !== undefined) {

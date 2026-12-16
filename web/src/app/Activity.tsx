@@ -65,6 +65,7 @@ import { useReturnFocus } from "../lib/return-focus.ts";
 import { harnessToolOf } from "../lib/segments/harness.ts";
 import { useShellPart } from "../lib/shell.ts";
 import { type Transcript, useTranscript } from "../lib/transcript.ts";
+import { useRead } from "../lib/use-read.ts";
 import { FilePart } from "./FilePart.tsx";
 import { HarnessActivitySheet } from "./HarnessSession.tsx";
 import { callSession, type HarnessesSeen, toolService } from "./harness-activity.ts";
@@ -242,32 +243,14 @@ export function ActivityView({ target, depth, onDrill, at, transcript, given, ha
 	const lastAssistant = [...(work?.items ?? [])].reverse().find((item) => item.role === "assistant")?.id;
 	const contextAt = live ? undefined : (selectedRequest?.id ?? lastAssistant);
 	const requestAvailable = live || contextAt !== undefined;
-	const [fetched, setFetched] = useState<ChatPrompt>();
-	const prompt = given ?? fetched;
-	const [promptError, setPromptError] = useState(false);
-	const [retry, setRetry] = useState(0);
 	const enabled = depth === "transcript" && requestAvailable && !needOlder && given === undefined;
-	// A newly committed model request invalidates the live context; streamed text does not.
-	const promptRequest = useMemo(
-		() => ({ chat: target.chat, at: contextAt, lastAssistant, retry }),
-		[target.chat, contextAt, lastAssistant, retry],
-	);
-	useEffect(() => {
-		if (!enabled) return;
-		let stale = false;
-		// Keep disclosure state and focus while a newer request's recorded context is fetched.
-		setPromptError(false);
-		void chatPrompt(promptRequest.chat, promptRequest.at)
-			.then((value) => {
-				if (!stale) setFetched(value);
-			})
-			.catch(() => {
-				if (!stale) setPromptError(true);
-			});
-		return () => {
-			stale = true;
-		};
-	}, [enabled, promptRequest]);
+	// A newly committed model request invalidates the live context; streamed text does not. Read again, the context
+	// shown stays, so its disclosures and the focus in them do.
+	const context = useRead(enabled ? String(target.chat) : undefined, () => chatPrompt(target.chat, contextAt), {
+		moved: `${contextAt}:${lastAssistant}`,
+	});
+	const prompt = given ?? (context.state === "read" ? context.value : undefined);
+	const promptError = context.state !== "reading" && context.error !== undefined;
 	const timelineScroll = useRef(0);
 	if (missing) return <Empty>This chat is no longer available.</Empty>;
 	if (historyError)
@@ -323,7 +306,7 @@ export function ActivityView({ target, depth, onDrill, at, transcript, given, ha
 					{promptError ? (
 						<div className="text-ui text-danger">
 							Couldn’t load the model context.
-							<Button variant="ghost" onClick={() => setRetry((n) => n + 1)}>
+							<Button variant="ghost" onClick={context.again}>
 								Try again
 							</Button>
 						</div>

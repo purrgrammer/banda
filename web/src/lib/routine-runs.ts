@@ -5,6 +5,28 @@
 import type { RoutineRunView } from "../../../src/server/api.ts";
 import { nearTime } from "../app/titles.ts";
 
+/** Runs read, newest first, and the page before them, kept as the owner reads back. */
+export type Runs = {
+	readonly runs: readonly RoutineRunView[];
+	/** Where the page before them starts; absent when there is none. */
+	readonly earlier?: number;
+	/** More were kept once than are. */
+	readonly full?: true;
+};
+
+/** The newest page read again: the pages read further back stay, past it, and so does where the next one starts. */
+export function newestRuns(was: Runs | undefined, newest: Runs): Runs {
+	const oldest = newest.runs.at(-1)?.at;
+	const older = was === undefined || oldest === undefined ? [] : was.runs.filter((run) => run.at < oldest);
+	if (was === undefined || older.length === 0) return newest;
+	const { earlier: _newest, ...rest } = newest;
+	return {
+		...rest,
+		runs: [...newest.runs, ...older],
+		...(was.earlier === undefined ? {} : { earlier: was.earlier }),
+	};
+}
+
 /** One run as its line shows it. */
 export type RunRowView = {
 	/** Its key, stable across pages: when it ran. */

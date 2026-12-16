@@ -1,6 +1,6 @@
 /**
- * The lint rule that keeps an owner's answer from failing in silence (biome/answers.grit): it names every write the web
- * app sends the daemon through, and it fires on a write whose refusal nobody would hear, never on one that is said.
+ * The lint rule that keeps an owner's answer from failing in silence (biome/answers.grit): it takes every function of the
+ * modules the web app writes through as a write, but the quiet ones it names, and it fires on a write whose refusal nobody would hear, never on one that is said.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,21 +12,20 @@ import { describe, expect, it } from "vitest";
 const root = join(import.meta.dirname, "..");
 /** A sample's imports: the writes from where the app has them, as the rule asks. */
 const IMPORTS = [
-	'import { allowHost, readChat, revokePermission, setPaused } from "../lib/api.ts";',
+	'import { adoptCat, allowHost, readChat, revokePermission, setPaused } from "../lib/api.ts";',
 	'import { actOnWatch } from "../areas/watches.ts";',
 	'import * as areas from "../areas/watches.ts";',
 	'import { archiveGroup } from "../areas/groups.ts";',
 	'import { removeHarness } from "../areas/harnesses.ts";',
 	'import { setDefaultTier } from "../areas/tiers.ts";',
+	'import { backUp } from "../areas/backups.ts";',
+	'import { showDevices } from "../areas/devices.ts";',
 	"",
 ].join("\n");
 const web = (path: string) => join(root, "web/src", path);
 
-/** Writes that are no answer of the owner's, so a refusal of theirs is nobody's to hear. */
-const NO_ANSWER = new Map([
-	["localPreview", "a file's preview, which falls back to none"],
-	["readChat", "that a chat was read, which the next read says again"],
-]);
+/** A write that is no answer of the owner's, so its refusal is nobody's to hear: that a chat was read. */
+const NO_ANSWER = "readChat";
 
 /** Whether `node` holds a request whose `method` is one that writes: POST, PUT, PATCH or DELETE. */
 function sendsWrite(node: ts.Node): boolean {
@@ -40,40 +39,36 @@ function sendsWrite(node: ts.Node): boolean {
 	return ts.forEachChild(node, sendsWrite) === true;
 }
 
-/** What `web/src/lib/api.ts` and `web/src/areas` export that sends the daemon a write. */
-function writes(): string[] {
+/** What `web/src/lib/api.ts` and `web/src/areas` export, and whether each sends the daemon a write. */
+function exported(): Map<string, boolean> {
 	const files = [
 		"lib/api.ts",
 		...readdirSync(web("areas"))
 			.filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
 			.map((file) => `areas/${file}`),
 	];
-	const found = new Set<string>();
+	const found = new Map<string, boolean>();
 	for (const file of files) {
 		const source = ts.createSourceFile(file, readFileSync(web(file), "utf8"), ts.ScriptTarget.Latest, true);
 		for (const statement of source.statements) {
 			if (
 				!ts.canHaveModifiers(statement) ||
-				!ts.getModifiers(statement)?.some((each) => each.kind === ts.SyntaxKind.ExportKeyword) ||
-				!sendsWrite(statement)
+				!ts.getModifiers(statement)?.some((each) => each.kind === ts.SyntaxKind.ExportKeyword)
 			)
 				continue;
-			if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) found.add(statement.name.text);
+			const write = sendsWrite(statement);
+			if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) found.set(statement.name.text, write);
 			if (ts.isVariableStatement(statement))
-				for (const each of statement.declarationList.declarations) found.add(each.name.getText(source));
+				for (const each of statement.declarationList.declarations) found.set(each.name.getText(source), write);
 		}
 	}
-	return [...found].sort();
+	return found;
 }
 
-/** The writes the rule names. */
-function named(): string[] {
+/** The names the rule is quiet on. */
+function quiet(): RegExp {
 	const rule = readFileSync(join(root, "biome/answers.grit"), "utf8");
-	const listed = /write_name\(\) \{\s*r"([^"]+)"/.exec(rule)?.[1] ?? "";
-	return listed
-		.split("|")
-		.map((each) => each.replace(/^\^|\$$/g, ""))
-		.sort();
+	return new RegExp(/write_name\(\) \{\s*not r"([^"]+)"/.exec(rule)?.[1] ?? "");
 }
 
 /** The rule's findings on `code`, as a file of the web app, linted with the plugin as biome.json wires it. */
@@ -107,9 +102,14 @@ function findings(code: string): number {
 }
 
 describe("answers.grit", () => {
-	it("names each write the web app sends, but those that answer nothing of the owner's", () => {
-		expect(named()).toEqual(writes().filter((each) => !NO_ANSWER.has(each)));
-		for (const write of NO_ANSWER.keys()) expect(writes()).toContain(write);
+	it("is quiet on the name of no write, and names nothing that is gone", () => {
+		const all = exported();
+		const writes = [...all].flatMap(([name, write]) => (write ? [name] : []));
+		expect(writes.length).toBeGreaterThan(50);
+		expect(writes.filter((each) => quiet().test(each))).toEqual([NO_ANSWER]);
+		const named = /\(\?:([^)]+)\)\$$/.exec(quiet().source)?.[1]?.split("|") ?? [];
+		expect(named).toContain("api");
+		expect(named.filter((each) => !all.has(each))).toEqual([]);
 	});
 
 	it("fires on a write whose refusal nobody would hear", () => {
@@ -122,6 +122,9 @@ describe("answers.grit", () => {
 			"revokePermission(id).then(showControl).catch(() => undefined);",
 			"setPaused(true).catch(console.error);",
 			"void areas.actOnWatch(id, { action: 'decline' });",
+			// one whose method is in a helper, and one nobody told the rule of
+			"void backUp({});",
+			"void adoptCat(id);",
 			"void watchActions.allow(id, sha);",
 			"export const b = <button onClick={() => setPaused(true)} />;",
 			"export const b = <button onClick={async () => { await setPaused(true); }} />;",
@@ -142,6 +145,7 @@ describe("answers.grit", () => {
 			"void revokePermission(id).then(showControl).catch(setError);",
 			"void readProviders().then(async () => { await setDefaultTier(t).catch(say); }).catch(() => {});",
 			"void readChat(chat, 3);",
+			"showDevices(view);",
 			"const follow = (link: string) => link; follow(link);",
 			"export const b = <button onClick={async () => { try { await setPaused(true); } catch (e) { say(e); } }} />;",
 			"export const b = <button onClick={() => act.run('pause it', () => setPaused(true))} />;",

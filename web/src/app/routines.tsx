@@ -5,18 +5,19 @@
  * so it never ticks on its own: the daemon pushes again when a routine fires.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { hostZone, parseSchedule, pickOf } from "../../../src/core/schedule.ts";
-import type { RoutineRunView, RoutineView } from "../../../src/server/api.ts";
+import type { RoutineView } from "../../../src/server/api.ts";
 import { actOnRoutine, clickKey, makeRoutine, routineRuns } from "../areas/routines.ts";
 import type { RoutineRowView } from "../chat/Panel.tsx";
 import { RoutineDetail } from "../chat/RoutineDetail.tsx";
 import { type RoutineDraft, RoutineEditor } from "../chat/RoutineEditor.tsx";
 import { attempt } from "../lib/attempt.ts";
 import { gladOnYes } from "../lib/glad.ts";
-import { runRows } from "../lib/routine-runs.ts";
+import { newestRuns, runRows } from "../lib/routine-runs.ts";
 import { movedAway, movedFrom } from "../lib/segments/routines.ts";
 import { showControl } from "../lib/shell.ts";
+import { useRead } from "../lib/use-read.ts";
 import { nearTime, routineTitle } from "./titles.ts";
 
 /**
@@ -123,13 +124,6 @@ export function routineRows(all: readonly RoutineView[], agent: string, now: num
 	});
 }
 
-/** Its newest runs and the page before them, kept as the owner reads back. */
-type Runs = {
-	readonly runs: readonly RoutineRunView[];
-	readonly earlier?: number | undefined;
-	readonly full?: boolean | undefined;
-};
-
 /**
  * Routine `routine`'s detail, wired to the daemon: its runs read when it opens and again whenever the daemon pushes a
  * change of it (a run fired or ended, it was paused), keeping the earlier pages the owner read; Pause and Resume in
@@ -160,39 +154,13 @@ export function RoutineHistory({
 	/** Show a run's line in the chat: the run's `at`, and its entry there. */
 	onOpenRun: (at: number, entry: number) => void;
 }) {
-	const [runs, setRuns] = useState<Runs>();
-	const [error, setError] = useState<string>();
 	const [earlierError, setEarlierError] = useState<string>();
 	const [acting, setActing] = useState<string>();
-	const kept = useRef<Runs | undefined>(undefined);
-	kept.current = runs;
 	// what the daemon says of it that moves its runs: a run fired, ended, or it was paused
 	const moved = JSON.stringify([routine.lastRun, routine.running, routine.last, routine.paused, routine.state]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a push of its runs is what reads them again
-	useEffect(() => {
-		let live = true;
-		routineRuns(routine.id).then(
-			(newest) => {
-				if (!live) return;
-				setError(undefined);
-				const was = kept.current;
-				const oldest = newest.runs.at(-1)?.at;
-				// the pages read further back stay, past the newest page
-				const older = was === undefined || oldest === undefined ? [] : was.runs.filter((run) => run.at < oldest);
-				setRuns({
-					runs: [...newest.runs, ...older],
-					earlier: older.length > 0 ? was?.earlier : newest.earlier,
-					full: newest.full === true,
-				});
-			},
-			(failed: unknown) => {
-				if (live) setError(failed instanceof Error ? failed.message : String(failed));
-			},
-		);
-		return () => {
-			live = false;
-		};
-	}, [routine.id, moved]);
+	const read = useRead(routine.id, () => routineRuns(routine.id), { moved, take: newestRuns });
+	const runs = read.state === "read" ? read.value : undefined;
+	const error = read.state === "reading" ? undefined : read.error?.message;
 	const file = routine.accepted?.routine;
 	const paused = routine.paused !== undefined;
 	const when = file?.when ?? "";
@@ -235,12 +203,7 @@ export function RoutineHistory({
 				if (before === undefined) return;
 				setEarlierError(undefined);
 				void routineRuns(routine.id, before).then(
-					(page) =>
-						setRuns((was) => ({
-							runs: [...(was?.runs ?? []), ...page.runs],
-							earlier: page.earlier,
-							full: page.full === true,
-						})),
+					(page) => read.put((was) => ({ ...page, runs: [...(was?.runs ?? []), ...page.runs] })),
 					// the runs already read stay; the owner can ask again
 					(failed: unknown) => setEarlierError(failed instanceof Error ? failed.message : String(failed)),
 				);

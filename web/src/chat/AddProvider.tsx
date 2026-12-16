@@ -6,7 +6,7 @@
  * nothing: the last step asks, and only Use changes what the band thinks with.
  */
 import { ArrowLeftIcon, ServerIcon } from "lucide-react";
-import { type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +17,8 @@ import { checkingWords, type KeyCheck, keyCheckWords } from "../../../src/core/k
 import type { FormField, FormMethod } from "../../../src/core/provider-forms.ts";
 import type { Connecting, CustomProviderSave, ModelsListView } from "../areas/custom-providers.ts";
 import type { ProviderAccountView, ProviderView } from "../areas/tiers.ts";
+import { failureWords } from "../lib/attempt.ts";
+import { useRead } from "../lib/use-read.ts";
 import { ProviderMark, ServerMark } from "./ProviderMark.tsx";
 import { ProviderSignIn } from "./ProviderSignIn.tsx";
 import { FieldOf, ServerSetup, tokens } from "./ServerSetup.tsx";
@@ -636,7 +638,8 @@ function Models({
 	onChecked?: (checked: KeyCheck | undefined) => void;
 	onSaved: (id: string, what: string) => void;
 }) {
-	const [listing, setListing] = useState<ModelsListView | undefined>(undefined);
+	const catalog = useRead(account.id, () => actions.catalog(account.id));
+	const listing = catalog.state === "read" ? catalog.value : undefined;
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [refreshing, setRefreshing] = useState(false);
 	const [search, setSearch] = useState("");
@@ -657,11 +660,6 @@ function Models({
 			setChecking(false);
 		}
 	};
-	useEffect(() => {
-		void actions
-			.catalog(account.id)
-			.then(setListing, (thrown: unknown) => setError(thrown instanceof Error ? thrown.message : String(thrown)));
-	}, [actions, account.id]);
 	const shown = useMemo(() => {
 		const needle = search.trim().toLowerCase();
 		const all = listing?.models ?? [];
@@ -733,8 +731,9 @@ function Models({
 							setRefreshing(true);
 							void actions
 								.refresh(account.id)
-								.then(setListing, (thrown: unknown) =>
-									setError(thrown instanceof Error ? thrown.message : String(thrown)),
+								.then(
+									(next) => catalog.put(() => next),
+									(thrown: unknown) => setError(thrown instanceof Error ? thrown.message : String(thrown)),
 								)
 								.finally(() => setRefreshing(false));
 						}}
@@ -745,10 +744,17 @@ function Models({
 					<span className="text-meta text-ink-2">Asks {provider.name} for its current list. No model runs.</span>
 				</span>
 			) : null}
-			{listing === undefined && error === undefined ? (
+			{catalog.state === "reading" ? (
 				<span className="flex items-center gap-1.5 text-meta text-ink-2">
 					<Spinner className="size-3" /> Reading its models…
 				</span>
+			) : catalog.state === "failed" ? (
+				<div role="alert" className="flex flex-wrap items-center gap-3 text-ui text-ink-2">
+					<span className="min-w-0 break-words">Its models could not be read: {failureWords(catalog.error)}</span>
+					<Button size="sm" variant="outline" onClick={catalog.again}>
+						Try again
+					</Button>
+				</div>
 			) : null}
 			{listing === undefined ? null : (
 				<>
@@ -847,17 +853,21 @@ function Saved({
 }) {
 	const [busy, setBusy] = useState(auto);
 	const [error, setError] = useState<string | undefined>(undefined);
-	// once: the dialog's onDone is a new function each render
-	const started = useRef(false);
-	useEffect(() => {
-		if (!auto || started.current) return;
-		started.current = true;
+	const use = useCallback(() => {
+		setBusy(true);
 		void actions.use(id).then((why) => {
 			setBusy(false);
 			if (why === undefined) onDone();
 			else setError(why);
 		});
-	}, [auto, actions, id, onDone]);
+	}, [actions, id, onDone]);
+	// once: the dialog's onDone is a new function each render
+	const started = useRef(false);
+	useEffect(() => {
+		if (!auto || started.current) return;
+		started.current = true;
+		use();
+	}, [auto, use]);
 	if (auto && error === undefined)
 		return (
 			<span className="flex items-center gap-1.5 text-meta text-ink-2">
@@ -878,17 +888,7 @@ function Saved({
 				<Button variant="ghost" onClick={onDone}>
 					Not now
 				</Button>
-				<Button
-					disabled={busy}
-					onClick={() => {
-						setBusy(true);
-						void actions.use(id).then((why) => {
-							setBusy(false);
-							if (why === undefined) onDone();
-							else setError(why);
-						});
-					}}
-				>
+				<Button disabled={busy} onClick={use}>
 					{busy ? <Spinner className="size-3.5" /> : null}
 					Use {name}
 				</Button>

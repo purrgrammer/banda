@@ -1,4 +1,5 @@
 /** Everything a message can carry, and every card, one by one. */
+
 import {
 	BrainIcon,
 	CalendarCheckIcon,
@@ -55,6 +56,7 @@ import { RoutineRun, type RunRead } from "../../chat/RoutineRun.tsx";
 import { VoiceMessage } from "../../chat/Voice.tsx";
 import { Named, WatchLine, WatchProposal } from "../../chat/Watch.tsx";
 import { WorkingLine } from "../../chat/WorkingLine.tsx";
+import { FileChip } from "../../components/Blob.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { SourceAgents, SourceLabels } from "../../components/SourceLink.tsx";
 import { watchWords } from "../../lib/chat.ts";
@@ -322,6 +324,7 @@ export function Parts() {
 					<PdfFile file={{ name: "Scan.pdf", size: "3 MB" }} pages={1} />
 					<VideoFile file={{ name: "street.mov", size: "18 MB" }} duration="0:42" poster={POSTER} />
 					<PlainFile file={{ name: "backup.zip", size: "48 MB" }} />
+					<FileChip name="notes.md" onRetry={() => {}} />
 				</Group>
 				<Group label="Document · sheet · code" className="items-start">
 					<DocumentFile

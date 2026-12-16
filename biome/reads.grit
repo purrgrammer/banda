@@ -1,0 +1,64 @@
+language js
+
+// A read written by hand in an effect: a promise whose value the effect puts in state. Such a read forgets one of the
+// three it may be (not read yet, failed, read), and an empty list is drawn before it was read, or its failure is
+// dropped. `useRead` (web/src/lib/use-read.ts) is the one place that does it. Two shapes are named: a `.then` in an
+// effect whose handlers set state (`setX`, a reducer's `dispatch`), and a flag the effect's cleanup turns (`gone = true`)
+// beside an `await`. What is no read stays: a timer (inside `setInterval`), a subscription, an
+// effect held by an AbortController. What it cannot see: a read in a function the effect calls, or one that sets state
+// after an `await` with no such flag.
+private pattern effect() {
+	`$hook($...)` where { $hook <: r"^use(?:Layout|Insertion)?Effect$" }
+}
+
+private pattern setter() { r"^(?:set[A-Z]\w*|dispatch)$" }
+
+private pattern sets() {
+	or {
+		setter(),
+		contains `$set($...)` where { $set <: setter() }
+	}
+}
+
+// A `useRead` result drawn as read, in a function that never looks at its failure: `.error`, `"failed"`, or a switch
+// over its states.
+private pattern unsaid() {
+	or { `const $name = useRead($...)`, `const $name = useRead<$_>($...)` } as $read where {
+		$name <: r"^\w+$",
+		$read <: within JsFunctionBody() as $caller,
+		$caller <: contains `$name.state`,
+		$caller <: not contains or {
+			`$name.error`,
+			`$name.state === "failed"`,
+			`$name.state !== "failed"`,
+			JsSwitchStatement(discriminant = `$name.state`)
+		}
+	}
+}
+
+or {
+	or {
+		`$_.then($done)` as $read where { $done <: sets() },
+		`$_.then($done, $failed)` as $read where { or { $done <: sets(), $failed <: sets() } },
+		`return () => { $cleanup }` as $read where {
+			$cleanup <: contains JsAssignmentExpression(left = $flag, right = $turned) where {
+				$flag <: r"^\w+$",
+				$turned <: or { `true`, `false` }
+			},
+			$read <: within effect() as $whole where { $whole <: contains JsAwaitExpression() }
+		}
+	} where {
+		$read <: within effect(),
+		$read <: not within `setInterval($...)`,
+		register_diagnostic(
+			span = $read,
+			message = "A read written by hand: use useRead (web/src/lib/use-read.ts), whose result says not read yet, failed and read apart."
+		)
+	},
+	unsaid() as $read where {
+		register_diagnostic(
+			span = $read,
+			message = "A read whose failure is never drawn: draw its `.error` (or its \"failed\" state) with Try again, or use useQuietRead where what it adds is not missed."
+		)
+	}
+}

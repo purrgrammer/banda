@@ -37,6 +37,8 @@ import {
 import { fileName } from "../lib/chat.ts";
 import { languageOf } from "../lib/highlight.ts";
 import { saveAndSay } from "../lib/save-file.ts";
+import { readOutcome } from "../lib/transcript-items.ts";
+import { useRead } from "../lib/use-read.ts";
 import { pageServed, pageShown, storePage, useWorkerControl, useWorkerOnReload } from "../lib/worker.ts";
 import { openFileOf } from "./FilePart.tsx";
 
@@ -51,6 +53,15 @@ const KIND: Record<string, string> = {
 	file: "File",
 };
 export const kindWords = (kind: string) => KIND[kind] ?? "File";
+
+/** A version's body: its words, its image's address, or what the daemon drew of it (a PDF, a sheet, a document). */
+type Body = { readonly text?: string; readonly url?: string; readonly drawn?: Preview };
+
+async function readBody(artifact: ArtifactView, version: ArtifactView["versions"][number]): Promise<Body> {
+	if (TEXT.has(artifact.kind)) return api<{ text: string }>(`/artifacts/${artifact.id}/versions/${version.n}/text`);
+	if (artifact.kind === "image") return { url: await blobFile(version.sha) };
+	return { drawn: (await blobPreview(version.sha, fileName(artifact.path), true)).preview };
+}
 
 export function ArtifactPage({
 	id,
@@ -71,56 +82,23 @@ export function ArtifactPage({
 	onBack: (chat?: number) => void;
 	onVersion: (n: number | undefined) => void;
 }) {
-	const [artifact, setArtifact] = useState<ArtifactView | undefined>(undefined);
-	const [missing, setMissing] = useState(false);
-	const [text, setText] = useState<string | undefined>(undefined);
-	const [url, setUrl] = useState<string | undefined>(undefined);
+	const made = useRead(id, () => api<ArtifactView>(`/artifacts/${id}`));
+	const artifact = made.state === "read" ? made.value : undefined;
 	const [editing, setEditing] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
-	/** What the daemon drew of a version that is neither text nor an image (a PDF, a sheet, a document). */
-	const [drawn, setDrawn] = useState<Preview | undefined>(undefined);
-	/** Reading it failed for a reason other than its absence: said, with Try again. */
-	const [unread, setUnread] = useState(false);
-	const [attempt, setAttempt] = useState(0);
-	const load = () =>
-		api<ArtifactView>(`/artifacts/${id}`).then(setArtifact, (failed: unknown) => {
-			if (/no such|not found|404/i.test(failed instanceof Error ? failed.message : "")) setMissing(true);
-			else setUnread(true);
-		});
-	// biome-ignore lint/correctness/useExhaustiveDependencies: read again for another artifact, or to try again
-	useEffect(() => {
-		setUnread(false);
-		void load();
-	}, [id, attempt]);
 	const newest = artifact?.versions.at(-1)?.n;
 	const n = v ?? newest;
 	const version = artifact?.versions.find((one) => one.n === n);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` reads it again
-	useEffect(() => {
-		if (artifact === undefined || version === undefined) return;
-		let gone = false;
-		setText(undefined);
-		setUrl(undefined);
-		setDrawn(undefined);
-		setUnread(false);
-		const failed = () => !gone && setUnread(true);
-		if (TEXT.has(artifact.kind))
-			void api<{ text: string }>(`/artifacts/${id}/versions/${version.n}/text`).then(
-				(got) => !gone && setText(got.text),
-				failed,
-			);
-		else if (artifact.kind === "image") void blobFile(version.sha).then((made) => !gone && setUrl(made), failed);
-		else
-			void blobPreview(version.sha, fileName(artifact.path), true).then(
-				(got) => !gone && setDrawn(got.preview),
-				failed,
-			);
-		return () => {
-			gone = true;
-		};
-	}, [artifact, version, id, attempt]);
+	const body = useRead<Body>(version === undefined ? undefined : `${id}:${version.n}`, () =>
+		artifact === undefined || version === undefined ? Promise.resolve({}) : readBody(artifact, version),
+	);
+	const text = body.state === "read" ? body.value.text : undefined;
+	const url = body.state === "read" ? body.value.url : undefined;
+	const drawn = body.state === "read" ? body.value.drawn : undefined;
+	/** What could not be read, to try again. */
+	const unread = made.state === "failed" ? made : body.state === "failed" ? body : undefined;
 
-	if (missing)
+	if (made.state === "failed" && readOutcome(made.error) === "missing")
 		return (
 			<Frame title="Not found" phone={phone} onBack={() => onBack()}>
 				<p className="p-6 text-ui text-ink-2">This artifact was removed, or never was.</p>
@@ -131,7 +109,7 @@ export function ArtifactPage({
 			<p role="alert" className="text-ui text-ink-2">
 				Couldn't read it: banda on this computer didn't answer.
 			</p>
-			<Button variant="outline" size="sm" onClick={() => setAttempt((was) => was + 1)}>
+			<Button variant="outline" size="sm" onClick={unread?.again}>
 				Try again
 			</Button>
 		</div>
@@ -139,7 +117,7 @@ export function ArtifactPage({
 	if (artifact === undefined || version === undefined)
 		return (
 			<Frame title="Artifact" phone={phone} onBack={() => onBack()}>
-				{unread ? (
+				{unread !== undefined ? (
 					retry
 				) : (
 					<div className="p-6">
@@ -153,15 +131,14 @@ export function ArtifactPage({
 	const by = (one: typeof version) => byWords(one, nameOf(one.chat ?? artifact.chat));
 	const note = versionNote(version);
 	const kept = version.by === "owner" ? boxNote(version, name) : undefined;
-	const save = async (next: string) => {
+	const save = async (words: string) => {
 		setError(undefined);
 		try {
-			setArtifact(
-				await api<ArtifactView>(`/artifacts/${id}/versions`, {
-					method: "POST",
-					body: JSON.stringify({ text: next, base: newest }),
-				}),
-			);
+			const next = await api<ArtifactView>(`/artifacts/${id}/versions`, {
+				method: "POST",
+				body: JSON.stringify({ text: words, base: newest }),
+			});
+			made.put(() => next);
 			setEditing(false);
 			onVersion(undefined);
 		} catch (failed) {
@@ -171,12 +148,11 @@ export function ArtifactPage({
 	const restore = async () => {
 		setError(undefined);
 		try {
-			setArtifact(
-				await api<ArtifactView>(`/artifacts/${id}/restore`, {
-					method: "POST",
-					body: JSON.stringify({ n: version.n, base: newest }),
-				}),
-			);
+			const next = await api<ArtifactView>(`/artifacts/${id}/restore`, {
+				method: "POST",
+				body: JSON.stringify({ n: version.n, base: newest }),
+			});
+			made.put(() => next);
 			onVersion(undefined);
 		} catch (failed) {
 			setError((failed as Error).message);
@@ -251,7 +227,7 @@ export function ArtifactPage({
 					</Button>
 				</div>
 			) : null}
-			{artifact.kind === "page" && !unread && text !== undefined ? (
+			{artifact.kind === "page" && text !== undefined ? (
 				<>
 					{error === undefined ? null : (
 						<p role="alert" className="border-b border-line-soft px-4 py-2 text-ui text-danger">
@@ -263,7 +239,7 @@ export function ArtifactPage({
 			) : (
 				<div className="min-h-0 flex-1 overflow-y-auto">
 					<div className="mx-auto max-w-[44rem] px-5 py-6">
-						{unread ? (
+						{unread !== undefined ? (
 							retry
 						) : TEXT.has(artifact.kind) ? (
 							text === undefined ? (
@@ -378,20 +354,10 @@ function PageBody({ page, title, text }: { page: string; title: string; text: st
 	const served = useWorkerControl();
 	const reload = useWorkerOnReload();
 	const [inline, setInline] = useState<"unserved" | "failed" | undefined>(undefined);
-	const [stored, setStored] = useState(false);
-	useEffect(() => {
-		if (!served) return;
-		let gone = false;
-		void storePage(page, pageDocument(text)).then(
-			() => !gone && setStored(true),
-			() => !gone && setInline("failed"),
-		);
-		return () => {
-			gone = true;
-		};
-	}, [served, page, text]);
-	const shown = pageShown(served, stored, inline !== undefined);
-	if (shown === "inline") return <InlinePage title={title} text={text} reload={reload && inline !== "failed"} />;
+	const stored = useRead(served ? page : undefined, () => storePage(page, pageDocument(text)), { moved: text });
+	const failed = inline === "failed" || stored.state === "failed";
+	const shown = pageShown(served, stored.state === "read", failed || inline !== undefined);
+	if (shown === "inline") return <InlinePage title={title} text={text} reload={reload && !failed} />;
 	if (shown === "nothing") return <div className="min-h-0 flex-1" />;
 	return (
 		<WebPreviewBody

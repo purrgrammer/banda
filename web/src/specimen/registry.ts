@@ -152,7 +152,13 @@ export const SECTIONS: readonly Entry[] = [
 		status: "app",
 		sources: [FEED, "web/src/components/Markdown.tsx"],
 	},
-	{ id: "files", title: "Files", group: "chat", status: "app", sources: ["web/src/chat/Files.tsx"] },
+	{
+		id: "files",
+		title: "Files",
+		group: "chat",
+		status: "app",
+		sources: ["web/src/chat/Files.tsx", "web/src/components/Blob.tsx"],
+	},
 	{ id: "voice", title: "Voice", group: "chat", status: "app", sources: ["web/src/chat/Voice.tsx"] },
 	{
 		id: "cards",

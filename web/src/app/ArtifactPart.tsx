@@ -8,8 +8,8 @@ import { ArtifactCard, ArtifactImage, ArtifactLink } from "../chat/Cards.tsx";
 import { ImageLoading } from "../chat/Files.tsx";
 import { blobFile } from "../lib/api.ts";
 import { useShellPick } from "../lib/shell.ts";
+import { useRead } from "../lib/use-read.ts";
 import { kindWords } from "./ArtifactPage.tsx";
-import { useLoad } from "./FilePart.tsx";
 import { hrefOf } from "./where.ts";
 
 /**
@@ -52,10 +52,14 @@ export function ArtifactPart({
 		const version = n === undefined ? artifact?.versions.at(-1) : artifact?.versions.find((one) => one.n === n);
 		return artifact === undefined || version === undefined ? "" : `${artifact.versions.length}:${version.sha}`;
 	}).split(":");
-	const bytes = useLoad(sha === "" ? undefined : sha, () => blobFile(sha));
-	if (sha !== "" && bytes.state === "ready")
-		return <ArtifactImage src={bytes.value} title={title} versions={Number(versions)} onOpen={onOpen} />;
-	if (sha !== "" && bytes.state === "loading") return <ImageLoading name={title} />;
+	const bytes = useRead(sha === "" ? undefined : sha, () => blobFile(sha));
+	// its bytes not to be had, its card stands for it
+	if (sha !== "" && bytes.state !== "failed")
+		return bytes.state === "read" ? (
+			<ArtifactImage src={bytes.value} title={title} versions={Number(versions)} onOpen={onOpen} />
+		) : (
+			<ImageLoading name={title} />
+		);
 	return (
 		<ArtifactCard
 			title={title}

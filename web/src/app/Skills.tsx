@@ -3,11 +3,13 @@ import { BookOpenIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { SettingsPage } from "../chat/Settings.tsx";
 import { SkillDetail, SkillList } from "../chat/Skill.tsx";
 import { acceptSkill, acceptSkills, runsOnDevice, type SkillView, saveSkill, skills } from "../lib/api.ts";
-import { attempt } from "../lib/attempt.ts";
+import { attempt, failureWords } from "../lib/attempt.ts";
+import { NOT_READ, type ReadEvent, readState } from "../lib/reads.ts";
 import { NAME_RULE, skillFormState } from "../lib/skill-page.ts";
 
 const CHANGED = "banda.skills-changed";
@@ -22,27 +24,33 @@ const CHANGED = "banda.skills-changed";
 const EVERY = 15_000;
 const EMPTY: SkillView[] = [];
 const store = (() => {
-	let list = EMPTY;
+	const key = "skills";
+	let held = readState<SkillView[]>(NOT_READ, { type: "asked", key });
+	const tell = (event: ReadEvent<SkillView[]>) => {
+		held = readState(held, event);
+		for (const reader of readers) reader();
+	};
 	let reading: Promise<void> | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	const readers = new Set<() => void>();
 	/** Whoever asks while it is being read waits for that reading; a reading asked for meanwhile follows it, once. */
 	let again = false;
-	/** Whether the list was ever read: a place that shows it later is handed what is known, and asks nothing. */
-	let known = false;
 	const reload = (): Promise<void> => {
 		if (reading !== undefined) {
 			again = true;
 			return reading;
 		}
+		tell({ type: "asked", key, quiet: true });
 		reading = (async () => {
 			try {
 				do {
 					again = false;
-					list = await skills();
-					known = true;
-					for (const reader of readers) reader();
+					const list = await skills();
+					tell({ type: "answered", key, next: () => list });
 				} while (again);
+			} catch (error) {
+				tell({ type: "refused", key, error });
+				throw error;
 			} finally {
 				reading = undefined;
 			}
@@ -50,16 +58,23 @@ const store = (() => {
 		return reading;
 	};
 	const quietly = () => void reload().catch(() => {});
+	/** The owner's Try again. */
+	const retry = () => {
+		tell({ type: "asked", key });
+		quietly();
+	};
 	const fronted = () => {
 		if (document.visibilityState === "visible") quietly();
 	};
 	return {
-		get: () => list,
+		get: () => held.read,
 		reload,
+		retry,
 		subscribe(reader: () => void) {
 			readers.add(reader);
 			if (readers.size === 1) {
-				if (!known && reading === undefined) quietly();
+				// a place that shows a list already read is handed it, and asks nothing
+				if (held.read.state !== "read" && reading === undefined) quietly();
 				addEventListener(CHANGED, quietly);
 				if (runsOnDevice) document.addEventListener("visibilitychange", fronted);
 				else timer = setInterval(quietly, EVERY);
@@ -75,8 +90,10 @@ const store = (() => {
 	};
 })();
 
+/** The skills: `list` is those read so far, for a place that only looks one up; a page that says there are none asks `read`. */
 export function useSkills() {
-	return { list: useSyncExternalStore(store.subscribe, store.get), reload: store.reload };
+	const read = useSyncExternalStore(store.subscribe, store.get);
+	return { read, list: read.state === "read" ? read.value : EMPTY, reload: store.reload, again: store.retry };
 }
 
 const changed = () => dispatchEvent(new Event(CHANGED));
@@ -97,7 +114,7 @@ export function SkillsPage({
 	onBack: () => void;
 	onOpen: (name: string) => void;
 }) {
-	const { list, reload } = useSkills();
+	const { read, list, reload, again } = useSkills();
 	const [editing, setEditing] = useState(false);
 	// an editor left open belongs to the page it was opened on, not the next one
 	// biome-ignore lint/correctness/useExhaustiveDependencies: name is the page
@@ -124,7 +141,16 @@ export function SkillsPage({
 			onBack={onBack}
 			wide={name !== undefined}
 		>
-			{name === undefined ? (
+			{read.state === "reading" ? (
+				<Spinner className="text-ink-2" />
+			) : read.state === "failed" ? (
+				<div role="alert" className="flex flex-wrap items-center gap-3 text-ui text-ink-2">
+					The skills could not be read: {failureWords(read.error)}
+					<Button size="sm" variant="outline" onClick={again}>
+						Try again
+					</Button>
+				</div>
+			) : name === undefined ? (
 				<>
 					<Waiting list={list} onOpen={onOpen} reload={reload} />
 					<section className="flex flex-col gap-3">
