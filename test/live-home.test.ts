@@ -15,8 +15,9 @@ async function account(env: Record<string, string> = {}): Promise<{ dir: string;
 }
 
 type Ran = { code: number; stdout: string; stderr: string };
+/** Killed if it does not end by itself: a `serve` a broken guard let through would go on past its test. */
 const cli = (entry: string, args: string[], env: NodeJS.ProcessEnv): Promise<Ran> =>
-	promisify(execFile)(process.execPath, [entry, ...args], { env }).then(
+	promisify(execFile)(process.execPath, [entry, ...args], { env, timeout: 20_000, killSignal: "SIGKILL" }).then(
 		({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
 		(error: Ran) => error,
 	);
@@ -31,14 +32,20 @@ async function installed(root: string): Promise<string> {
 }
 
 describe("a source checkout and the owner's home", () => {
-	it.each([["serve"], ["status"], ["say", "hi"], ["approve", "x"], ["providers"], ["backup"], ["restore", "--finish"]])(
-		"refuses %s when no home was named, and creates nothing",
-		async (...args) => {
-			const { dir, env } = await account({ BANDA_HOME: "" });
-			expect(await cli("src/cli/index.ts", args, env)).toMatchObject({ code: 1, stderr: `${LIVE_HOME_REFUSED}\n` });
-			expect(await readdir(dir)).toEqual([]);
-		},
-	);
+	// `serve` takes a port of the system's and no box, so one a broken guard lets through meets no banda in use, nor Docker
+	it.each([
+		["serve", "--port", "0", "--box", "host"],
+		["status"],
+		["say", "hi"],
+		["approve", "x"],
+		["providers"],
+		["backup"],
+		["restore", "--finish"],
+	])("refuses %s when no home was named, and creates nothing", async (...args) => {
+		const { dir, env } = await account({ BANDA_HOME: "" });
+		expect(await cli("src/cli/index.ts", args, env)).toMatchObject({ code: 1, stderr: `${LIVE_HOME_REFUSED}\n` });
+		expect(await readdir(dir)).toEqual([]);
+	});
 
 	it("prints its help with no home named", async () => {
 		const { env } = await account();
