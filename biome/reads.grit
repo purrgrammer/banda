@@ -23,7 +23,7 @@ private pattern sets() {
 // A `useRead` result drawn as read, in a function that never looks at its failure: `.error`, `"failed"`, or a switch
 // over its states.
 private pattern unsaid() {
-	`const $name = useRead($...)` as $read where {
+	or { `const $name = useRead($...)`, `const $name = useRead<$_>($...)` } as $read where {
 		$name <: r"^\w+$",
 		$read <: within JsFunctionBody() as $caller,
 		$caller <: contains `$name.state`,
@@ -58,7 +58,7 @@ or {
 	unsaid() as $read where {
 		register_diagnostic(
 			span = $read,
-			message = "A read whose failure is never drawn: say it, with Try again (`.again`), or use useQuietRead where what it adds is not missed."
+			message = "A read whose failure is never drawn: draw its `.error` (or its \"failed\" state) with Try again, or use useQuietRead where what it adds is not missed."
 		)
 	}
 }

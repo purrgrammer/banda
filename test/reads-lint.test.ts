@@ -89,6 +89,10 @@ const UNSAID = [
 		"function List()",
 		"const List = () =>",
 	),
+	// the type said by hand
+	component("return list.state === 'read' ? draw(list.value) : null;").replace("useRead(", "useRead<string[]>("),
+	// Try again, with no word of what failed
+	component("return list.state === 'read' ? draw(list.value) : <Again onClick={list.again} />;"),
 	// another read's failure is not its own
 	component(
 		"const other = useRead('o', o); if (other.state === 'failed') return say(other.error); return list.state === 'read' ? draw(list.value) : null;",
@@ -103,6 +107,10 @@ const SAID = [
 		"if (list.state === 'reading') return null; return list.error === undefined ? draw(list.value) : say(list.error);",
 	),
 	component("return list.state !== 'failed' ? draw(list.state) : say(list.again);"),
+	component("return list.state === 'failed' ? say(list.error) : draw(list.state);").replace(
+		"useRead(",
+		"useRead<string[]>(",
+	),
 	component(
 		"switch (list.state) { case 'reading': return null; case 'failed': return say(list.error); case 'read': return draw(list.value); }",
 	),
