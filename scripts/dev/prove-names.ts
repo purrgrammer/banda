@@ -13,8 +13,8 @@ export type MissingName = {
 
 const testSide = (path: string) => path.startsWith(`test${sep}`) || /\.test\.tsx?$/.test(path);
 
-/** What `files` of the checkout `dir` use and it does not export, through the test helpers they import as well. */
-export function missingNames(dir: string, files: readonly string[]): Map<string, MissingName[]> {
+/** A checkout as the compiler sees it: what its modules export. */
+function checkout(dir: string, files: readonly string[]) {
 	const program = ts.createProgram(
 		files.map((file) => join(dir, file)),
 		{
@@ -31,100 +31,172 @@ export function missingNames(dir: string, files: readonly string[]): Map<string,
 		},
 	);
 	const checker = program.getTypeChecker();
+	const sourceOf = (file: string) => program.getSourceFile(join(dir, file));
+	return {
+		sourceOf,
+		/** The file of this repo the module `specifier` names. */
+		fileOf(specifier: ts.Node): string | undefined {
+			const source = checker.getSymbolAtLocation(specifier)?.declarations?.find(ts.isSourceFile);
+			const path = source && relative(dir, source.fileName);
+			return path === undefined || path.startsWith("..") || path.startsWith("node_modules") ? undefined : path;
+		},
+		/** The values `file` exports. */
+		valuesOf(file: string): ReadonlySet<string> {
+			const source = sourceOf(file);
+			const symbol = source && checker.getSymbolAtLocation(source);
+			const values = (symbol === undefined ? [] : checker.getExportsOfModule(symbol)).filter((each) => {
+				const target = each.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(each) : each;
+				// a re-export the program cannot follow is taken as there
+				return (target.flags & ts.SymbolFlags.Value) !== 0 || checker.isUnknownSymbol(target);
+			});
+			return new Set(values.map((each) => each.name));
+		},
+	};
+}
 
-	/** The values the module `specifier` names exports, when it is the product's, and its file when it is a test's. */
-	const moduleAt = (specifier: ts.Node) => {
-		const symbol = checker.getSymbolAtLocation(specifier);
-		const source = symbol?.declarations?.find(ts.isSourceFile);
-		if (symbol === undefined || source === undefined) return undefined;
-		const path = relative(dir, source.fileName);
-		if (path.startsWith("..") || path.startsWith("node_modules")) return undefined;
-		if (testSide(path)) return { helper: source };
-		const values = checker.getExportsOfModule(symbol).filter((each) => {
-			const target = each.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(each) : each;
-			// a re-export the program cannot follow is taken as there
-			return (target.flags & ts.SymbolFlags.Value) !== 0 || checker.isUnknownSymbol(target);
-		});
-		return { names: new Set(values.map((each) => each.name)) };
+/**
+ * What the test `files` use and the checkout `base` does not export, through the test helpers they load as well.
+ *
+ * A name imported by name is followed exactly. A module taken whole (`import()`, `import * as`, `export … from`) can
+ * reach a test through any variable, callback or helper, so nothing is followed: of such a module, every name the
+ * branch at `root` exports and the base does not counts as used wherever it is written. `changed` are the files the
+ * branch changed, which a module loaded by a computed name may be any of.
+ */
+export function missingNames(
+	root: string,
+	base: string,
+	files: readonly string[],
+	changed: readonly string[],
+): Map<string, MissingName[]> {
+	const sources = changed.filter((file) => /\.tsx?$/.test(file) && !testSide(file));
+	const [here, there] = [checkout(root, [...files, ...sources]), checkout(base, [...files, ...sources])];
+	const added = (file: string) => {
+		const before = there.valuesOf(file);
+		return [...here.valuesOf(file)].filter((name) => !before.has(name));
 	};
 
-	const read = (source: ts.SourceFile) => {
-		const helpers: ts.SourceFile[] = [];
-		/** What the file calls a missing name, and the name. */
+	/** What `source` loads: helpers, modules taken whole, and the names it gives what it imports by name. */
+	const loads = (source: ts.SourceFile) => {
+		const helpers: string[] = [];
+		const whole = new Set<string>();
+		/** What the file calls a name the base lacks, and the name. */
 		const locals = new Map<string, string>();
-		const namespaces = new Map<string, ReadonlySet<string>>();
+		/** What the file calls a name a helper exports under another. */
+		const renamed = new Map<string, string>();
+		const take = (specifier: ts.Node | undefined) => {
+			const file = specifier && there.fileOf(specifier);
+			if (file !== undefined) testSide(file) ? helpers.push(file) : whole.add(file);
+			// a name worked out as it runs: it may be any module of the change
+			else if (specifier === undefined || !ts.isStringLiteralLike(specifier))
+				for (const each of sources) whole.add(each);
+		};
+		const visit = (node: ts.Node): void => {
+			if (ts.isImportDeclaration(node)) {
+				const clause = node.importClause;
+				if (clause?.isTypeOnly) return;
+				const file = there.fileOf(node.moduleSpecifier);
+				if (file === undefined || clause === undefined || testSide(file)) take(node.moduleSpecifier);
+				const bindings = clause?.namedBindings;
+				if (file === undefined || clause === undefined) return;
+				if (bindings !== undefined && ts.isNamespaceImport(bindings)) take(node.moduleSpecifier);
+				const named = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements : [];
+				const names = [
+					...(clause.name === undefined ? [] : [[clause.name.text, "default"] as const]),
+					...named
+						.filter((each) => !each.isTypeOnly)
+						.map((each) => [each.name.text, (each.propertyName ?? each.name).text] as const),
+				];
+				const values = testSide(file) ? undefined : there.valuesOf(file);
+				for (const [local, imported] of names)
+					if (values === undefined) renamed.set(local, imported);
+					else if (!values.has(imported)) locals.set(local, imported);
+				return;
+			}
+			if (ts.isExportDeclaration(node) && !node.isTypeOnly && node.moduleSpecifier !== undefined)
+				take(node.moduleSpecifier);
+			if (ts.isCallExpression(node)) {
+				if (node.expression.kind === ts.SyntaxKind.ImportKeyword) take(node.arguments[0]);
+				// vitest's own ways to the module it mocks, which the compiler does not resolve
+				else if (/(^|\.)(importActual|importOriginal|importMock)$/.test(node.expression.getText(source)))
+					take(undefined);
+			}
+			if (isText(node) && LOADS.test(node.getText(source))) take(undefined);
+			ts.forEachChild(node, visit);
+		};
+		visit(source);
+		return { helpers, whole, locals, renamed };
+	};
+
+	/** Where `source` uses a name of `locals`, or writes one of `loose`. */
+	const uses = (source: ts.SourceFile, { locals, renamed }: ReturnType<typeof loads>, loose: ReadonlySet<string>) => {
 		const found: MissingName[] = [];
-
-		for (const statement of source.statements) {
-			if (!ts.isImportDeclaration(statement)) continue;
-			const clause = statement.importClause;
-			if (clause?.isTypeOnly) continue;
-			const from = moduleAt(statement.moduleSpecifier);
-			if (from?.helper !== undefined) helpers.push(from.helper);
-			if (from?.names === undefined || clause === undefined) continue;
-			if (clause.name !== undefined && !from.names.has("default")) locals.set(clause.name.text, "default");
-			if (clause.namedBindings === undefined) continue;
-			if (ts.isNamespaceImport(clause.namedBindings)) namespaces.set(clause.namedBindings.name.text, from.names);
-			else
-				for (const { isTypeOnly, name, propertyName } of clause.namedBindings.elements) {
-					const imported = (propertyName ?? name).text;
-					if (!isTypeOnly && !from.names.has(imported)) locals.set(name.text, imported);
-				}
-		}
-
 		const line = (at: number) => source.getLineAndCharacterOfPosition(at).line + 1;
 		const visit = (node: ts.Node, test: MissingName["test"]): void => {
 			if (ts.isImportDeclaration(node)) return;
+			if (ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node)) return;
 			const inside =
 				test ??
 				(ts.isCallExpression(node) && ["it", "test"].includes(rootName(node))
 					? { from: line(node.getStart()), to: line(node.end) }
 					: undefined);
 			const add = (name: string) => found.push({ name, ...(inside === undefined ? {} : { test: inside }) });
-			if (ts.isIdentifier(node) && locals.has(node.text)) add(locals.get(node.text) as string);
-			if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
-				const names = namespaces.get(node.expression.text);
-				if (names !== undefined && !names.has(node.name.text)) add(node.name.text);
-			}
-			// const { name } = await import("…")
-			if (
-				ts.isVariableDeclaration(node) &&
-				ts.isObjectBindingPattern(node.name) &&
-				node.initializer !== undefined &&
-				ts.isAwaitExpression(node.initializer) &&
-				ts.isCallExpression(node.initializer.expression) &&
-				node.initializer.expression.expression.kind === ts.SyntaxKind.ImportKeyword &&
-				node.initializer.expression.arguments[0] !== undefined
-			) {
-				const names = moduleAt(node.initializer.expression.arguments[0])?.names;
-				for (const { name, propertyName } of node.name.elements) {
-					const imported = propertyName ?? name;
-					if (names !== undefined && ts.isIdentifier(imported) && !names.has(imported.text)) add(imported.text);
-				}
+			if (ts.isIdentifier(node) && !declares(node)) {
+				const original = renamed.get(node.text) ?? node.text;
+				const local = locals.get(node.text);
+				if (local !== undefined) add(local);
+				else if (loose.has(original)) add(original);
+			} else if (isText(node)) {
+				const text = node.getText(source);
+				if (LOADS.test(text)) for (const word of text.match(/[\w$]+/g) ?? []) if (loose.has(word)) add(word);
+				if (ts.isStringLiteralLike(node) && loose.has(node.text)) add(node.text);
 			}
 			ts.forEachChild(node, (child) => visit(child, inside));
 		};
 		visit(source, undefined);
-		return { helpers, found };
+		return found;
 	};
 
 	const missing = new Map<string, MissingName[]>();
 	for (const file of files) {
-		const entry = program.getSourceFile(join(dir, file));
-		if (entry === undefined) continue;
-		const own = read(entry);
-		const seen = new Set([entry]);
-		const queue = [...own.helpers];
-		for (let helper = queue.pop(); helper !== undefined; helper = queue.pop()) {
-			if (seen.has(helper)) continue;
-			seen.add(helper);
-			const { helpers, found } = read(helper);
-			queue.push(...helpers);
-			own.found.push(...found.map(({ name }) => ({ name })));
+		const read = new Map<ts.SourceFile, ReturnType<typeof loads>>();
+		const queue = [file];
+		for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+			const source = there.sourceOf(next);
+			if (source === undefined || read.has(source)) continue;
+			const loaded = loads(source);
+			read.set(source, loaded);
+			queue.push(...loaded.helpers);
 		}
-		missing.set(file, own.found);
+		const loose = new Set([...read.values()].flatMap(({ whole }) => [...whole].flatMap(added)));
+		const entry = there.sourceOf(file);
+		missing.set(
+			file,
+			[...read].flatMap(([source, loaded]) => {
+				const found = uses(source, loaded, loose);
+				// what a helper uses, any test of the file may
+				return source === entry ? found : found.map(({ name }) => ({ name }));
+			}),
+		);
 	}
 	return missing;
+}
+
+/** Code in a string, for a page or a process of its own, that loads a module. */
+const LOADS = /\bimport\(/;
+const isText = (node: ts.Node) => ts.isStringLiteralLike(node) || ts.isTemplateExpression(node);
+
+/** `X` of `let X`, `const { X } = …` and `({ X } = …)`: it only gives the name a place, and its uses say it again. */
+function declares(node: ts.Identifier): boolean {
+	const { parent } = node;
+	if (ts.isVariableDeclaration(parent)) return parent.name === node;
+	if (ts.isBindingElement(parent)) return parent.name === node && parent.propertyName === undefined;
+	if (!ts.isShorthandPropertyAssignment(parent)) return false;
+	const assignment = parent.parent.parent;
+	return (
+		ts.isBinaryExpression(assignment) &&
+		assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+		assignment.left === parent.parent
+	);
 }
 
 /** `it` of `it("…")`, `it.each(table)("…")` and `it.skipIf(x)("…")`. */

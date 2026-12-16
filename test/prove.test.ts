@@ -80,6 +80,29 @@ const PLANTED: Record<string, { text: string; says: string }> = {
 		text: `import { expect, it } from "vitest";\nit("is limited", async () => { const { LIMIT } = await import("../src/sum.ts"); expect(LIMIT).toBe(3); });\n`,
 		says: "can't tell",
 	},
+	// each way a module taken whole reaches a test
+	...Object.fromEntries(
+		Object.entries({
+			assigned: `let LIMIT: number;\nbeforeAll(async () => { ({ LIMIT } = await import("../src/sum.ts")); });\nit("is", () => expect(LIMIT).toBe(3));`,
+			held: `it("is", async () => { const m = await import("../src/sum.ts"); expect(m.LIMIT).toBe(3); });`,
+			chained: `it("is", async () => expect(await import("../src/sum.ts").then((m) => m.LIMIT)).toBe(3));`,
+			returned: `const load = async () => ({ ...(await import("../src/sum.ts")) });\nit("is", async () => expect((await load()).LIMIT).toBe(3));`,
+			lent: `import { load } from "./loader.ts";\nit("is", async () => expect((await load()).LIMIT).toBe(3));`,
+			relayed: `import { LIMIT as most } from "./loader.ts";\nit("is", () => expect(most).toBe(3));`,
+			computed: `const path = "../src/sum.ts";\nit("is", async () => expect((await import(path)).LIMIT).toBe(3));`,
+			actual: `it("is", async () => expect((await vi.importActual<any>("../src/sum.ts")).LIMIT).toBe(3));`,
+			keyed: `import * as ns from "../src/sum.ts";\nit("is", () => expect((ns as any)["LIMIT"]).toBe(3));`,
+			taken: `import * as ns from "../src/sum.ts";\nit("is", () => { const { LIMIT } = ns; expect(LIMIT).toBe(3); });`,
+		}).map(([name, body]) => [
+			`test/${name}.test.ts`,
+			{ text: `import { beforeAll, expect, it, vi } from "vitest";\n${body}\n`, says: "can't tell" },
+		]),
+	),
+	// a module taken whole still proves what it had before, beside a test of what is new
+	"test/whole.test.ts": {
+		text: `import { expect, it } from "vitest";\nconst { LIMIT, sum } = await import("../src/sum.ts");\nit("is", () => expect(LIMIT).toBe(3));\nit("adds", () => expect(sum(1, 2)).toBe(3));\n`,
+		says: "fails without the fix, passes with it",
+	},
 	"test/each.test.ts": {
 		text: using("sum", `beforeEach(() => { if (sum(1, 2) !== 3) throw new Error("no sum"); });\nit("is", () => {});`),
 		says: "can't tell",
@@ -158,6 +181,7 @@ describe("npm run prove", () => {
 		await write(dir, {
 			...AFTER,
 			"test/helper.ts": `import { double } from "../src/sum.ts";\nexport const four = double?.(2);\n`,
+			"test/loader.ts": `export const load = () => import("../src/sum.ts");\nexport const { LIMIT } = await load();\n`,
 			"test/slow.faults.test.ts": `import { it } from "vitest";\nit("is", () => {});\n`,
 			...Object.fromEntries(Object.entries(PLANTED).map(([file, { text }]) => [file, text])),
 		});

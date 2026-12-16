@@ -42,8 +42,8 @@ const git = (root: string, ...args: string[]) =>
 /** Tests and what they read: what the base is given of the change. */
 const brought = (path: string) => path.startsWith("test/") || /^web\/src\/.*\.test\.tsx?$/.test(path);
 
-/** What changed since the merge base under `brought`, uncommitted work included. */
-function changedTests(root: string, base: string): string[] {
+/** What changed since the merge base, uncommitted work included. */
+function changedFiles(root: string, base: string): string[] {
 	let from: string;
 	try {
 		from = git(root, "merge-base", "HEAD", base).trim();
@@ -56,7 +56,7 @@ function changedTests(root: string, base: string): string[] {
 			...names("diff", "--name-only", "--no-renames", from),
 			...names("ls-files", "--others", "--exclude-standard"),
 		]),
-	].filter(brought);
+	];
 }
 
 const children = new Set<ReturnType<typeof spawn>>();
@@ -224,7 +224,8 @@ export async function prove(options: {
 }): Promise<Outcome> {
 	const log = options.log ?? (() => {});
 	const root = git(process.cwd(), "rev-parse", "--show-toplevel").trim();
-	const changed = changedTests(root, options.base);
+	const changes = changedFiles(root, options.base);
+	const changed = changes.filter(brought);
 	const named = (options.named ?? []).map((file) => relative(root, join(process.cwd(), file)));
 	for (const file of named) if (!existsSync(join(root, file))) throw new CannotRun(`There is no ${file} here.`);
 	const candidates = (named.length > 0 ? named : changed.filter((file) => /\.test\.tsx?$/.test(file))).filter((file) =>
@@ -262,7 +263,7 @@ export async function prove(options: {
 				mkdirSync(dirname(to), { recursive: true });
 				cpSync(join(root, path), to, { recursive: true, verbatimSymlinks: true });
 			}
-			const missing = missingNames(dir, files);
+			const missing = missingNames(root, dir, files, changes);
 			const there = await runTests(dir, files);
 			return {
 				verdicts: files.map((file) => judge(file, at(here, file), at(there, file), missing.get(file) ?? [])),
