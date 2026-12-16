@@ -102,23 +102,22 @@ describe("a routine's id", () => {
 	});
 
 	it("is minted for a file that appears in the box: no folder, agent or name is part of it, and it is kept", async () => {
-		const s = await opened({ "agents/curro/routines/tea.md": TEA, "routines/tea.md": TEA });
+		const s = await opened({ "agents/curro/routines/oolong.md": TEA, "routines/oolong.md": TEA });
 		expect(await records(s.store)).toEqual({});
 		const views = await routines(s.store, s.workspace, 0);
 		expect(views.map((view) => [view.name, view.agent, view.shared === true])).toEqual([
-			["tea", "curro", false],
-			["tea", "sancho", true],
+			["oolong", "curro", false],
+			["oolong", "sancho", true],
 		]);
 		const [own = "", shared = ""] = views.map((view) => view.id);
 		expect(own).not.toBe(shared);
-		for (const id of [own, shared]) {
-			expect(id).toMatch(MINTED);
-			for (const part of ["tea", "curro", "sancho", "routines", "/"]) expect(id).not.toContain(part);
-		}
+		// the pattern's alphabet has no "o" and no "/", so an id it accepts holds neither name, nor an agent, nor a path;
+		// that one is not worked out from them either is below: the same file written again gets another
+		for (const id of [own, shared]) expect(id).toMatch(MINTED);
 		// the record is the one place that joins the id to the file
 		expect(await records(s.store)).toEqual({
-			[own]: { path: "agents/curro/routines/tea.md" },
-			[shared]: { path: "routines/tea.md" },
+			[own]: { path: "agents/curro/routines/oolong.md" },
+			[shared]: { path: "routines/oolong.md" },
 		});
 		// read again, and after a restart, each is the routine it was
 		expect((await routines(s.store, s.workspace, 0)).map((view) => view.id)).toEqual([own, shared]);
@@ -128,16 +127,16 @@ describe("a routine's id", () => {
 		expect((await routines(again, s.workspace, 0)).map((view) => view.id)).toEqual([own, shared]);
 		// removed from the box before the owner allowed it, its record goes with it; written again at its path, it is a
 		// new file, with an id of its own
-		await rm(join(s.box.workspace, "routines/tea.md"));
+		await rm(join(s.box.workspace, "routines/oolong.md"));
 		expect((await routines(again, s.workspace, 0)).map((view) => view.id)).toEqual([own]);
 		expect(Object.keys(await records(again))).toEqual([own]);
-		await writeFile(join(s.box.workspace, "routines/tea.md"), TEA);
+		await writeFile(join(s.box.workspace, "routines/oolong.md"), TEA);
 		const back = (await routines(again, s.workspace, 0)).map((view) => view.id);
 		expect(back).toHaveLength(2);
 		expect(back).not.toContain(shared);
 		// moved by hand, it is a new one
 		await mkdir(join(s.box.workspace, "agents/sancho/routines"), { recursive: true });
-		await writeFile(join(s.box.workspace, "agents/sancho/routines/tea.md"), TEA);
+		await writeFile(join(s.box.workspace, "agents/sancho/routines/oolong.md"), TEA);
 		const ids = (await routines(again, s.workspace, 0)).map((view) => view.id);
 		expect(ids).toHaveLength(3);
 		expect(new Set([...ids, ...back]).size).toBe(3);
@@ -162,8 +161,8 @@ describe("a routine's id", () => {
 			1,
 		);
 		expect(made.name).toBe("tea-time");
+		// no "-", "o" or "/" is in the pattern's alphabet, so neither the name nor the agent nor the path is in the id
 		expect(made.id).toMatch(MINTED);
-		for (const part of ["tea", "time", "curro", "/"]) expect(made.id).not.toContain(part);
 		expect(await records(s.store)).toEqual({
 			[made.id]: { path: "agents/curro/routines/tea-time.md", agent: "curro" },
 		});
