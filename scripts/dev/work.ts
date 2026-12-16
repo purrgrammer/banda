@@ -106,7 +106,8 @@ async function start(main: string, branch: string, from: string | undefined): Pr
 	const path = join(main, ".worktrees", ...branch.split("/"));
 	if (existsSync(path)) throw new Refused(`${path} is in the way: it is there, and no worktree of ${branch}.`);
 
-	await git(main, "fetch", "--quiet", "origin");
+	// a branch deleted on origin once merged must not pass for one that is still there
+	await git(main, "fetch", "--quiet", "--prune", "origin");
 	const local = await commitOf(main, `refs/heads/${branch}`);
 	const remote = await commitOf(main, `refs/remotes/origin/${branch}`);
 	if (from !== undefined && (local ?? remote) !== undefined)
@@ -149,13 +150,20 @@ Next:
 Once it is merged: npm run work -- --done ${branch}`);
 }
 
-/** Where a stacked branch starts: the local parent unless origin's is ahead of it. */
+/** Where a stacked branch starts: the local parent unless origin's is ahead of it; never one already merged. */
 async function parent(main: string, from: string): Promise<string> {
 	const local = await commitOf(main, `refs/heads/${from}`);
 	const remote = await commitOf(main, `refs/remotes/origin/${from}`);
-	if (local === undefined && remote === undefined) throw new Refused(`There is no branch ${from} to start from.`);
-	if (local === undefined) return `origin/${from}`;
-	return remote !== undefined && (await within(main, local, remote)) ? `origin/${from}` : from;
+	if (local === undefined && remote === undefined)
+		throw new Refused(
+			`There is no branch ${from} here or on origin. If it was merged, leave out --from: origin/main has it.`,
+		);
+	const ahead = local === undefined || (remote !== undefined && (await within(main, local, remote)));
+	const tip = ahead ? remote : local;
+	const pull = (await mergedPulls(main, from))?.find((each) => each.headRefOid === tip);
+	if (pull !== undefined)
+		throw new Refused(`${from} was merged in #${pull.number}. Leave out --from: origin/main has it.`);
+	return ahead ? `origin/${from}` : from;
 }
 
 function install(path: string): Promise<boolean> {

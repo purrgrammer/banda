@@ -127,6 +127,30 @@ describe("npm run work", () => {
 		expect(git(main, "branch", "--list", "fix/a")).toBe("");
 	});
 
+	it("starts afresh under a merged branch's name, and stacks nothing on one", async () => {
+		const { main, origin, work, at, merged } = await checkout();
+		await work("fix/a");
+		const old = await commit(at("fix/a"), "one");
+		git(at("fix/a"), "push", "-q", "origin", "fix/a");
+		// squash merged on GitHub, its branch deleted there: nothing here has heard of either
+		const other = join(main, "..", "other");
+		git(main, "clone", "-q", origin, other);
+		const squashed = await commit(other, "squashed");
+		git(other, "push", "-q", "origin", "main", ":fix/a");
+		await merged(old);
+
+		const onMerged = await work("fix/b", "--from", "fix/a");
+		expect(onMerged.code).toBe(1);
+		expect(onMerged.stderr).toContain("fix/a was merged in #7. Leave out --from");
+		expect((await work("--done", "fix/a")).code).toBe(0);
+		const onGone = await work("fix/b", "--from", "fix/a");
+		expect(onGone.code).toBe(1);
+		expect(onGone.stderr).toContain("There is no branch fix/a here or on origin.");
+
+		expect((await work("fix/a")).stdout).toContain("fix/a (new, from origin/main)");
+		expect(git(at("fix/a"), "rev-parse", "HEAD")).toBe(squashed);
+	});
+
 	it("knows a merge that went on from here, by the pull request's own ref", async () => {
 		const { main, origin, work, at, merged } = await checkout();
 		await work("fix/a");
