@@ -11,10 +11,11 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  * heaviest first, goes to the runner with the least weight so far, so the longest runner is about the heaviest file
  * or an even share, whichever is more.
  *
- * A file's weight is its seconds on a CI runner (test/fault/weights.json); a file with none weighs the median of the
- * rest, so a new suite still lands somewhere sensible before it is measured. The weights are a file's longest time in
- * recent fault runs (its `✓ … ms` line in the job's log); refresh them when a suite's cost changes much. Ties break by
- * path, so every runner of one run computes the same split.
+ * A file's weight is its seconds on a CI runner (test/fault/weights.json, for the fault and the browser suites); a file
+ * with none weighs the median of the rest, so a new suite still lands somewhere sensible before it is measured. The
+ * weights are a file's longest passed time in recent CI runs (its `✓ … ms` line in the job's log), rewritten by
+ * `node test/fault/weights.ts <run id>...` when a suite's cost changes much. Ties break by path, so every runner of one
+ * run computes the same split.
  */
 const Weights = Type.Record(Type.String(), Type.Integer({ minimum: 0 }));
 
