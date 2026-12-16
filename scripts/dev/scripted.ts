@@ -1,24 +1,24 @@
 /**
- * A manual run of the app (AGENTS.md "Never touch a live banda"): a daemon on a throwaway home and port 7788, never
- * ~/.banda. With ANTHROPIC_API_KEY in the environment (`node --env-file=.env test/smoke/serve.ts`) it runs the real
- * model in the container box; without, pi-ai's faux echo model in a host folder under the throwaway home. It prints the
- * app's link, and when Google Chrome is installed, takes headless screenshots at desktop and phone width into the home.
- * Build the app first: `npm run build:web`. Ctrl-C stops it.
+ * The scripted model of `npm run try`: pi-ai's faux provider with a script, so every card can be tried with no key and
+ * no network. It never repeats what it was told: a screen that shows a prompt shows the product's fault, not its own.
  */
-import { existsSync } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import { startDaemon } from "../../src/daemon.ts";
-import { readDaemonFile, webLink } from "../../src/home.ts";
-import { WEB } from "../../src/server/http.ts";
-import { demoEffects } from "../fixtures/effects.ts";
-import { hostBox } from "../fixtures/host-box.ts";
-import { hasChrome, withPage } from "./chrome.ts";
+import {
+	createModels,
+	fauxAssistantMessage,
+	fauxProvider,
+	fauxToolCall,
+	getCurrentTools,
+	type Message,
+} from "@earendil-works/pi-ai";
+import { GREETING_TEXT } from "../../src/core/greeting.ts";
+import type { Act } from "./scene.ts";
 
-const PORT = Number(process.env.BANDA_SMOKE_PORT ?? 7788);
+const HELLO =
+	"Hi, I'm Sancho, the first of your band. I can read the web, write, plan and keep track of things for you, and wake up on a schedule to check on something. What shall we start with?";
+
+/** What it answers to anything it has no script for. */
+const ANSWER = "Sure. I'm a scripted model, so this is all I say to that.";
 
 /** A PNG of one colour, 600 by 400: wider than a message shows an image. */
 function picture(rgb: readonly [number, number, number]): Buffer {
@@ -45,21 +45,25 @@ function picture(rgb: readonly [number, number, number]): Buffer {
 	]);
 }
 
+type Said = { readonly role: string; readonly content: unknown; readonly toolName?: string };
+
 /**
- * The faux model for a run without a key: it answers `re: <message>` with message_user, and acts on a few words so
- * every card can be tried: "ask" a question with options, "pick" several, "form" a form, "read" a file first (a
- * working line), "file" a message with a file, "make a picture" an artifact that is an image, "remind" a routine every minute,
- * and a routine's wake its reply (none when its ask says "quiet"; a failed run when it says "fail"; one that ends its
- * routine when it says "merged"); "always <fact>" keeps
- * a global fact, "note <fact>" one for this agent, "about <person> <fact>" one about someone else
- * for a task, and "recall <words>" finds facts and answers naming them as what shaped it; "tell <name>" drafts a message
- * to them and "pay" a payment (on the floor), the demo effects of test/fixtures/effects.ts, which only the smoke run has.
+ * It greets on first run, does what a scene told it to (`on`), and acts on a few words so every card can be tried:
+ * "ask" a question with options, "pick" several, "form" a form, "read" a file first (a working line), "slow" works for
+ * a while, "file" a message with a file, "make a picture", "plan", "table" or "page" an artifact ("change the …" its
+ * next version), "thanks" a reaction, "plain" a run that forgets to answer, "remind" a routine every minute, and a
+ * routine's wake its reply (none when its ask says "quiet"; a failed run when it says "fail"; one that ends its routine
+ * when it says "merged"); "always <fact>" keeps a global fact, "note <fact>" one for this agent, "about <person>
+ * <fact>" one about someone else for a task, and "recall <words>" finds facts and answers naming them as what shaped
+ * it; "tell <name>" drafts a message to them and "pay" a payment (on the floor), the demo effects of
+ * test/fixtures/effects.ts. Anything else gets one fixed answer.
  */
-function scripted() {
+export function scripted() {
 	const faux = fauxProvider({ tokensPerSecond: 400 });
 	const models = createModels();
 	models.setProvider(faux.provider);
-	const respond = (context: { messages: readonly { role: string; content: unknown }[] }) => {
+	const scripts: { readonly when: RegExp; readonly acts: readonly Act[] }[] = [];
+	const answer = (context: { messages: readonly Said[] }) => {
 		// a section that changed comes as a system message after the owner's
 		const last = context.messages.filter((message) => message.role !== "system").at(-1);
 		// a group member speaks to its room with message_group, offered in place of message_user
@@ -86,6 +90,17 @@ function scripted() {
 		const tool = (name: string, args: object) =>
 			fauxAssistantMessage([fauxToolCall(name, args as never)], { stopReason: "toolUse" });
 		const said = text.replace(/^"|"$/g, "");
+		if (text === GREETING_TEXT) return call({ text: HELLO });
+		const script = scripts.find(({ when }) => when.test(said));
+		if (script !== undefined)
+			return fauxAssistantMessage(
+				script.acts.map((act) =>
+					typeof act === "string"
+						? fauxToolCall(speak, { text: act } as never)
+						: fauxToolCall(act.tool, act.args as never),
+				),
+				{ stopReason: "toolUse" },
+			);
 		if (/^always /i.test(said)) return tool("remember", { fact: said.slice(7), scope: "global" });
 		if (/^note /i.test(said)) return tool("remember", { fact: said.slice(5), scope: "agent" });
 		if (/^about /i.test(said)) {
@@ -194,48 +209,28 @@ function scripted() {
 				],
 				{ stopReason: "toolUse" },
 			);
-		return call({ text: `re: ${text}` });
+		return call({ text: ANSWER });
+	};
+	// a tool the chat has not loaded is searched for first, as a model does, and then called
+	const respond = ({ messages }: { messages: readonly Said[] }) => {
+		const newest = messages.filter((message) => message.role !== "system").at(-1);
+		const searched = newest?.role === "toolResult" && newest.toolName === "tool_search";
+		const asked = messages.map((message) => message.role).lastIndexOf("user");
+		// once found, what it was told is answered again, the tool there this time
+		const reply = answer({ messages: searched ? messages.slice(0, asked + 1) : messages });
+		const loaded = new Set(getCurrentTools(messages as readonly Message[]).map((tool) => tool.name));
+		const missing = reply.content.find((part) => part.type === "toolCall" && !loaded.has(part.name));
+		return missing?.type !== "toolCall" || searched
+			? reply
+			: fauxAssistantMessage([fauxToolCall("tool_search", { query: missing.name, limit: 1 })], {
+					stopReason: "toolUse",
+				});
 	};
 	faux.setResponses(Array.from({ length: 10_000 }, () => respond as never));
-	return models;
+	return {
+		models,
+		on: (when: RegExp, ...acts: readonly Act[]) => {
+			scripts.unshift({ when, acts });
+		},
+	};
 }
-
-if (!existsSync(join(WEB, "index.html"))) {
-	console.error("the app is not built: npm run build:web");
-	process.exit(1);
-}
-const home = await mkdtemp(join(tmpdir(), "banda-smoke-"));
-const real = process.env.ANTHROPIC_API_KEY !== undefined && process.env.ANTHROPIC_API_KEY !== "";
-if (!real)
-	await writeFile(join(home, "config.json"), JSON.stringify({ model: { provider: "faux", modelId: "faux-1" } }));
-const daemon = await startDaemon({
-	home,
-	port: PORT,
-	...(real ? {} : { models: scripted(), box: hostBox(home) }),
-	effects: demoEffects((ran) => console.error(`effect ran: ${JSON.stringify(ran)}`)),
-	log: (line) => console.error(line),
-});
-const { token } = (await readDaemonFile(home)) ?? {};
-const link = webLink(daemon.port, token ?? "");
-console.log(`home:  ${home}`);
-console.log(`model: ${real ? "the configured default (a key is set)" : "faux echo"}`);
-console.log(`app:   ${link}`);
-
-if (hasChrome()) {
-	for (const [name, size] of [
-		["desktop", { width: 1280, height: 800 }],
-		["phone", { width: 390, height: 844 }],
-	] as const) {
-		const file = join(home, `${name}.png`);
-		await withPage(link, size, async (page) => {
-			await page.until("document.querySelector('main, [data-slot=sidebar-inset]')");
-			await new Promise((resolve) => setTimeout(resolve, 1000));
-			await page.shoot(file);
-		}).catch((error: Error) => console.error(`screenshot ${name}: ${error.message}`));
-		console.log(`shot:  ${file}`);
-	}
-}
-
-const stop = () => void daemon.close().then(() => process.exit(0));
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
