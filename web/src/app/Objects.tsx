@@ -47,7 +47,7 @@ import { sharedReads } from "../lib/object-reads.ts";
 import { githubKey, idLinks, idOfLink, objectAsks } from "../lib/objects.ts";
 import { type Shell, useShellPart, useShellPick } from "../lib/shell.ts";
 import { sizeOf } from "../lib/size.ts";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead, useRead } from "../lib/use-read.ts";
 import { ArtifactReference } from "./ArtifactPart.tsx";
 import { ConnectFlow, ConnectFlowCard } from "./ConnectFlow.tsx";
 import { FilePart } from "./FilePart.tsx";
@@ -90,12 +90,11 @@ export function FollowedObject({
 }) {
 	const agentId = agent?.id;
 	const moved = useShellPick(watchesMoved);
-	const read = useRead(
+	const shown = useQuietRead(
 		chat === undefined ? undefined : JSON.stringify([chat, reference, agentId]),
 		() => (chat === undefined ? Promise.resolve(undefined) : readObject(chat, reference, agentId, moved)),
 		{ moved },
 	);
-	const shown = read.state === "read" ? read.value : undefined;
 	const drawn =
 		shown?.shown === "card" && shown.card.card !== "notification" ? (
 			<ObjectLink object={shown.card} href={("url" in shown.card ? shown.card.url : undefined) ?? reference} />

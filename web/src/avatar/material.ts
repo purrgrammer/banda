@@ -4,7 +4,7 @@
  */
 import type { AvatarMaterial, CanvasMaterial } from "open-bot-avatar/dom";
 import { type Finish, useFinish } from "../lib/prefs.ts";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead } from "../lib/use-read.ts";
 
 const loaded = new Map<Finish, AvatarMaterial>([["flat", "flat"]]);
 /** Under way, so the faces that ask together are given one material: the library keeps what it drew per material. */
@@ -58,6 +58,6 @@ export function useMaterial(asked?: Finish): AvatarMaterial {
 	const device = useFinish();
 	const name = asked ?? device;
 	// another finish is read over the one drawn, which stays until it loads
-	const material = useRead("material", () => loadMaterial(name), { moved: name });
-	return material.state === "read" ? material.value : (loaded.get(name) ?? "flat");
+	const material = useQuietRead("material", () => loadMaterial(name), { moved: name });
+	return material ?? loaded.get(name) ?? "flat";
 }

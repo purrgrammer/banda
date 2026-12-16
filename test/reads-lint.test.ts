@@ -1,6 +1,7 @@
 /**
  * The lint rule that keeps a read from being written by hand (biome/reads.grit): it fires on a read whose value an
  * effect puts in state itself, whatever holds it, and never on `useRead`, a subscription, a timer or an owner's act.
+ * And on a `useRead` whose caller draws what was read and never what failed.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ const root = join(import.meta.dirname, "..");
 type Plugin = { path: string; includes: string[] };
 
 /** The files of `code` (by path) the rule fires on, linted with the plugin as biome.json wires it. */
-function found(code: Record<string, string>): string[] {
+function found(code: Record<string, string>, says = "A read"): string[] {
 	const { plugins } = JSON.parse(readFileSync(join(root, "biome.json"), "utf8")) as { plugins: (string | Plugin)[] };
 	const plugin = plugins.find((each): each is Plugin => typeof each === "object" && each.path === "./biome/reads.grit");
 	if (plugin === undefined) throw new Error("biome.json wires no reads.grit");
@@ -38,7 +39,7 @@ function found(code: Record<string, string>): string[] {
 			diagnostics: { message: string; location: { path: string | { file: string } } }[];
 		};
 		const at = diagnostics
-			.filter((each) => JSON.stringify(each).includes("A read written by hand"))
+			.filter((each) => JSON.stringify(each).includes(says))
 			.map(({ location: { path } }) => (typeof path === "string" ? path : path.file));
 		return [...new Set(at)].sort();
 	} finally {
@@ -71,6 +72,45 @@ const BY_HAND = [
 	"useLayoutEffect(() => { const c = new AbortController(); fetch('/x', c).then((r) => { setView(r); }); return () => c.abort(); }, []);",
 ];
 
+const component = (body: string) => `function List() {
+	const list = useRead("list", () => api("/list"));
+	${body}
+}`;
+
+/** The shape that lost the words of a provider's model list that could not be read: what failed is never looked at. */
+const UNSAID = [
+	component(
+		"const rows = list.state === 'read' ? list.value : undefined; return rows === undefined ? null : draw(rows);",
+	),
+	component(
+		"if (list.state === 'reading') return <Spinner />; return list.state === 'read' ? draw(list.value) : null;",
+	),
+	component("return list.state !== 'read' ? <Spinner /> : draw(list.value);").replace(
+		"function List()",
+		"const List = () =>",
+	),
+	// another read's failure is not its own
+	component(
+		"const other = useRead('o', o); if (other.state === 'failed') return say(other.error); return list.state === 'read' ? draw(list.value) : null;",
+	),
+];
+
+const SAID = [
+	component(
+		"if (list.state === 'failed') return say(list.error, list.again); return list.state === 'read' ? draw(list.value) : null;",
+	),
+	component(
+		"if (list.state === 'reading') return null; return list.error === undefined ? draw(list.value) : say(list.error);",
+	),
+	component("return list.state !== 'failed' ? draw(list.state) : say(list.again);"),
+	component(
+		"switch (list.state) { case 'reading': return null; case 'failed': return say(list.error); case 'read': return draw(list.value); }",
+	),
+	// handed on whole, it is another's to say
+	component("return listOf(list);"),
+	"const tint = () => useQuietRead('x', () => api('/x')) ?? 'flat';",
+];
+
 const NOT_ONE = [
 	"const view = useRead('x', () => api('/x'));",
 	// a subscription, a timer, a stream held by a controller
@@ -87,7 +127,12 @@ const NOT_ONE = [
 describe("reads.grit", () => {
 	it("fires on a read an effect puts in state itself", () => {
 		const code = files(BY_HAND);
-		expect(found(code)).toEqual(Object.keys(code).sort());
+		expect(found(code, "A read written by hand")).toEqual(Object.keys(code).sort());
+	});
+
+	it("fires on a read whose failure its caller never looks at, and not on one that says it", () => {
+		const code = files(UNSAID);
+		expect(found({ ...code, ...files(SAID, "web/src/said") }, "never drawn")).toEqual(Object.keys(code).sort());
 	});
 
 	it("is quiet on useRead, its own file, what is no read, and outside the web app", () => {

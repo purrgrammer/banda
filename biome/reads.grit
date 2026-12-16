@@ -20,21 +20,45 @@ private pattern sets() {
 	}
 }
 
-or {
-	`$_.then($done)` as $read where { $done <: sets() },
-	`$_.then($done, $failed)` as $read where { or { $done <: sets(), $failed <: sets() } },
-	`return () => { $cleanup }` as $read where {
-		$cleanup <: contains JsAssignmentExpression(left = $flag, right = $turned) where {
-			$flag <: r"^\w+$",
-			$turned <: or { `true`, `false` }
-		},
-		$read <: within effect() as $whole where { $whole <: contains JsAwaitExpression() }
+// A `useRead` result drawn as read, in a function that never looks at its failure: `.error`, `"failed"`, or a switch
+// over its states.
+private pattern unsaid() {
+	`const $name = useRead($...)` as $read where {
+		$name <: r"^\w+$",
+		$read <: within JsFunctionBody() as $caller,
+		$caller <: contains `$name.state`,
+		$caller <: not contains or {
+			`$name.error`,
+			`$name.state === "failed"`,
+			`$name.state !== "failed"`,
+			JsSwitchStatement(discriminant = `$name.state`)
+		}
 	}
-} where {
-	$read <: within effect(),
-	$read <: not within `setInterval($...)`,
-	register_diagnostic(
-		span = $read,
-		message = "A read written by hand: use useRead (web/src/lib/use-read.ts), whose result says not read yet, failed and read apart."
-	)
+}
+
+or {
+	or {
+		`$_.then($done)` as $read where { $done <: sets() },
+		`$_.then($done, $failed)` as $read where { or { $done <: sets(), $failed <: sets() } },
+		`return () => { $cleanup }` as $read where {
+			$cleanup <: contains JsAssignmentExpression(left = $flag, right = $turned) where {
+				$flag <: r"^\w+$",
+				$turned <: or { `true`, `false` }
+			},
+			$read <: within effect() as $whole where { $whole <: contains JsAwaitExpression() }
+		}
+	} where {
+		$read <: within effect(),
+		$read <: not within `setInterval($...)`,
+		register_diagnostic(
+			span = $read,
+			message = "A read written by hand: use useRead (web/src/lib/use-read.ts), whose result says not read yet, failed and read apart."
+		)
+	},
+	unsaid() as $read where {
+		register_diagnostic(
+			span = $read,
+			message = "A read whose failure is never drawn: say it, with Try again (`.again`), or use useQuietRead where what it adds is not missed."
+		)
+	}
 }

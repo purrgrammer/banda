@@ -8,7 +8,7 @@ import { type SourceLink as Source, sourceLink } from "../../../src/core/source-
 import { hrefOf, mainChatAgent, placeOf } from "../app/where.ts";
 import { api } from "../lib/api.ts";
 import { useShellPart } from "../lib/shell.ts";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead } from "../lib/use-read.ts";
 
 const TYPES = {
 	message: { Icon: MessageSquareIcon, name: "Message" },
@@ -39,8 +39,7 @@ export function SourceReference({ href, children, ...props }: ComponentProps<"a"
 	const rows = useShellPart("rows");
 	const agentOf = useContext(SourceAgents) ?? mainChatAgent(rows);
 	const place = placeOf(source, agentOf);
-	const named = useRead(explicit ? undefined : href, () => load(href));
-	const label = named.state === "read" ? named.value?.label : undefined;
+	const label = useQuietRead(explicit ? undefined : href, () => load(href))?.label;
 	return (
 		<a
 			{...props}

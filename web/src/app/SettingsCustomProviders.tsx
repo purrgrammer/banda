@@ -21,6 +21,11 @@ export function SettingsCustomProviders({ current }: { current: string }) {
 			</div>
 		);
 	const view = servers.state === "read" ? servers.value : undefined;
+	// read before and not now: those shown may no longer be so
+	const stale =
+		servers.state === "read" && servers.error !== undefined
+			? `Your own servers could not be read: ${failureWords(servers.error)}`
+			: undefined;
 	if (view === undefined || (view.providers.length === 0 && view.error === undefined)) return null;
 	return (
 		<CustomProviders
@@ -28,7 +33,7 @@ export function SettingsCustomProviders({ current }: { current: string }) {
 			current={current}
 			here={!runsOnDevice}
 			checking={checking}
-			error={error}
+			error={error ?? stale}
 			list={listServerModels}
 			onEdit={edit}
 			onRemove={remove}

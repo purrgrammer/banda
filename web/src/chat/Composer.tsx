@@ -38,7 +38,7 @@ import { localPreview, type Preview } from "../lib/api.ts";
 import { applyMention, insertSkill, sendable, skillChoices } from "../lib/composer.ts";
 import { readDraft, readDraftFiles, saveDraft, saveDraftFiles } from "../lib/drafts.ts";
 import { mentionQuery } from "../lib/mentions.ts";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead } from "../lib/use-read.ts";
 import { Face } from "./Face.tsx";
 import type { SkillSummary } from "./Skill.tsx";
 import type { Who } from "./types.ts";
@@ -186,10 +186,11 @@ function KeepDraft({ chat }: { chat: string }) {
 	const add = useRef(attachments.add);
 	add.current = attachments.add;
 	const restored =
-		useRead(chat, async (signal) => {
+		useQuietRead(chat, async (signal) => {
 			const files = await readDraftFiles(chat);
 			if (files.length > 0 && !signal.aborted) add.current(files);
-		}).state === "read";
+			return true;
+		}) === true;
 	const parts = attachments.files;
 	useEffect(() => {
 		if (restored) void saveDraftFiles(chat, () => Promise.all(parts.map((part) => fileOf(part))));
@@ -460,7 +461,7 @@ export function glimpseWords(preview: Preview): string | undefined {
  * PDF's pages, a sheet's rows, a document's first line. An image shows itself; a file the daemon cannot read has none.
  */
 function Glimpse({ part }: { part: FileUIPart & { id: string } }) {
-	const words = useRead(part.mediaType.startsWith("image/") ? undefined : part.id, () => {
+	const words = useQuietRead(part.mediaType.startsWith("image/") ? undefined : part.id, () => {
 		let drawn = glimpses.get(part.id);
 		if (drawn === undefined) {
 			drawn = fileOf(part)
@@ -470,8 +471,8 @@ function Glimpse({ part }: { part: FileUIPart & { id: string } }) {
 		}
 		return drawn;
 	});
-	if (words.state !== "read" || words.value === undefined) return null;
-	return <span className="max-w-40 truncate text-meta text-ink-2">{words.value}</span>;
+	if (words === undefined) return null;
+	return <span className="max-w-40 truncate text-meta text-ink-2">{words}</span>;
 }
 
 /** The files attached: those the owner added, and any shown. */

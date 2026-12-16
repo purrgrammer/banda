@@ -454,6 +454,14 @@ export function SettingsSections() {
 						/>
 					</SettingsPage>
 				))}
+				<SettingsPage title="A key saved, its models not read" phone={phone}>
+					<AddProviderSteps
+						providers={ADD_PROVIDERS}
+						actions={{ ...FIXTURE_ACTIONS, catalog: refuse }}
+						step={{ kind: "builtin", id: "together", checked: "answered" }}
+						onDone={() => {}}
+					/>
+				</SettingsPage>
 				<SettingsPage title="A server's models, found" phone={phone}>
 					<ServerSetup kind="ollama" listing={SERVER_LISTING} list={FIXTURE_ACTIONS.list} />
 				</SettingsPage>

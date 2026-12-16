@@ -53,9 +53,13 @@ export function ArtifactPart({
 		return artifact === undefined || version === undefined ? "" : `${artifact.versions.length}:${version.sha}`;
 	}).split(":");
 	const bytes = useRead(sha === "" ? undefined : sha, () => blobFile(sha));
-	if (sha !== "" && bytes.state === "read")
-		return <ArtifactImage src={bytes.value} title={title} versions={Number(versions)} onOpen={onOpen} />;
-	if (sha !== "" && bytes.state === "reading") return <ImageLoading name={title} />;
+	// its bytes not to be had, its card stands for it
+	if (sha !== "" && bytes.state !== "failed")
+		return bytes.state === "read" ? (
+			<ArtifactImage src={bytes.value} title={title} versions={Number(versions)} onOpen={onOpen} />
+		) : (
+			<ImageLoading name={title} />
+		);
 	return (
 		<ArtifactCard
 			title={title}

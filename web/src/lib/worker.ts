@@ -13,7 +13,7 @@
 import { useSyncExternalStore } from "react";
 import { PAGES } from "./artifacts.ts";
 import { nativeShell } from "./transport.ts";
-import { useRead } from "./use-read.ts";
+import { useQuietRead } from "./use-read.ts";
 
 const RELOADED = "banda.reloaded";
 
@@ -76,11 +76,11 @@ export const useWorkerControl = () => useSyncExternalStore(onControl, framesAnsw
  */
 export function useWorkerOnReload(): boolean {
 	const served = useWorkerControl();
-	const active = useRead(served || !("serviceWorker" in navigator) ? undefined : "worker", async () => {
+	const active = useQuietRead(served || !("serviceWorker" in navigator) ? undefined : "worker", async () => {
 		const registration = await navigator.serviceWorker.getRegistration();
 		return registration?.active != null;
 	});
-	return served || (active.state === "read" && active.value);
+	return served || active === true;
 }
 
 /** How many pages the cache keeps: the ones written last, since every framing writes its page again. */

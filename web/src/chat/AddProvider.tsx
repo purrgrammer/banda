@@ -17,6 +17,7 @@ import { checkingWords, type KeyCheck, keyCheckWords } from "../../../src/core/k
 import type { FormField, FormMethod } from "../../../src/core/provider-forms.ts";
 import type { Connecting, CustomProviderSave, ModelsListView } from "../areas/custom-providers.ts";
 import type { ProviderAccountView, ProviderView } from "../areas/tiers.ts";
+import { failureWords } from "../lib/attempt.ts";
 import { useRead } from "../lib/use-read.ts";
 import { ProviderMark, ServerMark } from "./ProviderMark.tsx";
 import { ProviderSignIn } from "./ProviderSignIn.tsx";
@@ -747,6 +748,13 @@ function Models({
 				<span className="flex items-center gap-1.5 text-meta text-ink-2">
 					<Spinner className="size-3" /> Reading its models…
 				</span>
+			) : catalog.state === "failed" ? (
+				<div role="alert" className="flex flex-wrap items-center gap-3 text-ui text-ink-2">
+					<span className="min-w-0 break-words">Its models could not be read: {failureWords(catalog.error)}</span>
+					<Button size="sm" variant="outline" onClick={catalog.again}>
+						Try again
+					</Button>
+				</div>
 			) : null}
 			{listing === undefined ? null : (
 				<>

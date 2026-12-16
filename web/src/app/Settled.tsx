@@ -6,7 +6,7 @@
 import type { ObjectShown } from "../../../src/server/objects.ts";
 import { ObjectLink } from "../chat/Object.tsx";
 import { api } from "../lib/api.ts";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead } from "../lib/use-read.ts";
 import { approvalKind, didNotWords, didWords, openCards, past } from "./done-rows.ts";
 
 const cards = openCards();
@@ -34,10 +34,10 @@ export function AskRef({
 	agent?: string | undefined;
 }) {
 	const request = JSON.stringify({ ...on, ...(agent === undefined ? {} : { agent }) });
-	const read = useRead(`${chat}:${request}`, () =>
+	const read = useQuietRead(`${chat}:${request}`, () =>
 		api<ObjectShown[]>("/objects", { method: "POST", body: JSON.stringify({ chat, asks: [JSON.parse(request)] }) }),
 	);
-	const first = read.state === "read" ? read.value[0] : undefined;
+	const first = read?.[0];
 	const card = first?.shown === "card" ? first.card : undefined;
 	if (card === undefined || card.card === "notification") return null;
 	return <ObjectLink object={card} href={("url" in card ? card.url : undefined) ?? ""} />;

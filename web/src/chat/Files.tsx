@@ -7,7 +7,7 @@
 import { FileIcon, FileTextIcon, PauseIcon, PlayIcon, SheetIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import Zoom from "react-medium-image-zoom";
-import { useRead } from "../lib/use-read.ts";
+import { useQuietRead } from "../lib/use-read.ts";
 import "react-medium-image-zoom/dist/styles.css";
 import { cn } from "@/lib/cn";
 import { highlight, type Token } from "@/lib/highlight";
@@ -55,8 +55,7 @@ function Card({
 
 /** Code's lines coloured, once its language loads; undefined until then, or when it is not one coloured. */
 export function useHighlighted(code: string, language: string | undefined): Token[][] | undefined {
-	const tokens = useRead(`${language}\u0000${code}`, () => highlight(code, language));
-	return tokens.state === "read" ? tokens.value : undefined;
+	return useQuietRead(`${language}\u0000${code}`, () => highlight(code, language));
 }
 
 /** Lines of code: coloured tokens when there are some, else the text as it is. */
