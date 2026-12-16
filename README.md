@@ -100,23 +100,27 @@ call tools isn't offered.
 
 You need [Node 26](https://nodejs.org) (`mise install` sets it up). Run a build from source on a throwaway home,
 never on the `~/.banda` an installed banda uses: a development build may change a home so that a release no longer
-opens it.
+opens it, and a checkout refuses that home unless you name it.
 
 ```sh
 npm ci
 npm run build
 node scripts/microvm-bundle.ts --prepare   # once: the agents' computer (needs Docker and a C toolchain)
-BANDA_HOME=$(mktemp -d) node dist/cli/index.js serve --port 7788
+BANDA_HOME=$(mktemp -d) node dist/cli/index.js serve
 ```
 
-Open the link it prints. Without the bundle the computer stays offline; `serve --box container` uses Docker instead,
-and `serve --box host` runs commands on your own computer with no box.
+It takes a free port: open the link it prints (signing in to Slack needs `--port 7788`). Without the bundle the
+computer stays offline; `serve --box container` uses Docker instead, and `serve --box host` runs commands on your own
+computer with no box.
+
+To look at the app with no model and no computer, `npm ci` and `npm run try -- chat --keep` are enough: it opens on a
+throwaway home with a scripted model, until Ctrl-C.
 
 ## Contribute
 
 [CONTRIBUTING.md](CONTRIBUTING.md) is the path from a fork to a pull request, [AGENTS.md](AGENTS.md) says how to work
-on banda (principles, words, checks), and [docs/README.md](docs/README.md) says what it is for and how each area works. Report security issues
-privately as [SECURITY.md](SECURITY.md) says.
+on banda (from a task to a merge, principles, checks), and [docs/README.md](docs/README.md) says what it is for and
+where each area's rules are. Report security issues privately as [SECURITY.md](SECURITY.md) says.
 
 ## License
 

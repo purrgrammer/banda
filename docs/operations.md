@@ -46,3 +46,60 @@ The desktop packages carry FFmpeg as Electron's own shared library, under the LG
 the release's set: Chromium's fork at the commit the DEPS file of Electron's Chromium names, and Electron's source,
 which holds the patches it applies. `ELECTRON_SOURCE` pins them to the Electron in `desktop/package.json`, and
 staging and the tests stop when the two differ, so a new Electron cannot ship with the old library's source.
+
+## Working from a checkout
+
+A source checkout is known by what its package root holds, `.git` and `src/cli/index.ts`; no release carries either.
+From one, every command but help refuses the owner's home unless it is named (`--home`, or a `BANDA_HOME` that is not
+empty), and `serve` takes a free port for any home but `~/.banda`. Installed releases do neither.
+
+A box outlives its daemon, and a daemon touches no box but its own home's: a throwaway home's box stays after its
+daemon stops and the home goes. A test run removes, after it ends, only the boxes of homes under its own run folder.
+`npm run boxes:sweep` removes the boxes of every home it cannot find on this disk, on the Docker engine the shell
+reaches, whoever's they are, and those of throwaway homes whose daemon does not run (a test's box has none): a
+deliberate cleanup by the owner, never while tests run.
+
+## A fork of the home
+
+For the owner alone, to try the app with their own setup and conversations: agents never make, serve or probe a fork.
+`npm run home:fork` copies the store (a consistent backup while its daemon runs), blobs, config, the owner's token,
+proxy credentials and the box's volumes into a temporary home, links the provider sign-in, and pauses routines there;
+then serve it as it prints. `--browser` also copies signed-in sites.
+
+- **What it shares.** Forking only reads the source home, but `auth/providers.json` is a link, so the fork's daemon and
+  `cache:probe` refresh the owner's real provider sign-ins and write them back into the source home (the lock beside
+  that file keeps them from refreshing at once with the live daemon, and each refresh lands in the source home's
+  `auth/refreshes.jsonl`). A source daemon built before that lock takes none: restart it first. Signing a provider out
+  in a fork signs it out of the source home too (the last one only drops the fork's link).
+- **What it does on its own.** Routines and watches are paused. The source's coding-agent sessions and local servers are
+  not taken up, as in any copy of a home: a home is known by its folder's identity (device, inode, birth time), which a
+  copy never shares. Everything else the store held goes on: turns under way or queued resume, call models through the
+  shared sign-in, and run tools, which may start new coding-agent sessions in the owner's real folders. Send its
+  agents no message you would not send to the live ones.
+- **What reads it.** `cache:audit`, `turn:audit` and `citations:audit` (`-- --home <fork>`) are offline: how its history
+  used the prompt cache, what its runs took, how its messages cited. The owner may hand a fork to an agent for these.
+  `npm run cache:probe` sends invented text through the fork's sign-ins and spends real tokens, for what history cannot
+  answer. All refuse the live home.
+
+## Building the apps
+
+- **Desktop and command line.** `npm run desktop:dev` opens the desktop app on a throwaway home; `npm run cli:pack` and
+  `npm run desktop:pack` build this computer's release files into `release/`. `npm run desktop:linux` builds the Linux
+  package in Docker, for the engine's CPU, and uses it on each supported distribution under X11 and Wayland (the
+  computer's VM is not started: no KVM there); `npm run desktop:try` uses the Mac app `desktop:pack` left the same way,
+  on a throwaway home. `node scripts/prebuild-images.ts` builds the box's images under the tags banda looks for.
+- **The phone.** `mobile/`, Android only: the built web app in a Capacitor shell whose `Banda` plugin speaks the API
+  over Iroh as a paired device. `npm run mobile:apk` builds a debug APK (the Android SDK at `ANDROID_HOME` or
+  `~/Library/Android/sdk`; Gradle fetches the Java 21 it compiles with), `npm run mobile:install` installs and starts it
+  on the running emulator or phone, `npm run mobile:test` runs the shell's own tests. Start an emulator with
+  `-no-snapshot-save`; a `banda://pair` link given to `adb shell am start -a android.intent.action.VIEW -d '<link>'
+  app.banda` stands in for the camera.
+- **A release.** The owner pushes a `v*` tag, and the release workflow builds every target and publishes the
+  pre-release.
+
+## Pushes to main
+
+`main` changes through pull requests the owner merges. One workflow pushes to it directly: site-downloads.yml, when a
+release's links change. Where a ruleset protects `main`, it pushes with the deploy key in the secret `SITE_PUSH_KEY`,
+which the ruleset lets through; with no such secret it uses the workflow's own token. A push with the key also starts a
+CI run on `main`.

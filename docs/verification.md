@@ -5,20 +5,54 @@ description or a comment, never committed. An empty evidence slot, skipped requi
 
 ## Required checks
 
-Local development runs the fast ordinary suites only: `npm test`, or `npm run test:fast -- <test-file>` during
-edits. Runs share the machine through test/slots.ts, so many agents can run them at once (AGENTS.md says what a test
-owns). Fault sweeps and the box suites run in CI, never as local pre-commit gates.
-
 Use the version in `mise.toml` and a clean lockfile install. What to run before a commit depends on the kind of change:
-[Checks by change](../AGENTS.md#checks-by-change) is the one list.
-
-CI runs fault sweeps nightly at 02:17 UTC and the box suites on pushes to main: all of them on the computer banda
-ships, on a runner with KVM, and again on Docker for `serve --box container`. Dispatch the `ci` workflow on a
-candidate ref when a change needs additional fault or box evidence before acceptance. Fault files run one at a time
-per shard, with at most two child jobs. Full/deep fault and Docker qualification belongs in CI, not on development
-machines. Increase `BANDA_PBT_FAULT_RUNS` in CI when a reproduced rare path requires greater depth and retain the
-seed; never reduce property counts or timeouts merely to obtain a pass. A local fast pass alone is not durability or
+[Checks by change](../AGENTS.md#checks-by-change) is the one list. Fault sweeps and the box suites belong in CI, not on
+development machines, which many agents share through test/slots.ts. A local fast pass alone is not durability or
 Docker acceptance.
+
+The suites are vitest projects, and `vitest.config.ts` says which files each takes:
+
+| Suite | Command | What it is |
+|---|---|---|
+| web, unit | `npm test`, `npm run test:fast -- <file>` | Node alone; `npm run test:web` is the web app's logic alone |
+| browser | `npm run test:browser` | What the browser itself is the subject of, and every scene of `npm run try` |
+| faults | `npm run test:faults` | Thrown faults and SIGKILLs at each effect boundary, a file at a time, two child jobs at most |
+| box | `npm run test:computer`, `npm run test:docker` | A real box, its proxy, git and the browser: on the computer banda ships (a runner's KVM), and on Docker for `serve --box container` |
+
+`BANDA_TEST_BOX` names the box: one named and missing fails the suite, and with none named a suite skips where there is no
+box. A skip is not a pass. Properties take their run counts from test/pbt.ts: `BANDA_PBT_RUNS` multiplies every
+suite's, `BANDA_PBT_FAULT_RUNS` the fault suites' alone. Increase it in CI when a reproduced rare path requires greater
+depth and retain the seed; never reduce property counts or timeouts merely to obtain a pass.
+
+### What CI runs
+
+The event decides what a run does, and a pull request's title whether it owes `prove`: each job's `if:` in
+`.github/workflows/ci.yml` says so. No pull request runs or waits for the fault or box suites, whatever it changes.
+
+| Run | What runs |
+|---|---|
+| A pull request: draft or ready, into `main` or another branch | the ordinary jobs: `check`, `test`, `browser`, the Android build; and `prove` for a fix |
+| A push to `main` | the ordinary jobs and the box suites |
+| Nightly | the fault sweeps |
+| Dispatched by hand | the fault and box suites |
+
+The last job, `gate`, is green only when every job that ran passed. It is the one check a merge into `main` needs, and
+only a pull request's run carries that plain name. What only a fault or box suite catches therefore shows after the
+merge, on `main` or in the nightly: that red is fixed first, before new core work. Before the merge a core change rests
+on its own fault points, whose file its author may run, and on an adversarial review by someone else.
+Dispatch `ci` by hand on a branch only for extra depth.
+
+A stack pushed all at once runs the jobs of each stacked pull request twice, one run after the other.
+
+A pull request titled as a fix that changes what banda ships also owes `prove`: one of its changed tests fails on the
+code before the fix, and all pass with it. A test that cannot run there, or uses a name that code does not export, is
+"can't tell", which is no proof. The job runs no fault or box file: when one changed and nothing else proved the fix,
+it passes and says so, and such a file is proven by naming it to `npm run prove` (a fault file) or by its suite. A
+`Not proven:` line in the description, read when the job runs, excuses a missing proof, never a test that fails.
+
+A job added to ci.yml goes in gate's `needs` too; `test/ci-gate.test.ts` holds that, and which jobs each event runs.
+
+### Evidence
 
 The pull request carries the evidence: what ran, on which revision, what did not, and the seed of any failure. A
 passing run on another revision is supporting evidence, not qualification of the candidate.
@@ -75,7 +109,8 @@ The browser remains in scope. B1-B4 are mandatory release gates; a failed spike 
 ## Product acceptance
 
 Run the built app against a unique throwaway home and port, never `~/.banda`. Use the app at 1440 by 900 and
-390 by 844 CSS pixels, keyboard-only and touch-sized controls. Use a disposable account for any manual real-service
+390 by 844 CSS pixels, keyboard-only and touch-sized controls. `npm run try` takes a scene at both widths on such a home;
+its scripted model is no substitute for a real service. Use a disposable account for any manual real-service
 test; automated tests use faux providers and stand-in services without keys or network dependencies.
 
 For each of the six workflows in scope.md, capture the inputs, observable outcome, one failure/recovery path and
@@ -108,8 +143,10 @@ is budgeted apart from the model's, and holds on every provider path; the cache 
 run's cost is mostly what it reads. The ceilings are data, in `test/launch-budgets.json`, set at about twice what was
 measured, with the evidence in the commit that set or changed them; no number lives in these docs.
 
-`npm run turn:audit -- --home <fork>` measures a home's history by workflow, `npm run cache:audit` its cache use,
-`npm run citations:audit` how its messages cited what their chats read, and none opens the live home. A line needs
+On a fork of a home, which only the owner makes ([Operations](operations.md#a-fork-of-the-home)),
+`npm run turn:audit -- --home <fork>` measures its history by workflow, `npm run cache:audit` its cache use,
+`npm run citations:audit` how its messages cited what their chats read. All three are offline, and none opens the live
+home. A line needs
 30 samples to be judged; with fewer it is unmeasured, not passing.
 `test/turn-budget.test.ts` holds banda's own time on the faux provider on every run of the ordinary suites; the rest
 is checked on real history before a release. Every provider is supported; the file names the paths that were
