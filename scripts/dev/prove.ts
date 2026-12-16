@@ -7,7 +7,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { withBase } from "./base.ts";
 import { type MissingName, missingNames } from "./prove-names.ts";
@@ -227,7 +227,7 @@ export async function prove(options: {
 	const root = git(process.cwd(), "rev-parse", "--show-toplevel").trim();
 	const changes = changedFiles(root, options.base);
 	const changed = changes.filter(brought);
-	const named = (options.named ?? []).map((file) => relative(root, join(process.cwd(), file)));
+	const named = (options.named ?? []).map((file) => relative(root, resolve(file)));
 	for (const file of named) if (!existsSync(join(root, file))) throw new CannotRun(`There is no ${file} here.`);
 	const candidates = (named.length > 0 ? named : changed.filter((file) => /\.test\.tsx?$/.test(file))).filter((file) =>
 		existsSync(join(root, file)),

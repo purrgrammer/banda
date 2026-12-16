@@ -1,6 +1,6 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -211,6 +211,8 @@ describe("npm run prove", () => {
 
 	it("answers by its exit code: not proven, can't tell, could not run", async () => {
 		expect((await prove(dir, "test/blind.test.ts")).code).toBe(1);
+		// named by its whole path, as an editor copies it
+		expect(await prove(dir, join(await realpath(dir), "test/blind.test.ts"))).toMatchObject({ code: 1 });
 		expect((await prove(dir, "test/constant.test.ts")).code).toBe(2);
 		expect(await prove(dir, "test/nowhere.test.ts")).toMatchObject({
 			code: 2,
