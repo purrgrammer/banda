@@ -24,6 +24,7 @@ import {
 } from "../src/core/connections.ts";
 import { readDefinition } from "../src/core/definitions.ts";
 import { OWNER } from "../src/core/gateway.ts";
+import { Groups } from "../src/core/groups.ts";
 import { MAX_NOTES, notesOf } from "../src/core/mcp.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { publicAddress, publicFetch } from "../src/core/public-fetch.ts";
@@ -2559,6 +2560,52 @@ describe("accounts", () => {
 		await s.done(write.turn);
 		expect(fake.calls.map((call) => call.tool)).toEqual(["list_events"]);
 		expect((await s.results(write.chat)).at(-1)?.text).toContain("not given you a Calendar account");
+	});
+
+	it("in a group, a member never gets another's connection: not offered its tools, and refused one it calls", async () => {
+		const fake = await startFakeMcp({ auth: "oauth" });
+		fakes.push(fake);
+		const s = await withMara(fake);
+		const reader = "---\nname: Reader\nstate: active\ndescription: Reads.\n---\nYou only read.\n";
+		await s.harness.commit(async (tx) => {
+			(await tx.doc(Accepted)).files["agents/reader.md"] = { sha: shaOf(reader), text: reader, at: 1 };
+		}, context);
+		fake.user = "ana";
+		await signInAsOwner(s.capabilities, "cal");
+		await s.capabilities.switchAccount("sancho", "cal", "ana", false);
+		const { groups, groupExtension } = s.core;
+		s.registry.install(groupExtension);
+		const members = ["mara", "reader", "sancho"];
+		const room = await groups.create(s.harness, { members });
+		// switched on for Mara alone once the group is there, so its tools are written again in chats that exist
+		await s.capabilities.switchAccount("mara", "cal", "ana", true);
+		const chats = (await s.harness.snapshot(Groups, context))?.groups[room]?.executions ?? {};
+		for (const member of members) {
+			const has = member === "mara";
+			const before = fake.calls.length;
+			// its model calls the tool, whether it was offered it or only read of it from Mara
+			s.model.plan([{ tool: "cal__list_events", args: { day: "mon" } }]);
+			const posted = await groups.post(s.harness, { key: member, room, text: "Monday?", mentions: [member] });
+			if ("refused" in posted) throw new Error(posted.refused);
+			await s.done(posted.turns[member]!);
+			const offered = getCurrentTools(s.model.requests.at(-1)!.messages).map(({ name }) => name);
+			expect(offered, member).toContain("message_group");
+			expect(offered.includes("cal__list_events"), member).toBe(has);
+			if (!has)
+				expect(
+					offered.filter((name) => name.startsWith("cal__")),
+					member,
+				).toEqual([]);
+			expect((await s.results(chats[member]!.chat)).map(({ error }) => error)).toEqual([!has]);
+			expect(fake.calls.length - before, member).toBe(has ? 1 : 0);
+		}
+		// and a group made while one of them has it
+		const later = await groups.create(s.harness, { members: ["mara", "reader"] });
+		const made = (await s.harness.snapshot(Groups, context))?.groups[later]?.executions ?? {};
+		const toolsIn = async (chat: number) =>
+			(await s.harness.snapshot(AgentDoc, chat as ConversationId, context))?.tools as readonly string[];
+		expect(await toolsIn(made.mara!.chat)).toContain("cal__list_events");
+		expect((await toolsIn(made.reader!.chat)).filter((name) => name.startsWith("cal__"))).toEqual([]);
 	});
 
 	it("with two accounts an agent says which; the server is sent that account's credentials, never the argument", async () => {
