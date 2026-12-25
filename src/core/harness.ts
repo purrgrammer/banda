@@ -862,7 +862,7 @@ const tail = (text: string, max: number) => {
 };
 
 /** The text an agent wakes to when its harness's work ended: what it did is foreign data, fenced. */
-function wakeText(task: number, session: HarnessSession, service: string, reason?: string): string {
+export function wakeText(task: number, session: HarnessSession, service: string, reason?: string): string {
 	const result = resultOf(task, session, reason);
 	const full = result.saidFull as { blob?: string } | undefined;
 	// said only when its report was cut: an agent's context is as before unless there is more to read

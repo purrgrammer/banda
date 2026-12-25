@@ -36,6 +36,7 @@ import {
 	stopOwnSession,
 	stopSession,
 	switchHarness,
+	wakeText,
 } from "../src/core/harness.ts";
 import { OWN_ASKS, parseHarness, resolveHarness, shippedHarnesses, words } from "../src/core/harness-files.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -1067,6 +1068,40 @@ describe("what a session's end tells its agent", () => {
 		// what the bound took out is counted, never left out silently
 		expect(result.commands.length).toBeLessThan(15);
 		expect(result.omitted).toMatchObject({ outputs: 15, earlier: 5, commands: 15 - result.commands.length, said: 0 });
+	});
+
+	it("points to the whole report whenever banda holds it, and says it is lost only when it is", () => {
+		const session = (said: HarnessStep): HarnessSession => ({
+			chat: 1,
+			agent: "sancho",
+			harness: "fake",
+			folder: "~/code",
+			prompt: "fix it",
+			state: "done",
+			at: 0,
+			ended: 1,
+			dropped: 0,
+			notes: [],
+			// notes past the bound squeeze what it said to 500 characters
+			steps: [
+				...Array.from({ length: 40 }, (): HarnessStep => ({ kind: "steered", text: "n".repeat(400), taken: true })),
+				said,
+			],
+		});
+		// whole in its record: cut only by the result's bound
+		const kept = wakeText(7, session({ kind: "said", text: "w".repeat(3000) }), "Fake Code");
+		expect(kept).toContain(RESULT_TOOL);
+		expect(kept).not.toContain("kept only its head and tail");
+		const stored = wakeText(
+			7,
+			session({ kind: "said", text: "w", full: { chars: 9000, blob: "a".repeat(64) } }),
+			"Fake",
+		);
+		expect(stored).toContain(RESULT_TOOL);
+		// its process stopped while it was being said: only its cut is left
+		const lost = wakeText(7, session({ kind: "said", text: "w".repeat(4000), full: { chars: 9000 } }), "Fake Code");
+		expect(lost).toContain("kept only its head and tail");
+		expect(lost).not.toContain(RESULT_TOOL);
 	});
 
 	it("cuts what it said in its middle, never inside a character, and counts what it cut", () => {
