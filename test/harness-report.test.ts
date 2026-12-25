@@ -196,3 +196,42 @@ it("a result with nothing cut or left out is as before, byte for byte", () => {
 		}),
 	);
 });
+
+it("an ended record keeps its last message first; earlier cut ones it cannot keep are counted, never named", async () => {
+	// the review's case: 39 cut messages, then a short last one
+	const steps: HarnessStep[] = [{ kind: "asked", text: "go" }];
+	for (let i = 0; i < 39; i++)
+		steps.push({
+			kind: "said",
+			text: `long ${i}`,
+			message: `m${i}`,
+			full: { chars: 20_000, blob: i.toString(16).padStart(64, "0") },
+		});
+	steps.push({ kind: "said", text: "FINAL short message", message: "last" });
+	const ended = session("sancho", steps, 1);
+	const kept = compacted(steps).steps;
+	expect(kept.filter((step) => step.kind === "said").at(-1)).toMatchObject({ text: "FINAL short message" });
+	// the wake is made from the record before it shrinks: all it names, the shrunk record names too
+	const result = resultOf(7, ended) as {
+		said: string;
+		earlierFull: { blob: string }[];
+		omitted: { earlierFull?: number };
+	};
+	expect(result.said).toBe("FINAL short message");
+	const named = new Set(kept.flatMap((step) => (step.kind === "said" && step.full?.blob ? [step.full.blob] : [])));
+	expect(result.earlierFull.every((one) => named.has(one.blob))).toBe(true);
+	expect(result.earlierFull.length + (result.omitted.earlierFull ?? 0)).toBe(39);
+	expect(result.omitted.earlierFull).toBeGreaterThan(0);
+	// read with no blob, the shrunk record gives the last message
+	const store = await openStore(await tempHome(), { models: echoModels().models, registry: createRegistry() });
+	try {
+		await store.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[5] = { ...ended, steps: kept };
+		}, context);
+		expect(await store.commit((tx) => reportOf(tx, "sancho", 5), context)).toMatchObject({
+			text: "FINAL short message",
+		});
+	} finally {
+		await store.close(context);
+	}
+});
