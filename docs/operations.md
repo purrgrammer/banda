@@ -97,6 +97,33 @@ then serve it as it prints. `--browser` also copies signed-in sites.
 - **A release.** The owner pushes a `v*` tag, and the release workflow builds every target and publishes the
   pre-release.
 
+## Signing the Mac release
+
+A tag's Mac app is signed with banda's Developer ID, notarized and stapled by the `mac-sign` job of release.yml; a
+manual run and a local `desktop:pack` sign ad hoc. The owner makes each credential and stores it in the repository's
+Actions settings; no one else handles them.
+
+| Name | Kind | What it holds, and how the owner makes it |
+|---|---|---|
+| `BANDA_MAC_CERTIFICATE_BASE64` | secret | The Developer ID Application certificate with its private key, exported from Keychain Access as `.p12`, then `base64 -i cert.p12`. Made at developer.apple.com → Certificates (Account Holder only). |
+| `BANDA_MAC_CERTIFICATE_PASSWORD` | secret | The password chosen for that `.p12` export. |
+| `BANDA_APPLE_API_KEY` | secret | The text of `AuthKey_<id>.p8`: App Store Connect → Users and Access → Integrations → Team Keys, Developer access. Apple offers the download once. |
+| `BANDA_APPLE_API_KEY_ID` | secret | That key's Key ID. |
+| `BANDA_APPLE_API_ISSUER` | secret | The Issuer ID shown above the team keys. |
+| `BANDA_APPLE_TEAM_ID` | variable | The team's ten-character Team ID (Membership details). Public in every signature, so a variable and printed in the log. |
+
+Renewal: the certificate's expiry date shows under developer.apple.com → Certificates. Apps signed while it was valid
+keep opening after it expires, but nothing new can be signed: before that date, make a new one and replace the first
+two secrets. Revoke the old one only if its key leaked (revoking stops apps signed with it). An API key does not expire; rotate it by
+making a new one, replacing the three `BANDA_APPLE_API_*` secrets and revoking the old key. The Developer Program
+membership is yearly: when it lapses, notarization stops.
+
+Failure looks like this, and nothing is published: a missing secret fails `mac-sign` naming it; a certificate for
+another team, expired or with a wrong password fails electron-builder; a rejected notarization prints Apple's log;
+the verification step fails if any Mach-O in the app lacks the Team ID or the hardened runtime, or Gatekeeper refuses
+it. `publish` refuses to run unless `mac-sign` succeeded. Fix the cause and push a new tag; the job's
+`mac-signing-evidence` artifact keeps the notarization result, Team ID and SHA-256 sums.
+
 ## Pushes to main
 
 `main` changes through pull requests the owner merges. One workflow pushes to it directly: site-downloads.yml, when a

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Every other executable in the bundle: Electron's helpers (renderer, GPU, plugin), the bundled Node that runs the
+  daemon (Resources/banda/node/node) and the native pieces it loads. Not the computer's msb and libkrunfw: they keep
+  their own signature (signIgnore in electron-builder.yml).
+-->
+<plist version="1.0">
+  <dict>
+    <!-- V8 in Electron's renderers and in the bundled Node compiles JavaScript and WebAssembly at run time. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+  </dict>
+</plist>
