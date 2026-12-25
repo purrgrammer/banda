@@ -1067,7 +1067,14 @@ describe("what a session's end tells its agent", () => {
 		expect(result.minutes).toBe(1.5);
 		// what the bound took out is counted, never left out silently
 		expect(result.commands.length).toBeLessThan(15);
-		expect(result.omitted).toMatchObject({ outputs: 15, earlier: 5, commands: 15 - result.commands.length, said: 0 });
+		expect(result.omitted).toEqual({
+			outputs: 15,
+			earlier: 5,
+			commands: 15 - result.commands.length,
+			notes: 0,
+			decisions: 0,
+			files: 0,
+		});
 	});
 
 	it("points to the whole report whenever banda holds it, and says it is lost only when it is", () => {

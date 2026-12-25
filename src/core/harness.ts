@@ -805,7 +805,7 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		commands: { command: string; output?: string }[];
 		notes: { from: string; text: string }[];
 		decisions: { command: string; allowed: boolean }[];
-		omitted: typeof omitted;
+		omitted: { [what: string]: number };
 	} & JsonObject = {
 		session: task,
 		ended: cut(howItEnded(session, reason), 500),
@@ -884,6 +884,15 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		result.said = middleCut(result.said, 500);
 		shown();
 	}
+	// the counts this added only when something was left out: a result with nothing cut is as it was
+	const { said: lostSaid, outputs, earlier, commands: lostCommands, ...always } = omitted;
+	result.omitted = {
+		...(lostSaid === 0 ? {} : { said: lostSaid }),
+		...(outputs === 0 ? {} : { outputs }),
+		...(earlier === 0 ? {} : { earlier }),
+		...(lostCommands === 0 ? {} : { commands: lostCommands }),
+		...always,
+	};
 	return result;
 }
 
