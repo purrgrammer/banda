@@ -74,7 +74,7 @@ async function scenario(script: string, env: { [name: string]: string } = {}) {
 			const text = textOf(last.content);
 			// an earlier message the result names by its blob, when the last was not cut
 			const blob = result?.saidFull === undefined ? result?.earlierFull?.[0]?.blob : undefined;
-			const named = blob === undefined ? {} : { blob };
+			const named: { [name: string]: string } = blob === undefined ? {} : { blob };
 			if (foreign.length === 0) {
 				foreign.push(text);
 				return fauxAssistantMessage([fauxToolCall("harness__result", { session: result?.session ?? 0, ...named })], {

@@ -2150,7 +2150,7 @@ export async function reportOf(
 	agent: string,
 	task: number,
 	blob?: string,
-): Promise<{ harness: string; text: string; chars: number; blob?: string } | undefined> {
+): Promise<{ harness: string; text: string; chars: number; blob?: string; running: boolean } | undefined> {
 	const session = (await tx.doc(Harnesses)).sessions[task];
 	if (session === undefined || session.agent !== agent) return undefined;
 	// by `blob`, the message of its that names it; else its last
@@ -2165,6 +2165,7 @@ export async function reportOf(
 		text,
 		chars: said?.full?.chars ?? charsOf(text),
 		...(said?.full?.blob === undefined ? {} : { blob: said.full.blob }),
+		running: session.ended === undefined,
 	};
 }
 
@@ -2172,7 +2173,7 @@ export async function reportOf(
 export async function reportPage(
 	blobs: BlobStore,
 	session: number,
-	report: { readonly text: string; readonly chars: number; readonly blob?: string },
+	report: { readonly text: string; readonly chars: number; readonly blob?: string; readonly running?: boolean },
 	offset: number,
 	service: string,
 ): Promise<{ text: string; error: boolean }> {
@@ -2193,13 +2194,19 @@ export async function reportPage(
 	if (page === undefined)
 		return { text: `Offset ${offset} is past the end of session ${session}'s report, which is shorter.`, error: true };
 	const end = page.offset + [...page.text].length;
+	// cut with no blob while its session runs: the message is still being said, stored once it ends
+	const writing = !complete && report.blob === undefined && report.running === true;
 	const where = complete
 		? `characters ${page.offset} to ${end} of ${page.chars}`
-		: `characters ${page.offset} to ${end} of the ${page.chars} banda kept: the report was ${report.chars} characters, and only ${report.blob === undefined ? "its head and tail were" : "its start was"} kept`;
+		: writing
+			? `characters ${page.offset} to ${end} of its head and tail so far: it is still being written, ${report.chars} characters until now`
+			: `characters ${page.offset} to ${end} of the ${page.chars} banda kept: the report was ${report.chars} characters, and only ${report.blob === undefined ? "its head and tail were" : "its start was"} kept`;
 	const next = page.last
 		? complete
 			? "This is the last page: the report ends here."
-			: "This is the last page of what was kept; the rest of the report is lost."
+			: writing
+				? "This is the last page for now; once the message ends, the whole of it can be read."
+				: "This is the last page of what was kept; the rest of the report is lost."
 		: `The next page starts at offset ${page.next}.`;
 	return {
 		text:
