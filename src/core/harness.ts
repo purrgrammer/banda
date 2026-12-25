@@ -586,12 +586,27 @@ export function applyUpdate(steps: HarnessStep[], update: AcpUpdate): void {
 		// a chunk carries on the step of its own message; another message (a follow-up after a background task, a turn's
 		// next words) is a step of its own, never glued to the last. With no id (ACP v1) chunks run on as they come
 		const message = typeof update.messageId === "string" && update.messageId !== "" ? update.messageId : undefined;
-		// what it says is kept whole while it streams, to SAID_MAX: the record keeps its cut and, once it ended, its blob
-		const max = step === "said" ? SAID_MAX : MAX_TEXT;
 		const last = steps.at(-1);
-		if (last?.kind === step && last.message === message)
-			steps[steps.length - 1] = { ...last, text: cut(last.text + text, max) };
-		else steps.push({ kind: step, text: cut(text, max), ...(message === undefined ? {} : { message }) });
+		const on = last?.kind === step && last.message === message ? last : undefined;
+		if (step === "said") {
+			// kept whole while it streams, to SAID_MAX characters with no mark in them: past it, `full.chars` says how many
+			// it said; the record keeps its cut and, once it ended, a blob of what was kept
+			const before = on?.kind === "said" ? on : undefined;
+			const joined = (before?.text ?? "") + text;
+			const over =
+				joined.length <= SAID_MAX ? undefined : (before?.full?.chars ?? charsOf(before?.text ?? "")) + charsOf(text);
+			const said: HarnessStep = {
+				kind: "said",
+				text: over === undefined ? joined : joined.slice(0, whole(joined, SAID_MAX)),
+				...(message === undefined ? {} : { message }),
+				...(over === undefined ? {} : { full: { chars: over } }),
+			};
+			if (before !== undefined) steps[steps.length - 1] = said;
+			else steps.push(said);
+			return;
+		}
+		if (on !== undefined) steps[steps.length - 1] = { ...on, text: cut(on.text + text) } as HarnessStep;
+		else steps.push({ kind: step, text: cut(text), ...(message === undefined ? {} : { message }) });
 		return;
 	}
 	if (kind !== "tool_call" && kind !== "tool_call_update") return;
@@ -873,7 +888,7 @@ export function wakeText(task: number, session: HarnessSession, service: string,
 			? ""
 			: !held
 				? " Its final report was cut, and banda kept only its head and tail (`saidFull`, `omitted`)."
-				: ` Its final report was cut (\`saidFull\`, \`omitted\`): ${RESULT_TOOL} with session ${task} reads it whole, page by page.`;
+				: ` Its final report was cut (\`saidFull\`, \`omitted\`): ${RESULT_TOOL} with session ${task} reads what banda kept of it, page by page.`;
 	return (
 		`${service} (session ${task}), asked to work in ${session.folder}, ${howItEnded(session, reason)}. When it ended, ` +
 		"banda stopped everything it had started on the owner's computer: nothing it left running (a server, a watcher, a " +
@@ -1184,7 +1199,8 @@ export function defineHarnesses(options: HarnessOptions) {
 					const kept = copy(
 						steps.map((step): HarnessStep => {
 							if (step.kind !== "said" || step.text.length <= MAX_TEXT) return step;
-							const chars = charsOf(step.text);
+							// past SAID_MAX it said more than it kept: the blob holds what was kept, `chars` what it said
+							const chars = step.full?.chars ?? charsOf(step.text);
 							if (chars <= MAX_TEXT) return step;
 							let full = stored.get(step);
 							if (full === undefined && step !== open) {
@@ -2141,15 +2157,16 @@ export async function reportPage(
 			};
 		text = bytes.toString("utf8");
 	}
-	// cut with no blob: the session's process stopped before the message ended, and only its cut was kept
-	const complete = report.blob !== undefined || report.chars === [...text].length;
+	// complete only when every character it said is here: not a cut with no blob (its process stopped before the
+	// message ended), nor a blob of what was kept past SAID_MAX
+	const complete = report.chars === charsOf(text);
 	const page = resultPage(text, offset);
 	if (page === undefined)
 		return { text: `Offset ${offset} is past the end of session ${session}'s report, which is shorter.`, error: true };
 	const end = page.offset + [...page.text].length;
 	const where = complete
 		? `characters ${page.offset} to ${end} of ${page.chars}`
-		: `characters ${page.offset} to ${end} of the ${page.chars} banda kept: the report was ${report.chars} characters, and only its head and tail were kept`;
+		: `characters ${page.offset} to ${end} of the ${page.chars} banda kept: the report was ${report.chars} characters, and only ${report.blob === undefined ? "its head and tail were" : "its start was"} kept`;
 	const next = page.last
 		? complete
 			? "This is the last page: the report ends here."
