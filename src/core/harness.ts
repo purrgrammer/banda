@@ -1719,7 +1719,9 @@ export function defineHarnesses(options: HarnessOptions) {
 					runtime.signal.addEventListener("abort", () => finished("stopped"), { once: true });
 					const state = await over;
 					cancelAsks();
-					if (timer !== undefined) clearTimeout(timer);
+					// cleared and forgotten: a chunk that comes while it closes schedules a flush of its own
+					clearTimeout(timer);
+					timer = undefined;
 					await flushing;
 					dirty = true;
 					await flush(true);
