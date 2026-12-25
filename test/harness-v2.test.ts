@@ -99,6 +99,21 @@ describe("a harness session over ACP v2", () => {
 		});
 	});
 
+	it("stores its report when its turn ends, while its background work runs on", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" });
+		const task = await s.begin("bg 3000\nsays 700 abc🙂d<");
+		await until(async () => {
+			const one = (await s.sessions())[task];
+			return one?.background?.foreground === "idle" && one.background.items.length === 1 ? one : undefined;
+		});
+		// a flush's while later: its turn over, the message has ended, though the session has not
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		const during = (await s.sessions())[task];
+		expect(during?.ended).toBeUndefined();
+		expect(during?.steps.at(-1)).toMatchObject({ kind: "said", full: { chars: 4200, blob: expect.any(String) } });
+		await until(() => s.woke.length === 1);
+	});
+
 	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		const task = await s.begin("bg 600000\nmonitor 600000\nsay watching");
