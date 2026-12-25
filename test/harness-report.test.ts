@@ -152,3 +152,19 @@ it("a long report followed by a short last message is named, announced and read 
 		await store.close(context);
 	}
 });
+
+it("a report still being written on a running session is said to be, never said to be lost", async () => {
+	const open = await reportPage(blobStore(), 7, { text: "w… (cut) …w", chars: 5000, running: true }, 0, "Fake");
+	expect(pageOf(open.text)).toMatchObject({ last: true, complete: false });
+	expect(open.text).toContain("still being written");
+	expect(open.text).not.toContain("lost");
+	const store = await openStore(await tempHome(), { models: echoModels().models, registry: createRegistry() });
+	try {
+		await store.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[4] = session("sancho", [{ kind: "said", text: "w", full: { chars: 5000 } }]);
+		}, context);
+		expect(await store.commit((tx) => reportOf(tx, "sancho", 4), context)).toMatchObject({ running: true });
+	} finally {
+		await store.close(context);
+	}
+});
