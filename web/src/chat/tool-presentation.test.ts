@@ -81,6 +81,8 @@ describe("tool identity and literal previews", () => {
 		expect(harnessToolOf("harness__claude_code")).toBe("work");
 		expect(harnessToolOf("harness__sessions")).toBe("sessions");
 		expect(harnessToolOf("harness__stop")).toBe("stop");
+		// reading a session's report starts no session: it is never drawn as work handed over
+		expect(harnessToolOf("harness__result")).toBe("sessions");
 		expect(harnessToolOf("bash")).toBeUndefined();
 		for (const name of ["harness__claude_code", "harness__sessions", "harness__stop"])
 			expect(toolIcon(name)).toBe(CodeXmlIcon);

@@ -53,7 +53,7 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 	const models = createModels();
 	models.setProvider(faux.provider);
 	let result:
-		| { session: number; said: string; saidFull?: { chars: number; blob: string }; omitted: object }
+		| { session: number; said: string; saidFull?: { chars: number; blob: string }; omitted: { said?: number } }
 		| undefined;
 	const pages: string[] = [];
 	const foreign: string[] = [];
@@ -75,7 +75,7 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 				return fauxAssistantMessage("Read it all.");
 			}
 			return fauxAssistantMessage(
-				[fauxToolCall("harness__result", { session: result?.session ?? 0, offset: page.next })],
+				[fauxToolCall("harness__result", { session: result?.session ?? 0, offset: page.next ?? 0 })],
 				{ stopReason: "toolUse" },
 			);
 		}
