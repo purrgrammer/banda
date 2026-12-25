@@ -168,3 +168,31 @@ it("a report still being written on a running session is said to be, never said 
 		await store.close(context);
 	}
 });
+
+it("a result with nothing cut or left out is as before, byte for byte", () => {
+	const result = resultOf(7, {
+		...session(
+			"sancho",
+			[
+				{ kind: "run", command: "npm test", output: "ok" },
+				{ kind: "said", text: "done" },
+			],
+			60_000,
+		),
+		state: "closed",
+	});
+	expect(JSON.stringify(result)).toBe(
+		JSON.stringify({
+			session: 7,
+			ended: (result as { ended: string }).ended,
+			minutes: 1,
+			said: "done",
+			earlier: [],
+			files: [],
+			commands: [{ command: "npm test", output: "ok" }],
+			notes: [],
+			decisions: [],
+			omitted: { notes: 0, decisions: 0, files: 0 },
+		}),
+	);
+});
