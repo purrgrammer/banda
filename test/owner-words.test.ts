@@ -25,7 +25,12 @@ const NEVER_READ_BY_THE_OWNER: Record<string, readonly string[]> = {
 		"\" names a harness's mark",
 	],
 	// what the model reads: a tool's result and the tags around a session's
-	"src/core/harness.ts": ["<harness-result from=", "You have started no harness sessions", "<harness-session from="],
+	"src/core/harness.ts": [
+		"<harness-result from=",
+		"You have started no harness sessions",
+		"<harness-session from=",
+		"<harness-result-page from=",
+	],
 	// a route's own description of its body
 	"src/server/http.ts": ["skills and agents are lists of { harness, name }"],
 	// tool descriptions, which the model reads
@@ -33,7 +38,6 @@ const NEVER_READ_BY_THE_OWNER: Record<string, readonly string[]> = {
 		"Your harness sessions.",
 		"Stop one of your harness sessions",
 		"A harness session's final report, whole,",
-		"<harness-result-page from=",
 	],
 };
 
