@@ -690,7 +690,14 @@ export function compacted(steps: readonly HarnessStep[]): { steps: HarnessStep[]
 	const keep = new Set<number>();
 	const want = (index: number) => keep.size < ENDED_STEPS && keep.add(index);
 	steps.forEach((step, index) => {
-		if (step.kind === "asked" || step.kind === "steered" || index === lastSaid) want(index);
+		// every message cut past MAX_TEXT stays named: `harness__result` reads it by its blob
+		if (
+			step.kind === "asked" ||
+			step.kind === "steered" ||
+			index === lastSaid ||
+			(step.kind === "said" && step.full !== undefined)
+		)
+			want(index);
 	});
 	steps.forEach((step, index) => {
 		if (step.kind === "edit") want(index);
@@ -776,6 +783,13 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 	const last = saids.at(-1);
 	const said = saids.map((step) => step.text);
 	const total = last?.full?.chars ?? charsOf(last?.text ?? "");
+	const cutEarlier = saids
+		.slice(0, -1)
+		.flatMap((step) =>
+			step.full === undefined
+				? []
+				: [{ chars: step.full.chars, ...(step.full.blob === undefined ? {} : { blob: step.full.blob }) }],
+		);
 	const commands = session.steps.flatMap((step) =>
 		step.kind === "run"
 			? [{ command: cut(step.command, 300), ...(step.output === undefined ? {} : { output: tail(step.output, 300) }) }]
@@ -786,6 +800,7 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		said: string;
 		saidFull?: { chars: number; blob?: string };
 		earlier: string[];
+		earlierFull?: { chars: number; blob?: string }[];
 		files: { path: string; added?: number; removed?: number }[];
 		commands: { command: string; output?: string }[];
 		notes: { from: string; text: string }[];
@@ -802,6 +817,9 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 			.slice(0, -1)
 			.slice(-5)
 			.map((text) => cut(firstLine(text), 200)),
+		// every earlier message cut past MAX_TEXT, in order, never dropped by the bound: how long it was, and the blob
+		// that holds it (none: it was lost)
+		...(cutEarlier.length === 0 ? {} : { earlierFull: cutEarlier }),
 		files: filesOf(session.steps).map((file) => ({ ...file, path: cut(file.path, 500) })),
 		commands: commands.slice(-15),
 		notes: session.steps.flatMap((step) =>
@@ -880,15 +898,20 @@ const tail = (text: string, max: number) => {
 export function wakeText(task: number, session: HarnessSession, service: string, reason?: string): string {
 	const result = resultOf(task, session, reason);
 	// whole in its record (cut by the bound alone) or in a blob: `harness__result` reads it; else only its cut is left
-	const last = [...session.steps].reverse().find((step) => step.kind === "said");
-	const held = last?.full === undefined || last.full.blob !== undefined;
+	const saids = session.steps.flatMap((step) => (step.kind === "said" ? [step] : []));
+	const last = saids.at(-1);
+	const earlier = (result.earlierFull ?? []) as { blob?: string }[];
+	// what `harness__result` reads: the last message when its record or a blob holds it, an earlier one by its blob
+	const held =
+		(result.saidFull !== undefined && (last?.full === undefined || last.full.blob !== undefined)) ||
+		earlier.some((one) => one.blob !== undefined);
 	// said only when its report was cut: an agent's context is as before unless there is more to read
 	const more =
-		result.saidFull === undefined
+		result.saidFull === undefined && earlier.length === 0
 			? ""
 			: !held
 				? " Its final report was cut, and banda kept only its head and tail (`saidFull`, `omitted`)."
-				: ` Its final report was cut (\`saidFull\`, \`omitted\`): ${RESULT_TOOL} with session ${task} reads what banda kept of it, page by page.`;
+				: ` Its final report was cut (\`saidFull\`, \`earlierFull\`, \`omitted\`): ${RESULT_TOOL} with session ${task} reads what banda kept of it, page by page (with \`blob\`, an earlier message).`;
 	return (
 		`${service} (session ${task}), asked to work in ${session.folder}, ${howItEnded(session, reason)}. When it ended, ` +
 		"banda stopped everything it had started on the owner's computer: nothing it left running (a server, a watcher, a " +
@@ -2118,18 +2141,24 @@ export async function sessionOf(
 }
 
 /**
- * One of an agent's sessions' report, as `harness__result` reads it: its last words as its record keeps them, how many
- * characters they are, and the blob that holds them whole when they were cut. Undefined when the session is not the
- * agent's, or is no longer kept.
+ * One of an agent's sessions' report, as `harness__result` reads it: its last words (or, by `blob`, the earlier message
+ * whose step names that blob) as its record keeps them, how many characters they are, and the blob that holds them when
+ * they were cut. Undefined when the session is not the agent's, is no longer kept, or names no such blob.
  */
 export async function reportOf(
 	tx: Tx,
 	agent: string,
 	task: number,
+	blob?: string,
 ): Promise<{ harness: string; text: string; chars: number; blob?: string } | undefined> {
 	const session = (await tx.doc(Harnesses)).sessions[task];
 	if (session === undefined || session.agent !== agent) return undefined;
-	const said = [...session.steps].reverse().find((step) => step.kind === "said");
+	// by `blob`, the message of its that names it; else its last
+	const said = session.steps
+		.flatMap((step) => (step.kind === "said" ? [step] : []))
+		.reverse()
+		.find((step) => blob === undefined || step.full?.blob === blob);
+	if (blob !== undefined && said === undefined) return undefined;
 	const text = said?.text ?? "";
 	return {
 		harness: session.harness,

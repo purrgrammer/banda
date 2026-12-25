@@ -32,7 +32,13 @@ const OLDEST = 9000;
 /** Another agent's session, running: never this agent's to read. */
 const FOREIGN = 8000;
 
-type Result = { session: number; said: string; saidFull?: { chars: number; blob: string }; omitted: { said?: number } };
+type Result = {
+	session: number;
+	said: string;
+	saidFull?: { chars: number; blob: string };
+	earlierFull?: { chars: number; blob?: string }[];
+	omitted: { said?: number };
+};
 
 const textOf = (content: unknown) =>
 	typeof content === "string" ? content : (content as { text?: string }[]).map((part) => part.text ?? "").join("");
@@ -66,9 +72,12 @@ async function scenario(script: string, env: { [name: string]: string } = {}) {
 		const last = [...request.messages].reverse().find((message) => message.role !== "system");
 		if (last?.role === "toolResult" && last.toolName === "harness__result") {
 			const text = textOf(last.content);
+			// an earlier message the result names by its blob, when the last was not cut
+			const blob = result?.saidFull === undefined ? result?.earlierFull?.[0]?.blob : undefined;
+			const named = blob === undefined ? {} : { blob };
 			if (foreign.length === 0) {
 				foreign.push(text);
-				return fauxAssistantMessage([fauxToolCall("harness__result", { session: result?.session ?? 0 })], {
+				return fauxAssistantMessage([fauxToolCall("harness__result", { session: result?.session ?? 0, ...named })], {
 					stopReason: "toolUse",
 				});
 			}
@@ -79,7 +88,7 @@ async function scenario(script: string, env: { [name: string]: string } = {}) {
 				return fauxAssistantMessage("Read it all.");
 			}
 			return fauxAssistantMessage(
-				[fauxToolCall("harness__result", { session: result?.session ?? 0, offset: page.next ?? 0 })],
+				[fauxToolCall("harness__result", { session: result?.session ?? 0, offset: page.next ?? 0, ...named })],
 				{ stopReason: "toolUse" },
 			);
 		}
@@ -188,4 +197,11 @@ it("a chunk of the report that comes while the session closes is kept with the r
 	});
 	expect(result?.saidFull?.blob).toBeDefined();
 	expect(pages.join("")).toBe(SAID + UNIT);
+}, 60_000);
+
+it("a long report followed by a short last message is read by the blob the result names", async () => {
+	const { result, pages } = await scenario(`says 3400 ${UNIT}\nedit src/a.ts +1 -0\nsay Background task finished.`);
+	expect(result?.said).toBe("Background task finished.");
+	expect(result?.earlierFull).toEqual([{ chars: [...SAID].length, blob: expect.any(String) }]);
+	expect(pages.join("")).toBe(SAID);
 }, 60_000);

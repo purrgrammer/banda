@@ -294,22 +294,31 @@ function resultTool(blobs: BlobStore): ToolRegistration {
 		description:
 			`A harness session's final report, whole, ${RESULT_PAGE} characters at a time: for when the report its end brought ` +
 			"you was cut (`saidFull`). Start at offset 0, or leave it out, and go on from each page's `next` until a page " +
-			"says it is the last.",
+			"says it is the last. `blob` reads an earlier message of it that the result names in `earlierFull`.",
 		parameters: Type.Object({
 			session: Type.Integer({ description: "One of your sessions, by its number." }),
 			offset: Type.Optional(
 				Type.Integer({ minimum: 0, description: "The character to start from: 0, or the last page's `next`." }),
 			),
+			blob: Type.Optional(
+				Type.String({ pattern: "^[0-9a-f]{64}$", description: "An earlier message's `blob`; left out, its last." }),
+			),
 		}),
 		replay: "safe",
 		execute: async (args, api, ctx) => {
 			const chat = Number(api.conversationId);
-			const { session, offset = 0 } = args as { session: number; offset?: number };
+			const { session, offset = 0, blob } = args as { session: number; offset?: number; blob?: string };
 			const report = await api.commit(async (tx) => {
 				const agent = (await tx.doc(AgentChats)).chats[chat];
-				return agent === undefined ? undefined : reportOf(tx, agent, session);
+				return agent === undefined ? undefined : reportOf(tx, agent, session, blob);
 			}, ctx);
-			if (report === undefined) return answer(`Session ${session} is not one of yours, or is no longer kept.`, true);
+			if (report === undefined)
+				return answer(
+					blob === undefined
+						? `Session ${session} is not one of yours, or is no longer kept.`
+						: `Session ${session} is not one of yours, is no longer kept, or has no message with that blob.`,
+					true,
+				);
 			const page = await reportPage(blobs, session, report, offset, serviceOf(report.harness));
 			return answer(page.text, page.error);
 		},
