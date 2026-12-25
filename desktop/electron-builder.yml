@@ -22,11 +22,15 @@ mac:
   # scripts/desktop-icons.ts draws it: the face alone, as large as the canvas allows
   icon: build/icon-mac.png
   target: [dmg, zip]
-  # No Developer ID yet: sign ad hoc, so the bundle's seal is whole. Left unsigned, Electron's linker signature no longer
-  # matches the bundle, and Apple silicon calls a downloaded copy "damaged" with no Open Anyway. Ad-hoc signing has no
-  # Team ID, so library validation (hardened runtime) would refuse Electron's own frameworks.
+  # Local packs and manual release runs sign ad hoc, so the bundle's seal is whole. Left unsigned, Electron's linker
+  # signature no longer matches the bundle, and Apple silicon calls a downloaded copy "damaged" with no Open Anyway.
+  # Ad-hoc signing has no Team ID, so library validation (hardened runtime) would refuse Electron's own frameworks.
+  # A tag's release (mac-sign in release.yml) overrides both: Developer ID by Team ID, hardened runtime, notarized.
   identity: "-"
   hardenedRuntime: false
+  # what each executable may do under the hardened runtime; each entry is justified in the file
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
   # Preserve the verified vendor signatures and the VM helper's hypervisor entitlements. Resigning these would also
   # invalidate computer/manifest.json's hashes. The enclosing app still seals them as resources.
   signIgnore:

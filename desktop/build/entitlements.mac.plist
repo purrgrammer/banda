@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's own entitlements under the hardened runtime (banda.app's main executable). Only what banda uses:
+  network, child processes and the keychain need none outside the App Sandbox, and every library the app loads is
+  signed with banda's own Team ID, so library validation stays on.
+-->
+<plist version="1.0">
+  <dict>
+    <!-- V8 compiles JavaScript and WebAssembly to machine code at run time (MAP_JIT). -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Voice input in the composer (getUserMedia audio, desktop/src/allowed.ts grants "media"); macOS still asks. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>

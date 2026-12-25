@@ -236,8 +236,12 @@ jobs:
       - run: npm --prefix desktop run dist
         id: desktop_package
         env:
-          # unsigned pre-release: never pick up a certificate from the runner's keychain
+          # signed ad hoc here: never pick up a certificate from the runner's keychain
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # a tag's Mac downloads come only from mac-sign: the ad-hoc ones built here must never reach the release
+      - name: Leave a tag's Mac downloads to the signing job
+        if: startsWith(github.ref, 'refs/tags/v') && matrix.target == 'mac-arm64'
+        run: rm -f release/desktop/banda-*.dmg release/desktop/banda-*.zip
       - name: Verify Debian package dependencies in a clean Debian root
         if: matrix.target == 'linux-x64'
         run: |
@@ -600,6 +604,145 @@ jobs:
             scripts/public-delivery-consumer/source.log
             scripts/public-delivery-consumer/notices.log
 
+  # A tag's Mac app: packed again from the exact tree in the build job's command-line archive, signed with banda's
+  # Developer ID (hardened runtime, desktop/build/entitlements.*), notarized and stapled, app and DMG both. Only a tag
+  # runs it, so a manual run or a pull request never sees the secrets; only the signing step holds them, after every
+  # install, and no shared cache is restored here. A missing secret fails the job: a release never ships an unsigned
+  # Mac app. docs/operations.md says how the owner makes and renews each secret.
+  mac-sign:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    name: sign and notarize (mac-arm64)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - run: npm --prefix desktop ci
+      - run: npm --prefix desktop run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: banda-mac-arm64
+          path: ${{ runner.temp }}/built
+      - name: Unpack the tree the command-line archive ships
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "v$version" = "$GITHUB_REF_NAME"
+          mkdir -p release
+          tar -xzf "$RUNNER_TEMP/built/banda-cli-$version-mac-arm64.tar.gz" -C release
+          test -x release/banda/node/node
+      - name: Sign, notarize and staple the app and its DMG
+        env:
+          BANDA_MAC_CERTIFICATE_BASE64: ${{ secrets.BANDA_MAC_CERTIFICATE_BASE64 }}
+          BANDA_MAC_CERTIFICATE_PASSWORD: ${{ secrets.BANDA_MAC_CERTIFICATE_PASSWORD }}
+          BANDA_APPLE_API_KEY: ${{ secrets.BANDA_APPLE_API_KEY }}
+          BANDA_APPLE_API_KEY_ID: ${{ secrets.BANDA_APPLE_API_KEY_ID }}
+          BANDA_APPLE_API_ISSUER: ${{ secrets.BANDA_APPLE_API_ISSUER }}
+          BANDA_APPLE_TEAM_ID: ${{ vars.BANDA_APPLE_TEAM_ID }}
+          # electron-builder's temporary keychain goes here, and is deleted with it
+          APP_BUILDER_TMP_DIR: ${{ runner.temp }}/signing
+        run: |
+          missing=()
+          for name in BANDA_MAC_CERTIFICATE_BASE64 BANDA_MAC_CERTIFICATE_PASSWORD BANDA_APPLE_API_KEY \
+            BANDA_APPLE_API_KEY_ID BANDA_APPLE_API_ISSUER BANDA_APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::a release's Mac app must be signed and notarized; not set: ${missing[*]} (see docs/operations.md)"
+            exit 1
+          fi
+          mkdir -m 700 "$APP_BUILDER_TMP_DIR"
+          trap 'rm -rf "$APP_BUILDER_TMP_DIR"' EXIT
+          key="$APP_BUILDER_TMP_DIR/AuthKey.p8"
+          (umask 077 && printf '%s\n' "$BANDA_APPLE_API_KEY" > "$key")
+          # electron-builder's names: CSC_* make its keychain, APPLE_API_* notarize the app with notarytool and staple it
+          export CSC_LINK="$BANDA_MAC_CERTIFICATE_BASE64" CSC_KEY_PASSWORD="$BANDA_MAC_CERTIFICATE_PASSWORD"
+          export APPLE_API_KEY="$key" APPLE_API_KEY_ID="$BANDA_APPLE_API_KEY_ID" APPLE_API_ISSUER="$BANDA_APPLE_API_ISSUER"
+          # the identity is the certificate whose name holds the Team ID; none, or another team's, fails the build
+          (cd desktop && npx --no-install electron-builder --config electron-builder.yml --mac dmg zip --arm64 \
+            --publish never -c.mac.identity="$BANDA_APPLE_TEAM_ID" -c.mac.hardenedRuntime=true \
+            -c.forceCodeSigning=true -c.dmg.sign=true)
+          # electron-builder notarizes the app inside; the DMG around it is notarized and stapled on its own
+          version=$(node -p 'require("./package.json").version')
+          dmg="release/desktop/banda-$version-mac-arm64.dmg"
+          mkdir -p "$RUNNER_TEMP/evidence"
+          xcrun notarytool submit "$dmg" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 60m --output-format json > "$RUNNER_TEMP/evidence/notary-dmg.json" || true
+          cat "$RUNNER_TEMP/evidence/notary-dmg.json"
+          if [ "$(jq -r '.status // empty' "$RUNNER_TEMP/evidence/notary-dmg.json")" != Accepted ]; then
+            id=$(jq -r '.id // empty' "$RUNNER_TEMP/evidence/notary-dmg.json")
+            [ -z "$id" ] || xcrun notarytool log "$id" --key "$key" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER"
+            echo "::error::Apple did not accept $dmg for notarization"
+            exit 1
+          fi
+          xcrun stapler staple "$dmg"
+      - name: Delete the signing keychain and key, whatever happened
+        if: always()
+        run: |
+          for keychain in "$RUNNER_TEMP"/signing/*.keychain-db; do
+            [ -e "$keychain" ] && security delete-keychain "$keychain" || true
+          done
+          rm -rf "$RUNNER_TEMP/signing"
+      - name: Verify the signature, notarization and Gatekeeper's verdict of every executable shipped
+        env:
+          BANDA_APPLE_TEAM_ID: ${{ vars.BANDA_APPLE_TEAM_ID }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          dmg="release/desktop/banda-$version-mac-arm64.dmg"
+          zip="release/desktop/banda-$version-mac-arm64.zip"
+          log="$RUNNER_TEMP/evidence/verification.txt"
+          exec > >(tee "$log") 2>&1
+          echo "source commit: $GITHUB_SHA; architecture: arm64"
+          codesign --verify --strict --verbose=2 "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl -a -t open --context context:primary-signature -vv "$dmg"
+          mount=$(mktemp -d)
+          unzipped=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount" || true' EXIT
+          ditto -x -k "$zip" "$unzipped"
+          for app in "$mount/banda.app" "$unzipped/banda.app"; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun stapler validate "$app"
+            spctl -a -t exec -vv "$app"
+          done
+          team=$(codesign -dv "$mount/banda.app" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+          echo "Team ID: $team"
+          test "$team" = "$BANDA_APPLE_TEAM_ID"
+          # every Mach-O inside, nested helpers, the bundled Node, native addons and the computer's binaries included
+          bad=0
+          while IFS= read -r file; do
+            info=$(codesign -dv --verbose=2 "$file" 2>&1 || true)
+            if grep -qx "TeamIdentifier=$team" <<<"$info" && grep -q 'flags=.*runtime' <<<"$info"; then
+              echo "signed: ${file#"$mount"/}"
+            else
+              echo "::error::not signed by $team with the hardened runtime: ${file#"$mount"/}"
+              bad=1
+            fi
+          done < <(find "$mount/banda.app" -type f -print0 | xargs -0 file --no-pad --separator $'\t' | grep 'Mach-O' | cut -f1)
+          test "$bad" = 0
+          shasum -a 256 "$dmg" "$zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-signing-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: banda-mac-arm64-signed
+          if-no-files-found: error
+          path: |
+            release/desktop/banda-*-mac-arm64.dmg
+            release/desktop/banda-*-mac-arm64.zip
+
   # The Mac and Linux downloads carry a virtual machine: a GPL kernel in LGPL firmware, and Debian guest images. This
   # job reads this run's own builds and gathers the source of what they contain and its license notices, each download
   # checked against a pinned or upstream-indexed hash, and binds the set to the downloads by SHA-256 in
@@ -607,7 +750,7 @@ jobs:
   # run tries it without publishing; a tag publishes nothing without it. It holds no secret and only reads the repository.
   materials:
     if: ${{ !cancelled() && needs.build.result != 'skipped' && inputs.build_target != 'linux-x64' }}
-    needs: build
+    needs: [build, mac-sign]
     name: gather sources and notices
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -623,6 +766,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: banda-mac-arm64
+          path: ${{ runner.temp }}/downloads/mac
+      # a tag's Mac downloads are the signed ones; the build job left none of its own
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.mac-sign.result == 'success'
+        with:
+          name: banda-mac-arm64-signed
           path: ${{ runner.temp }}/downloads/mac
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -650,7 +799,7 @@ jobs:
   # so does a source or notice that is missing or does not match the downloads being published.
   publish:
     if: always() && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, android-sign, materials]
+    needs: [build, mac-sign, android-sign, materials]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -662,10 +811,22 @@ jobs:
           persist-credentials: false
       - name: The tag names the version being released
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
+      - name: The Mac app was signed, notarized and verified
+        env:
+          MAC_SIGN: ${{ needs.mac-sign.result }}
+        run: |
+          if [ "$MAC_SIGN" != success ]; then
+            echo "::error::mac-sign did not succeed ($MAC_SIGN): no release without a notarized Mac app"
+            exit 1
+          fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: banda-mac-arm64
           path: assets/mac
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: banda-mac-arm64-signed
+          path: assets/mac-signed
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: banda-linux-x64
