@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
+import fc from "fast-check";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	answerAsk,
@@ -23,6 +24,7 @@ import {
 	isHarnessTool,
 	keepUpdate,
 	projectOf,
+	RESULT_TOOL,
 	resultOf,
 	SESSIONS_TOOL,
 	type SessionUpdates,
@@ -34,11 +36,13 @@ import {
 	stopOwnSession,
 	stopSession,
 	switchHarness,
+	wakeText,
 } from "../src/core/harness.ts";
 import { OWN_ASKS, parseHarness, resolveHarness, shippedHarnesses, words } from "../src/core/harness-files.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome, until } from "./helpers.ts";
+import { blobStore, tempHome, until } from "./helpers.ts";
+import { pbtRuns } from "./pbt.ts";
 
 describe("diffOf", () => {
 	it("counts the lines between the common start and end", () => {
@@ -202,6 +206,7 @@ describe("a harness session", () => {
 		onTestFinished(() => rm(folder, { recursive: true, force: true }));
 		const woke: { chat: number; key: string; text: string; state: unknown }[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([
@@ -727,6 +732,7 @@ describe("a session's end", () => {
 		onTestFinished(() => rm(folder, { recursive: true, force: true }));
 		const woke: string[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([
@@ -780,6 +786,7 @@ describe("following up on a session", () => {
 		});
 		const woke: { key: string; text: string }[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([["fake", { name: "fake", service: "Fake Code", command: process.execPath, args: [FAKE] }]]),
@@ -980,14 +987,19 @@ describe("following up on a session", () => {
 });
 
 describe("a harness's tools", () => {
-	it("are one per harness the agent has, and the two over its sessions", async () => {
+	it("are one per harness the agent has, and those over its sessions", async () => {
 		const home = await tempHome();
 		const harness = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 		await harness.commit(async (tx) => {
 			expect(await harnessToolsOf(tx, "sancho")).toEqual([]);
 			await connectHarness(tx, "claude-code", "~/code", "sancho");
 			await connectHarness(tx, "pi", "~/code", "mara");
-			expect(await harnessToolsOf(tx, "sancho")).toEqual(["harness__claude_code", SESSIONS_TOOL, STOP_TOOL]);
+			expect(await harnessToolsOf(tx, "sancho")).toEqual([
+				"harness__claude_code",
+				SESSIONS_TOOL,
+				STOP_TOOL,
+				RESULT_TOOL,
+			]);
 		}, context);
 		expect(harnessTool("claude-code")).toBe("harness__claude_code");
 		expect([isHarnessTool("harness__pi"), isHarnessTool(SESSIONS_TOOL), isHarnessTool("github__issues")]).toEqual([
@@ -1023,7 +1035,7 @@ describe("what a session's end tells its agent", () => {
 	});
 
 	it("stays within its bound: outputs go first, then earlier turns, then the oldest commands", () => {
-		const big = "x".repeat(2000);
+		const big = "x".repeat(3500);
 		const session: HarnessSession = {
 			chat: 1,
 			agent: "sancho",
@@ -1039,15 +1051,105 @@ describe("what a session's end tells its agent", () => {
 				{ kind: "asked", text: "fix it" },
 				...Array.from(
 					{ length: 30 },
-					(_, i): HarnessStep => ({ kind: "run", command: `step ${i} ${big.slice(0, 200)}`, output: big }),
+					(_, i): HarnessStep => ({ kind: "run", command: `step ${i} ${big.slice(0, 280)}`, output: big }),
 				),
 				...Array.from({ length: 6 }, (): HarnessStep => ({ kind: "said", text: big })),
 			],
 		};
-		const result = resultOf(7, session) as { commands: { output?: string }[]; earlier: string[]; minutes: number };
+		const result = resultOf(7, session) as {
+			commands: { output?: string }[];
+			earlier: string[];
+			minutes: number;
+			omitted: { [what: string]: number };
+		};
 		expect(JSON.stringify(result).length).toBeLessThanOrEqual(8000);
 		expect(result.commands.every((command) => command.output === undefined)).toBe(true);
 		expect(result.minutes).toBe(1.5);
+		// what the bound took out is counted, never left out silently
+		expect(result.commands.length).toBeLessThan(15);
+		expect(result.omitted).toEqual({
+			outputs: 15,
+			earlier: 5,
+			commands: 15 - result.commands.length,
+			notes: 0,
+			decisions: 0,
+			files: 0,
+		});
+	});
+
+	it("points to the whole report whenever banda holds it, and says it is lost only when it is", () => {
+		const session = (said: HarnessStep): HarnessSession => ({
+			chat: 1,
+			agent: "sancho",
+			harness: "fake",
+			folder: "~/code",
+			prompt: "fix it",
+			state: "done",
+			at: 0,
+			ended: 1,
+			dropped: 0,
+			notes: [],
+			// notes past the bound squeeze what it said to 500 characters
+			steps: [
+				...Array.from({ length: 40 }, (): HarnessStep => ({ kind: "steered", text: "n".repeat(400), taken: true })),
+				said,
+			],
+		});
+		// whole in its record: cut only by the result's bound
+		const kept = wakeText(7, session({ kind: "said", text: "w".repeat(3000) }), "Fake Code");
+		expect(kept).toContain(RESULT_TOOL);
+		expect(kept).not.toContain("kept only its head and tail");
+		const stored = wakeText(
+			7,
+			session({ kind: "said", text: "w", full: { chars: 9000, blob: "a".repeat(64) } }),
+			"Fake",
+		);
+		expect(stored).toContain(RESULT_TOOL);
+		// its process stopped while it was being said: only its cut is left
+		const lost = wakeText(7, session({ kind: "said", text: "w".repeat(4000), full: { chars: 9000 } }), "Fake Code");
+		expect(lost).toContain("kept only its head and tail");
+		expect(lost).not.toContain(RESULT_TOOL);
+	});
+
+	it("cuts what it said in its middle, never inside a character, and counts what it cut", () => {
+		const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+		const text = fc
+			.array(fc.constantFrom("a", "🙂", "é", "中", "<", "\n"), { minLength: 4001, maxLength: 9000 })
+			.map((chars) => chars.join(""));
+		fc.assert(
+			fc.property(text, fc.boolean(), (said, crowded) => {
+				const session: HarnessSession = {
+					chat: 1,
+					agent: "sancho",
+					harness: "fake",
+					folder: "~/code",
+					prompt: "fix it",
+					state: "done",
+					at: 0,
+					ended: 1,
+					dropped: 0,
+					notes: [],
+					steps: [
+						{ kind: "asked", text: "fix it" },
+						// crowded: notes past the bound squeeze what it said further
+						...(crowded
+							? Array.from({ length: 40 }, (): HarnessStep => ({ kind: "steered", text: "n".repeat(400), taken: true }))
+							: []),
+						{ kind: "said", text: said },
+					],
+				};
+				const result = resultOf(7, session) as { said: string; omitted: { said: number } };
+				expect(lone.test(result.said), "a character split").toBe(false);
+				// its head and its tail, as said
+				const shown = [...result.said];
+				expect(said.startsWith(shown.slice(0, 2).join(""))).toBe(true);
+				expect(said.endsWith(shown.slice(-2).join(""))).toBe(true);
+				// what it left out, exactly: every character of the report but those of its head and its tail
+				const [head = "", end = ""] = result.said.split("\n… (cut) …\n");
+				expect(result.omitted.said).toBe([...said].length - [...head].length - [...end].length);
+			}),
+			{ numRuns: pbtRuns(30) },
+		);
 	});
 });
 

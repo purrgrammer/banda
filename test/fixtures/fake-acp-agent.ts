@@ -7,6 +7,8 @@
  *   asks2 <a> <b>          two permission requests at once, as parallel subagents send them
  *   sleep <ms>             wait, cancellable
  *   say <text>             words, the turn's last message
+ *   says <n> <text>        one message of n chunks of text
+ *   late <ms> <text>       one more chunk of the last message, ms after the turn ended
  *   usage <used> <size>    a usage_update
  *   title <text>           a session_info_update
  *   plan <text>            a plan update with one entry
@@ -237,6 +239,26 @@ async function run(sessionId: string, script: string): Promise<string> {
 				...(v2 ? { messageId: `said-${++said}` } : {}),
 				content: { type: "text", text: rest.join(" ") },
 			});
+		} else if (verb === "says") {
+			// one message streamed as `n` chunks of the same text, as a long final report arrives
+			const id = v2 ? { messageId: `said-${++said}` } : {};
+			for (let i = 0; i < Number(rest[0] ?? 0); i++)
+				update(sessionId, {
+					sessionUpdate: "agent_message_chunk",
+					...id,
+					content: { type: "text", text: rest.slice(1).join(" ") },
+				});
+		} else if (verb === "late") {
+			// a chunk of the turn's last message, sent `ms` after the turn ended, as a harness may
+			const id = v2 ? { messageId: `said-${said}` } : {};
+			const text = rest.slice(1).join(" ");
+			setTimeout(
+				() => {
+					record({ lateSent: sessionId });
+					update(sessionId, { sessionUpdate: "agent_message_chunk", ...id, content: { type: "text", text } });
+				},
+				Number(rest[0] ?? 0),
+			);
 		} else if (verb === "usage") {
 			update(sessionId, { sessionUpdate: "usage_update", used: Number(rest[0] ?? 0), size: Number(rest[1] ?? 0) });
 		} else if (verb === "title") {

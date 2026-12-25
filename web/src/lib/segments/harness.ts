@@ -44,12 +44,14 @@ export const startedBy = (
 
 /**
  * A tool over harnesses, by its name: `work` hands one work (`harness__claude_code`, a tool per harness, and the only
- * kind that starts a session), `sessions` reads the agent's sessions and `stop` stops one.
+ * kind that starts a session), `sessions` reads the agent's sessions (`harness__sessions`, and `harness__result`, a
+ * session's report) and `stop` stops one.
  */
 export type HarnessTool = "work" | "sessions" | "stop";
 export function harnessToolOf(name: string): HarnessTool | undefined {
 	if (!name.startsWith("harness__")) return undefined;
-	return name === "harness__sessions" ? "sessions" : name === "harness__stop" ? "stop" : "work";
+	if (name === "harness__sessions" || name === "harness__result") return "sessions";
+	return name === "harness__stop" ? "stop" : "work";
 }
 
 export const harness: Segmenter = {

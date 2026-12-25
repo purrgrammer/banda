@@ -305,7 +305,7 @@
 		]
 	},
 	"banda.harnesses": {
-		"version": 1,
+		"version": 2,
 		"fields": ["accounts", "sessions"],
 		"type": [
 			"accounts.[string].agents: Array<string>",
@@ -380,6 +380,8 @@
 			"sessions.[string].steps[]<run>.kind: \"run\"",
 			"sessions.[string].steps[]<run>.output?: string",
 			"sessions.[string].steps[]<run>.running?: boolean",
+			"sessions.[string].steps[]<said>.full?.blob?: string",
+			"sessions.[string].steps[]<said>.full?.chars: number",
 			"sessions.[string].steps[]<said>.kind: \"said\"",
 			"sessions.[string].steps[]<said>.message?: string",
 			"sessions.[string].steps[]<said>.text: string",

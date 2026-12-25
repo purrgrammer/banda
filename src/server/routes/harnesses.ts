@@ -3,8 +3,8 @@
  * picked, for the agents they turned it on for. Those banda ships are files (`shipped/harnesses/`), offered when
  * installed here; the owner may add another by its command line. An agent has a tool per harness it may use
  * (`harness__claude_code`), saying where it works: a call starts a session at once, sends a running one a follow-up, or
- * continues an ended one; `harness__sessions` shows its sessions and `harness__stop` stops one. Each session's end
- * wakes it with what was done. What reaches the owner is the harness's own asks. The owner steers a session
+ * continues an ended one; `harness__sessions` shows its sessions, `harness__stop` stops one and `harness__result` reads
+ * a session's report whole, page by page. Each session's end wakes it with what was done. What reaches the owner is the harness's own asks. The owner steers a session
  * (`POST /api/harnesses/sessions/:task/steer`), answers its asks (`/answer`) and stops it (`/stop`).
  */
 
@@ -13,6 +13,7 @@ import { stat } from "node:fs/promises";
 import { defineExtension, defineTool, type ToolRegistration, type Tx } from "@earendil-works/pi-durable";
 import { Type } from "typebox";
 import { AgentChats } from "../../core/agents.ts";
+import type { BlobStore } from "../../core/blobs.ts";
 import {
 	addHarness,
 	answerAsk,
@@ -36,7 +37,11 @@ import {
 	projectOf,
 	projectsIn,
 	RESERVED_HARNESSES,
+	RESULT_PAGE,
+	RESULT_TOOL,
 	removeHarness,
+	reportOf,
+	reportPage,
 	SESSIONS_TOOL,
 	STOP_TOOL,
 	sessionOf,
@@ -279,6 +284,47 @@ function stopTool(): ToolRegistration {
 	});
 }
 
+/**
+ * A session's report, whole, a page at a time: what its result cut is read from the blob that holds it. Only the agent's
+ * own sessions, and only that blob, by the hash its record names: no file on the owner's computer is reached.
+ */
+function resultTool(blobs: BlobStore): ToolRegistration {
+	return defineTool({
+		name: RESULT_TOOL,
+		description:
+			`A harness session's final report, whole, ${RESULT_PAGE} characters at a time: for when the report its end brought ` +
+			"you was cut (`saidFull`). Start at offset 0, or leave it out, and go on from each page's `next` until a page " +
+			"says it is the last. `blob` reads an earlier message of it that the result names in `earlierFull`.",
+		parameters: Type.Object({
+			session: Type.Integer({ description: "One of your sessions, by its number." }),
+			offset: Type.Optional(
+				Type.Integer({ minimum: 0, description: "The character to start from: 0, or the last page's `next`." }),
+			),
+			blob: Type.Optional(
+				Type.String({ pattern: "^[0-9a-f]{64}$", description: "An earlier message's `blob`; left out, its last." }),
+			),
+		}),
+		replay: "safe",
+		execute: async (args, api, ctx) => {
+			const chat = Number(api.conversationId);
+			const { session, offset = 0, blob } = args as { session: number; offset?: number; blob?: string };
+			const report = await api.commit(async (tx) => {
+				const agent = (await tx.doc(AgentChats)).chats[chat];
+				return agent === undefined ? undefined : reportOf(tx, agent, session, blob);
+			}, ctx);
+			if (report === undefined)
+				return answer(
+					blob === undefined
+						? `Session ${session} is not one of yours, or is no longer kept.`
+						: `Session ${session} is not one of yours, is no longer kept, or has no message with that blob.`,
+					true,
+				);
+			const page = await reportPage(blobs, session, report, offset, serviceOf(report.harness));
+			return answer(page.text, page.error);
+		},
+	});
+}
+
 /** A tool per harness banda can run or the owner connected, each saying where it works. */
 function harnessToolsExtension(accounts: { readonly [harness: string]: HarnessAccount }) {
 	const names = new Set(harnessPlatform() ? [...definitions().keys(), ...Object.keys(accounts)] : []);
@@ -356,10 +402,15 @@ export const harnessesArea: AreaModule = {
 			followUp: (tx, chat, input) => boot.core.wake(tx, chat, input),
 			asked: sessionAsked,
 			log: boot.log,
+			blobs: boot.blobs,
 		});
 		made = harnesses;
 		return [
-			defineExtension({ name: "banda.harnesses", tasks: [harnesses.Session], tools: [sessionsTool(), stopTool()] }),
+			defineExtension({
+				name: "banda.harnesses",
+				tasks: [harnesses.Session],
+				tools: [sessionsTool(), stopTool(), resultTool(boot.blobs)],
+			}),
 			// a tool per harness, said in general until the store says where each works (`start` re-installs them)
 			harnessToolsExtension({}),
 		];

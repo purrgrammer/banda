@@ -8,11 +8,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../src/core/harness.ts";
+import { Blobs, blobHash } from "../src/core/blobs.ts";
+import { answerAsk, defineHarnesses, Harnesses, harnessHolder, steer, stopSession } from "../src/core/harness.ts";
 import { FOLLOW_UPS_MAX } from "../src/core/harness-lifecycle.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome, until } from "./helpers.ts";
+import { blobStore, tempHome, until } from "./helpers.ts";
 
 const FAKE = join(import.meta.dirname, "fixtures/fake-acp-agent.ts");
 
@@ -33,6 +34,7 @@ async function setup(
 	});
 	const woke: { text: string; state: unknown }[] = [];
 	const made = defineHarnesses({
+		blobs: blobStore(),
 		home,
 		definitions: () =>
 			new Map([
@@ -97,6 +99,88 @@ describe("a harness session over ACP v2", () => {
 			ended: [{ type: "terminal", status: "exited" }],
 		});
 	});
+
+	it("stores its report when its turn ends, while its background work runs on", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" });
+		const task = await s.begin("bg 3000\nsays 700 abc🙂d<");
+		await until(async () => {
+			const one = (await s.sessions())[task];
+			return one?.background?.foreground === "idle" && one.background.items.length === 1 ? one : undefined;
+		});
+		// a flush's while later: its turn over, the message has ended, though the session has not
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		const during = (await s.sessions())[task];
+		expect(during?.ended).toBeUndefined();
+		expect(during?.steps.at(-1)).toMatchObject({ kind: "said", full: { chars: 4200, blob: expect.any(String) } });
+		await until(() => s.woke.length === 1);
+	});
+
+	it("a message of a later turn is stored once it ends, never while it is said", async () => {
+		// v1: a note waits for the turn it came in; its own turn begins when that one ends, with no state of its own
+		const s = await setup({});
+		const task = await s.begin("sleep 1000\nsay one");
+		await until(async () => (await s.sessions())[task]?.state === "working");
+		await s.harness.commit((tx) => steer(tx, task, "says 700 abc🙂d<\nsleep 2000", Date.now()), context);
+		const open = await until(async () => {
+			const last = (await s.sessions())[task]?.steps.at(-1);
+			// v1 runs one message on into the next: "one" and the note's report are one step
+			return last?.kind === "said" && (last.full?.chars ?? 0) >= 4200 ? last : undefined;
+		});
+		// a flush's while later, the message still being said: its cut, and no blob of what it said so far
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		const during = (await s.sessions())[task];
+		expect(open.full?.blob).toBeUndefined();
+		expect(during?.ended).toBeUndefined();
+		const last = during?.steps.at(-1);
+		expect(last?.kind).toBe("said");
+		expect(last?.kind === "said" ? last.full?.blob : "none").toBeUndefined();
+		await until(() => s.woke.length === 1);
+		expect((await s.sessions())[task]?.steps.at(-1)).toMatchObject({ full: { blob: expect.any(String) } });
+	});
+
+	it("a chunk that comes while a session closes with its turn still open keeps the report named", async () => {
+		// v1; the cancel is ignored, so Stop ends at its clock with the turn open; the close is never answered, so a chunk
+		// sent meanwhile is applied and flushed while it closes (second review of #319)
+		const s = await setup({ FAKE_ACP_WEDGE: "1", FAKE_ACP_CLOSE: "1", FAKE_ACP_CLOSE_HANG: "1" }, { stopMs: 1500 });
+		const task = await s.begin("says 700 abc🙂d<\nlate 2600 TAIL\nsleep 60000");
+		await until(async () => {
+			const last = (await s.sessions())[task]?.steps.at(-1);
+			return last?.kind === "said" && last.full?.chars === 4200 ? last : undefined;
+		});
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+		expect((await s.logged()).some((entry) => entry.lateSent !== undefined)).toBe(true);
+		const last = [...((await s.sessions())[task]?.steps ?? [])].reverse().find((step) => step.kind === "said");
+		expect(last).toMatchObject({ full: { chars: 4204, blob: expect.any(String) } });
+	}, 60_000);
+
+	it("past the bound a message keeps, its record says how long it was, more than its blob holds", async () => {
+		const s = await setup({});
+		const task = await s.begin(`says 200 ${"q".repeat(6000)}`);
+		await until(() => s.woke.length === 1);
+		const big = (await s.sessions())[task]?.steps.find((step) => step.kind === "said" && step.full !== undefined);
+		expect(big).toMatchObject({ full: { chars: 1_200_000, blob: expect.any(String) } });
+	}, 60_000);
+
+	it("an ended session keeps and holds its last message and the newest 20 earlier cut ones, and lets go of the rest", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" });
+		// 22 messages past the cut, each its own ("a0" 2,100 times, "a1" 2,100 times, …), and 20 reads before the last, so
+		// an ended record (40 steps) has no room left for the oldest
+		const texts = Array.from({ length: 22 }, (_, i) => `a${i}`.repeat(2100));
+		const says = texts.map((_, i) => `says 2100 a${i}`);
+		const reads = Array.from({ length: 20 }, (_, i) => `read src/f${i}.ts`);
+		const task = await s.begin([...says.slice(0, 21), ...reads, says[21]].join("\n"));
+		await until(() => s.woke.length === 1);
+		const sha = (text: string) => blobHash(Buffer.from(text));
+		const blobs = (await s.harness.snapshot(Blobs, context))?.blobs ?? {};
+		const held = Object.keys(blobs).filter((one) => blobs[one]?.holders[harnessHolder(task)] !== undefined);
+		// the oldest goes; the newest 20 earlier ones and the last stay held, and named by the record
+		expect(held.sort()).toEqual(texts.slice(1).map(sha).sort());
+		const result = s.result(s.woke[0]?.text);
+		expect(result.saidFull.blob).toBe(sha(texts[21] ?? ""));
+		expect(result.earlierFull.map((one: { blob: string }) => one.blob)).toEqual(texts.slice(1, 21).map(sha));
+		expect(result.omitted.earlierFull).toBe(1);
+	}, 60_000);
 
 	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });

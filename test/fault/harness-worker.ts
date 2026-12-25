@@ -7,15 +7,18 @@
  * With `continue`, the session goes on from an ended one instead: the fake reopens that one's own session, so the
  * follow-up is sent alone. With `v2`, the fake speaks ACP v2 and its turn ends while a background command it reports
  * runs on; with `v2stop`, the owner stops the session once its turn is over and that command still runs. With
- * `copied`, the session's record says another home opened it, as in a copied store: it never reaches the harness.
+ * `copied`, the session's record says another home opened it, as in a copied store: it never reaches the harness. With
+ * `said`, the fake says two reports past the cut, an edit between them, and the summary says how each was kept.
  *
  * argv: home, mark, optionally `continue`, then the fault schedule JSON (Fault[])
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRegistry, defineDoc, defineExtension } from "@earendil-works/pi-durable";
-import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../../src/core/harness.ts";
+import { BlobStore, Blobs } from "../../src/core/blobs.ts";
+import { answerAsk, defineHarnesses, Harnesses, harnessHolder, steer, stopSession } from "../../src/core/harness.ts";
 import { homeIdentity } from "../../src/core/home-identity.ts";
 import { stuck } from "../../src/core/status.ts";
 import { context, openStore } from "../../src/core/store.ts";
@@ -29,9 +32,14 @@ const mode = rest.length > 1 ? rest[0] : undefined;
 const continuing = mode === "continue";
 const noting = mode === "note";
 const copied = mode === "copied";
+// saidv2: the same over ACP v2, its turn ending while a background command runs on; saidslow: over v1, its turn ending
+// well after its last chunk was flushed, so only the flush at the turn's end stores the last report
+const saying = mode === "said" || mode === "saidv2" || mode === "saidslow";
+/** 6 characters, 7 UTF-16 units; 700 of them are past the cut. */
+const REPORT = "abc🙂d<".repeat(700);
 // v2stophang: Stop's session/close is never answered, so Stop falls back to cancelling each listed item
 const stopping = mode === "v2stop" || mode === "v2stophang";
-const v2 = mode === "v2" || stopping;
+const v2 = mode === "v2" || stopping || mode === "saidv2";
 if (v2) process.env.FAKE_ACP_V2 = "1";
 if (mode === "v2stophang") process.env.FAKE_ACP_CLOSE_HANG = "1";
 const NOTE = "say followed up";
@@ -40,11 +48,13 @@ const FAKE = join(import.meta.dirname, "../fixtures/fake-acp-agent.ts");
 const folder = join(home, "work");
 mkdirSync(folder, { recursive: true });
 process.env.FAKE_ACP_LOG = join(home, "fake.jsonl");
-const ASK = continuing
-	? `ask npm test\nbackground ${mark}\nsay again`
-	: v2
-		? `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nbg ${stopping ? 600_000 : 300}\nsay fixed`
-		: `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nsay fixed`;
+const ASK = saying
+	? `says 700 abc🙂d<\nedit src/a.ts +1 -0\n${mode === "saidv2" ? "bg 800\n" : ""}says 700 abc🙂d<${mode === "saidslow" ? "\nsleep 800" : ""}`
+	: continuing
+		? `ask npm test\nbackground ${mark}\nsay again`
+		: v2
+			? `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nbg ${stopping ? 600_000 : 300}\nsay fixed`
+			: `edit src/a.ts +1 -0\nask npm test\nbackground ${mark}\nsay fixed`;
 /** The ended session a follow-up goes on from: its harness's session is what the fake reopens. */
 const EARLIER = 9999;
 
@@ -58,6 +68,7 @@ const Woke = defineDoc<{ keys: string[] }>({
 });
 
 const made = defineHarnesses({
+	blobs: new BlobStore(join(home, "blobs")),
 	home,
 	definitions: () =>
 		new Map([
@@ -157,6 +168,28 @@ const count = () => {
 const orphans = count();
 if (orphans > 0) execFileSync("pkill", ["-f", `: ${mark};`]);
 const parked = await stuck(harness);
+// each report as its record keeps it: cut or whole, and a blob it names on disk, the report's bytes, held by the session
+const blobs = (await harness.snapshot(Blobs, context))?.blobs ?? {};
+const saids = (session?.steps ?? []).flatMap((step) => {
+	if (step.kind !== "said") return [];
+	const blob = step.full?.blob;
+	const file = blob === undefined ? undefined : join(home, "blobs", blob.slice(0, 2), blob);
+	const bytes = file !== undefined && existsSync(file) ? readFileSync(file) : undefined;
+	return [
+		{
+			cut: step.full !== undefined,
+			blob: blob !== undefined,
+			// the blob its record names, as long as its record says
+			whole:
+				bytes !== undefined &&
+				createHash("sha256").update(bytes).digest("hex") === blob &&
+				[...bytes.toString("utf8")].length === step.full?.chars,
+			// what the fake said, every chunk of it
+			said: bytes?.toString("utf8") === REPORT,
+			held: blob !== undefined && blobs[blob]?.holders[harnessHolder(task)] !== undefined,
+		},
+	];
+});
 console.log(
 	JSON.stringify({
 		state: session?.state,
@@ -168,6 +201,7 @@ console.log(
 		loaded: log.filter((entry) => entry.loaded === "earlier-session").length,
 		orphans,
 		parked,
+		saids,
 		commits: faults.hits("commit:after"),
 	}),
 );

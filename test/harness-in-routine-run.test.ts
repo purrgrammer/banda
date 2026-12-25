@@ -51,6 +51,7 @@ async function setup() {
 		agentOrigin: (agent) => ({ gateway: "fake", peer: OWNER, thread: `agent:${agent}` }),
 	});
 	const made = defineHarnesses({
+		blobs: blobStore(),
 		home,
 		definitions: () =>
 			new Map([
