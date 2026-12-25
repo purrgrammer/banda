@@ -6,6 +6,7 @@ import { writeFile } from "node:fs/promises";
 import { createRegistry } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
 import {
+	applyUpdate,
 	Harnesses,
 	type HarnessSession,
 	type HarnessStep,
@@ -87,4 +88,23 @@ it("never splits a character where a result cuts a command or the end of its out
 	) as { commands: { command: string; output: string }[] };
 	expect(LONE.test(result.commands[0]?.command ?? "")).toBe(false);
 	expect(LONE.test(result.commands[0]?.output ?? "")).toBe(false);
+});
+
+it("past the bound a message keeps, it says how long it was and never stores a mark in its text", async () => {
+	const steps: HarnessStep[] = [];
+	for (let i = 0; i < 150; i++)
+		applyUpdate(steps, {
+			sessionUpdate: "agent_message_chunk",
+			messageId: "m",
+			content: { type: "text", text: "x".repeat(10_000) },
+		} as never);
+	const said = steps[0] as Extract<HarnessStep, { kind: "said" }>;
+	expect(said.text).toBe("x".repeat(1_000_000));
+	expect(said.full?.chars).toBe(1_500_000);
+	// what was kept, in a blob, is never told as the whole report
+	const blobs = blobStore();
+	const sha = await blobs.exclusive(() => blobs.put(Buffer.from(said.text)));
+	const last = await reportPage(blobs, 7, { text: "x", chars: 1_500_000, blob: sha }, 999_000, "Fake");
+	expect(pageOf(last.text)).toMatchObject({ last: true, complete: false });
+	expect(last.text).toContain("lost");
 });
