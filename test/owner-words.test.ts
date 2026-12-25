@@ -29,7 +29,12 @@ const NEVER_READ_BY_THE_OWNER: Record<string, readonly string[]> = {
 	// a route's own description of its body
 	"src/server/http.ts": ["skills and agents are lists of { harness, name }"],
 	// tool descriptions, which the model reads
-	"src/server/routes/harnesses.ts": ["Your harness sessions.", "Stop one of your harness sessions"],
+	"src/server/routes/harnesses.ts": [
+		"Your harness sessions.",
+		"Stop one of your harness sessions",
+		"A harness session's final report, whole,",
+		"<harness-result-page from=",
+	],
 };
 
 function* sources(dir: string): Generator<string> {

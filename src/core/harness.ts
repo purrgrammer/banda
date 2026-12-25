@@ -864,12 +864,14 @@ const tail = (text: string, max: number) => {
 /** The text an agent wakes to when its harness's work ended: what it did is foreign data, fenced. */
 export function wakeText(task: number, session: HarnessSession, service: string, reason?: string): string {
 	const result = resultOf(task, session, reason);
-	const full = result.saidFull as { blob?: string } | undefined;
+	// whole in its record (cut by the bound alone) or in a blob: `harness__result` reads it; else only its cut is left
+	const last = [...session.steps].reverse().find((step) => step.kind === "said");
+	const held = last?.full === undefined || last.full.blob !== undefined;
 	// said only when its report was cut: an agent's context is as before unless there is more to read
 	const more =
-		full === undefined
+		result.saidFull === undefined
 			? ""
-			: full.blob === undefined
+			: !held
 				? " Its final report was cut, and banda kept only its head and tail (`saidFull`, `omitted`)."
 				: ` Its final report was cut (\`saidFull\`, \`omitted\`): ${RESULT_TOOL} with session ${task} reads it whole, page by page.`;
 	return (
@@ -1176,7 +1178,8 @@ export function defineHarnesses(options: HarnessOptions) {
 				const flush = async (final = false) => {
 					if (!dirty) return;
 					dirty = false;
-					const open = final ? undefined : steps.at(-1);
+					// once the session closes nothing is said any more: a flush a late update scheduled stores its last message too
+					const open = final || closing ? undefined : steps.at(-1);
 					const fresh: { step: HarnessStep; bytes: Buffer; full: { chars: number; blob: string } }[] = [];
 					const kept = copy(
 						steps.map((step): HarnessStep => {
