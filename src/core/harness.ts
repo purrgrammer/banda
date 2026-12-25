@@ -681,23 +681,39 @@ export const SUPERVISOR = fileURLToPath(
 	new URL(`../adapters/supervise${import.meta.url.endsWith(".ts") ? ".ts" : ".js"}`, import.meta.url),
 );
 
+/** Earlier messages cut past MAX_TEXT an ended record keeps, newest first; the rest are counted, never named. */
+const CUT_KEPT = 20;
+
 /**
- * An ended session's steps, smaller: the ask, every edit, the owner's notes and the last words kept first, the rest
- * newest first, up to ENDED_STEPS in their order; texts cut to ENDED_TEXT. What is left out is counted.
+ * Which earlier cut messages (not the last) an ended record keeps, by index: the newest CUT_KEPT. The record
+ * (`compacted`) and its agent's result (`resultOf`) both ask this, so the wake names only blobs the record keeps.
+ */
+function cutKept(steps: readonly HarnessStep[]): Set<number> {
+	const lastSaid = lastIndex(steps, (step) => step.kind === "said");
+	const cut = steps.flatMap((step, index) =>
+		step.kind === "said" && step.full !== undefined && index !== lastSaid ? [index] : [],
+	);
+	return new Set(cut.slice(-CUT_KEPT));
+}
+
+/**
+ * An ended session's steps, smaller: the last words, the ask, the earlier cut messages it keeps (`cutKept`), the
+ * owner's notes and every edit first, the rest newest first, up to ENDED_STEPS in their order; texts cut to
+ * ENDED_TEXT. What is left out is counted.
  */
 export function compacted(steps: readonly HarnessStep[]): { steps: HarnessStep[]; dropped: number } {
 	const lastSaid = lastIndex(steps, (step) => step.kind === "said");
 	const keep = new Set<number>();
 	const want = (index: number) => keep.size < ENDED_STEPS && keep.add(index);
+	// its last words first, then the ask: never crowded out
+	if (lastSaid >= 0) want(lastSaid);
 	steps.forEach((step, index) => {
-		// every message cut past MAX_TEXT stays named: `harness__result` reads it by its blob
-		if (
-			step.kind === "asked" ||
-			step.kind === "steered" ||
-			index === lastSaid ||
-			(step.kind === "said" && step.full !== undefined)
-		)
-			want(index);
+		if (step.kind === "asked") want(index);
+	});
+	// the cut messages it keeps stay named: `harness__result` reads each by its blob (1 + 1 + CUT_KEPT fit)
+	for (const index of cutKept(steps)) want(index);
+	steps.forEach((step, index) => {
+		if (step.kind === "steered") want(index);
 	});
 	steps.forEach((step, index) => {
 		if (step.kind === "edit") want(index);
@@ -783,19 +799,29 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 	const last = saids.at(-1);
 	const said = saids.map((step) => step.text);
 	const total = last?.full?.chars ?? charsOf(last?.text ?? "");
-	const cutEarlier = saids
-		.slice(0, -1)
-		.flatMap((step) =>
-			step.full === undefined
-				? []
-				: [{ chars: step.full.chars, ...(step.full.blob === undefined ? {} : { blob: step.full.blob }) }],
-		);
+	// the earlier cut messages its ended record keeps, named; the others, counted
+	const kept = cutKept(session.steps);
+	const cutEarlier = session.steps.flatMap((step, index) =>
+		step.kind === "said" && step.full !== undefined && kept.has(index)
+			? [{ chars: step.full.chars, ...(step.full.blob === undefined ? {} : { blob: step.full.blob }) }]
+			: [],
+	);
+	const cutLost = saids.slice(0, -1).filter((step) => step.full !== undefined).length - cutEarlier.length;
 	const commands = session.steps.flatMap((step) =>
 		step.kind === "run"
 			? [{ command: cut(step.command, 300), ...(step.output === undefined ? {} : { output: tail(step.output, 300) }) }]
 			: [],
 	);
-	const omitted = { said: 0, outputs: 0, earlier: 0, commands: 0, notes: 0, decisions: 0, files: 0 };
+	const omitted = {
+		said: 0,
+		earlierFull: cutLost,
+		outputs: 0,
+		earlier: 0,
+		commands: 0,
+		notes: 0,
+		decisions: 0,
+		files: 0,
+	};
 	const result: {
 		said: string;
 		saidFull?: { chars: number; blob?: string };
@@ -885,9 +911,10 @@ export function resultOf(task: number, session: HarnessSession, reason?: string)
 		shown();
 	}
 	// the counts this added only when something was left out: a result with nothing cut is as it was
-	const { said: lostSaid, outputs, earlier, commands: lostCommands, ...always } = omitted;
+	const { said: lostSaid, earlierFull: lostCut, outputs, earlier, commands: lostCommands, ...always } = omitted;
 	result.omitted = {
 		...(lostSaid === 0 ? {} : { said: lostSaid }),
+		...(lostCut === 0 ? {} : { earlierFull: lostCut }),
 		...(outputs === 0 ? {} : { outputs }),
 		...(earlier === 0 ? {} : { earlier }),
 		...(lostCommands === 0 ? {} : { commands: lostCommands }),
