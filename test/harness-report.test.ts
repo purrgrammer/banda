@@ -235,3 +235,12 @@ it("an ended record keeps its last message first; earlier cut ones it cannot kee
 		await store.close(context);
 	}
 });
+
+it("an ended record keeps its last message however many edits came before it", () => {
+	const steps: HarnessStep[] = [
+		{ kind: "asked", text: "go" },
+		...Array.from({ length: 39 }, (_, i): HarnessStep => ({ kind: "edit", path: `f${i}` })),
+		{ kind: "said", text: "FINAL" },
+	];
+	expect(compacted(steps).steps.at(-1)).toEqual({ kind: "said", text: "FINAL" });
+});
