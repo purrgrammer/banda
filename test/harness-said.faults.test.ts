@@ -20,15 +20,15 @@ type Said = { cut: boolean; blob: boolean; whole: boolean; held: boolean; said: 
 type Summary = { state: string; woke: string[]; prompts: number; orphans: number; parked: unknown[]; saids: Said[] };
 
 let n = 0;
-const said = async (schedules: readonly (readonly Fault[])[]) => {
+const said = async (schedules: readonly (readonly Fault[])[], mode: "said" | "saidv2" = "said") => {
 	const mark = `banda-harness-said-fault-${process.pid}-${n++}`;
-	const { last, kills } = await runWorker("test/fault/harness-worker.ts", [await tempHome(), mark, "said"], schedules);
+	const { last, kills } = await runWorker("test/fault/harness-worker.ts", [await tempHome(), mark, mode], schedules);
 	return { ...(last as Summary), kills };
 };
 
 /** What holds wherever it stopped: one end, one wake, the ask sent at most once, never a name of a blob that is not it. */
 function check(summary: Summary) {
-	expect(["closed", "interrupted", "failed"]).toContain(summary.state);
+	expect(["closed", "done", "interrupted", "failed"]).toContain(summary.state);
 	expect(summary.woke).toHaveLength(1);
 	expect(summary.prompts).toBeLessThanOrEqual(1);
 	expect(summary.orphans).toBe(0);
@@ -38,7 +38,7 @@ function check(summary: Summary) {
 		if (one.blob) expect(one).toMatchObject({ whole: true, held: true });
 	}
 	// ended on its own, both of its reports are whole (a thrown update may have lost a chunk before it was applied)
-	if (summary.state === "closed")
+	if (summary.state === "closed" || summary.state === "done")
 		expect(summary.saids).toMatchObject(Array(2).fill({ cut: true, blob: true, whole: true, held: true }));
 }
 
@@ -95,6 +95,37 @@ describe("a coding session's long report under faults", () => {
 			{ numRuns: pbtFaultRuns(10) },
 		);
 	}, 600_000);
+});
+
+describe("a long report whose turn ends while background work runs on, under faults", () => {
+	it("a kill once its turn's report was stored leaves both reports whole, named and held", async () => {
+		const clean = await said([], "saidv2");
+		check(clean);
+		expect(clean.state).toBe("done");
+		expect(clean.saids.map((one) => one.said)).toEqual([true, true]);
+		// the daemon dies while the background command runs: the report that had ended is not lost
+		const killed = await said([[{ point: "harness:turn-stored", hit: 1, kind: "kill" }]], "saidv2");
+		expect(killed.kills).toBe(1);
+		check(killed);
+		expect(killed.state).toBe("interrupted");
+		expect(killed.saids).toMatchObject(Array(2).fill({ cut: true, blob: true, whole: true, held: true, said: true }));
+		await pool(
+			2,
+			[
+				{ point: "harness:turn-stored", hit: 1, kind: "error" },
+				{ point: "harness:said-stored", hit: 1, kind: "kill" },
+				{ point: "harness:said-stored", hit: 1, kind: "error" },
+				{ point: "harness:settle", hit: 1, kind: "kill" },
+			].map((fault) => async () => {
+				const run = await said([[fault as Fault]], "saidv2");
+				try {
+					check(run);
+				} catch (error) {
+					throw new Error(`${fault.kind} at ${fault.point} #${fault.hit}: ${(error as Error).message}`);
+				}
+			}),
+		);
+	}, 300_000);
 });
 
 describe("the step to the format in which a report names its blob", () => {

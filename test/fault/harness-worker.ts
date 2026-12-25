@@ -32,12 +32,13 @@ const mode = rest.length > 1 ? rest[0] : undefined;
 const continuing = mode === "continue";
 const noting = mode === "note";
 const copied = mode === "copied";
-const saying = mode === "said";
+// saidv2: the same over ACP v2, its turn ending while a background command runs on
+const saying = mode === "said" || mode === "saidv2";
 /** 6 characters, 7 UTF-16 units; 700 of them are past the cut. */
 const REPORT = "abc🙂d<".repeat(700);
 // v2stophang: Stop's session/close is never answered, so Stop falls back to cancelling each listed item
 const stopping = mode === "v2stop" || mode === "v2stophang";
-const v2 = mode === "v2" || stopping;
+const v2 = mode === "v2" || stopping || mode === "saidv2";
 if (v2) process.env.FAKE_ACP_V2 = "1";
 if (mode === "v2stophang") process.env.FAKE_ACP_CLOSE_HANG = "1";
 const NOTE = "say followed up";
@@ -47,7 +48,7 @@ const folder = join(home, "work");
 mkdirSync(folder, { recursive: true });
 process.env.FAKE_ACP_LOG = join(home, "fake.jsonl");
 const ASK = saying
-	? `says 700 abc🙂d<\nedit src/a.ts +1 -0\nsays 700 abc🙂d<`
+	? `says 700 abc🙂d<\nedit src/a.ts +1 -0\n${mode === "saidv2" ? "bg 800\n" : ""}says 700 abc🙂d<`
 	: continuing
 		? `ask npm test\nbackground ${mark}\nsay again`
 		: v2

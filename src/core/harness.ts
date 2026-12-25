@@ -1212,6 +1212,8 @@ export function defineHarnesses(options: HarnessOptions) {
 					dropped += over;
 				};
 				let dirty = false;
+				// its turn is over: its last message has ended, and is stored as one that did (a new turn opens it again)
+				let turnOver = false;
 				let lastSeen = 0;
 				let flushing: Promise<void> | undefined;
 				let timer: NodeJS.Timeout | undefined;
@@ -1226,7 +1228,7 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (!dirty) return;
 					dirty = false;
 					// once the session closes nothing is said any more: a flush a late update scheduled stores its last message too
-					const open = final || closing ? undefined : steps.at(-1);
+					const open = final || closing || turnOver ? undefined : steps.at(-1);
 					const fresh: { step: HarnessStep; bytes: Buffer; full: { chars: number; blob: string } }[] = [];
 					const kept = copy(
 						steps.map((step): HarnessStep => {
@@ -1549,6 +1551,13 @@ export function defineHarnesses(options: HarnessOptions) {
 				const ended = (stopReason: unknown) => {
 					if (typeof stopReason === "string" && stopReason !== "end_turn" && stopReason !== "cancelled")
 						short ??= `it stopped: ${stopReason}`;
+					// its last message ended with its turn: stored now, not at the next step or the session's end
+					turnOver = true;
+					dirty = true;
+					flushing = (flushing ?? Promise.resolve())
+						.then(() => flush())
+						.then(() => fault("harness:turn-stored"))
+						.catch((error: unknown) => options.log(`harness: ${(error as Error).message}`));
 				};
 				const send = (text: string) => {
 					if (connection === undefined || sessionId === undefined || life === undefined) return;
@@ -1558,6 +1567,7 @@ export function defineHarnesses(options: HarnessOptions) {
 					// already ran out may settle again after it
 					if (settleClock !== undefined) unsettle(false);
 					settled = false;
+					turnOver = false;
 					lifecycle.sent(id);
 					// taken as it is read, in the agent's order: a v2 turn's states come right after the answer
 					prompt(connection, sessionId, text, (answer) => {
@@ -1591,6 +1601,8 @@ export function defineHarnesses(options: HarnessOptions) {
 							failedTurn ??= typeof error === "string" ? error : "its turn failed";
 						} else ended(update.stopReason);
 					}
+					// a turn of its own after its background work ended: what it says now is still being said
+					if (from === life.root && update.state === "running") turnOver = false;
 					if (changed) {
 						if (cancelled && !stopClosing) cancelListed();
 						schedule();
