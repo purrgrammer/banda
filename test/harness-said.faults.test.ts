@@ -20,7 +20,7 @@ type Said = { cut: boolean; blob: boolean; whole: boolean; held: boolean; said: 
 type Summary = { state: string; woke: string[]; prompts: number; orphans: number; parked: unknown[]; saids: Said[] };
 
 let n = 0;
-const said = async (schedules: readonly (readonly Fault[])[], mode: "said" | "saidv2" = "said") => {
+const said = async (schedules: readonly (readonly Fault[])[], mode: "said" | "saidv2" | "saidslow" = "said") => {
 	const mark = `banda-harness-said-fault-${process.pid}-${n++}`;
 	const { last, kills } = await runWorker("test/fault/harness-worker.ts", [await tempHome(), mark, mode], schedules);
 	return { ...(last as Summary), kills };
@@ -126,6 +126,17 @@ describe("a long report whose turn ends while background work runs on, under fau
 			}),
 		);
 	}, 300_000);
+});
+
+describe("a long report whose turn ends well after its last chunk, under faults", () => {
+	it("a kill right after the flush at the turn's end finds the report stored, whole, named and held", async () => {
+		// its last chunk was flushed long before its turn ended: nothing but the turn's end stores it
+		const killed = await said([[{ point: "harness:turn-stored", hit: 1, kind: "kill" }]], "saidslow");
+		expect(killed.kills).toBe(1);
+		check(killed);
+		expect(killed.state).toBe("interrupted");
+		expect(killed.saids).toMatchObject(Array(2).fill({ cut: true, blob: true, whole: true, held: true, said: true }));
+	}, 120_000);
 });
 
 describe("the step to the format in which a report names its blob", () => {

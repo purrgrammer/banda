@@ -149,7 +149,7 @@ describe("a harness session over ACP v2", () => {
 		await s.harness.commit((tx) => stopSession(tx, task), context);
 		await until(() => s.woke.length === 1);
 		expect((await s.logged()).some((entry) => entry.lateSent !== undefined)).toBe(true);
-		const last = (await s.sessions())[task]?.steps.findLast((step) => step.kind === "said");
+		const last = [...((await s.sessions())[task]?.steps ?? [])].reverse().find((step) => step.kind === "said");
 		expect(last).toMatchObject({ full: { chars: 4204, blob: expect.any(String) } });
 	}, 60_000);
 

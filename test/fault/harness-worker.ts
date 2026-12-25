@@ -32,8 +32,9 @@ const mode = rest.length > 1 ? rest[0] : undefined;
 const continuing = mode === "continue";
 const noting = mode === "note";
 const copied = mode === "copied";
-// saidv2: the same over ACP v2, its turn ending while a background command runs on
-const saying = mode === "said" || mode === "saidv2";
+// saidv2: the same over ACP v2, its turn ending while a background command runs on; saidslow: over v1, its turn ending
+// well after its last chunk was flushed, so only the flush at the turn's end stores the last report
+const saying = mode === "said" || mode === "saidv2" || mode === "saidslow";
 /** 6 characters, 7 UTF-16 units; 700 of them are past the cut. */
 const REPORT = "abc🙂d<".repeat(700);
 // v2stophang: Stop's session/close is never answered, so Stop falls back to cancelling each listed item
@@ -48,7 +49,7 @@ const folder = join(home, "work");
 mkdirSync(folder, { recursive: true });
 process.env.FAKE_ACP_LOG = join(home, "fake.jsonl");
 const ASK = saying
-	? `says 700 abc🙂d<\nedit src/a.ts +1 -0\n${mode === "saidv2" ? "bg 800\n" : ""}says 700 abc🙂d<`
+	? `says 700 abc🙂d<\nedit src/a.ts +1 -0\n${mode === "saidv2" ? "bg 800\n" : ""}says 700 abc🙂d<${mode === "saidslow" ? "\nsleep 800" : ""}`
 	: continuing
 		? `ask npm test\nbackground ${mark}\nsay again`
 		: v2
