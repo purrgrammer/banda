@@ -738,22 +738,30 @@ const named = (steps: readonly HarnessStep[]) =>
 	new Set(steps.flatMap((step) => (step.kind === "said" && step.full?.blob !== undefined ? [step.full.blob] : [])));
 
 /**
- * A session holds the blobs its record names: those `before` named and `after` does not (a message stored again
- * after it grew, a step bounded or compacted out) are released, in the commit that drops their name.
+ * A session holds the blobs its record names, in the commit that writes the record: computed from that record (`after`)
+ * and the one it replaces (`before`), never from what the session remembers. Every stored blob `after` names is held;
+ * those only `before` named (a message stored again after it grew, a step bounded or compacted out) are let go. Only
+ * this session's hold: another session's, or a chat's, on the same blob stays.
  */
-export async function unname(
+export async function holdNamed(
 	tx: Tx,
 	task: number | string,
 	before: readonly HarnessStep[],
 	after: readonly HarnessStep[],
+	at: number,
 ) {
 	const still = named(after);
 	const gone = [...named(before)].filter((sha) => !still.has(sha));
-	if (gone.length === 0) return;
+	if (gone.length === 0 && still.size === 0) return;
 	const { blobs } = await tx.doc(Blobs);
+	const holder = harnessHolder(task);
 	for (const sha of gone) {
 		const row = blobs[sha];
-		if (row !== undefined) delete row.holders[harnessHolder(task)];
+		if (row !== undefined) delete row.holders[holder];
+	}
+	for (const sha of still) {
+		const row = blobs[sha];
+		if (row !== undefined) row.holders[holder] ??= { name: "said.txt", from: "agent", at };
 	}
 }
 
@@ -1100,7 +1108,7 @@ export function defineHarnesses(options: HarnessOptions) {
 		// what its agent is told, from every step it kept, before an ended session keeps fewer
 		const text = wakeText(task, session, service, reason);
 		const small = compacted(session.steps);
-		await unname(tx, task, session.steps, small.steps);
+		await holdNamed(tx, task, session.steps, small.steps, now());
 		session.steps = small.steps;
 		session.dropped += small.dropped;
 		if (reason !== undefined) session.outcome = reason.slice(0, 300);
@@ -1325,7 +1333,7 @@ export function defineHarnesses(options: HarnessOptions) {
 							else if (session.state === "settling") session.state = "working";
 							if (followUps > 0) session.followUps = followUps;
 							bounded(session);
-							await unname(tx, id, before, session.steps);
+							// a blob stored now gets its row; then the session holds what the record it writes names
 							for (const { bytes, full } of fresh)
 								await hold(
 									tx,
@@ -1334,6 +1342,7 @@ export function defineHarnesses(options: HarnessOptions) {
 									"agent",
 									now(),
 								);
+							await holdNamed(tx, id, before, session.steps, now());
 							return undefined;
 						}, ctx);
 					if (fresh.length === 0) await save();

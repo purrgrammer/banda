@@ -13,10 +13,10 @@ import {
 	Harnesses,
 	type HarnessSession,
 	type HarnessStep,
+	holdNamed,
 	reportOf,
 	reportPage,
 	resultOf,
-	unname,
 	wakeText,
 } from "../src/core/harness.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -267,7 +267,7 @@ it("a session that stops naming a blob lets go of its own hold only: another ses
 	try {
 		await store.commit(async (tx) => {
 			for (const holder of ["harness:1", "harness:2", 9]) await hold(tx, holder, file(sha("a")), "agent", 1);
-			await unname(tx, 1, naming(sha("a")), naming());
+			await holdNamed(tx, 1, naming(sha("a")), naming(), 1);
 		}, context);
 		expect((await holders(store))[sha("a")]).toEqual(["9", "harness:2"]);
 	} finally {
@@ -280,7 +280,7 @@ it("a session that stops naming one blob keeps its hold on the others it still n
 	try {
 		await store.commit(async (tx) => {
 			for (const blob of [sha("a"), sha("b")]) await hold(tx, "harness:1", file(blob), "agent", 1);
-			await unname(tx, 1, naming(sha("a"), sha("b")), naming(sha("b")));
+			await holdNamed(tx, 1, naming(sha("a"), sha("b")), naming(sha("b")), 1);
 		}, context);
 		const held = await holders(store);
 		expect(held[sha("a")]).toEqual([]);
@@ -303,7 +303,7 @@ it("after every save a session holds exactly the stored blobs its record names, 
 				}, context);
 				let before = first;
 				for (const after of saves) {
-					await store.commit((tx) => unname(tx, 1, naming(...before), naming(...after)), context);
+					await store.commit((tx) => holdNamed(tx, 1, naming(...before), naming(...after), 1), context);
 					const held = await holders(store);
 					for (const blob of pool) {
 						expect(held[blob]?.includes("harness:1"), blob).toBe(after.includes(blob));
