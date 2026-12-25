@@ -137,6 +137,30 @@ describe("a harness session over ACP v2", () => {
 		expect((await s.sessions())[task]?.steps.at(-1)).toMatchObject({ full: { blob: expect.any(String) } });
 	});
 
+	it("a chunk that comes while a session closes with its turn still open keeps the report named", async () => {
+		// v1; the cancel is ignored, so Stop ends at its clock with the turn open; the close is never answered, so a chunk
+		// sent meanwhile is applied and flushed while it closes (second review of #319)
+		const s = await setup({ FAKE_ACP_WEDGE: "1", FAKE_ACP_CLOSE: "1", FAKE_ACP_CLOSE_HANG: "1" }, { stopMs: 1500 });
+		const task = await s.begin("says 700 abc🙂d<\nlate 2600 TAIL\nsleep 60000");
+		await until(async () => {
+			const last = (await s.sessions())[task]?.steps.at(-1);
+			return last?.kind === "said" && last.full?.chars === 4200 ? last : undefined;
+		});
+		await s.harness.commit((tx) => stopSession(tx, task), context);
+		await until(() => s.woke.length === 1);
+		expect((await s.logged()).some((entry) => entry.lateSent !== undefined)).toBe(true);
+		const last = (await s.sessions())[task]?.steps.findLast((step) => step.kind === "said");
+		expect(last).toMatchObject({ full: { chars: 4204, blob: expect.any(String) } });
+	}, 60_000);
+
+	it("past the bound a message keeps, its record says how long it was, more than its blob holds", async () => {
+		const s = await setup({});
+		const task = await s.begin(`says 200 ${"q".repeat(6000)}`);
+		await until(() => s.woke.length === 1);
+		const big = (await s.sessions())[task]?.steps.find((step) => step.kind === "said" && step.full !== undefined);
+		expect(big).toMatchObject({ full: { chars: 1_200_000, blob: expect.any(String) } });
+	}, 60_000);
+
 	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		const task = await s.begin("bg 600000\nmonitor 600000\nsay watching");
