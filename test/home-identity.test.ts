@@ -64,17 +64,16 @@ for (const form of ["birth", "device"] as const)
 		expect(shown(join(parent, "copy"), form)).not.toBe(before);
 	});
 
-it("decides another form for the same folder once it changed in a later tick: why a home decides once", async () => {
+it("may decide another form for the same folder once it changed in a later tick: why a home decides once", async () => {
 	const home = join(dir(), "home");
 	mkdirSync(home);
 	const born = statSync(home, { bigint: true });
-	// a folder at its birth shows no birth time apart from its change time, on any file system
-	expect({ form: formOf(born), same: born.birthtimeNs === born.ctimeNs || born.birthtimeNs === 0n }).toEqual({
-		form: "device",
-		same: true,
-	});
 	const supported = await supportedForm(home);
-	if (supported === "birth") expect(folderIdentity(home, supported)).not.toBe(folderIdentity(home, formOf(born)));
+	// at its birth a folder may show its birth time apart from its change time already (APFS stamps the change
+	// microseconds later) or not yet (a change in the tick of the birth); "birth" only where the file system keeps one
+	if (formOf(born) === "birth") expect(supported).toBe("birth");
+	// where it does not yet, the same folder decides another form in a later tick, under another identity
+	else if (supported === "birth") expect(folderIdentity(home, supported)).not.toBe(folderIdentity(home, formOf(born)));
 });
 
 it("is own only to the home a record names: never a record with no home, nor any while the identity is not read", () => {
