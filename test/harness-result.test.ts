@@ -29,6 +29,10 @@ const UNIT = "abc🙂d<";
 const SAID = UNIT.repeat(3400);
 /** The oldest of the ended sessions kept: the next session's end drops its record, and with it its hold. */
 const OLDEST = 9000;
+/** Another agent's session, running: never this agent's to read. */
+const FOREIGN = 8000;
+
+type Result = { session: number; said: string; saidFull?: { chars: number; blob: string }; omitted: { said?: number } };
 
 const textOf = (content: unknown) =>
 	typeof content === "string" ? content : (content as { text?: string }[]).map((part) => part.text ?? "").join("");
@@ -37,7 +41,8 @@ const fenced = (text: string, tag: string) => {
 	return body === undefined ? undefined : JSON.parse(body);
 };
 
-it("a 20 KB report is read back whole, by pages, from the agent's own session only", async () => {
+/** The agent hands the fake `script`; woken, it reads another agent's session, then its own report page by page. */
+async function scenario(script: string, env: { [name: string]: string } = {}) {
 	const home = await tempHome();
 	const root = join(home, "code");
 	await mkdir(join(root, "app", ".git"), { recursive: true });
@@ -46,15 +51,14 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 		JSON.stringify({ fake: `${process.execPath} ${join(import.meta.dirname, "fixtures/fake-acp-agent.ts")}` }),
 	);
 	vi.stubEnv("FAKE_ACP_LOG", join(home, "acp.jsonl"));
+	for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
 	});
 	const faux = fauxProvider();
 	const models = createModels();
 	models.setProvider(faux.provider);
-	let result:
-		| { session: number; said: string; saidFull?: { chars: number; blob: string }; omitted: { said?: number } }
-		| undefined;
+	let result: Result | undefined;
 	const pages: string[] = [];
 	const foreign: string[] = [];
 	let finished = false;
@@ -83,13 +87,13 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 			const text = textOf(last.content);
 			if (text.includes("<harness-result")) {
 				result = fenced(text, "harness-result");
-				// first a session of another agent's: never its to read
-				return fauxAssistantMessage([fauxToolCall("harness__result", { session: OLDEST })], {
+				// first a session of another agent's, running: never its to read
+				return fauxAssistantMessage([fauxToolCall("harness__result", { session: FOREIGN })], {
 					stopReason: "toolUse",
 				});
 			}
 			if (text === "start")
-				return fauxAssistantMessage([fauxToolCall("harness__fake", { prompt: `says 3400 ${UNIT}`, project: "app" })], {
+				return fauxAssistantMessage([fauxToolCall("harness__fake", { prompt: script, project: "app" })], {
 					stopReason: "toolUse",
 				});
 		}
@@ -117,57 +121,71 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 	}))
 		registry.install(extension);
 	const harness = await openStore(home, { models, registry });
-	try {
-		await harness.commit(async (tx) => {
-			await connectHarness(tx, "fake", root, "sancho");
-			// twenty ended sessions are kept: the oldest, another agent's, holds a blob its record names
-			const doc = await tx.doc(Harnesses);
-			for (let i = 0; i < 20; i++)
-				doc.sessions[OLDEST + i] = {
-					chat: 1,
-					agent: "quijote",
-					harness: "fake",
-					folder: root,
-					prompt: "say hi",
-					state: "closed",
-					at: i + 1,
-					ended: i + 2,
-					steps: [{ kind: "said", text: "hi" }],
-					dropped: 0,
-					notes: [],
-				} satisfies HarnessSession;
-			await hold(
-				tx,
-				`harness:${OLDEST}`,
-				{ sha: "0".repeat(64), name: "said.txt", mimeType: "text/plain", size: 2 },
-				"agent",
-				1,
-			);
-		}, context);
-		harness.resume();
-		const received = await core.receive(harness, {
-			id: "start",
-			origin: { gateway: "fake", peer: OWNER, thread: "main" },
-			text: "start",
-			agent: "sancho",
-		});
-		if (!("turn" in received)) throw new Error(JSON.stringify(received));
-		await harness.waitForTask(received.turn as TaskId<TurnResult>, context);
-		await until(() => finished, 20);
-		// read in pages, it is the report as it was said, character for character
-		expect(pages.join("")).toBe(SAID);
-		expect(pages.length).toBeGreaterThan(1);
-		// the result says what it left out, and where the whole is
-		expect(result?.saidFull?.chars).toBe([...SAID].length);
-		expect(result?.said.startsWith(UNIT)).toBe(true);
-		expect(result?.said.endsWith(UNIT)).toBe(true);
-		expect(result?.omitted.said).toBeGreaterThanOrEqual([...SAID].length - 4000);
-		expect(foreign[0]).toContain("not one of yours");
-		// the report's blob is held by its session; the dropped session's hold went with its record
-		const held = (await harness.snapshot(Blobs, context))?.blobs ?? {};
-		expect(Object.keys(held[result?.saidFull?.blob ?? ""]?.holders ?? {})).toEqual([`harness:${result?.session}`]);
-		expect(held["0".repeat(64)]?.holders ?? {}).toEqual({});
-	} finally {
-		await harness.close(context);
-	}
+	onTestFinished(() => harness.close(context));
+	const ended = (i: number, agent: string): HarnessSession => ({
+		chat: 1,
+		agent,
+		harness: "fake",
+		folder: root,
+		prompt: "say hi",
+		state: "closed",
+		at: i + 1,
+		ended: i + 2,
+		steps: [{ kind: "said", text: "hi" }],
+		dropped: 0,
+		notes: [],
+	});
+	await harness.commit(async (tx) => {
+		await connectHarness(tx, "fake", root, "sancho");
+		// twenty ended sessions are kept: the oldest holds a blob its record names
+		const doc = await tx.doc(Harnesses);
+		for (let i = 0; i < 20; i++) doc.sessions[OLDEST + i] = ended(i, "quijote");
+		// another agent's, still running, from another home: never started here, never this agent's to read
+		const { ended: _, ...running } = ended(0, "quijote");
+		doc.sessions[FOREIGN] = { ...running, state: "working", home: "elsewhere" };
+		await hold(
+			tx,
+			`harness:${OLDEST}`,
+			{ sha: "0".repeat(64), name: "said.txt", mimeType: "text/plain", size: 2 },
+			"agent",
+			1,
+		);
+	}, context);
+	harness.resume();
+	const received = await core.receive(harness, {
+		id: "start",
+		origin: { gateway: "fake", peer: OWNER, thread: "main" },
+		text: "start",
+		agent: "sancho",
+	});
+	if (!("turn" in received)) throw new Error(JSON.stringify(received));
+	await harness.waitForTask(received.turn as TaskId<TurnResult>, context);
+	await until(() => finished, 20);
+	return { result, pages, foreign, held: (await harness.snapshot(Blobs, context))?.blobs ?? {} };
+}
+
+it("a 20 KB report is read back whole, by pages, from the agent's own session only", async () => {
+	const { result, pages, foreign, held } = await scenario(`says 3400 ${UNIT}`);
+	// read in pages, it is the report as it was said, character for character
+	expect(pages.join("")).toBe(SAID);
+	expect(pages.length).toBeGreaterThan(1);
+	// the result says what it left out, and where the whole is
+	expect(result?.saidFull?.chars).toBe([...SAID].length);
+	expect(result?.said.startsWith(UNIT)).toBe(true);
+	expect(result?.said.endsWith(UNIT)).toBe(true);
+	expect(result?.omitted.said).toBeGreaterThanOrEqual([...SAID].length - 4000);
+	expect(foreign[0]).toContain("not one of yours");
+	// the report's blob is held by its session; the dropped session's hold went with its record
+	expect(Object.keys(held[result?.saidFull?.blob ?? ""]?.holders ?? {})).toEqual([`harness:${result?.session}`]);
+	expect(held["0".repeat(64)]?.holders ?? {}).toEqual({});
+}, 60_000);
+
+it("a chunk of the report that comes while the session closes is kept with the rest, and named", async () => {
+	// Stop's close is never answered, so the session takes its clock to close: a chunk comes meanwhile
+	const { result, pages } = await scenario(`says 3400 ${UNIT}\nlate 1500 ${UNIT}\nsleep 400`, {
+		FAKE_ACP_CLOSE: "1",
+		FAKE_ACP_CLOSE_HANG: "1",
+	});
+	expect(result?.saidFull?.blob).toBeDefined();
+	expect(pages.join("")).toBe(SAID + UNIT);
 }, 60_000);
