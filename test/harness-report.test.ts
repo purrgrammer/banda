@@ -7,12 +7,14 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import { expect, it } from "vitest";
 import {
 	applyUpdate,
+	compacted,
 	Harnesses,
 	type HarnessSession,
 	type HarnessStep,
 	reportOf,
 	reportPage,
 	resultOf,
+	wakeText,
 } from "../src/core/harness.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
@@ -107,4 +109,46 @@ it("past the bound a message keeps, it says how long it was and never stores a m
 	const last = await reportPage(blobs, 7, { text: "x", chars: 1_500_000, blob: sha }, 999_000, "Fake");
 	expect(pageOf(last.text)).toMatchObject({ last: true, complete: false });
 	expect(last.text).toContain("lost");
+});
+
+it("a long report followed by a short last message is named, announced and read from its blob", async () => {
+	// the review's case: a 20,000-character report, then a line after its background work ended
+	const blob = "b".repeat(64);
+	const steps: HarnessStep[] = [
+		{ kind: "said", text: `Report line one\n${"y".repeat(3980)}`, message: "m1", full: { chars: 20_000, blob } },
+		{ kind: "said", text: "Background task finished.", message: "m2" },
+	];
+	const result = resultOf(7, session("sancho", steps, 1)) as { said: string; earlierFull?: unknown };
+	expect(result.said).toBe("Background task finished.");
+	expect(result.earlierFull).toEqual([{ chars: 20_000, blob }]);
+	expect(wakeText(7, session("sancho", steps, 1), "Fake")).toContain("harness__result");
+	// a cut one whose blob was never stored is named as lost, never left out
+	const lost = resultOf(
+		7,
+		session("sancho", [{ ...steps[0], full: { chars: 20_000 } } as HarnessStep, steps[1] as HarnessStep], 1),
+	);
+	expect((lost as { earlierFull?: unknown }).earlierFull).toEqual([{ chars: 20_000 }]);
+	// an ended session's record keeps every cut message, however many steps came after
+	const many: HarnessStep[] = [
+		{ kind: "asked", text: "fix it" },
+		steps[0] as HarnessStep,
+		...Array.from({ length: 60 }, (_, i): HarnessStep => ({ kind: "read", path: `f${i}` })),
+		steps[1] as HarnessStep,
+	];
+	expect(compacted(many).steps).toContainEqual(expect.objectContaining({ full: { chars: 20_000, blob } }));
+	// the tool reads it by its blob, from the agent's own session only
+	const store = await openStore(await tempHome(), { models: echoModels().models, registry: createRegistry() });
+	try {
+		await store.commit(async (tx) => {
+			(await tx.doc(Harnesses)).sessions[3] = session("sancho", steps, 1);
+		}, context);
+		const read = (agent: string, named?: string) => store.commit((tx) => reportOf(tx, agent, 3, named), context);
+		expect(await read("sancho", blob)).toMatchObject({ chars: 20_000, blob });
+		expect(await read("sancho")).toMatchObject({ text: "Background task finished." });
+		expect(await read("quijote", blob)).toBeUndefined();
+		// a blob no message of its names is no report of its
+		expect(await read("sancho", "c".repeat(64))).toBeUndefined();
+	} finally {
+		await store.close(context);
+	}
 });
