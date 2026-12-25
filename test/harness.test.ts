@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
+import fc from "fast-check";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	answerAsk,
@@ -39,6 +40,7 @@ import { OWN_ASKS, parseHarness, resolveHarness, shippedHarnesses, words } from 
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
 import { tempHome, until } from "./helpers.ts";
+import { pbtRuns } from "./pbt.ts";
 
 describe("diffOf", () => {
 	it("counts the lines between the common start and end", () => {
@@ -1044,10 +1046,57 @@ describe("what a session's end tells its agent", () => {
 				...Array.from({ length: 6 }, (): HarnessStep => ({ kind: "said", text: big })),
 			],
 		};
-		const result = resultOf(7, session) as { commands: { output?: string }[]; earlier: string[]; minutes: number };
+		const result = resultOf(7, session) as {
+			commands: { output?: string }[];
+			earlier: string[];
+			minutes: number;
+			omitted: { [what: string]: number };
+		};
 		expect(JSON.stringify(result).length).toBeLessThanOrEqual(8000);
 		expect(result.commands.every((command) => command.output === undefined)).toBe(true);
 		expect(result.minutes).toBe(1.5);
+		// what the bound took out is counted, never left out silently
+		expect(result.omitted).toMatchObject({ outputs: 15, earlier: 5, commands: 15 - result.commands.length, said: 0 });
+	});
+
+	it("cuts what it said in its middle, never inside a character, and counts what it cut", () => {
+		const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+		const text = fc
+			.array(fc.constantFrom("a", "🙂", "é", "中", "<", "\n"), { minLength: 4001, maxLength: 9000 })
+			.map((chars) => chars.join(""));
+		fc.assert(
+			fc.property(text, fc.boolean(), (said, crowded) => {
+				const session: HarnessSession = {
+					chat: 1,
+					agent: "sancho",
+					harness: "fake",
+					folder: "~/code",
+					prompt: "fix it",
+					state: "done",
+					at: 0,
+					ended: 1,
+					dropped: 0,
+					notes: [],
+					steps: [
+						{ kind: "asked", text: "fix it" },
+						// crowded: notes past the bound squeeze what it said further
+						...(crowded
+							? Array.from({ length: 40 }, (): HarnessStep => ({ kind: "steered", text: "n".repeat(400), taken: true }))
+							: []),
+						{ kind: "said", text: said },
+					],
+				};
+				const result = resultOf(7, session) as { said: string; omitted: { said: number } };
+				expect(lone.test(result.said), "a character split").toBe(false);
+				// its head and its tail, as said
+				const shown = [...result.said];
+				expect(said.startsWith(shown.slice(0, 2).join(""))).toBe(true);
+				expect(said.endsWith(shown.slice(-2).join(""))).toBe(true);
+				expect(result.omitted.said).toBeGreaterThan(0);
+				expect(result.omitted.said).toBeLessThanOrEqual([...said].length - 2);
+			}),
+			{ numRuns: pbtRuns(30) },
+		);
 	});
 });
 
