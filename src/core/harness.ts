@@ -741,7 +741,12 @@ const named = (steps: readonly HarnessStep[]) =>
  * A session holds the blobs its record names: those `before` named and `after` does not (a message stored again
  * after it grew, a step bounded or compacted out) are released, in the commit that drops their name.
  */
-async function unname(tx: Tx, task: number | string, before: readonly HarnessStep[], after: readonly HarnessStep[]) {
+export async function unname(
+	tx: Tx,
+	task: number | string,
+	before: readonly HarnessStep[],
+	after: readonly HarnessStep[],
+) {
 	const still = named(after);
 	const gone = [...named(before)].filter((sha) => !still.has(sha));
 	if (gone.length === 0) return;
