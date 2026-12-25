@@ -8,7 +8,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createRegistry, defineExtension } from "@earendil-works/pi-durable";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../src/core/harness.ts";
+import { Blobs, blobHash } from "../src/core/blobs.ts";
+import { answerAsk, defineHarnesses, Harnesses, harnessHolder, steer, stopSession } from "../src/core/harness.ts";
 import { FOLLOW_UPS_MAX } from "../src/core/harness-lifecycle.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
@@ -159,6 +160,26 @@ describe("a harness session over ACP v2", () => {
 		await until(() => s.woke.length === 1);
 		const big = (await s.sessions())[task]?.steps.find((step) => step.kind === "said" && step.full !== undefined);
 		expect(big).toMatchObject({ full: { chars: 1_200_000, blob: expect.any(String) } });
+	}, 60_000);
+
+	it("an ended session keeps and holds its last message and the newest 20 earlier cut ones, and lets go of the rest", async () => {
+		const s = await setup({ FAKE_ACP_V2: "1" });
+		// 22 messages past the cut, each its own ("a0" 2,100 times, "a1" 2,100 times, …), and 20 reads before the last, so
+		// an ended record (40 steps) has no room left for the oldest
+		const texts = Array.from({ length: 22 }, (_, i) => `a${i}`.repeat(2100));
+		const says = texts.map((_, i) => `says 2100 a${i}`);
+		const reads = Array.from({ length: 20 }, (_, i) => `read src/f${i}.ts`);
+		const task = await s.begin([...says.slice(0, 21), ...reads, says[21]].join("\n"));
+		await until(() => s.woke.length === 1);
+		const sha = (text: string) => blobHash(Buffer.from(text));
+		const blobs = (await s.harness.snapshot(Blobs, context))?.blobs ?? {};
+		const held = Object.keys(blobs).filter((one) => blobs[one]?.holders[harnessHolder(task)] !== undefined);
+		// the oldest goes; the newest 20 earlier ones and the last stay held, and named by the record
+		expect(held.sort()).toEqual(texts.slice(1).map(sha).sort());
+		const result = s.result(s.woke[0]?.text);
+		expect(result.saidFull.blob).toBe(sha(texts[21] ?? ""));
+		expect(result.earlierFull.map((one: { blob: string }) => one.blob)).toEqual(texts.slice(1, 21).map(sha));
+		expect(result.omitted.earlierFull).toBe(1);
 	}, 60_000);
 
 	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
