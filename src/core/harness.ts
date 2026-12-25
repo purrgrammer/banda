@@ -30,7 +30,7 @@ import {
 	startAcp,
 } from "./acp.ts";
 import { type DiffPart, V2Updates } from "./acp-v2.ts";
-import { type BlobStore, blobHash, hasBlobHash, hold, release } from "./blobs.ts";
+import { type BlobStore, Blobs, blobHash, hasBlobHash, hold, release } from "./blobs.ts";
 import { entryOf } from "./entries.ts";
 import { freeId } from "./free-id.ts";
 import {
@@ -733,6 +733,25 @@ export function compacted(steps: readonly HarnessStep[]): { steps: HarnessStep[]
 	return { steps: kept, dropped: steps.length - kept.length };
 }
 
+/** The blobs a session's steps name. */
+const named = (steps: readonly HarnessStep[]) =>
+	new Set(steps.flatMap((step) => (step.kind === "said" && step.full?.blob !== undefined ? [step.full.blob] : [])));
+
+/**
+ * A session holds the blobs its record names: those `before` named and `after` does not (a message stored again
+ * after it grew, a step bounded or compacted out) are released, in the commit that drops their name.
+ */
+async function unname(tx: Tx, task: number | string, before: readonly HarnessStep[], after: readonly HarnessStep[]) {
+	const still = named(after);
+	const gone = [...named(before)].filter((sha) => !still.has(sha));
+	if (gone.length === 0) return;
+	const { blobs } = await tx.doc(Blobs);
+	for (const sha of gone) {
+		const row = blobs[sha];
+		if (row !== undefined) delete row.holders[harnessHolder(task)];
+	}
+}
+
 /** Keep steps within the bound, the first (the ask) always. */
 function bounded(session: HarnessSession): void {
 	const over = session.steps.length - MAX_STEPS;
@@ -1076,6 +1095,7 @@ export function defineHarnesses(options: HarnessOptions) {
 		// what its agent is told, from every step it kept, before an ended session keeps fewer
 		const text = wakeText(task, session, service, reason);
 		const small = compacted(session.steps);
+		await unname(tx, task, session.steps, small.steps);
 		session.steps = small.steps;
 		session.dropped += small.dropped;
 		if (reason !== undefined) session.outcome = reason.slice(0, 300);
@@ -1239,8 +1259,8 @@ export function defineHarnesses(options: HarnessOptions) {
 					dropped += over;
 				};
 				let dirty = false;
-				// its turn is over: its last message has ended, and is stored as one that did (a new turn opens it again)
-				let turnOver = false;
+				// the step that was last when its turn ended: that message has ended. One that grows after is a new step, open
+				let turnEnded: HarnessStep | undefined;
 				let lastSeen = 0;
 				let flushing: Promise<void> | undefined;
 				let timer: NodeJS.Timeout | undefined;
@@ -1255,7 +1275,8 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (!dirty) return;
 					dirty = false;
 					// once the session closes nothing is said any more: a flush a late update scheduled stores its last message too
-					const open = final || closing || turnOver ? undefined : steps.at(-1);
+					const last = steps.at(-1);
+					const open = final || closing || last === turnEnded ? undefined : last;
 					const fresh: { step: HarnessStep; bytes: Buffer; full: { chars: number; blob: string } }[] = [];
 					const kept = copy(
 						steps.map((step): HarnessStep => {
@@ -1289,6 +1310,7 @@ export function defineHarnesses(options: HarnessOptions) {
 								].slice(-64);
 							// notes the owner sent since, not yet taken, stay after what the harness did
 							const pending = session.steps.filter((step) => step.kind === "steered" && !step.taken);
+							const before = copy(session.steps);
 							session.steps = [...kept, ...pending];
 							session.dropped += lost;
 							if (Object.keys(infos).length > 0) session.updates = infos;
@@ -1298,6 +1320,7 @@ export function defineHarnesses(options: HarnessOptions) {
 							else if (session.state === "settling") session.state = "working";
 							if (followUps > 0) session.followUps = followUps;
 							bounded(session);
+							await unname(tx, id, before, session.steps);
 							for (const { bytes, full } of fresh)
 								await hold(
 									tx,
@@ -1579,7 +1602,7 @@ export function defineHarnesses(options: HarnessOptions) {
 					if (typeof stopReason === "string" && stopReason !== "end_turn" && stopReason !== "cancelled")
 						short ??= `it stopped: ${stopReason}`;
 					// its last message ended with its turn: stored now, not at the next step or the session's end
-					turnOver = true;
+					turnEnded = steps.at(-1);
 					dirty = true;
 					flushing = (flushing ?? Promise.resolve())
 						.then(() => flush())
@@ -1594,7 +1617,6 @@ export function defineHarnesses(options: HarnessOptions) {
 					// already ran out may settle again after it
 					if (settleClock !== undefined) unsettle(false);
 					settled = false;
-					turnOver = false;
 					lifecycle.sent(id);
 					// taken as it is read, in the agent's order: a v2 turn's states come right after the answer
 					prompt(connection, sessionId, text, (answer) => {
@@ -1628,8 +1650,6 @@ export function defineHarnesses(options: HarnessOptions) {
 							failedTurn ??= typeof error === "string" ? error : "its turn failed";
 						} else ended(update.stopReason);
 					}
-					// a turn of its own after its background work ended: what it says now is still being said
-					if (from === life.root && update.state === "running") turnOver = false;
 					if (changed) {
 						if (cancelled && !stopClosing) cancelListed();
 						schedule();
