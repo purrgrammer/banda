@@ -27,11 +27,13 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { describe, expect, it } from "vitest";
 import { Accepted } from "../src/core/agents.ts";
 import { Artifacts } from "../src/core/artifacts.ts";
+import { Blobs } from "../src/core/blobs.ts";
 import { Connected } from "../src/core/connections.ts";
 import { Devices } from "../src/core/devices.ts";
 import { FORMAT_FLOOR, HOME_FORMAT } from "../src/core/format.ts";
 import { routeKey } from "../src/core/gateway.ts";
 import { Groups } from "../src/core/groups.ts";
+import { Harnesses, type HarnessSession, harnessHolder } from "../src/core/harness.ts";
 import { Permissions } from "../src/core/permissions.ts";
 import { Routines } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
@@ -130,6 +132,15 @@ describe("a home an earlier build left", () => {
 			// each artifact as it was stored, the agent that published it among it
 			if (expected.artifacts !== undefined)
 				expect(await store.snapshot(Artifacts, context)).toEqual(expected.artifacts);
+			// each coding session as it was stored, a report's blob named and still held by its session
+			if (expected.harnesses !== undefined) {
+				expect((await store.snapshot(Harnesses, context))?.sessions).toEqual(expected.harnesses);
+				const blobs = (await store.snapshot(Blobs, context))?.blobs ?? {};
+				for (const [task, session] of Object.entries(expected.harnesses as { [task: string]: HarnessSession }))
+					for (const step of session.steps)
+						if (step.kind === "said" && step.full?.blob !== undefined)
+							expect(Object.keys(blobs[step.full.blob]?.holders ?? {})).toContain(harnessHolder(task));
+			}
 			if (expected.connected !== undefined) {
 				// what was stored of each connection reads back as it was; a listing that failed since adds nothing to it.
 				// The 0.1.0-alpha.8 fixtures also say what is added, signed in and switched: the connections they had on are

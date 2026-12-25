@@ -57,6 +57,7 @@ const core = defineCore({
 	agentOrigin: (agent) => ({ gateway: "fake", peer: OWNER, thread: `agent:${agent}` }),
 });
 const made = defineHarnesses({
+	blobs: new BlobStore(join(home, "blobs")),
 	home,
 	definitions: () =>
 		new Map([

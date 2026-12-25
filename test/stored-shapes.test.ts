@@ -658,8 +658,12 @@ it("reopens current harness authority, continuation and process identities uncha
 		prompt: "fix",
 		state: "working" as const,
 		at: 1,
-		// a decided step keeps the ask's kind, so a folded row can say it in words after a reopen
-		steps: [{ kind: "decided" as const, command: "make deploy", ask: "execute", allowed: true }],
+		// a decided step keeps the ask's kind, so a folded row can say it in words after a reopen; a report past its cut
+		// names the blob that holds it whole
+		steps: [
+			{ kind: "decided" as const, command: "make deploy", ask: "execute", allowed: true },
+			{ kind: "said" as const, text: "Deployed… (cut) …done.", full: { chars: 5000, blob: "e".repeat(64) } },
+		],
 		dropped: 0,
 		// the latest useful session/update of each kind, one each
 		updates: { usage: { used: 20, size: 100 }, info: { title: "Fixing" } },
@@ -951,6 +955,55 @@ it("reads watches stored as version 1 (0.2.0 and earlier) as they are, none told
 });
 
 /** Artifacts as every build through format 11 stored them: version 1, no `agent` on an artifact or a version. */
+/** Coding sessions as every build through format 12 stored them: version 1, no report naming a blob. */
+const HarnessesV1 = defineDoc<{
+	accounts: { [harness: string]: JsonObject };
+	sessions: { [task: string]: JsonObject };
+}>({
+	kind: "banda.harnesses",
+	version: 1,
+	scope: "session",
+	initial: () => ({ accounts: {}, sessions: {} }),
+	checkpointWhen: () => true,
+});
+
+it("reads coding sessions stored as version 1 (format 12 and earlier) as they are, a cut report naming no blob", async () => {
+	const home = await tempHome();
+	const sessions: { [task: string]: JsonObject } = {
+		"7": {
+			chat: 1,
+			agent: "sancho",
+			harness: "fake",
+			folder: "~/code",
+			prompt: "fix",
+			state: "closed",
+			at: 1,
+			ended: 2,
+			steps: [{ kind: "said", text: `${"x".repeat(4000)}\n… (cut)` }],
+			dropped: 0,
+			notes: [],
+		},
+	};
+	const before = await open(home);
+	await before.commit(async (tx) => {
+		const doc = await tx.doc(HarnessesV1);
+		doc.accounts = { fake: { folder: "~/code", agents: ["sancho"] } };
+		doc.sessions = structuredClone(sessions);
+	}, context);
+	await before.close(context);
+	await writeFile(join(home, "format"), "12\n");
+	const after = await open(home);
+	try {
+		expect(await after.snapshot(Harnesses, context)).toEqual({
+			accounts: { fake: { folder: "~/code", agents: ["sancho"] } },
+			sessions,
+		});
+		expect(await readFile(join(home, "format"), "utf8")).toBe(`${HOME_FORMAT}\n`);
+	} finally {
+		await after.close(context);
+	}
+});
+
 const ArtifactsV1 = defineDoc<{ artifacts: { [id: string]: JsonObject }; made: number }>({
 	kind: "banda.artifacts",
 	version: 1,

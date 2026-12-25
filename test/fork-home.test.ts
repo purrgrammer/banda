@@ -38,7 +38,7 @@ import { FileCredentialStore } from "../src/core/provider-credentials.ts";
 import { Control } from "../src/core/routines.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { folderIdentity, supportedForm, until } from "./helpers.ts";
+import { blobStore, folderIdentity, supportedForm, until } from "./helpers.ts";
 
 const FORMS = ["birth", "device"] as const;
 
@@ -154,6 +154,7 @@ describe("the processes a forked store remembers", () => {
 	async function open(home: string, launches?: string) {
 		const woken: number[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: definitions(launches),
 			followUp: async (_tx, chat) => {

@@ -78,6 +78,13 @@ export const MIGRATIONS: readonly Migration[] = [
 		what: "an artifact says which agent published it",
 		run: async () => {},
 	},
+	{
+		// nothing to convert: a coding session's report past its cut may now say how long it is and name the blob that
+		// holds it whole (Harnesses version 2, a version 1 doc read as it is). The format moves so that a build from
+		// before it refuses the home at its start instead of failing on the doc.
+		what: "a coding session's long report names the blob that holds it whole",
+		run: async () => {},
+	},
 ];
 
 /** The format this build reads and writes. */

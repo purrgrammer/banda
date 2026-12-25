@@ -12,7 +12,7 @@ import { answerAsk, defineHarnesses, Harnesses, steer, stopSession } from "../sr
 import { FOLLOW_UPS_MAX } from "../src/core/harness-lifecycle.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome, until } from "./helpers.ts";
+import { blobStore, tempHome, until } from "./helpers.ts";
 
 const FAKE = join(import.meta.dirname, "fixtures/fake-acp-agent.ts");
 
@@ -33,6 +33,7 @@ async function setup(
 	});
 	const woke: { text: string; state: unknown }[] = [];
 	const made = defineHarnesses({
+		blobs: blobStore(),
 		home,
 		definitions: () =>
 			new Map([

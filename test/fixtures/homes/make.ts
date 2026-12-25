@@ -4,7 +4,8 @@
  * the version in package.json. A real daemon, on pi-ai's faux provider and the host box, takes two chats from the CLI;
  * then a permission, a device, routines and watches (two of each in effect, two of each removed) are stored through the
  * build's own definitions; the lead's watch was told, once, that its connection cannot read its kind; the main chat
- * published an artifact, which says its agent. All of it is invented: the repository
+ * published an artifact, which says its agent; a coding session the main chat's agent started ended with a report past
+ * its cut, whose blob its session holds. All of it is invented: the repository
  * is public. A fixture is made once and never again: it refuses a name that exists.
  */
 import { execFile } from "node:child_process";
@@ -17,10 +18,11 @@ import { createModels } from "@earendil-works/pi-ai";
 import { type ConversationId, createRegistry, type JsonObject } from "@earendil-works/pi-durable";
 import { Accepted, LEAD, shaOf, unaccept } from "../../../src/core/agents.ts";
 import { Artifacts, publish } from "../../../src/core/artifacts.ts";
-import { BlobStore } from "../../../src/core/blobs.ts";
+import { BlobStore, hold } from "../../../src/core/blobs.ts";
 import { Connected, type EarlierServer } from "../../../src/core/connections.ts";
 import { Devices } from "../../../src/core/devices.ts";
 import { routeKey } from "../../../src/core/gateway.ts";
+import { Harnesses, harnessHolder, middleCut } from "../../../src/core/harness.ts";
 import { Permissions } from "../../../src/core/permissions.ts";
 import { identify, Routines, routinePath } from "../../../src/core/routines.ts";
 import { context, openStore } from "../../../src/core/store.ts";
@@ -56,6 +58,8 @@ export type Expected = {
 	readonly unreadable?: { readonly watch: string; readonly at: number; readonly why: string };
 	/** The artifacts, as stored: from format 12, where the one the main chat published says its agent. */
 	readonly artifacts?: unknown;
+	/** The coding sessions, as stored: from format 13, where one's report past its cut names the blob that holds it. */
+	readonly harnesses?: unknown;
 	/** Each group's name and members: kept by the 0.1.0-alpha.8 fixtures. */
 	readonly groups?: readonly { readonly name: string; readonly members: readonly string[] }[];
 	/**
@@ -116,6 +120,7 @@ async function make(): Promise<void> {
 		};
 		let unreadable: Expected["unreadable"];
 		let artifacts: unknown;
+		let harnesses: unknown;
 		try {
 			await store.commit(async (tx) => {
 				const given = await tx.doc(Permissions);
@@ -216,6 +221,40 @@ async function make(): Promise<void> {
 				}, context);
 			});
 			artifacts = await store.snapshot(Artifacts, context);
+			// a coding session's report past its cut: its record keeps the cut, its blob the whole, held by the session
+			const report = Buffer.from("Friday's tide tables are in, beside Thursday's. ".repeat(100));
+			await blobs.exclusive(async () => {
+				const sha = await blobs.put(report);
+				await store.commit(async (tx) => {
+					const chat = (await tx.doc(Routes)).routes[routeKey({ gateway: "cli", peer: "owner" })]?.chat;
+					if (chat === undefined) throw new Error("the main chat is not routed");
+					const text = report.toString("utf8");
+					(await tx.doc(Harnesses)).sessions["90"] = {
+						chat,
+						agent: LEAD,
+						harness: "claude-code",
+						folder: "~/code/tides",
+						prompt: "add Friday's tide tables",
+						state: "closed",
+						at: 1_700_000_500_000,
+						ended: 1_700_000_560_000,
+						steps: [
+							{ kind: "asked", text: "add Friday's tide tables" },
+							{ kind: "said", text: middleCut(text, 4000), full: { chars: [...text].length, blob: sha } },
+						],
+						dropped: 0,
+						notes: [],
+					};
+					await hold(
+						tx,
+						harnessHolder(90),
+						{ sha, name: "said.txt", mimeType: "text/plain", size: report.byteLength },
+						"agent",
+						1_700_000_560_000,
+					);
+				}, context);
+			});
+			harnesses = (await store.snapshot(Harnesses, context))?.sessions;
 			permissions = await store.snapshot(Permissions, context);
 			devices = await store.snapshot(Devices, context);
 			const routineRecords = (await store.snapshot(Routines, context))?.routines ?? {};
@@ -246,6 +285,7 @@ async function make(): Promise<void> {
 			gone,
 			unreadable,
 			artifacts,
+			harnesses,
 		};
 		await writeFile(join(to, "expected.json"), `${JSON.stringify(expected, null, "\t")}\n`);
 		console.log(to);

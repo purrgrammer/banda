@@ -24,6 +24,7 @@ import {
 	isHarnessTool,
 	keepUpdate,
 	projectOf,
+	RESULT_TOOL,
 	resultOf,
 	SESSIONS_TOOL,
 	type SessionUpdates,
@@ -39,7 +40,7 @@ import {
 import { OWN_ASKS, parseHarness, resolveHarness, shippedHarnesses, words } from "../src/core/harness-files.ts";
 import { context, openStore } from "../src/core/store.ts";
 import { echoModels } from "./fixtures/models.ts";
-import { tempHome, until } from "./helpers.ts";
+import { blobStore, tempHome, until } from "./helpers.ts";
 import { pbtRuns } from "./pbt.ts";
 
 describe("diffOf", () => {
@@ -204,6 +205,7 @@ describe("a harness session", () => {
 		onTestFinished(() => rm(folder, { recursive: true, force: true }));
 		const woke: { chat: number; key: string; text: string; state: unknown }[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([
@@ -729,6 +731,7 @@ describe("a session's end", () => {
 		onTestFinished(() => rm(folder, { recursive: true, force: true }));
 		const woke: string[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([
@@ -782,6 +785,7 @@ describe("following up on a session", () => {
 		});
 		const woke: { key: string; text: string }[] = [];
 		const made = defineHarnesses({
+			blobs: blobStore(),
 			home,
 			definitions: () =>
 				new Map([["fake", { name: "fake", service: "Fake Code", command: process.execPath, args: [FAKE] }]]),
@@ -982,14 +986,19 @@ describe("following up on a session", () => {
 });
 
 describe("a harness's tools", () => {
-	it("are one per harness the agent has, and the two over its sessions", async () => {
+	it("are one per harness the agent has, and those over its sessions", async () => {
 		const home = await tempHome();
 		const harness = await openStore(home, { models: echoModels().models, registry: createRegistry() });
 		await harness.commit(async (tx) => {
 			expect(await harnessToolsOf(tx, "sancho")).toEqual([]);
 			await connectHarness(tx, "claude-code", "~/code", "sancho");
 			await connectHarness(tx, "pi", "~/code", "mara");
-			expect(await harnessToolsOf(tx, "sancho")).toEqual(["harness__claude_code", SESSIONS_TOOL, STOP_TOOL]);
+			expect(await harnessToolsOf(tx, "sancho")).toEqual([
+				"harness__claude_code",
+				SESSIONS_TOOL,
+				STOP_TOOL,
+				RESULT_TOOL,
+			]);
 		}, context);
 		expect(harnessTool("claude-code")).toBe("harness__claude_code");
 		expect([isHarnessTool("harness__pi"), isHarnessTool(SESSIONS_TOOL), isHarnessTool("github__issues")]).toEqual([
@@ -1025,7 +1034,7 @@ describe("what a session's end tells its agent", () => {
 	});
 
 	it("stays within its bound: outputs go first, then earlier turns, then the oldest commands", () => {
-		const big = "x".repeat(2000);
+		const big = "x".repeat(3500);
 		const session: HarnessSession = {
 			chat: 1,
 			agent: "sancho",
@@ -1041,7 +1050,7 @@ describe("what a session's end tells its agent", () => {
 				{ kind: "asked", text: "fix it" },
 				...Array.from(
 					{ length: 30 },
-					(_, i): HarnessStep => ({ kind: "run", command: `step ${i} ${big.slice(0, 200)}`, output: big }),
+					(_, i): HarnessStep => ({ kind: "run", command: `step ${i} ${big.slice(0, 280)}`, output: big }),
 				),
 				...Array.from({ length: 6 }, (): HarnessStep => ({ kind: "said", text: big })),
 			],
@@ -1056,6 +1065,7 @@ describe("what a session's end tells its agent", () => {
 		expect(result.commands.every((command) => command.output === undefined)).toBe(true);
 		expect(result.minutes).toBe(1.5);
 		// what the bound took out is counted, never left out silently
+		expect(result.commands.length).toBeLessThan(15);
 		expect(result.omitted).toMatchObject({ outputs: 15, earlier: 5, commands: 15 - result.commands.length, said: 0 });
 	});
 

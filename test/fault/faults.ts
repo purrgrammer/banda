@@ -199,7 +199,9 @@ export type FaultPoint =
 	/** ACP v2: a session done on evidence starts to settle, held for the harness's own follow-up. */
 	| "harness:settle"
 	/** ACP v2: Stop's session/close, sent before any cancel. */
-	| "harness:stop-close";
+	| "harness:stop-close"
+	/** A report's whole stored as a blob, before the commit that names it and holds it. */
+	| "harness:said-stored";
 export type Fault = { readonly point: FaultPoint; readonly hit: number; readonly kind: "kill" | "error" };
 
 export class InjectedFault extends Error {
