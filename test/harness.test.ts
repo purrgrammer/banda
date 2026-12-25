@@ -1137,8 +1137,9 @@ describe("what a session's end tells its agent", () => {
 				const shown = [...result.said];
 				expect(said.startsWith(shown.slice(0, 2).join(""))).toBe(true);
 				expect(said.endsWith(shown.slice(-2).join(""))).toBe(true);
-				expect(result.omitted.said).toBeGreaterThan(0);
-				expect(result.omitted.said).toBeLessThanOrEqual([...said].length - 2);
+				// what it left out, exactly: every character of the report but those of its head and its tail
+				const [head = "", end = ""] = result.said.split("\n… (cut) …\n");
+				expect(result.omitted.said).toBe([...said].length - [...head].length - [...end].length);
 			}),
 			{ numRuns: pbtRuns(30) },
 		);
