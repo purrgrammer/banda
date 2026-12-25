@@ -114,6 +114,29 @@ describe("a harness session over ACP v2", () => {
 		await until(() => s.woke.length === 1);
 	});
 
+	it("a message of a later turn is stored once it ends, never while it is said", async () => {
+		// v1: a note waits for the turn it came in; its own turn begins when that one ends, with no state of its own
+		const s = await setup({});
+		const task = await s.begin("sleep 1000\nsay one");
+		await until(async () => (await s.sessions())[task]?.state === "working");
+		await s.harness.commit((tx) => steer(tx, task, "says 700 abc🙂d<\nsleep 2000", Date.now()), context);
+		const open = await until(async () => {
+			const last = (await s.sessions())[task]?.steps.at(-1);
+			// v1 runs one message on into the next: "one" and the note's report are one step
+			return last?.kind === "said" && (last.full?.chars ?? 0) >= 4200 ? last : undefined;
+		});
+		// a flush's while later, the message still being said: its cut, and no blob of what it said so far
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		const during = (await s.sessions())[task];
+		expect(open.full?.blob).toBeUndefined();
+		expect(during?.ended).toBeUndefined();
+		const last = during?.steps.at(-1);
+		expect(last?.kind).toBe("said");
+		expect(last?.kind === "said" ? last.full?.blob : "none").toBeUndefined();
+		await until(() => s.woke.length === 1);
+		expect((await s.sessions())[task]?.steps.at(-1)).toMatchObject({ full: { blob: expect.any(String) } });
+	});
+
 	it("Stop closes the session first, which ends its background work too, without waiting out its clock", async () => {
 		const s = await setup({ FAKE_ACP_V2: "1" }, { stopMs: 20_000 });
 		const task = await s.begin("bg 600000\nmonitor 600000\nsay watching");

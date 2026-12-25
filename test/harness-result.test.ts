@@ -191,12 +191,15 @@ it("a 20 KB report is read back whole, by pages, from the agent's own session on
 
 it("a chunk of the report that comes while the session closes is kept with the rest, and named", async () => {
 	// Stop's close is never answered, so the session takes its clock to close: a chunk comes meanwhile
-	const { result, pages } = await scenario(`says 3400 ${UNIT}\nlate 1500 ${UNIT}`, {
+	const { result, pages, held } = await scenario(`says 3400 ${UNIT}\nlate 1500 ${UNIT}`, {
 		FAKE_ACP_CLOSE: "1",
 		FAKE_ACP_CLOSE_HANG: "1",
 	});
 	expect(result?.saidFull?.blob).toBeDefined();
 	expect(pages.join("")).toBe(SAID + UNIT);
+	// the session holds the blob its record names, not one of each text it had along the way
+	const ours = Object.keys(held).filter((sha) => held[sha]?.holders[`harness:${result?.session}`] !== undefined);
+	expect(ours).toEqual([result?.saidFull?.blob]);
 }, 60_000);
 
 it("a long report followed by a short last message is read by the blob the result names", async () => {
